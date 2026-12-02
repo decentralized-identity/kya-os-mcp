@@ -11,6 +11,7 @@ import type { AuditJournalProvider } from '../providers/journal.js';
 import type {
   AuditLedgerRef,
   Digest,
+  SignedAuditCheckpointV1,
   SignedAuditEntryV1,
 } from '../types.js';
 
@@ -503,5 +504,107 @@ describe('AuditCheckpointBuilder', () => {
       journal, store, signer: new TestSigner(), hasher, onCheckpointCreated,
     }).createCheckpoint(ledger);
     expect(seen).toEqual([retried.checkpointDigest]);
+  });
+});
+
+describe('AuditCheckpointBuilder.proofsFor', () => {
+  const hasher = new CryptoProviderAuditHasher(new NodeCryptoProvider());
+
+  /** Checkpoints signed as the journal grows to each size, and a builder that counts its reads. */
+  async function checkpointed(sizes: readonly number[]) {
+    const journal = new MemoryAuditJournal();
+    const store = new MemoryAuditCheckpointStore();
+    const signer = new TestSigner();
+    const writer = new AuditCheckpointBuilder({ journal, store, signer, hasher });
+    const checkpoints: SignedAuditCheckpointV1[] = [];
+    let next = 0;
+    for (const size of sizes) {
+      for (; next < size; next += 1) await append(journal, entry(next));
+      checkpoints.push(await writer.createCheckpoint(ledger));
+    }
+    const reads = { count: 0 };
+    const counted: AuditJournalProvider = {
+      capabilities: journal.capabilities,
+      getHead: (input) => journal.getHead(input),
+      getByIdempotencyKey: (ledgerId, key) => journal.getByIdempotencyKey(ledgerId, key),
+      compareAndAppend: (input) => journal.compareAndAppend(input),
+      readRange: (input) => {
+        reads.count += 1;
+        return journal.readRange(input);
+      },
+    };
+    const builder = new AuditCheckpointBuilder({ journal: counted, store, signer, hasher });
+    return { builder, checkpoints, reads };
+  }
+
+  it('proves every entry and extension of several checkpoints from one journal read', async () => {
+    const { builder, checkpoints, reads } = await checkpointed([1, 2, 5, 8, 13, 21, 33]);
+    const proofs = await builder.proofsFor(ledger, [...checkpoints].reverse());
+
+    for (const [position, checkpoint] of checkpoints.entries()) {
+      for (let sequence = 0; sequence < Number(checkpoint.core.treeSize); sequence += 1) {
+        const proof = await proofs.inclusionProof(String(sequence), checkpoint);
+        expect(proof).toMatchObject({
+          leafIndex: String(sequence),
+          treeSize: checkpoint.core.treeSize,
+        });
+        await expect(builder.verifyInclusion(entry(sequence).entryDigest, checkpoint, proof))
+          .resolves.toBe(true);
+      }
+      for (const older of checkpoints.slice(0, position)) {
+        await expect(builder.verifyConsistency({
+          oldTreeSize: older.core.treeSize,
+          oldRoot: older.core.rootDigest,
+          checkpoint,
+          proof: await proofs.consistencyProof(older.core.treeSize, checkpoint),
+        })).resolves.toBe(true);
+      }
+    }
+    expect(reads.count).toBe(1);
+  });
+
+  it('refuses what inclusionProof and consistencyProof refuse', async () => {
+    const { builder, checkpoints: [small, large], reads } = await checkpointed([3, 5]);
+    const otherEpoch = structuredClone(large!);
+    otherEpoch.core.ledgerEpochId = 'epoch_other';
+    await expect(builder.proofsFor(ledger, [small!, otherEpoch])).rejects.toMatchObject({
+      code: 'AUDIT_LEDGER_MISMATCH',
+    });
+    expect(reads.count).toBe(0);
+    const otherHead = structuredClone(small!);
+    otherHead.core.headEntryDigest = hash('f');
+    await expect(builder.proofsFor(ledger, [large!, otherHead])).rejects.toMatchObject({
+      code: 'AUDIT_CHECKPOINT_INVALID',
+    });
+    const beyondJournal = structuredClone(large!);
+    beyondJournal.core.treeSize = '6';
+    await expect(builder.proofsFor(ledger, [beyondJournal])).rejects.toMatchObject({
+      code: 'AUDIT_CHECKPOINT_INVALID',
+    });
+
+    // The proofs hold the five entries `large` covers; `small` still covers only three.
+    const proofs = await builder.proofsFor(ledger, [small!, large!]);
+    for (const sequence of ['3', '01']) {
+      await expect(proofs.inclusionProof(sequence, small!)).rejects.toMatchObject({
+        code: 'AUDIT_CHECKPOINT_INVALID',
+      });
+    }
+    await expect(proofs.inclusionProof('0', otherHead)).rejects.toMatchObject({
+      code: 'AUDIT_CHECKPOINT_INVALID',
+    });
+    await expect(proofs.inclusionProof('0', otherEpoch)).rejects.toMatchObject({
+      code: 'AUDIT_LEDGER_MISMATCH',
+    });
+    await expect(proofs.consistencyProof('01', large!)).rejects.toMatchObject({
+      code: 'AUDIT_CHECKPOINT_INVALID',
+    });
+    for (const oldTreeSize of ['0', '4']) {
+      await expect(proofs.consistencyProof(oldTreeSize, small!)).rejects.toThrow(RangeError);
+    }
+    await expect((await builder.proofsFor(ledger, [small!])).inclusionProof('0', large!))
+      .rejects.toThrow(/larger than the journal/);
+    await expect((await builder.proofsFor(ledger, [])).inclusionProof('0', small!))
+      .rejects.toThrow(RangeError);
+    expect(reads.count).toBe(4);
   });
 });

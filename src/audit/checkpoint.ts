@@ -8,7 +8,7 @@ import {
   AUDIT_ERROR_CODES,
   AuditProtocolError,
 } from './errors.js';
-import { Rfc9162MerkleTree } from './merkle.js';
+import { Rfc9162MerkleProver, Rfc9162MerkleTree } from './merkle.js';
 import { parseAuditCheckpointCore } from './schemas.js';
 import type { AuditJournalProvider } from './providers/journal.js';
 import {
@@ -56,6 +56,40 @@ function toSafeNumber(value: bigint, label: string): number {
     );
   }
   return Number(value);
+}
+
+function checkpointTreeSize(checkpoint: SignedAuditCheckpointV1): number {
+  return toSafeNumber(
+    parseDecimal(checkpoint.core.treeSize, 'Checkpoint tree size'),
+    'Checkpoint tree size',
+  );
+}
+
+function assertCheckpointLedger(
+  ledger: AuditLedgerRef,
+  checkpoint: SignedAuditCheckpointV1,
+): void {
+  if (checkpoint.core.ledgerId !== ledger.ledgerId ||
+    checkpoint.core.ledgerEpochId !== ledger.ledgerEpochId) {
+    throw new AuditProtocolError(
+      AUDIT_ERROR_CODES.LEDGER_MISMATCH,
+      'Checkpoint belongs to a different ledger or epoch',
+    );
+  }
+}
+
+/** The first `size` of the journal's entry digests end at the head entry `checkpoint` signed. */
+function assertJournalHead(
+  digests: readonly Digest[],
+  size: number,
+  checkpoint: SignedAuditCheckpointV1,
+): void {
+  if (size > digests.length || digests[size - 1] !== checkpoint.core.headEntryDigest) {
+    throw new AuditProtocolError(
+      AUDIT_ERROR_CODES.CHECKPOINT_INVALID,
+      'Journal range does not match the signed checkpoint head',
+    );
+  }
 }
 
 function deepFreeze<T>(value: T): T {
@@ -144,6 +178,82 @@ export class MemoryAuditCheckpointStore implements AuditCheckpointStore {
       this.latest.set(ledgerKey(ledger), frozen);
     }
     return { kind: 'inserted', checkpoint: frozen };
+  }
+}
+
+/**
+ * Inclusion and consistency proofs against checkpoints of one ledger epoch,
+ * over one read of its journal. Each method returns, and refuses, what the
+ * `AuditCheckpointBuilder` method of the same name does for that checkpoint.
+ * @since 1.27.0
+ */
+export interface AuditCheckpointProofs {
+  inclusionProof(
+    sequence: DecimalString,
+    checkpoint: SignedAuditCheckpointV1,
+  ): Promise<AuditMerkleInclusionProofV1>;
+  consistencyProof(
+    oldTreeSize: DecimalString,
+    checkpoint: SignedAuditCheckpointV1,
+  ): Promise<AuditMerkleConsistencyProofV1>;
+}
+
+class JournalCheckpointProofs implements AuditCheckpointProofs {
+  private readonly prover: Rfc9162MerkleProver;
+  private readonly indexes: Map<DecimalString, number>;
+
+  constructor(
+    private readonly ledger: AuditLedgerRef,
+    private readonly digests: readonly Digest[],
+    sequences: readonly DecimalString[],
+    hasher: AuditHasher,
+  ) {
+    this.prover = new Rfc9162MerkleProver(hasher, digests);
+    this.indexes = new Map(sequences.map((sequence, index) => [sequence, index]));
+  }
+
+  async inclusionProof(
+    sequence: DecimalString,
+    checkpoint: SignedAuditCheckpointV1,
+  ): Promise<AuditMerkleInclusionProofV1> {
+    const size = this.treeSize(checkpoint);
+    const index = this.indexes.get(sequence);
+    if (index === undefined || index >= size) {
+      throw new AuditProtocolError(
+        AUDIT_ERROR_CODES.CHECKPOINT_INVALID,
+        'Sequence is not included in the checkpoint',
+        { sequence, treeSize: checkpoint.core.treeSize },
+      );
+    }
+    return deepFreeze({
+      leafIndex: String(index),
+      treeSize: checkpoint.core.treeSize,
+      auditPath: await this.prover.inclusionProof(index, size),
+    });
+  }
+
+  async consistencyProof(
+    oldTreeSize: DecimalString,
+    checkpoint: SignedAuditCheckpointV1,
+  ): Promise<AuditMerkleConsistencyProofV1> {
+    const size = this.treeSize(checkpoint);
+    const oldSize = toSafeNumber(parseDecimal(oldTreeSize, 'Old tree size'), 'Old tree size');
+    return deepFreeze({
+      oldTreeSize,
+      newTreeSize: checkpoint.core.treeSize,
+      auditPath: await this.prover.consistencyProof(oldSize, size),
+    });
+  }
+
+  /** The checkpoint's tree size, once it is shown to be a tree over the entries read. */
+  private treeSize(checkpoint: SignedAuditCheckpointV1): number {
+    assertCheckpointLedger(this.ledger, checkpoint);
+    const size = checkpointTreeSize(checkpoint);
+    if (size > this.digests.length) {
+      throw new RangeError('Checkpoint is larger than the journal range these proofs read');
+    }
+    assertJournalHead(this.digests, size, checkpoint);
+    return size;
   }
 }
 
@@ -236,15 +346,19 @@ export class AuditCheckpointBuilder {
     }
 
     const treeSize = String(entries.length);
+    const leaves = new Rfc9162MerkleProver(
+      this.options.hasher,
+      entries.map((entry) => entry.entryDigest),
+    );
     const previous = await this.options.store.getLatest(ledger);
     if (previous !== null) {
-      await this.assertExtends(previous, entries);
+      await this.assertExtends(previous, entries, leaves);
       if (previous.core.treeSize === treeSize) return { checkpoint: previous, inserted: false };
     }
 
     const verification = await this.storedEntries.verification();
     if (verification !== undefined) await this.assertLeavesReceipted(ledger, entries, previous, verification);
-    const signed = await this.signCheckpoint(ledger, entries, previous);
+    const signed = await this.signCheckpoint(ledger, entries, previous, leaves);
     const result = await this.options.store.putIfAbsent(signed);
     if (result.kind === 'conflict') throw storedConflict(signed, result.checkpoint);
     if (verification !== undefined) {
@@ -281,6 +395,7 @@ export class AuditCheckpointBuilder {
   private async assertExtends(
     previous: SignedAuditCheckpointV1,
     entries: readonly SignedAuditEntryV1[],
+    leaves: Rfc9162MerkleProver,
   ): Promise<void> {
     const previousSize = parseDecimal(previous.core.treeSize, 'Previous tree size');
     if (previousSize > BigInt(entries.length)) {
@@ -289,10 +404,9 @@ export class AuditCheckpointBuilder {
         'Journal tree size is behind the latest signed checkpoint',
       );
     }
-    const prefix = entries.slice(0, Number(previousSize));
-    const prefixRoot = await this.tree.root(prefix.map((entry) => entry.entryDigest));
-    if (previous.core.rootDigest !== prefixRoot ||
-      previous.core.headEntryDigest !== prefix[prefix.length - 1]?.entryDigest) {
+    const prefixSize = Number(previousSize);
+    if (previous.core.rootDigest !== await leaves.root(prefixSize) ||
+      previous.core.headEntryDigest !== entries[prefixSize - 1]?.entryDigest) {
       throw new AuditProtocolError(
         AUDIT_ERROR_CODES.CHECKPOINT_CONFLICT,
         'Journal content forked at or below the latest checkpointed tree size',
@@ -305,6 +419,7 @@ export class AuditCheckpointBuilder {
     ledger: AuditLedgerRef,
     entries: readonly SignedAuditEntryV1[],
     previous: SignedAuditCheckpointV1 | null,
+    leaves: Rfc9162MerkleProver,
   ): Promise<SignedAuditCheckpointV1> {
     const treeSize = String(entries.length);
     const first = entries[0]!;
@@ -316,7 +431,7 @@ export class AuditCheckpointBuilder {
       treeSize,
       firstSequence: first.core.sequence,
       lastSequence: last.core.sequence,
-      rootDigest: await this.tree.root(entries.map((entry) => entry.entryDigest)),
+      rootDigest: await leaves.root(),
       headEntryDigest: last.entryDigest,
       previousCheckpointDigest: previous?.checkpointDigest ?? null,
       createdAt: this.clock.now(),
@@ -335,29 +450,36 @@ export class AuditCheckpointBuilder {
     });
   }
 
+  /**
+   * Proofs against any of `checkpoints`, all of `ledger`, from one journal read
+   * through the largest of them, refused as `inclusionProof` refuses each.
+   * Every subtree is hashed once for all of them: proving each entry of an
+   * n-entry checkpoint costs 2n - 2 hashes, where `inclusionProof` per entry
+   * reads the journal n times and hashes the tree each time.
+   * @since 1.27.0
+   */
+  async proofsFor(
+    ledger: AuditLedgerRef,
+    checkpoints: readonly SignedAuditCheckpointV1[],
+  ): Promise<AuditCheckpointProofs> {
+    const sizes = checkpoints.map((checkpoint) => {
+      assertCheckpointLedger(ledger, checkpoint);
+      return checkpointTreeSize(checkpoint);
+    });
+    const size = sizes.reduce((largest, next) => Math.max(largest, next), 0);
+    const entries = size === 0 ? [] : await this.readEntries(ledger, size);
+    const digests = entries.map((entry) => entry.entryDigest);
+    checkpoints.forEach((checkpoint, index) => assertJournalHead(digests, sizes[index]!, checkpoint));
+    const sequences = entries.map((entry) => entry.core.sequence);
+    return new JournalCheckpointProofs(ledger, digests, sequences, this.options.hasher);
+  }
+
   async inclusionProof(
     ledger: AuditLedgerRef,
     sequence: DecimalString,
     checkpoint: SignedAuditCheckpointV1,
   ): Promise<AuditMerkleInclusionProofV1> {
-    this.assertCheckpointLedger(ledger, checkpoint);
-    const entries = await this.entriesForCheckpoint(ledger, checkpoint);
-    const index = entries.findIndex((entry) => entry.core.sequence === sequence);
-    if (index < 0) {
-      throw new AuditProtocolError(
-        AUDIT_ERROR_CODES.CHECKPOINT_INVALID,
-        'Sequence is not included in the checkpoint',
-        { sequence, treeSize: checkpoint.core.treeSize },
-      );
-    }
-    return deepFreeze({
-      leafIndex: String(index),
-      treeSize: checkpoint.core.treeSize,
-      auditPath: await this.tree.inclusionProof(
-        entries.map((entry) => entry.entryDigest),
-        index,
-      ),
-    });
+    return (await this.proofsFor(ledger, [checkpoint])).inclusionProof(sequence, checkpoint);
   }
 
   async consistencyProof(
@@ -365,17 +487,7 @@ export class AuditCheckpointBuilder {
     oldTreeSize: DecimalString,
     checkpoint: SignedAuditCheckpointV1,
   ): Promise<AuditMerkleConsistencyProofV1> {
-    this.assertCheckpointLedger(ledger, checkpoint);
-    const entries = await this.entriesForCheckpoint(ledger, checkpoint);
-    const oldSize = toSafeNumber(parseDecimal(oldTreeSize, 'Old tree size'), 'Old tree size');
-    return deepFreeze({
-      oldTreeSize,
-      newTreeSize: checkpoint.core.treeSize,
-      auditPath: await this.tree.consistencyProof(
-        entries.map((entry) => entry.entryDigest),
-        oldSize,
-      ),
-    });
+    return (await this.proofsFor(ledger, [checkpoint])).consistencyProof(oldTreeSize, checkpoint);
   }
 
   async rootForRange(ledger: AuditLedgerRef, treeSize: DecimalString): Promise<Digest> {
@@ -445,25 +557,6 @@ export class AuditCheckpointBuilder {
     return entries;
   }
 
-  private async entriesForCheckpoint(
-    ledger: AuditLedgerRef,
-    checkpoint: SignedAuditCheckpointV1,
-  ): Promise<SignedAuditEntryV1[]> {
-    const size = toSafeNumber(
-      parseDecimal(checkpoint.core.treeSize, 'Checkpoint tree size'),
-      'Checkpoint tree size',
-    );
-    const entries = await this.readEntries(ledger, size);
-    if (entries.length !== size || entries[entries.length - 1]?.entryDigest !==
-      checkpoint.core.headEntryDigest) {
-      throw new AuditProtocolError(
-        AUDIT_ERROR_CODES.CHECKPOINT_INVALID,
-        'Journal range does not match the signed checkpoint head',
-      );
-    }
-    return entries;
-  }
-
   private async readEntries(
     ledger: AuditLedgerRef,
     limit: number,
@@ -479,18 +572,5 @@ export class AuditCheckpointBuilder {
       result.push(entry);
     }
     return result;
-  }
-
-  private assertCheckpointLedger(
-    ledger: AuditLedgerRef,
-    checkpoint: SignedAuditCheckpointV1,
-  ): void {
-    if (checkpoint.core.ledgerId !== ledger.ledgerId ||
-      checkpoint.core.ledgerEpochId !== ledger.ledgerEpochId) {
-      throw new AuditProtocolError(
-        AUDIT_ERROR_CODES.LEDGER_MISMATCH,
-        'Checkpoint belongs to a different ledger or epoch',
-      );
-    }
   }
 }

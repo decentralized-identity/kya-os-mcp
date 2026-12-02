@@ -52,59 +52,129 @@ function validateSize(size: number, label: string): void {
   }
 }
 
+async function leafHash(hasher: AuditHasher, entryDigest: Digest): Promise<Digest> {
+  return hasher.sha256(concat(Uint8Array.of(0x00), digestBytes(entryDigest)));
+}
+
+async function nodeHash(hasher: AuditHasher, left: Digest, right: Digest): Promise<Digest> {
+  return hasher.sha256(concat(Uint8Array.of(0x01), digestBytes(left), digestBytes(right)));
+}
+
+/**
+ * RFC 9162 roots and proofs for every tree that is a prefix of one list of
+ * leaves. A subtree's hash depends only on its own leaves, so each is hashed
+ * once and shared by every root and proof that needs it: proving each leaf of
+ * an n-leaf tree costs 2n - 2 hashes in all, where a proof made on its own
+ * hashes the rest of the tree again.
+ * @since 1.27.0
+ */
+export class Rfc9162MerkleProver {
+  private readonly leaves: readonly Digest[];
+  private readonly subtrees = new Map<string, Promise<Digest>>();
+
+  constructor(private readonly hasher: AuditHasher, leaves: readonly Digest[]) {
+    this.leaves = [...leaves];
+  }
+
+  /** The root of the tree over the first `size` leaves, by default all of them. */
+  async root(size = this.leaves.length): Promise<Digest> {
+    this.validateTreeSize(size);
+    return size === 0 ? this.hasher.sha256(new Uint8Array()) : this.subtree(0, size);
+  }
+
+  /** RFC 9162 section 2.1.3.1 PATH for `leafIndex` in the tree over the first `size` leaves. */
+  async inclusionProof(leafIndex: number, size = this.leaves.length): Promise<Digest[]> {
+    this.validateTreeSize(size);
+    validateSize(leafIndex, 'Leaf index');
+    if (leafIndex >= size) throw new RangeError('Leaf index must identify a leaf in the tree');
+    const path: Promise<Digest>[] = [];
+    let from = 0;
+    let to = size;
+    while (to - from > 1) {
+      const split = from + largestPowerOfTwoLessThan(to - from);
+      if (leafIndex < split) {
+        path.push(this.subtree(split, to));
+        to = split;
+      } else {
+        path.push(this.subtree(from, split));
+        from = split;
+      }
+    }
+    return (await Promise.all(path)).reverse();
+  }
+
+  /** RFC 9162 section 2.1.4.1 PROOF from the tree over `oldSize` leaves to the one over `size`. */
+  async consistencyProof(oldSize: number, size = this.leaves.length): Promise<Digest[]> {
+    this.validateTreeSize(size);
+    validateSize(oldSize, 'Old tree size');
+    if (oldSize === 0 || oldSize > size) {
+      throw new RangeError('Old tree size must be between 1 and the new tree size');
+    }
+    const path: Promise<Digest>[] = [];
+    let from = 0;
+    let to = size;
+    // SUBPROOF's flag: whether the old tree is the whole subtree [0, to) still being descended.
+    let whole = true;
+    while (oldSize !== to) {
+      const split = from + largestPowerOfTwoLessThan(to - from);
+      if (oldSize <= split) {
+        path.push(this.subtree(split, to));
+        to = split;
+      } else {
+        path.push(this.subtree(from, split));
+        from = split;
+        whole = false;
+      }
+    }
+    if (!whole) path.push(this.subtree(from, to));
+    return (await Promise.all(path)).reverse();
+  }
+
+  private validateTreeSize(size: number): void {
+    validateSize(size, 'Tree size');
+    if (size > this.leaves.length) {
+      throw new RangeError('Tree size must not exceed the number of leaves');
+    }
+  }
+
+  /** MTH of the leaves in [from, to), each subtree hashed once. */
+  private subtree(from: number, to: number): Promise<Digest> {
+    const key = `${from}:${to}`;
+    let hash = this.subtrees.get(key);
+    if (hash === undefined) {
+      hash = to - from === 1
+        ? leafHash(this.hasher, this.leaves[from]!)
+        : this.join(from, from + largestPowerOfTwoLessThan(to - from), to);
+      this.subtrees.set(key, hash);
+    }
+    return hash;
+  }
+
+  private async join(from: number, split: number, to: number): Promise<Digest> {
+    const [left, right] = await Promise.all([this.subtree(from, split), this.subtree(split, to)]);
+    return nodeHash(this.hasher, left, right);
+  }
+}
+
 /** RFC 9162 section 2 Merkle tree over immutable audit-entry digests. */
 export class Rfc9162MerkleTree {
   constructor(private readonly hasher: AuditHasher) {}
 
   async leafHash(entryDigest: Digest): Promise<Digest> {
-    return this.hasher.sha256(concat(Uint8Array.of(0x00), digestBytes(entryDigest)));
+    return leafHash(this.hasher, entryDigest);
   }
 
   async nodeHash(left: Digest, right: Digest): Promise<Digest> {
-    return this.hasher.sha256(concat(
-      Uint8Array.of(0x01),
-      digestBytes(left),
-      digestBytes(right),
-    ));
+    return nodeHash(this.hasher, left, right);
   }
 
   async root(leaves: readonly Digest[]): Promise<Digest> {
-    if (leaves.length === 0) return this.hasher.sha256(new Uint8Array());
-    if (leaves.length === 1) return this.leafHash(leaves[0]!);
-    const split = largestPowerOfTwoLessThan(leaves.length);
-    const [left, right] = await Promise.all([
-      this.root(leaves.slice(0, split)),
-      this.root(leaves.slice(split)),
-    ]);
-    return this.nodeHash(left, right);
+    return new Rfc9162MerkleProver(this.hasher, leaves).root();
   }
 
+  /** One proof; `Rfc9162MerkleProver` makes many over the same leaves at the cost of one. */
   async inclusionProof(leaves: readonly Digest[], leafIndex: number): Promise<Digest[]> {
-    validateSize(leafIndex, 'Leaf index');
-    if (leaves.length === 0 || leafIndex >= leaves.length) {
-      throw new RangeError('Leaf index must identify a leaf in the tree');
-    }
-    return this.buildInclusionProof(leaves, leafIndex);
-  }
-
-  private async buildInclusionProof(
-    leaves: readonly Digest[],
-    leafIndex: number,
-  ): Promise<Digest[]> {
-    if (leaves.length === 1) return [];
-    const split = largestPowerOfTwoLessThan(leaves.length);
-    if (leafIndex < split) {
-      const [path, sibling] = await Promise.all([
-        this.buildInclusionProof(leaves.slice(0, split), leafIndex),
-        this.root(leaves.slice(split)),
-      ]);
-      return [...path, sibling];
-    }
-    const [path, sibling] = await Promise.all([
-      this.buildInclusionProof(leaves.slice(split), leafIndex - split),
-      this.root(leaves.slice(0, split)),
-    ]);
-    return [...path, sibling];
+    return new Rfc9162MerkleProver(this.hasher, leaves).inclusionProof(leafIndex);
   }
 
   async verifyInclusion(input: AuditInclusionVerification): Promise<boolean> {
@@ -137,36 +207,9 @@ export class Rfc9162MerkleTree {
     }
   }
 
+  /** One proof; `Rfc9162MerkleProver` makes many over the same leaves at the cost of one. */
   async consistencyProof(leaves: readonly Digest[], oldSize: number): Promise<Digest[]> {
-    validateSize(oldSize, 'Old tree size');
-    if (oldSize === 0 || oldSize > leaves.length) {
-      throw new RangeError('Old tree size must be between 1 and the new tree size');
-    }
-    if (oldSize === leaves.length) return [];
-    return this.buildConsistencyProof(oldSize, leaves, true);
-  }
-
-  private async buildConsistencyProof(
-    oldSize: number,
-    leaves: readonly Digest[],
-    completeSubtree: boolean,
-  ): Promise<Digest[]> {
-    if (oldSize === leaves.length) {
-      return completeSubtree ? [] : [await this.root(leaves)];
-    }
-    const split = largestPowerOfTwoLessThan(leaves.length);
-    if (oldSize <= split) {
-      const [path, rightRoot] = await Promise.all([
-        this.buildConsistencyProof(oldSize, leaves.slice(0, split), completeSubtree),
-        this.root(leaves.slice(split)),
-      ]);
-      return [...path, rightRoot];
-    }
-    const [path, leftRoot] = await Promise.all([
-      this.buildConsistencyProof(oldSize - split, leaves.slice(split), false),
-      this.root(leaves.slice(0, split)),
-    ]);
-    return [...path, leftRoot];
+    return new Rfc9162MerkleProver(this.hasher, leaves).consistencyProof(oldSize);
   }
 
   async verifyConsistency(input: AuditConsistencyVerification): Promise<boolean> {

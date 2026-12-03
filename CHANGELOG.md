@@ -5,6 +5,22 @@ All notable changes to @kya-os/mcp will be documented here.
 Format: https://keepachangelog.com/en/1.0.0/
 Versioning: https://semver.org/spec/v2.0.0.html
 
+## [1.27.0] - 2026-12-02
+
+### Added
+
+- **`AuditCheckpointBuilder.proofsFor` proves many entries against
+  several checkpoints from one journal read.** It reads the journal once,
+  through the largest checkpoint given, and its `inclusionProof` and
+  `consistencyProof` return and refuse what the builder's methods of the
+  same name do. Each subtree is hashed once for all of them: proving every
+  entry of a 1,000-entry checkpoint takes 1,998 hashes and one read, where
+  calling `inclusionProof` per entry takes 1,988,016 hashes and 1,000
+  reads. `Rfc9162MerkleProver` does the same over a list of leaves, for
+  every tree over a prefix of it, and `createCheckpoint` now shares the
+  latest checkpoint's subtrees with the new tree. An exporter that proves
+  a range of entries should call `proofsFor` once per export.
+
 ## [1.26.0] - 2026-11-19
 
 ### Upgrading

@@ -1,7 +1,7 @@
 /**
  * KYA-OS Middleware: the DID resolver the delegation gate verifies with. It asks the host's own
  * resolver first, then the resolver `delegation.didResolvers` configures for the DID's method, then
- * the built-in did:key and did:web resolvers, the network ones only while the verifier's deadline
+ * the built-in did:key, did:web and did:webvh resolvers, the network ones only while the verifier's deadline
  * holds, and goes on to the next whenever one finds no document. For each DID it reports the
  * failure of the first resolver it asked that reported one, so a refusal of the DID as unresolvable
  * shows the failure of a resolver the host chose before one of the gate's own, as
@@ -34,13 +34,15 @@ export interface GateDidResolvers {
   readonly didKey: DIDResolver;
   /** The built-in did:web resolver, when the middleware has a fetch provider to build it on. */
   readonly didWeb?: DIDResolver;
+  /** The built-in did:webvh resolver, when the middleware has a fetch provider to build it on. */
+  readonly didWebvh?: DIDResolver;
   /** How long the verifier waits on one resolution; no network resolver is asked once it has passed. */
   readonly dependencyTimeoutMs: number;
 }
 
 /** The gate's DID resolver over `resolvers`, with `lastFailure` reporting why it last found no document for a DID. */
 export function createGateDidResolver(resolvers: GateDidResolvers): DIDResolver {
-  const { custom, configured, didKey, didWeb, dependencyTimeoutMs } = resolvers;
+  const { custom, configured, didKey, didWeb, didWebvh, dependencyTimeoutMs } = resolvers;
   const failures = new DidResolutionFailures();
 
   /**
@@ -54,7 +56,8 @@ export function createGateDidResolver(resolvers: GateDidResolvers): DIDResolver 
   const serves = (did: string, method: string | null): boolean =>
     configuredFor(method) !== undefined ||
     did.startsWith("did:key:") ||
-    (didWeb !== undefined && did.startsWith("did:web:"));
+    (didWeb !== undefined && did.startsWith("did:web:")) ||
+    (didWebvh !== undefined && did.startsWith("did:webvh:"));
 
   return {
     async resolve(did: string) {
@@ -102,6 +105,10 @@ export function createGateDidResolver(resolvers: GateDidResolvers): DIDResolver 
 
       if (didWeb && did.startsWith("did:web:") && Date.now() < deadline) {
         return settle(await ask(didWeb));
+      }
+
+      if (didWebvh && did.startsWith("did:webvh:") && Date.now() < deadline) {
+        return settle(await ask(didWebvh));
       }
 
       if (custom === undefined && !serves(did, method)) {

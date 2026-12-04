@@ -1,0 +1,15 @@
+kind: Added
+body: |-
+    **A Card, a request proof, a delegation and a status list may name a
+    `did:webvh` DID (did:webvh v1.0) wherever they name a `did:web`.**
+    `DidWebvhResolver` reads the DID's log through the provider's
+    SafeFetch, verifies it whole with DIF's `didwebvh-ts` 3.2.1 (its SCID,
+    hash chain, each entry's proof under the update keys then in force, and
+    any witness threshold), and refuses the DID if any check fails. It
+    refuses a log older than the last version it has seen, takes
+    `signedAt` to verify evidence against the entry in force when it was
+    signed, and takes `requireWitnesses`. `resolveCard`, `withKyaOs`, the
+    delegation verifier and the runtime fetch provider resolve did:webvh
+    through it. A did:web at the same location is another DID, never read
+    in its place. See UPGRADING.md, "A Card DID may be a did:webvh".
+time: 2026-12-04T10:00:00.000000-06:00

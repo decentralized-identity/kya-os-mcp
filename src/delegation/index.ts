@@ -79,6 +79,17 @@ export {
   buildDidWebDocument,
 } from './did-web-resolver.js';
 export {
+  DidWebvhResolver,
+  createDidWebvhResolver,
+  isDidWebvh,
+  parseDidWebvh,
+  didWebvhLocationUrl,
+  type DidWebvhResolverOptions,
+  type DidWebvhPolicy,
+  type ParsedDidWebvh,
+  WebvhVersionsSeen,
+} from './did-webvh-resolver.js';
+export {
   verifyDidLinkage,
   type DidLinkageVerificationResult,
   type VerifyDidLinkageOptions,

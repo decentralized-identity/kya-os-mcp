@@ -9,6 +9,7 @@
 
 import { createDidKeyResolver } from "../delegation/did-key-resolver.js";
 import { createDidWebResolver } from "../delegation/did-web-resolver.js";
+import { createDidWebvhResolver } from "../delegation/did-webvh-resolver.js";
 import { dependencyTimeout, totalTimeout } from "../utils/deadline.js";
 import {
   buildDidResolverRegistry,
@@ -137,7 +138,7 @@ export function createDelegationVerification(
   // Whether a tool may be wrapped without the list is decided as it is wrapped (./with-kya-os.root-issuers.ts).
   const trustedRootIssuers = delegationConfig?.trustedRootIssuers;
   assertTrustedRootIssuers(trustedRootIssuers, "delegation.");
-  // The operator names the roots it pins, so their did:web documents are read wherever they are.
+  // The operator names the roots it pins, so their did:web documents and did:webvh logs are read wherever they are.
   const pinnedRoots = trustedRootIssuers !== undefined ? { trustedRootIssuers } : {};
   const didKeyResolver = createDidKeyResolver();
   // In development every resolver built here admits private and local hosts, whatever provider it reads through.
@@ -150,6 +151,9 @@ export function createDelegationVerification(
   const didWebResolver = fetchProvider
     ? createDidWebResolver(fetchProvider, { dependencyTimeoutMs, ...developing, ...pinnedRoots })
     : undefined;
+  const didWebvhResolver = fetchProvider
+    ? createDidWebvhResolver(fetchProvider, { dependencyTimeoutMs, ...developing, ...pinnedRoots })
+    : undefined;
   const configuredDidResolvers = buildDidResolverRegistry(
     delegationConfig?.didResolvers,
     fetchProvider,
@@ -160,6 +164,7 @@ export function createDelegationVerification(
     configured: configuredDidResolvers,
     didKey: didKeyResolver,
     didWeb: didWebResolver,
+    didWebvh: didWebvhResolver,
     dependencyTimeoutMs,
   });
 

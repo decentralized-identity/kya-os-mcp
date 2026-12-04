@@ -300,6 +300,18 @@ export {
 } from './delegation/did-web-resolver.js';
 
 export {
+  DidWebvhResolver,
+  createDidWebvhResolver,
+  isDidWebvh,
+  parseDidWebvh,
+  didWebvhLocationUrl,
+  type DidWebvhResolverOptions,
+  type DidWebvhPolicy,
+  type ParsedDidWebvh,
+  WebvhVersionsSeen,
+} from './delegation/did-webvh-resolver.js';
+
+export {
   verifyDidLinkage,
   type DidLinkageVerificationResult,
   type VerifyDidLinkageOptions,

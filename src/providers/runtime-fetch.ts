@@ -3,7 +3,7 @@
  *
  * Network-capable `FetchProvider` for any runtime that exposes a global
  * `fetch` (Node 18+, Deno, Bun, Cloudflare Workers, browsers). It resolves
- * DIDs (did:key locally, did:web over HTTPS), fetches StatusList2021 credentials,
+ * DIDs (did:key locally, did:web and did:webvh over HTTPS), fetches StatusList2021 credentials,
  * and exposes the raw `fetch` escape hatch the delegation resolvers build on.
  *
  * Security (SSRF): `resolveDID` (did:web) and `fetchStatusList` issue outbound
@@ -62,6 +62,7 @@ import {
   createDidWebResolver,
   isDidWeb,
 } from "../delegation/did-web-resolver.js";
+import { createDidWebvhResolver, isDidWebvh } from "../delegation/did-webvh-resolver.js";
 import {
   buildDidResolverRegistry,
   type DIDResolverRegistry,
@@ -160,6 +161,7 @@ export interface RuntimeFetchProviderOptions {
 export class RuntimeFetchProvider extends FetchProvider {
   private readonly didKeyResolver = createDidKeyResolver();
   private didWebResolver: ReturnType<typeof createDidWebResolver> | undefined;
+  private didWebvhResolver: ReturnType<typeof createDidWebvhResolver> | undefined;
   private readonly didResolvers: Record<string, { resolve(did: string): Promise<DIDDocument | null> }>;
   /**
    * The private-network rule's opt-out, read by every did:web and status-list
@@ -202,7 +204,9 @@ export class RuntimeFetchProvider extends FetchProvider {
 
   /**
    * Resolve a DID to its DID Document. did:key is decoded locally (no network);
-   * did:web is fetched from its HTTPS `/.well-known/did.json`. A configured
+   * did:web is fetched from its HTTPS `/.well-known/did.json`; did:webvh from
+   * its log, `did.jsonl`, verified whole before the document of its last entry
+   * is returned (SPEC-ENTITY-CARD.md §5.5). A configured
    * resolver for the DID's method is asked first, and the built-in one only
    * when it finds no document: a document of its that the limits refuse ends
    * the resolution. Both share one deadline, `dependencyTimeoutMs`, and a miss ends the
@@ -246,6 +250,16 @@ export class RuntimeFetchProvider extends FetchProvider {
         });
       }
       return deadline.within(this.didWebResolver.resolve(did));
+    }
+    if (isDidWebvh(did)) {
+      // As for did:web: it reads only through this.fetch(), under the private-network rule.
+      if (!this.didWebvhResolver) {
+        this.didWebvhResolver = createDidWebvhResolver(this, {
+          dependencyTimeoutMs: this.timeoutMs,
+          ...(this.trustedRootIssuers === undefined ? {} : { trustedRootIssuers: this.trustedRootIssuers }),
+        });
+      }
+      return deadline.within(this.didWebvhResolver.resolve(did));
     }
     return null;
   }

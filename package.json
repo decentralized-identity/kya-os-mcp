@@ -128,6 +128,7 @@
     "example:consent-persistence:restart": "npx tsx --tsconfig tsconfig.examples.json examples/consent-persistence/scripts/scenario-restart.ts"
   },
   "dependencies": {
+    "didwebvh-ts": "3.2.1",
     "jose": "^6.2.8",
     "json-canonicalize": "3.0.1",
     "zod": "^4.4.3"

@@ -158,6 +158,14 @@ export interface KyaOsOutcomeProofRequest<R extends KyaOsToolResult = KyaOsToolR
    * unthreaded results then go out unproven.
    */
   sessionId?: string;
+  /**
+   * The call context the handler was given. Pass it on so the proof names
+   * what the gates found of the call: under `bindResponseProofs`, the
+   * request proof the call carried and the delegation chain it presented
+   * (SPEC.md §7.8), as a gate's own outcome proofs do. Its `params._meta`
+   * also names the session a call that names none is proved under.
+   */
+  context?: KyaOsCallContext;
 }
 
 /** Prove an authorization outcome that application code decided itself. */

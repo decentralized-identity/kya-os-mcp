@@ -1,0 +1,8 @@
+kind: Deprecated
+body: |-
+    **`buildDelegationProofJWT` takes `issuerDid` and `subjectDid`; its
+    `agentDid` and `userDid` options are deprecated aliases.** `agentDid`
+    carried the forwarding server's DID, the JWT's `iss`, and `userDid` the
+    agent's, its `sub`: the reverse of what the names say. The aliases work
+    through 1.x, and passing the two forms together throws.
+time: 2026-12-03T15:00:00.000000-06:00

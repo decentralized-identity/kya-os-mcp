@@ -293,8 +293,8 @@ export async function buildOutboundDelegationHeaders(
   // - aud: targetHostname (the downstream service)
   // - scope: "delegation:propagate"
   const jwt = await buildDelegationProofJWT({
-    agentDid: serverIdentity.did,     // becomes iss (server forwarding)
-    userDid: session.agentDid,        // becomes sub (original agent)
+    issuerDid: serverIdentity.did, // iss: the server forwarding the call
+    subjectDid: session.agentDid, // sub: the agent whose call it is
     delegationId: delegation.id,
     delegationChain: delegation.vcId,
     scopes: ['delegation:propagate'],

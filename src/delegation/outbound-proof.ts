@@ -22,21 +22,57 @@ export interface Ed25519PrivateJWK {
   use?: string;
 }
 
-export interface DelegationProofOptions {
-  /** The JWT's `iss`: the DID of the server that forwards the call. */
-  agentDid: string;
-  /**
-   * The JWT's `sub`: the DID of the agent whose call is forwarded, the value
-   * of `KYA-OS-Agent-DID` (SPEC.md §8.1, §8.2). Despite the name, not a
-   * user's or a Responsible Party's DID.
-   */
-  userDid: string;
+/** Who the delegation proof JWT names (SPEC.md §8.2). */
+export type DelegationProofParties =
+  | {
+      /** The JWT's `iss`: the DID of the server that forwards the call. */
+      issuerDid: string;
+      /**
+       * The JWT's `sub`: the DID of the agent whose call is forwarded, sent beside the JWT as
+       * `KYA-OS-Agent-DID` (SPEC.md §8.1, §8.2).
+       */
+      subjectDid: string;
+      agentDid?: never;
+      userDid?: never;
+    }
+  | {
+      /**
+       * @deprecated Use `issuerDid`. Despite its name, this is the forwarding server's DID, the
+       * JWT's `iss`.
+       */
+      agentDid: string;
+      /**
+       * @deprecated Use `subjectDid`. Despite its name, this is the agent's DID, the JWT's `sub`.
+       */
+      userDid: string;
+      issuerDid?: never;
+      subjectDid?: never;
+    };
+
+export type DelegationProofOptions = DelegationProofParties & {
   delegationId: string;
   delegationChain: string;
   scopes: string[];
   privateKeyJwk: Ed25519PrivateJWK;
   kid: string;
   targetHostname: string;
+};
+
+/** The JWT's `iss` and `sub`, from the current option names or the deprecated ones, never a mix. */
+function proofParties(options: DelegationProofParties): { issuerDid: string; subjectDid: string } {
+  const current = options.issuerDid !== undefined || options.subjectDid !== undefined;
+  const deprecated = options.agentDid !== undefined || options.userDid !== undefined;
+  if (current && deprecated) {
+    throw new Error(
+      'buildDelegationProofJWT: give issuerDid and subjectDid, or the deprecated agentDid and userDid, not both',
+    );
+  }
+  const issuerDid = current ? options.issuerDid : options.agentDid;
+  const subjectDid = current ? options.subjectDid : options.userDid;
+  if (typeof issuerDid !== 'string' || issuerDid === '' || typeof subjectDid !== 'string' || subjectDid === '') {
+    throw new Error('buildDelegationProofJWT: issuerDid and subjectDid are required');
+  }
+  return { issuerDid, subjectDid };
 }
 
 /**
@@ -52,9 +88,8 @@ export interface DelegationProofOptions {
 export async function buildDelegationProofJWT(
   options: DelegationProofOptions
 ): Promise<string> {
+  const { issuerDid, subjectDid } = proofParties(options);
   const {
-    agentDid,
-    userDid,
     delegationId,
     delegationChain,
     scopes,
@@ -74,8 +109,8 @@ export async function buildDelegationProofJWT(
     scope: scopes.join(','),
   })
     .setProtectedHeader({ alg: 'EdDSA', kid })
-    .setIssuer(agentDid)
-    .setSubject(userDid)
+    .setIssuer(issuerDid)
+    .setSubject(subjectDid)
     .setJti(crypto.randomUUID())
     .setAudience(targetHostname)
     .setIssuedAt(iat)

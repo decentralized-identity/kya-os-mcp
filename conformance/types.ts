@@ -23,6 +23,8 @@
  * DID-anchored card (`entity-card`) — which is a distinct, orthogonal profile.
  * `negotiation` exercises the MCP extension admission gate
  * (`org.kya-os/decentralized-authority`, SPEC-MCP-EXTENSION.md §3-§5).
+ * `did-webvh-resolution` (suite 1.15.0 or later) exercises a did:webvh DID
+ * resolved from its log (SPEC-ENTITY-CARD.md §5.5).
  */
 export type VectorCategory =
   | 'signed-proof'
@@ -30,6 +32,7 @@ export type VectorCategory =
   | 'status-list'
   | 'did-key-resolution'
   | 'did-web-resolution'
+  | 'did-webvh-resolution'
   | 'card-proof'
   | 'entity-card'
   | 'audit-integrity'
@@ -155,6 +158,13 @@ export interface DelegationChainInput {
   serverDid: string;
   /** DID documents the verifier may resolve, keyed by DID. */
   didDocuments: Record<string, unknown>;
+  /**
+   * OPTIONAL did:webvh logs (suite 1.15.0 or later), keyed by DID: the text served at each DID's
+   * `did.jsonl`, one entry per line. A did:webvh DID resolves from its log alone, verified whole
+   * and read at its last entry (SPEC-ENTITY-CARD.md §5.5), never from `didDocuments`, and never
+   * from the did:web DID of its location.
+   */
+  didLogs?: Record<string, string>;
 }
 
 export interface StatusListInput {
@@ -212,6 +222,43 @@ export interface DidResolutionInput {
    * well-known URL. Omitted for did:key (resolution is offline).
    */
   didDocument?: unknown;
+}
+
+/**
+ * Input for a did:webvh resolution (SPEC-ENTITY-CARD.md §5.5, suite 1.15.0 or later). The verifier
+ * reads the DID's log at the URL did:webvh v1.0 maps the DID to (`https://`, the location's host
+ * and path, then `/did.jsonl`, or `/.well-known/did.jsonl` for a bare host), and the witness file
+ * `did-witness.json` beside it when an entry names witnesses. Any other URL answers 404. The vector
+ * passes when the DID resolves and the document it resolves to lists `key` under `assertionMethod`.
+ */
+export interface DidWebvhResolutionInput {
+  /** The did:webvh DID to resolve. */
+  did: string;
+  /** The text served as the DID's log, one JSON entry per line. Absent, the log answers 404. */
+  log?: string;
+  /** The JSON served as the DID's witness file. Absent, it answers 404. */
+  witness?: unknown;
+  /**
+   * The JSON served as the did:web document of the DID's location (`did.json` there). A verifier
+   * never reads it in place of the log: a did:webvh DID and the did:web DID of its location are two
+   * DIDs, and `alsoKnownAs` joins nothing.
+   */
+  didWebDocument?: unknown;
+  /** An Ed25519 public key as a Multikey (`z6Mk...`): the resolved document must list it under `assertionMethod`. */
+  key: string;
+  /**
+   * When the evidence being verified was signed, as an RFC 3339 date-time in UTC that the verifier
+   * trusts: the DID resolves to the entry of its log in force then. Absent, it resolves as a live
+   * request does, to the log's last entry.
+   */
+  signedAt?: string;
+  /** The verifier requires witnesses by policy: a DID whose entry in force names none is refused. */
+  requireWitnesses?: boolean;
+  /**
+   * A log the verifier resolved earlier, from the same URL, which must resolve. The DID is then
+   * refused if `log` ends before that log's last version, or holds another entry at it.
+   */
+  previousLog?: string;
 }
 
 /** An Ed25519 public key in JWK form, as embedded in a vector's resolver material. */
@@ -368,6 +415,14 @@ export interface ConformanceAdapter {
 
   /** Resolve a did:web DID to a usable Ed25519 verification method. */
   resolveDidWeb(input: DidResolutionInput): Promise<AdapterResult>;
+
+  /**
+   * Resolve a did:webvh DID from its log (SPEC-ENTITY-CARD.md §5.5): check its SCID, every entry's
+   * hash chain and proof against the update keys then in force, its witnesses and deactivation,
+   * and accept only a document of the entry in force that lists the vector's `key` under
+   * `assertionMethod` (suite 1.15.0 or later).
+   */
+  resolveDidWebvh(input: DidWebvhResolutionInput): Promise<AdapterResult>;
 
   /**
    * Verify a stateless `org.kya-os/proof.v1` holder-of-key proof: recompute the

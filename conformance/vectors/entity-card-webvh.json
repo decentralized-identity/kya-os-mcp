@@ -1,0 +1,38 @@
+{
+  "version": "1.15.0",
+  "category": "entity-card",
+  "vectors": [
+    {
+      "id": "entity-card/did-webvh-agent",
+      "category": "entity-card",
+      "description": "An agent card whose id is a did:webvh DID",
+      "expected": "pass",
+      "reason": "A Card takes a did:webvh DID wherever it takes a did:web DID (SPEC-ENTITY-CARD §5.1)",
+      "input": {
+        "card": {
+          "id": "did:webvh:QmQMUhfnw2CVdT78AMNctNhispT5Y3XVHryT5ceEZfZgTS:agent.example.com:agents:pay-1",
+          "entityType": "agent",
+          "name": "Pay Agent",
+          "kid": "did:webvh:QmQMUhfnw2CVdT78AMNctNhispT5Y3XVHryT5ceEZfZgTS:agent.example.com:agents:pay-1#key-1",
+          "proofProfile": "org.kya-os/proof.v1"
+        }
+      }
+    },
+    {
+      "id": "entity-card/did-webvh-id-is-did-url",
+      "category": "entity-card",
+      "description": "An agent card whose id is a did:webvh DID URL, a key id with a #fragment",
+      "expected": "fail",
+      "reason": "A Card member holds a DID, never a DID URL, whatever its method",
+      "input": {
+        "card": {
+          "id": "did:webvh:QmQMUhfnw2CVdT78AMNctNhispT5Y3XVHryT5ceEZfZgTS:agent.example.com:agents:pay-1#key-1",
+          "entityType": "agent",
+          "name": "Pay Agent",
+          "kid": "did:webvh:QmQMUhfnw2CVdT78AMNctNhispT5Y3XVHryT5ceEZfZgTS:agent.example.com:agents:pay-1#key-1",
+          "proofProfile": "org.kya-os/proof.v1"
+        }
+      }
+    }
+  ]
+}

@@ -1,0 +1,243 @@
+{
+  "version": "1.15.0",
+  "category": "delegation-chain",
+  "vectors": [
+    {
+      "id": "delegation-chain/did-webvh-issuer",
+      "category": "delegation-chain",
+      "description": "A delegation issued by a did:webvh DID, signed with the key its log lists now",
+      "expected": "pass",
+      "reason": "The issuer resolves from its verified log, whose last entry lists the signing key under assertionMethod",
+      "input": {
+        "serverDid": "did:web:server.example.com",
+        "didDocuments": {},
+        "didLogs": {
+          "did:webvh:QmQMUhfnw2CVdT78AMNctNhispT5Y3XVHryT5ceEZfZgTS:agent.example.com:agents:pay-1": "{\"versionId\":\"1-QmNk3hrjtcVnNz1a27Aw8roVNkCq5KENrfcPQkSTWxMF1i\",\"versionTime\":\"2026-01-01T00:00:00Z\",\"parameters\":{\"method\":\"did:webvh:1.0\",\"scid\":\"QmQMUhfnw2CVdT78AMNctNhispT5Y3XVHryT5ceEZfZgTS\",\"updateKeys\":[\"z6MkkNAHZVFyodWCosEsPnbS9W4BEYuF6BYws9mhDX5UGz2c\"],\"portable\":false,\"nextKeyHashes\":[],\"watchers\":[],\"witness\":{},\"deactivated\":false},\"state\":{\"@context\":[\"https://www.w3.org/ns/did/v1\",\"https://w3id.org/security/multikey/v1\"],\"id\":\"did:webvh:QmQMUhfnw2CVdT78AMNctNhispT5Y3XVHryT5ceEZfZgTS:agent.example.com:agents:pay-1\",\"verificationMethod\":[{\"id\":\"did:webvh:QmQMUhfnw2CVdT78AMNctNhispT5Y3XVHryT5ceEZfZgTS:agent.example.com:agents:pay-1#key-1\",\"type\":\"Multikey\",\"controller\":\"did:webvh:QmQMUhfnw2CVdT78AMNctNhispT5Y3XVHryT5ceEZfZgTS:agent.example.com:agents:pay-1\",\"publicKeyMultibase\":\"z6MkibY9NjC6G7K2wwEhLsFpDftUy5B1x8cpnr71KfLRkUcw\"}],\"authentication\":[\"did:webvh:QmQMUhfnw2CVdT78AMNctNhispT5Y3XVHryT5ceEZfZgTS:agent.example.com:agents:pay-1#key-1\"],\"assertionMethod\":[\"did:webvh:QmQMUhfnw2CVdT78AMNctNhispT5Y3XVHryT5ceEZfZgTS:agent.example.com:agents:pay-1#key-1\"],\"service\":[{\"id\":\"#kya-os-card\",\"type\":\"KyaOsEntityCard\",\"serviceEndpoint\":\"https://agent.example.com/agents/pay-1/card.json\"}]},\"proof\":[{\"type\":\"DataIntegrityProof\",\"cryptosuite\":\"eddsa-jcs-2022\",\"verificationMethod\":\"did:key:z6MkkNAHZVFyodWCosEsPnbS9W4BEYuF6BYws9mhDX5UGz2c#z6MkkNAHZVFyodWCosEsPnbS9W4BEYuF6BYws9mhDX5UGz2c\",\"created\":\"2026-01-01T00:00:00Z\",\"proofValue\":\"z5w4pMgDviqnFeM2rUfh2qEPEkR9uWeZctWsF4RRxNtxxy5ccjgNtoeyXty4GgJ9Xf7XhLcCLFSs3rdeqx9BvDVPt\",\"proofPurpose\":\"assertionMethod\"}]}\n{\"versionId\":\"2-QmaBxZT3EjdCchAyebXCgWkF33TQsns2iG3fDbVrCgbRxz\",\"versionTime\":\"2026-02-01T00:00:00Z\",\"parameters\":{\"watchers\":[]},\"state\":{\"@context\":[\"https://www.w3.org/ns/did/v1\",\"https://w3id.org/security/multikey/v1\"],\"id\":\"did:webvh:QmQMUhfnw2CVdT78AMNctNhispT5Y3XVHryT5ceEZfZgTS:agent.example.com:agents:pay-1\",\"verificationMethod\":[{\"id\":\"did:webvh:QmQMUhfnw2CVdT78AMNctNhispT5Y3XVHryT5ceEZfZgTS:agent.example.com:agents:pay-1#key-1\",\"type\":\"Multikey\",\"controller\":\"did:webvh:QmQMUhfnw2CVdT78AMNctNhispT5Y3XVHryT5ceEZfZgTS:agent.example.com:agents:pay-1\",\"publicKeyMultibase\":\"z6Mkpr2dMKxETB1eBwgh7hbbnPmpayzcQMFSy9zGMN6PQKXG\"}],\"authentication\":[\"did:webvh:QmQMUhfnw2CVdT78AMNctNhispT5Y3XVHryT5ceEZfZgTS:agent.example.com:agents:pay-1#key-1\"],\"assertionMethod\":[\"did:webvh:QmQMUhfnw2CVdT78AMNctNhispT5Y3XVHryT5ceEZfZgTS:agent.example.com:agents:pay-1#key-1\"],\"service\":[{\"id\":\"#kya-os-card\",\"type\":\"KyaOsEntityCard\",\"serviceEndpoint\":\"https://agent.example.com/agents/pay-1/card.json\"}]},\"proof\":[{\"type\":\"DataIntegrityProof\",\"cryptosuite\":\"eddsa-jcs-2022\",\"verificationMethod\":\"did:key:z6MkkNAHZVFyodWCosEsPnbS9W4BEYuF6BYws9mhDX5UGz2c#z6MkkNAHZVFyodWCosEsPnbS9W4BEYuF6BYws9mhDX5UGz2c\",\"created\":\"2026-02-01T00:00:00Z\",\"proofValue\":\"z3kBv6CKCg6qDmnJENcV2MpNatAdAocgg39cSAkvensv1UEU7Aa6VtHFwpPvn33JJiuEKGRPyJnqrYmJ697zXFWpZ\",\"proofPurpose\":\"assertionMethod\"}]}\n"
+        },
+        "leaf": {
+          "@context": [
+            "https://www.w3.org/2018/credentials/v1",
+            "https://schema.kya-os.org/v1/protocol/delegation/context/v1.0.0"
+          ],
+          "id": "urn:uuid:webvh-issuer",
+          "type": [
+            "VerifiableCredential",
+            "DelegationCredential"
+          ],
+          "issuer": "did:webvh:QmQMUhfnw2CVdT78AMNctNhispT5Y3XVHryT5ceEZfZgTS:agent.example.com:agents:pay-1",
+          "issuanceDate": "2026-01-01T00:00:00.000Z",
+          "credentialSubject": {
+            "id": "did:key:z6MkodLZMDgUdAvaxsZR3UuTBceZiuCgtvmDjbCVtyxN19Ss",
+            "delegation": {
+              "id": "webvh-issuer",
+              "issuerDid": "did:webvh:QmQMUhfnw2CVdT78AMNctNhispT5Y3XVHryT5ceEZfZgTS:agent.example.com:agents:pay-1",
+              "subjectDid": "did:key:z6MkodLZMDgUdAvaxsZR3UuTBceZiuCgtvmDjbCVtyxN19Ss",
+              "scopes": [
+                "records.read"
+              ],
+              "constraints": {
+                "scopes": [
+                  "records.read"
+                ],
+                "audience": "did:web:server.example.com"
+              },
+              "status": "active",
+              "createdAt": 1750000000000
+            }
+          },
+          "proof": {
+            "type": "Ed25519Signature2020",
+            "created": "2026-01-01T00:00:00.000Z",
+            "verificationMethod": "did:webvh:QmQMUhfnw2CVdT78AMNctNhispT5Y3XVHryT5ceEZfZgTS:agent.example.com:agents:pay-1#key-1",
+            "proofPurpose": "assertionMethod",
+            "proofValue": "pxm8BG93M_lrvSGydfJpagLsirsYF51Q-dP7v718fReioiCHBt7BjLLOwzWcgycNflc2dnD3hJfjInGlzEcaAg"
+          }
+        }
+      }
+    },
+    {
+      "id": "delegation-chain/did-webvh-issuer-rotated-key",
+      "category": "delegation-chain",
+      "description": "A delegation issued by the did:webvh DID, signed with the key its log has rotated out",
+      "expected": "fail",
+      "reason": "A delegation verified live resolves its issuer to the last entry, which does not list the key that signed it",
+      "input": {
+        "serverDid": "did:web:server.example.com",
+        "didDocuments": {},
+        "didLogs": {
+          "did:webvh:QmQMUhfnw2CVdT78AMNctNhispT5Y3XVHryT5ceEZfZgTS:agent.example.com:agents:pay-1": "{\"versionId\":\"1-QmNk3hrjtcVnNz1a27Aw8roVNkCq5KENrfcPQkSTWxMF1i\",\"versionTime\":\"2026-01-01T00:00:00Z\",\"parameters\":{\"method\":\"did:webvh:1.0\",\"scid\":\"QmQMUhfnw2CVdT78AMNctNhispT5Y3XVHryT5ceEZfZgTS\",\"updateKeys\":[\"z6MkkNAHZVFyodWCosEsPnbS9W4BEYuF6BYws9mhDX5UGz2c\"],\"portable\":false,\"nextKeyHashes\":[],\"watchers\":[],\"witness\":{},\"deactivated\":false},\"state\":{\"@context\":[\"https://www.w3.org/ns/did/v1\",\"https://w3id.org/security/multikey/v1\"],\"id\":\"did:webvh:QmQMUhfnw2CVdT78AMNctNhispT5Y3XVHryT5ceEZfZgTS:agent.example.com:agents:pay-1\",\"verificationMethod\":[{\"id\":\"did:webvh:QmQMUhfnw2CVdT78AMNctNhispT5Y3XVHryT5ceEZfZgTS:agent.example.com:agents:pay-1#key-1\",\"type\":\"Multikey\",\"controller\":\"did:webvh:QmQMUhfnw2CVdT78AMNctNhispT5Y3XVHryT5ceEZfZgTS:agent.example.com:agents:pay-1\",\"publicKeyMultibase\":\"z6MkibY9NjC6G7K2wwEhLsFpDftUy5B1x8cpnr71KfLRkUcw\"}],\"authentication\":[\"did:webvh:QmQMUhfnw2CVdT78AMNctNhispT5Y3XVHryT5ceEZfZgTS:agent.example.com:agents:pay-1#key-1\"],\"assertionMethod\":[\"did:webvh:QmQMUhfnw2CVdT78AMNctNhispT5Y3XVHryT5ceEZfZgTS:agent.example.com:agents:pay-1#key-1\"],\"service\":[{\"id\":\"#kya-os-card\",\"type\":\"KyaOsEntityCard\",\"serviceEndpoint\":\"https://agent.example.com/agents/pay-1/card.json\"}]},\"proof\":[{\"type\":\"DataIntegrityProof\",\"cryptosuite\":\"eddsa-jcs-2022\",\"verificationMethod\":\"did:key:z6MkkNAHZVFyodWCosEsPnbS9W4BEYuF6BYws9mhDX5UGz2c#z6MkkNAHZVFyodWCosEsPnbS9W4BEYuF6BYws9mhDX5UGz2c\",\"created\":\"2026-01-01T00:00:00Z\",\"proofValue\":\"z5w4pMgDviqnFeM2rUfh2qEPEkR9uWeZctWsF4RRxNtxxy5ccjgNtoeyXty4GgJ9Xf7XhLcCLFSs3rdeqx9BvDVPt\",\"proofPurpose\":\"assertionMethod\"}]}\n{\"versionId\":\"2-QmaBxZT3EjdCchAyebXCgWkF33TQsns2iG3fDbVrCgbRxz\",\"versionTime\":\"2026-02-01T00:00:00Z\",\"parameters\":{\"watchers\":[]},\"state\":{\"@context\":[\"https://www.w3.org/ns/did/v1\",\"https://w3id.org/security/multikey/v1\"],\"id\":\"did:webvh:QmQMUhfnw2CVdT78AMNctNhispT5Y3XVHryT5ceEZfZgTS:agent.example.com:agents:pay-1\",\"verificationMethod\":[{\"id\":\"did:webvh:QmQMUhfnw2CVdT78AMNctNhispT5Y3XVHryT5ceEZfZgTS:agent.example.com:agents:pay-1#key-1\",\"type\":\"Multikey\",\"controller\":\"did:webvh:QmQMUhfnw2CVdT78AMNctNhispT5Y3XVHryT5ceEZfZgTS:agent.example.com:agents:pay-1\",\"publicKeyMultibase\":\"z6Mkpr2dMKxETB1eBwgh7hbbnPmpayzcQMFSy9zGMN6PQKXG\"}],\"authentication\":[\"did:webvh:QmQMUhfnw2CVdT78AMNctNhispT5Y3XVHryT5ceEZfZgTS:agent.example.com:agents:pay-1#key-1\"],\"assertionMethod\":[\"did:webvh:QmQMUhfnw2CVdT78AMNctNhispT5Y3XVHryT5ceEZfZgTS:agent.example.com:agents:pay-1#key-1\"],\"service\":[{\"id\":\"#kya-os-card\",\"type\":\"KyaOsEntityCard\",\"serviceEndpoint\":\"https://agent.example.com/agents/pay-1/card.json\"}]},\"proof\":[{\"type\":\"DataIntegrityProof\",\"cryptosuite\":\"eddsa-jcs-2022\",\"verificationMethod\":\"did:key:z6MkkNAHZVFyodWCosEsPnbS9W4BEYuF6BYws9mhDX5UGz2c#z6MkkNAHZVFyodWCosEsPnbS9W4BEYuF6BYws9mhDX5UGz2c\",\"created\":\"2026-02-01T00:00:00Z\",\"proofValue\":\"z3kBv6CKCg6qDmnJENcV2MpNatAdAocgg39cSAkvensv1UEU7Aa6VtHFwpPvn33JJiuEKGRPyJnqrYmJ697zXFWpZ\",\"proofPurpose\":\"assertionMethod\"}]}\n"
+        },
+        "leaf": {
+          "@context": [
+            "https://www.w3.org/2018/credentials/v1",
+            "https://schema.kya-os.org/v1/protocol/delegation/context/v1.0.0"
+          ],
+          "id": "urn:uuid:webvh-rotated",
+          "type": [
+            "VerifiableCredential",
+            "DelegationCredential"
+          ],
+          "issuer": "did:webvh:QmQMUhfnw2CVdT78AMNctNhispT5Y3XVHryT5ceEZfZgTS:agent.example.com:agents:pay-1",
+          "issuanceDate": "2026-01-01T00:00:00.000Z",
+          "credentialSubject": {
+            "id": "did:key:z6MkodLZMDgUdAvaxsZR3UuTBceZiuCgtvmDjbCVtyxN19Ss",
+            "delegation": {
+              "id": "webvh-rotated",
+              "issuerDid": "did:webvh:QmQMUhfnw2CVdT78AMNctNhispT5Y3XVHryT5ceEZfZgTS:agent.example.com:agents:pay-1",
+              "subjectDid": "did:key:z6MkodLZMDgUdAvaxsZR3UuTBceZiuCgtvmDjbCVtyxN19Ss",
+              "scopes": [
+                "records.read"
+              ],
+              "constraints": {
+                "scopes": [
+                  "records.read"
+                ],
+                "audience": "did:web:server.example.com"
+              },
+              "status": "active",
+              "createdAt": 1750000000000
+            }
+          },
+          "proof": {
+            "type": "Ed25519Signature2020",
+            "created": "2026-01-01T00:00:00.000Z",
+            "verificationMethod": "did:webvh:QmQMUhfnw2CVdT78AMNctNhispT5Y3XVHryT5ceEZfZgTS:agent.example.com:agents:pay-1#key-1",
+            "proofPurpose": "assertionMethod",
+            "proofValue": "2iiPvXFrK11HqBGFwv1yid8hV-p5LvcwiI1uG-Mb6IxsvkyLkTq3qGYeCQaYovoo0Z7Nw3hryOrN8oIYDhCSBw"
+          }
+        }
+      }
+    },
+    {
+      "id": "delegation-chain/did-webvh-issuer-tampered-log",
+      "category": "delegation-chain",
+      "description": "A delegation signed with the key the issuer's log lists, beside a log whose second entry's proof does not verify",
+      "expected": "fail",
+      "reason": "A log that fails any check refuses the DID, so the issuer does not resolve",
+      "input": {
+        "serverDid": "did:web:server.example.com",
+        "didDocuments": {},
+        "didLogs": {
+          "did:webvh:QmQMUhfnw2CVdT78AMNctNhispT5Y3XVHryT5ceEZfZgTS:agent.example.com:agents:pay-1": "{\"versionId\":\"1-QmNk3hrjtcVnNz1a27Aw8roVNkCq5KENrfcPQkSTWxMF1i\",\"versionTime\":\"2026-01-01T00:00:00Z\",\"parameters\":{\"method\":\"did:webvh:1.0\",\"scid\":\"QmQMUhfnw2CVdT78AMNctNhispT5Y3XVHryT5ceEZfZgTS\",\"updateKeys\":[\"z6MkkNAHZVFyodWCosEsPnbS9W4BEYuF6BYws9mhDX5UGz2c\"],\"portable\":false,\"nextKeyHashes\":[],\"watchers\":[],\"witness\":{},\"deactivated\":false},\"state\":{\"@context\":[\"https://www.w3.org/ns/did/v1\",\"https://w3id.org/security/multikey/v1\"],\"id\":\"did:webvh:QmQMUhfnw2CVdT78AMNctNhispT5Y3XVHryT5ceEZfZgTS:agent.example.com:agents:pay-1\",\"verificationMethod\":[{\"id\":\"did:webvh:QmQMUhfnw2CVdT78AMNctNhispT5Y3XVHryT5ceEZfZgTS:agent.example.com:agents:pay-1#key-1\",\"type\":\"Multikey\",\"controller\":\"did:webvh:QmQMUhfnw2CVdT78AMNctNhispT5Y3XVHryT5ceEZfZgTS:agent.example.com:agents:pay-1\",\"publicKeyMultibase\":\"z6MkibY9NjC6G7K2wwEhLsFpDftUy5B1x8cpnr71KfLRkUcw\"}],\"authentication\":[\"did:webvh:QmQMUhfnw2CVdT78AMNctNhispT5Y3XVHryT5ceEZfZgTS:agent.example.com:agents:pay-1#key-1\"],\"assertionMethod\":[\"did:webvh:QmQMUhfnw2CVdT78AMNctNhispT5Y3XVHryT5ceEZfZgTS:agent.example.com:agents:pay-1#key-1\"],\"service\":[{\"id\":\"#kya-os-card\",\"type\":\"KyaOsEntityCard\",\"serviceEndpoint\":\"https://agent.example.com/agents/pay-1/card.json\"}]},\"proof\":[{\"type\":\"DataIntegrityProof\",\"cryptosuite\":\"eddsa-jcs-2022\",\"verificationMethod\":\"did:key:z6MkkNAHZVFyodWCosEsPnbS9W4BEYuF6BYws9mhDX5UGz2c#z6MkkNAHZVFyodWCosEsPnbS9W4BEYuF6BYws9mhDX5UGz2c\",\"created\":\"2026-01-01T00:00:00Z\",\"proofValue\":\"z5w4pMgDviqnFeM2rUfh2qEPEkR9uWeZctWsF4RRxNtxxy5ccjgNtoeyXty4GgJ9Xf7XhLcCLFSs3rdeqx9BvDVPt\",\"proofPurpose\":\"assertionMethod\"}]}\n{\"versionId\":\"2-QmaBxZT3EjdCchAyebXCgWkF33TQsns2iG3fDbVrCgbRxz\",\"versionTime\":\"2026-02-01T00:00:00Z\",\"parameters\":{\"watchers\":[]},\"state\":{\"@context\":[\"https://www.w3.org/ns/did/v1\",\"https://w3id.org/security/multikey/v1\"],\"id\":\"did:webvh:QmQMUhfnw2CVdT78AMNctNhispT5Y3XVHryT5ceEZfZgTS:agent.example.com:agents:pay-1\",\"verificationMethod\":[{\"id\":\"did:webvh:QmQMUhfnw2CVdT78AMNctNhispT5Y3XVHryT5ceEZfZgTS:agent.example.com:agents:pay-1#key-1\",\"type\":\"Multikey\",\"controller\":\"did:webvh:QmQMUhfnw2CVdT78AMNctNhispT5Y3XVHryT5ceEZfZgTS:agent.example.com:agents:pay-1\",\"publicKeyMultibase\":\"z6Mkpr2dMKxETB1eBwgh7hbbnPmpayzcQMFSy9zGMN6PQKXG\"}],\"authentication\":[\"did:webvh:QmQMUhfnw2CVdT78AMNctNhispT5Y3XVHryT5ceEZfZgTS:agent.example.com:agents:pay-1#key-1\"],\"assertionMethod\":[\"did:webvh:QmQMUhfnw2CVdT78AMNctNhispT5Y3XVHryT5ceEZfZgTS:agent.example.com:agents:pay-1#key-1\"],\"service\":[{\"id\":\"#kya-os-card\",\"type\":\"KyaOsEntityCard\",\"serviceEndpoint\":\"https://agent.example.com/agents/pay-1/card.json\"}]},\"proof\":[{\"type\":\"DataIntegrityProof\",\"cryptosuite\":\"eddsa-jcs-2022\",\"verificationMethod\":\"did:key:z6MkkNAHZVFyodWCosEsPnbS9W4BEYuF6BYws9mhDX5UGz2c#z6MkkNAHZVFyodWCosEsPnbS9W4BEYuF6BYws9mhDX5UGz2c\",\"created\":\"2026-02-01T00:00:00Z\",\"proofValue\":\"z5w4pMgDviqnFeM2rUfh2qEPEkR9uWeZctWsF4RRxNtxxy5ccjgNtoeyXty4GgJ9Xf7XhLcCLFSs3rdeqx9BvDVPt\",\"proofPurpose\":\"assertionMethod\"}]}\n"
+        },
+        "leaf": {
+          "@context": [
+            "https://www.w3.org/2018/credentials/v1",
+            "https://schema.kya-os.org/v1/protocol/delegation/context/v1.0.0"
+          ],
+          "id": "urn:uuid:webvh-tampered",
+          "type": [
+            "VerifiableCredential",
+            "DelegationCredential"
+          ],
+          "issuer": "did:webvh:QmQMUhfnw2CVdT78AMNctNhispT5Y3XVHryT5ceEZfZgTS:agent.example.com:agents:pay-1",
+          "issuanceDate": "2026-01-01T00:00:00.000Z",
+          "credentialSubject": {
+            "id": "did:key:z6MkodLZMDgUdAvaxsZR3UuTBceZiuCgtvmDjbCVtyxN19Ss",
+            "delegation": {
+              "id": "webvh-tampered",
+              "issuerDid": "did:webvh:QmQMUhfnw2CVdT78AMNctNhispT5Y3XVHryT5ceEZfZgTS:agent.example.com:agents:pay-1",
+              "subjectDid": "did:key:z6MkodLZMDgUdAvaxsZR3UuTBceZiuCgtvmDjbCVtyxN19Ss",
+              "scopes": [
+                "records.read"
+              ],
+              "constraints": {
+                "scopes": [
+                  "records.read"
+                ],
+                "audience": "did:web:server.example.com"
+              },
+              "status": "active",
+              "createdAt": 1750000000000
+            }
+          },
+          "proof": {
+            "type": "Ed25519Signature2020",
+            "created": "2026-01-01T00:00:00.000Z",
+            "verificationMethod": "did:webvh:QmQMUhfnw2CVdT78AMNctNhispT5Y3XVHryT5ceEZfZgTS:agent.example.com:agents:pay-1#key-1",
+            "proofPurpose": "assertionMethod",
+            "proofValue": "zfX3emIY2VEJrsMoJzDsXVqpjzX8_ZNuAEKNOSjr0T5LNWjGfacUyPXYyXd85Cmu8ltmkI4XFzF0va81DZLtDg"
+          }
+        }
+      }
+    },
+    {
+      "id": "delegation-chain/did-webvh-issuer-signed-as-did-web",
+      "category": "delegation-chain",
+      "description": "A delegation the did:webvh DID issues, signed under the did:web DID of its location, whose document names it as alsoKnownAs",
+      "expected": "fail",
+      "reason": "A did:webvh DID and the did:web DID of its location are two DIDs: a key of one signs nothing for the other",
+      "input": {
+        "serverDid": "did:web:server.example.com",
+        "didDocuments": {
+          "did:web:agent.example.com:agents:pay-1": {
+            "@context": [
+              "https://www.w3.org/ns/did/v1",
+              "https://w3id.org/security/multikey/v1"
+            ],
+            "id": "did:web:agent.example.com:agents:pay-1",
+            "alsoKnownAs": [
+              "did:webvh:QmQMUhfnw2CVdT78AMNctNhispT5Y3XVHryT5ceEZfZgTS:agent.example.com:agents:pay-1"
+            ],
+            "verificationMethod": [
+              {
+                "id": "did:web:agent.example.com:agents:pay-1#key-1",
+                "type": "Multikey",
+                "controller": "did:web:agent.example.com:agents:pay-1",
+                "publicKeyMultibase": "z6Mkpr2dMKxETB1eBwgh7hbbnPmpayzcQMFSy9zGMN6PQKXG"
+              }
+            ],
+            "authentication": [
+              "did:web:agent.example.com:agents:pay-1#key-1"
+            ],
+            "assertionMethod": [
+              "did:web:agent.example.com:agents:pay-1#key-1"
+            ]
+          }
+        },
+        "didLogs": {
+          "did:webvh:QmQMUhfnw2CVdT78AMNctNhispT5Y3XVHryT5ceEZfZgTS:agent.example.com:agents:pay-1": "{\"versionId\":\"1-QmNk3hrjtcVnNz1a27Aw8roVNkCq5KENrfcPQkSTWxMF1i\",\"versionTime\":\"2026-01-01T00:00:00Z\",\"parameters\":{\"method\":\"did:webvh:1.0\",\"scid\":\"QmQMUhfnw2CVdT78AMNctNhispT5Y3XVHryT5ceEZfZgTS\",\"updateKeys\":[\"z6MkkNAHZVFyodWCosEsPnbS9W4BEYuF6BYws9mhDX5UGz2c\"],\"portable\":false,\"nextKeyHashes\":[],\"watchers\":[],\"witness\":{},\"deactivated\":false},\"state\":{\"@context\":[\"https://www.w3.org/ns/did/v1\",\"https://w3id.org/security/multikey/v1\"],\"id\":\"did:webvh:QmQMUhfnw2CVdT78AMNctNhispT5Y3XVHryT5ceEZfZgTS:agent.example.com:agents:pay-1\",\"verificationMethod\":[{\"id\":\"did:webvh:QmQMUhfnw2CVdT78AMNctNhispT5Y3XVHryT5ceEZfZgTS:agent.example.com:agents:pay-1#key-1\",\"type\":\"Multikey\",\"controller\":\"did:webvh:QmQMUhfnw2CVdT78AMNctNhispT5Y3XVHryT5ceEZfZgTS:agent.example.com:agents:pay-1\",\"publicKeyMultibase\":\"z6MkibY9NjC6G7K2wwEhLsFpDftUy5B1x8cpnr71KfLRkUcw\"}],\"authentication\":[\"did:webvh:QmQMUhfnw2CVdT78AMNctNhispT5Y3XVHryT5ceEZfZgTS:agent.example.com:agents:pay-1#key-1\"],\"assertionMethod\":[\"did:webvh:QmQMUhfnw2CVdT78AMNctNhispT5Y3XVHryT5ceEZfZgTS:agent.example.com:agents:pay-1#key-1\"],\"service\":[{\"id\":\"#kya-os-card\",\"type\":\"KyaOsEntityCard\",\"serviceEndpoint\":\"https://agent.example.com/agents/pay-1/card.json\"}]},\"proof\":[{\"type\":\"DataIntegrityProof\",\"cryptosuite\":\"eddsa-jcs-2022\",\"verificationMethod\":\"did:key:z6MkkNAHZVFyodWCosEsPnbS9W4BEYuF6BYws9mhDX5UGz2c#z6MkkNAHZVFyodWCosEsPnbS9W4BEYuF6BYws9mhDX5UGz2c\",\"created\":\"2026-01-01T00:00:00Z\",\"proofValue\":\"z5w4pMgDviqnFeM2rUfh2qEPEkR9uWeZctWsF4RRxNtxxy5ccjgNtoeyXty4GgJ9Xf7XhLcCLFSs3rdeqx9BvDVPt\",\"proofPurpose\":\"assertionMethod\"}]}\n{\"versionId\":\"2-QmaBxZT3EjdCchAyebXCgWkF33TQsns2iG3fDbVrCgbRxz\",\"versionTime\":\"2026-02-01T00:00:00Z\",\"parameters\":{\"watchers\":[]},\"state\":{\"@context\":[\"https://www.w3.org/ns/did/v1\",\"https://w3id.org/security/multikey/v1\"],\"id\":\"did:webvh:QmQMUhfnw2CVdT78AMNctNhispT5Y3XVHryT5ceEZfZgTS:agent.example.com:agents:pay-1\",\"verificationMethod\":[{\"id\":\"did:webvh:QmQMUhfnw2CVdT78AMNctNhispT5Y3XVHryT5ceEZfZgTS:agent.example.com:agents:pay-1#key-1\",\"type\":\"Multikey\",\"controller\":\"did:webvh:QmQMUhfnw2CVdT78AMNctNhispT5Y3XVHryT5ceEZfZgTS:agent.example.com:agents:pay-1\",\"publicKeyMultibase\":\"z6Mkpr2dMKxETB1eBwgh7hbbnPmpayzcQMFSy9zGMN6PQKXG\"}],\"authentication\":[\"did:webvh:QmQMUhfnw2CVdT78AMNctNhispT5Y3XVHryT5ceEZfZgTS:agent.example.com:agents:pay-1#key-1\"],\"assertionMethod\":[\"did:webvh:QmQMUhfnw2CVdT78AMNctNhispT5Y3XVHryT5ceEZfZgTS:agent.example.com:agents:pay-1#key-1\"],\"service\":[{\"id\":\"#kya-os-card\",\"type\":\"KyaOsEntityCard\",\"serviceEndpoint\":\"https://agent.example.com/agents/pay-1/card.json\"}]},\"proof\":[{\"type\":\"DataIntegrityProof\",\"cryptosuite\":\"eddsa-jcs-2022\",\"verificationMethod\":\"did:key:z6MkkNAHZVFyodWCosEsPnbS9W4BEYuF6BYws9mhDX5UGz2c#z6MkkNAHZVFyodWCosEsPnbS9W4BEYuF6BYws9mhDX5UGz2c\",\"created\":\"2026-02-01T00:00:00Z\",\"proofValue\":\"z3kBv6CKCg6qDmnJENcV2MpNatAdAocgg39cSAkvensv1UEU7Aa6VtHFwpPvn33JJiuEKGRPyJnqrYmJ697zXFWpZ\",\"proofPurpose\":\"assertionMethod\"}]}\n"
+        },
+        "leaf": {
+          "@context": [
+            "https://www.w3.org/2018/credentials/v1",
+            "https://schema.kya-os.org/v1/protocol/delegation/context/v1.0.0"
+          ],
+          "id": "urn:uuid:webvh-as-did-web",
+          "type": [
+            "VerifiableCredential",
+            "DelegationCredential"
+          ],
+          "issuer": "did:webvh:QmQMUhfnw2CVdT78AMNctNhispT5Y3XVHryT5ceEZfZgTS:agent.example.com:agents:pay-1",
+          "issuanceDate": "2026-01-01T00:00:00.000Z",
+          "credentialSubject": {
+            "id": "did:key:z6MkodLZMDgUdAvaxsZR3UuTBceZiuCgtvmDjbCVtyxN19Ss",
+            "delegation": {
+              "id": "webvh-as-did-web",
+              "issuerDid": "did:webvh:QmQMUhfnw2CVdT78AMNctNhispT5Y3XVHryT5ceEZfZgTS:agent.example.com:agents:pay-1",
+              "subjectDid": "did:key:z6MkodLZMDgUdAvaxsZR3UuTBceZiuCgtvmDjbCVtyxN19Ss",
+              "scopes": [
+                "records.read"
+              ],
+              "constraints": {
+                "scopes": [
+                  "records.read"
+                ],
+                "audience": "did:web:server.example.com"
+              },
+              "status": "active",
+              "createdAt": 1750000000000
+            }
+          },
+          "proof": {
+            "type": "Ed25519Signature2020",
+            "created": "2026-01-01T00:00:00.000Z",
+            "verificationMethod": "did:web:agent.example.com:agents:pay-1#key-1",
+            "proofPurpose": "assertionMethod",
+            "proofValue": "oil__Iv2_8o3d_SwlnBGBDWAtLCf_6W1mKoBPpb1UGdBj_P7IsrPNynfEMngQcb8-vGgslYprWuLmpXRHPLUDg"
+          }
+        }
+      }
+    }
+  ]
+}

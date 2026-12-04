@@ -1,0 +1,110 @@
+{
+  "version": "1.15.0",
+  "category": "card-proof",
+  "vectors": [
+    {
+      "id": "card-proof/did-webvh-kid",
+      "category": "card-proof",
+      "description": "A proof whose did is a did:webvh DID and whose kid names the key its log's last entry lists",
+      "expected": "pass",
+      "reason": "A proof kid may be a did:webvh DID URL, and its DID part is the proof did",
+      "input": {
+        "proof": {
+          "prf": "org.kya-os/proof.v1",
+          "alg": "EdDSA",
+          "did": "did:webvh:QmQMUhfnw2CVdT78AMNctNhispT5Y3XVHryT5ceEZfZgTS:agent.example.com:agents:pay-1",
+          "kid": "did:webvh:QmQMUhfnw2CVdT78AMNctNhispT5Y3XVHryT5ceEZfZgTS:agent.example.com:agents:pay-1#key-1",
+          "audience": "did:web:example.com:mcp:server",
+          "nonce": "n-did-webvh-kid-000000000000000000",
+          "created": 1782820800,
+          "expires": 1782820860,
+          "requestHash": "sha-256=:T8jgo0TvEQ6oN092KUuE35oSWKt/19cUxydyYbD2qis=:",
+          "cnf": {
+            "jkt": "vNrjNQGNX6gkKm_bSkj-ISEWJ1cuOvUQ3lofgA9tX2I"
+          },
+          "jws": "eyJhbGciOiJFZERTQSIsImtpZCI6ImRpZDp3ZWJ2aDpRbVFNVWhmbncyQ1ZkVDc4QU1OY3ROaGlzcFQ1WTNYVkhyeVQ1Y2VFWmZaZ1RTOmFnZW50LmV4YW1wbGUuY29tOmFnZW50czpwYXktMSNrZXktMSIsIm9yZy5reWEtb3MvZGVsZWdhdGlvbiI6Im5vbmUifQ..fNsL-9Q0Nz48dXanNk3N6JceHNwuLKkbkB5e8uzuN4x_1QZAZMqaxsUi4Lv4EmU9NsdAMH-78atHUgFnKApxBA",
+          "httpSig": "F7c81ZnOe-65Ui2b6LdBe1fymHWhgUg4BN9-dJA9YqCwFYdRy-2qLm6MchhRSqdc5ekbi4spJltoZCVI3Yl4CQ"
+        },
+        "request": {
+          "method": "tools/call",
+          "params": {
+            "name": "payments.transfer",
+            "arguments": {
+              "to": "did:web:merchant.example",
+              "amount": "42.00",
+              "currency": "USD"
+            }
+          }
+        },
+        "jwks": {
+          "keys": [
+            {
+              "kty": "OKP",
+              "crv": "Ed25519",
+              "x": "mmoOYSH7bF7YGABMTbJYh08vbZm8LlCRNEkVDrNiFrs",
+              "kid": "did:webvh:QmQMUhfnw2CVdT78AMNctNhispT5Y3XVHryT5ceEZfZgTS:agent.example.com:agents:pay-1#key-1"
+            }
+          ]
+        },
+        "expectedAudience": "did:web:example.com:mcp:server",
+        "nowMs": 1782820800000,
+        "skewSeconds": 5
+      }
+    },
+    {
+      "id": "card-proof/did-webvh-kid-of-parallel-did-web",
+      "category": "card-proof",
+      "description": "A proof whose did is the did:webvh DID and whose kid names the same key under the did:web DID of its location",
+      "expected": "fail",
+      "reason": "The kid must name a key of the proof did; the did:web DID of the same location is another DID (kid_did_mismatch)",
+      "input": {
+        "proof": {
+          "prf": "org.kya-os/proof.v1",
+          "alg": "EdDSA",
+          "did": "did:webvh:QmQMUhfnw2CVdT78AMNctNhispT5Y3XVHryT5ceEZfZgTS:agent.example.com:agents:pay-1",
+          "kid": "did:web:agent.example.com:agents:pay-1#key-1",
+          "audience": "did:web:example.com:mcp:server",
+          "nonce": "n-did-webvh-parallel-000000000000000",
+          "created": 1782820800,
+          "expires": 1782820860,
+          "requestHash": "sha-256=:T8jgo0TvEQ6oN092KUuE35oSWKt/19cUxydyYbD2qis=:",
+          "cnf": {
+            "jkt": "vNrjNQGNX6gkKm_bSkj-ISEWJ1cuOvUQ3lofgA9tX2I"
+          },
+          "jws": "eyJhbGciOiJFZERTQSIsImtpZCI6ImRpZDp3ZWI6YWdlbnQuZXhhbXBsZS5jb206YWdlbnRzOnBheS0xI2tleS0xIiwib3JnLmt5YS1vcy9kZWxlZ2F0aW9uIjoibm9uZSJ9..ligYXHILL7KJuBsQRKOF6XmVJKwuK6mA6aEYoxMgZxF6abTNsD9NqNFRwPLSPsxqLRagkbypwUy5KUZR5uylAg",
+          "httpSig": "rXGi_DxzCoY0t020LUBULHwJvR3Rfs0m8BIyqwVpUUIin0sHNdw_OsAQK2FWJf9ZPZN3MCyVyAjpmsmcQ3uEDw"
+        },
+        "request": {
+          "method": "tools/call",
+          "params": {
+            "name": "payments.transfer",
+            "arguments": {
+              "to": "did:web:merchant.example",
+              "amount": "42.00",
+              "currency": "USD"
+            }
+          }
+        },
+        "jwks": {
+          "keys": [
+            {
+              "kty": "OKP",
+              "crv": "Ed25519",
+              "x": "mmoOYSH7bF7YGABMTbJYh08vbZm8LlCRNEkVDrNiFrs",
+              "kid": "did:webvh:QmQMUhfnw2CVdT78AMNctNhispT5Y3XVHryT5ceEZfZgTS:agent.example.com:agents:pay-1#key-1"
+            },
+            {
+              "kty": "OKP",
+              "crv": "Ed25519",
+              "x": "mmoOYSH7bF7YGABMTbJYh08vbZm8LlCRNEkVDrNiFrs",
+              "kid": "did:web:agent.example.com:agents:pay-1#key-1"
+            }
+          ]
+        },
+        "expectedAudience": "did:web:example.com:mcp:server",
+        "nowMs": 1782820800000,
+        "skewSeconds": 5
+      }
+    }
+  ]
+}

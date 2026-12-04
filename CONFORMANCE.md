@@ -2,7 +2,7 @@
 
 **Compliance levels for KYA-OS implementations**
 
-Version: 1.14.0
+Version: 1.15.0
 Status: Stable
 
 ---
@@ -501,6 +501,10 @@ so it is reproducible against any implementation without re-signing.
 | `vectors/status-list-validity.json` | Status list revocation: the window a list states (SPEC.md §6.6) | clear Bitstring Status List or StatusList2021 list inside its `validFrom` and `validUntil`, or `issuanceDate` and `expirationDate`, stated in UTC or at offsets from it; clear Bitstring Status List inside its window that states a `ttl`, or that states no `validUntil` and a `ttl` that ran out long ago | clear list past its `validUntil` whose `ttl` has not run out; clear list past its `validUntil` or `expirationDate`, before its `validFrom` or `issuanceDate`, with a `validUntil` that is not a date, a `validFrom` or `expirationDate` that states no time zone, or an HTTP-date `validUntil`, or with a past `validUntil` beside a future `expirationDate` |
 | `vectors/did-key-resolution.json` | did:key resolution | valid Ed25519 | malformed multibase, wrong method |
 | `vectors/did-web-resolution.json` | did:web resolution | well-formed id-matched document | document id mismatch, not found |
+| `vectors/did-webvh-resolution.json` | did:webvh resolution from its log (SPEC-ENTITY-CARD.md §5.5) | log of two entries resolved live; a bare host's log under `/.well-known`; pre-rotation honoured; a rotated-out key for evidence signed before the rotation; a log that extends the version seen; a witness threshold met where witnesses are required; a deactivated DID for evidence signed before the deactivation | first entry that does not hash to the SCID, or a DID that names another SCID; an entry that breaks the hash chain, whose proof does not verify, or that is signed by a key not in force, rotated out or not committed to; an entry made before the one before it; a rotated-out key for a live request or evidence signed after; evidence signed before the DID existed; a log older than one seen, or rewritten at a version seen; a witness approval or witness file missing; no witnesses where the verifier requires them; a deactivated DID; a DID read through the did:web document of its location, or through its `alsoKnownAs` |
+| `vectors/delegation-chain-webvh.json` | Delegation chain verification: a did:webvh issuer | delegation signed with the key the issuer's log lists now | signed with a key its log has rotated out; beside a log that fails a check; signed under the did:web DID of the issuer's location |
+| `vectors/card-proof-webvh.json` | `org.kya-os/proof.v1` with a did:webvh `kid` | `kid` naming a key of the proof's did:webvh `did` | `kid` naming the same key under the did:web DID of the same location |
+| `vectors/entity-card-webvh.json` | Entity Card with a did:webvh `id` | did:webvh agent card | did:webvh DID URL as `id` |
 | `vectors/card-proof.json` | `org.kya-os/proof.v1` holder-of-key proof | valid signed proof, in-window, audience-bound; a call with no params held as it travels, with its proof over the method alone or, for the 1.x line, over `{ method, params: {} }` | tampered body, tampered signature, wrong audience, expired, kid⇄did forgery, no nonce seam; the `{ method, params: {} }` proof held against a call whose params hold a member |
 | `vectors/entity-card.json` | Entity Card `parseCard` + `verifyCard` | golden card per `entityType`, accountable agent; its chain signed with a leaf that states the root's `parentCredentialDigest`, or states none | malformed (unknown field), broken accountability JOIN, revocation entry with nothing to check it; a hop past its `expirationDate` or its proof's `expires` with a later `validUntil`, a leaf whose `parentCredentialDigest` is another root's, a root that states one |
 | `vectors/signed-proof-key-relationship.json` | Detached proof key retrieval from the signer's `assertionMethod` (SPEC.md §7.2) | referenced or embedded assertion key; no `kid` with a usable first assertion entry | authentication-only or unlisted key, duplicate definition, foreign controller or document, foreign `kid`, unusable first assertion entry |
@@ -664,9 +668,19 @@ The key-relationship files have their own generator, `pnpm run conformance:gener
 `status-list-authority.json` has its own generator too, `pnpm run conformance:generate:status-authority`, which also mints fresh keys and writes no other file.
 `status-list-validity.json` has its own as well, `pnpm run conformance:generate:status-validity`, which mints fresh keys and writes no other file.
 `signed-proof-request-binding.json` and `delegation-chain-parent-commitment.json` have one generator, `pnpm run conformance:generate:request-binding`, which signs with fixed test keys at a fixed time and so writes the same two files on every run, as `pnpm run conformance:generate:card` does for the card vectors.
+The four did:webvh files have one generator too, `pnpm run conformance:generate:webvh`, which makes each log with `didwebvh-ts` from fixed test keys at fixed times and so writes the same four files on every run.
 Because fresh keys change the committed bytes, regenerated output MUST NOT be committed over an existing `suiteVersion` (see [Suite versioning and immutability](#suite-versioning-and-immutability)).
 
 ### Suite versioning and immutability
+
+Suite 1.15.0 adds the did:webvh vectors, thirty-five in four files, for 246 vectors total (SPEC-ENTITY-CARD.md §5.1, §5.5).
+`did-webvh-resolution.json` is a new category, `did-webvh-resolution`, with an adapter method of its own, `resolveDidWebvh`: an adapter written for suite 1.14.0 or earlier does not type-check against `conformance/types.ts` until it implements it.
+Its input gives the DID, the log served at its `did.jsonl` (absent, the log answers 404), the witness file and the did:web document of the same location where a vector serves them, the key the resolved document must list under `assertionMethod`, and, where a vector asks for them, the time the evidence was signed, a policy that requires witnesses, and a log the verifier resolved before.
+Its twenty-seven vectors hold each check of SPEC-ENTITY-CARD.md §5.5 one at a time: every negative breaks one check and keeps the others, the entries after the one changed given the hash and proof they would have had.
+`delegation-chain-webvh.json` adds an optional `didLogs` member to the `delegation-chain` input, the log of each did:webvh DID keyed by DID, from which a did:webvh issuer resolves, and never from `didDocuments`.
+`card-proof-webvh.json` and `entity-card-webvh.json` hold a did:webvh `kid` and a did:webvh Card `id` as their did:web counterparts are held.
+The four files are generated deterministically, from test-only keys whose seeds are the SHA-256 of their labels, at fixed times in 2026, by `pnpm run conformance:generate:webvh`, which writes no other file; the other vector files change only their `version`.
+The Python cross-language check reads every `did-webvh-resolution` vector with `webvh_log.py`, holds each negative to the reason it was made for, resolves the did:webvh issuers of `delegation-chain-webvh.json` from their logs and checks each delegation's signature under the key its issuer lists, and checks both `card-proof-webvh.json` proofs.
 
 Suite 1.14.0 adds three `card-proof` vectors, for 211 vectors total (SPEC-ENTITY-CARD.md §8.3).
 Each holds a `tools/list` call as it travels, its `params` holding only the `_meta` that carries the proof.
@@ -772,6 +786,7 @@ Suite 1.12.0 adds `status-list/legacy-encoding-2021`, which a verifier that read
 Suite 1.13.0 adds `entity-card/hop-parent-digest`, which a verifier that decodes a `proofValue` as base58 before digesting it fails, and `entity-card/hop-parent-digest-reissued-root`, which a verifier that checks no `parentCredentialDigest` fails.
 It also adds `signed-proof-request-binding.json`, which a verifier that does not hold a request proof to the delegation statement of its protected header fails, and `delegation-chain/parent-digest-reissued-parent`, which a verifier that checks no `parentCredentialDigest` in a §6.2 credential fails.
 Suite 1.14.0 adds `card-proof/no-params`, which a verifier that hashes the empty `params` a call is left with once `_meta` is removed fails, and `card-proof/no-params-legacy-form`, which a verifier that accepts only the covered request fails.
+Suite 1.15.0 adds `did-webvh-resolution.json`, which a verifier that resolves no did:webvh DID fails, and its `bad-scid`, `broken-hash-chain`, `bad-entry-proof`, `update-key-not-in-force` and `rollback` vectors, which a verifier that reads a did:webvh log's last entry without checking the log, or without remembering the versions it has seen, fails.
 The SIGNED public suite manifest published by the Conformance Attestation Program is a separate artifact built on this committed one.
 
 ### Running the harness against YOUR implementation
@@ -792,6 +807,7 @@ const myAdapter: ConformanceAdapter = {
   async verifyStatusList(input)       { /* ... */ },
   async resolveDidKey(input)          { /* ... */ },
   async resolveDidWeb(input)          { /* ... */ },
+  async resolveDidWebvh(input)        { /* did:webvh from its log, SPEC-ENTITY-CARD.md §5.5 */ },
   async verifyCardProof(input)        { /* org.kya-os/proof.v1 holder-of-key proof */ },
   async verifyEntityCard(input)       { /* parseCard + verifyCard */ },
   async verifyAuditIntegrity(input)   { /* JCS event digest + RFC 9162 proofs */ },
@@ -921,15 +937,19 @@ It reads the parent commitment of each signed chain of the `entity-card/hop-pare
 It reads the same commitment in the `delegation-chain/parent-digest-*` vectors, where a §6.2 credential states it in its `delegation` object.
 It holds every `signed-proof/request-binding-*` vector to the verdict it expects, and each negative one to its intended reason (`request_binding.py`): the proof is held as a response proof is, its signer to the did:key of the key the vector gives, and then the statement of the protected header its signature covers, and the `delegationRef` it signs, to the credential presented.
 It holds its reading of a signed form, and of a credential's id and reference, to the cases the TypeScript tests hold theirs to (`src/delegation/__tests__/chain-digest.test.ts`, `src/delegation/__tests__/delegation-ref.test.ts`): the values §7.8 gives no signed form are refused, and the others come to the same digests and references.
+It reads every `did-webvh-resolution` vector with `webvh_log.py` (SPEC-ENTITY-CARD.md §5.5): it derives the SCID from the first entry, rebuilds each entry's hash from the one before it, verifies each entry's `eddsa-jcs-2022` proof under the update keys then in force and each pre-rotation commitment, holds the version times, the witness threshold and the deactivation, and reads the entry in force at the evidence's signing time or the last, holding each negative to the reason it was made for.
+It does not compare the location each entry's `state.id` names with the first entry's, which the method's `portable` parameter governs, since no vector moves a DID, and it reads only the members the vectors use of a log's parameters.
+It resolves the did:webvh issuers of `delegation-chain-webvh.json` from their logs and checks each delegation's Ed25519 signature under the key its issuer's document lists, without the chain's other rules, in which those vectors do not differ.
 It holds its reading of a response proof to the cases the TypeScript reference is held to under the same names (`conformance/__tests__/proof-path-cases.test.ts`): the verifier's clock, skew and key, the JWS as received, the request, the response and the chain it holds, and each claim signed again with the test key of RFC 8032 §7.1.
 The cases sign the payload §7.4 lists, written out apart from the code that rebuilds it, with a signer first held to the public key and the signature RFC 8032 gives for that key.
 `verify.py` is the driver: it reads the vector files, makes each check, and reports it under its name.
-What it checks with is in the modules beside it in `conformance/`, one job to each, which its docstring lists: `ed25519.py`, `strict_json.py`, `base64url.py`, `digests.py`, `card_proof.py`, `audit_merkle.py`, `status_list.py` for the status-list vectors, `response_proof.py` for §7.3 and §7.4, and for §7.8 `signed_form.py`, `delegation_ref.py`, `chain_binding.py`, `request_binding.py` and `delegation_cases.py`, which holds the cases above, with `proof_cases.py` holding those of a response proof.
+What it checks with is in the modules beside it in `conformance/`, one job to each, which its docstring lists: `ed25519.py`, `strict_json.py`, `base64url.py`, `digests.py`, `card_proof.py`, `audit_merkle.py`, `status_list.py` for the status-list vectors, `response_proof.py` for §7.3 and §7.4, and for §7.8 `signed_form.py`, `delegation_ref.py`, `chain_binding.py`, `request_binding.py` and `delegation_cases.py`, which holds the cases above, with `proof_cases.py` holding those of a response proof, and `webvh_log.py` for a did:webvh log.
 
 ```bash
 python3 conformance/verify.py       # npm run conformance:verify:crosslang
 npm run conformance:generate:card   # deterministically regenerate the card vectors
 npm run conformance:generate:request-binding   # deterministically regenerate the request-binding and parent-commitment vectors
+npm run conformance:generate:webvh   # deterministically regenerate the did:webvh vectors
 ```
 
 Expected output:
@@ -1024,6 +1044,19 @@ KYA-OS cross-language verifier (Python 3.x, stdlib-only)
   [PASS] of members that share a name the last is read, as JSON.parse reads it
   [PASS] values that have no signed form are refused a digest
   [PASS] credential ids are read, and referred to, as 7.8 has them
+  [PASS] did:webvh log held whole: SCID, hash chain, each proof under the update keys in force
+  [PASS] did:webvh log whose first entry does not hash to the SCID the DID names
+  [PASS] did:webvh entry that does not hash to its versionId, or whose proof does not verify
+  [PASS] did:webvh entry signed by a key not in force, rotated out, or not committed to
+  [PASS] did:webvh entry made no later than the one before it
+  [PASS] did:webvh key rotated out verifies only evidence signed while it was in force
+  [PASS] did:webvh log older than one seen, or rewritten at a version seen
+  [PASS] did:webvh witness threshold met, and witnesses a verifier requires
+  [PASS] did:webvh DID deactivated verifies only evidence signed before
+  [PASS] did:webvh DID never resolves through the did:web DID of its location
+  [PASS] every did-webvh-resolution vector has the verdict it expects
+  [PASS] delegation of a did:webvh issuer verified with the key its log lists now, and no other
+  [PASS] card proof whose kid is a did:webvh DID URL, and not one of the did:web DID of its location
 RESULT: PASS — cross-language JCS + Ed25519 parity confirmed
 ```
 

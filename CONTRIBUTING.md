@@ -120,6 +120,8 @@ CI checks both rules, and that CHANGELOG.md matches `.changes/`.
 
 Protocol changes should be discussed in DIF TAAWG before implementation. Open an issue first.
 
+A pull request that edits a specification adds its row to [SPEC-CHANGES.md](./SPEC-CHANGES.md).
+
 ---
 
 ## Reporting Security Issues

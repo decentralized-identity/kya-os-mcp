@@ -12,5 +12,5 @@ body: |-
     `REQUEST_PROOF_BINDING_MISMATCH`. A pass of the Card `requireProof`
     carries the request proof it verified, `requestProof`, and a Card
     receipt for an allowed call names only that one. See UPGRADING.md,
-    "From 1.26.0".
+    "From 1.27.0".
 time: 2026-12-04T00:01:00.000000-06:00

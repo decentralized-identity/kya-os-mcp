@@ -4,7 +4,7 @@ This file holds the detail behind the Upgrading entries in CHANGELOG.md: the ste
 Each release has one section, newest first, and declares every change of behaviour against the release before it.
 CHANGELOG.md says what changed and names the section here that says what to do about it.
 
-## From 1.26.0
+## From 1.27.0
 
 ### Do I need to do anything?
 

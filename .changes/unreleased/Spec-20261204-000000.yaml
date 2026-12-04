@@ -9,5 +9,5 @@ body: |-
     optional on a proof that carries the claim, so an Entity Card server
     can sign a receipt (SPEC-ENTITY-CARD §8.9). Appendix C.6 gives a
     vector, and conformance suite 1.15.0 adds twenty. See UPGRADING.md,
-    "From 1.26.0".
+    "From 1.27.0".
 time: 2026-12-04T00:00:00.000000-06:00

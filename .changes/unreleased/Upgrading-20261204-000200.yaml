@@ -5,5 +5,5 @@ body: |-
     Code that reads `meta.sessionId` as a string handles `undefined`.
     `ProofGenerator.generateProof` takes a `SessionContext`, as before, or
     the audience alone. `schemas/detached-proof.json` moves to v1.3.0. See
-    UPGRADING.md, "From 1.26.0".
+    UPGRADING.md, "From 1.27.0".
 time: 2026-12-04T00:02:00.000000-06:00

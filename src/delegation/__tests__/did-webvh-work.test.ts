@@ -1,0 +1,176 @@
+/**
+ * How much work a did:webvh resolution may be made to do (SPEC.md §4.4.2): a log of at most 1,000
+ * entries; a witness file read for one proof of each witness the log names, at the latest version
+ * of the log it approves, and refused when the proofs kept would ask more than 8,192 witness proof
+ * checks; at most 8,192 signature checks in all; and one deadline over the reads and the checks
+ * together, after which nothing more is verified. A refusal is remembered briefly, so the same
+ * hostile log is not verified again at once. Every signature check is counted here.
+ */
+
+import { beforeAll, describe, expect, it, vi } from 'vitest';
+import type { DIDLogEntry } from 'didwebvh-ts';
+import type { FetchProvider } from '../../providers/base.js';
+import { DidWebvhResolver } from '../did-webvh-resolver.js';
+import { WebvhVersionsSeen } from '../did-webvh-seen.js';
+import {
+  createWebvhLog,
+  resealed,
+  webvhKey,
+  webvhLogText,
+  webvhLogUrl,
+  webvhWitnessUrl,
+  type WebvhKey,
+  type WebvhLog,
+} from './helpers/webvh-logs.js';
+
+/** How many Ed25519 signatures the library has checked. */
+const checked = { count: 0 };
+
+vi.mock('../../card/proof/canonical.js', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../../card/proof/canonical.js')>();
+  return {
+    ...actual,
+    ed25519VerifyRaw: (...args: Parameters<typeof actual.ed25519VerifyRaw>) => {
+      checked.count += 1;
+      return actual.ed25519VerifyRaw(...args);
+    },
+  };
+});
+
+const updateKey = webvhKey('work-update-1');
+const documentKey = webvhKey('work-document-1');
+const witnessKeys = Array.from({ length: 90 }, (_, index) => webvhKey(`work-witness-${index}`));
+const GENESIS = Date.parse('2026-01-01T00:00:00Z');
+
+/** A provider serving `files`, URL to body, and 404 for any other URL, counting each request. */
+function serving(files: Record<string, string>): FetchProvider & { requests: string[] } {
+  const requests: string[] = [];
+  return {
+    requests,
+    fetch: async (url: string) => {
+      requests.push(url);
+      const body = files[url];
+      return body === undefined ? new Response('not found', { status: 404 }) : new Response(body, { status: 200 });
+    },
+  } as unknown as FetchProvider & { requests: string[] };
+}
+
+/**
+ * A log of `entries` entries at `host`, each after the first a second later and stating a document
+ * of its id alone, so that a thousand of them fit in a log's byte limit, the first naming
+ * `witnesses`, threshold 1, when there are any.
+ */
+async function longLog(host: string, entries: number, witnesses: readonly WebvhKey[] = []): Promise<WebvhLog> {
+  const created = await createWebvhLog({
+    location: { host },
+    updateKey,
+    documentKey,
+    created: '2026-01-01T00:00:00Z',
+    ...(witnesses.length > 0 ? { witnesses: { keys: witnesses, threshold: 1 } } : {}),
+  });
+  const genesis = created.log[0]!;
+  const later = Array.from({ length: entries - 1 }, (_, index) => ({
+    versionId: '',
+    versionTime: new Date(GENESIS + (index + 1) * 1000).toISOString().replace('.000Z', 'Z'),
+    parameters: {},
+    state: { '@context': ['https://www.w3.org/ns/did/v1'], id: created.did },
+    proof: [],
+  })) as unknown as DIDLogEntry[];
+  return { did: created.did, log: await resealed([genesis, ...later], 1, [updateKey]) };
+}
+
+/** A witness file approving the last entry of `log`, by a proof of each of `witnesses` that does not verify, `copies` times over. */
+function failingApprovals(log: WebvhLog, witnesses: readonly WebvhKey[], copies = 1): string {
+  const last = log.log[log.log.length - 1]!;
+  const proofValue = log.log[0]!.proof![0]!.proofValue;
+  const proof = witnesses.flatMap((witness) =>
+    Array.from({ length: copies }, () => ({
+      type: 'DataIntegrityProof',
+      cryptosuite: 'eddsa-jcs-2022',
+      verificationMethod: `${witness.didKey}#${witness.multikey}`,
+      created: last.versionTime,
+      proofPurpose: 'assertionMethod',
+      proofValue,
+    })),
+  );
+  return JSON.stringify([{ versionId: last.versionId, proof }]);
+}
+
+/** A deadline long enough that a busy machine reaches the bound under test first. */
+const UNHURRIED = { dependencyTimeoutMs: 60_000 };
+
+/** Resolve `log`'s DID once, beside `witnessFile` where given, with a fresh resolver, counting the signatures checked. */
+async function resolveCounting(log: WebvhLog, witnessFile?: string, options = {}) {
+  const files = { [webvhLogUrl(log.did)]: webvhLogText(log.log), ...(witnessFile === undefined ? {} : { [webvhWitnessUrl(log.did)]: witnessFile }) };
+  const resolver = new DidWebvhResolver(serving(files), { cacheTtl: 0, versionsSeen: new WebvhVersionsSeen(), ...options });
+  checked.count = 0;
+  const document = await resolver.resolve(log.did);
+  return { document, failure: resolver.lastFailure(log.did), checks: checked.count };
+}
+
+describe('the work of a did:webvh resolution', { timeout: 30_000 }, () => {
+  let witnessed: WebvhLog;
+  beforeAll(async () => {
+    witnessed = await longLog('witnessed-work.example.com', 40, witnessKeys.slice(0, 1));
+  });
+
+  it('checks one proof of each witness the log names, however many its witness file repeats', async () => {
+    const { document, failure, checks } = await resolveCounting(witnessed, failingApprovals(witnessed, witnessKeys.slice(0, 1), 300), UNHURRIED);
+    expect(document).toBeNull();
+    expect(failure?.detail).toMatch(/witness approvals its threshold requires/);
+    expect(checks).toBeLessThanOrEqual(40 + 40);
+  });
+
+  it('refuses a witness file whose proofs would ask more than 8,192 witness proof checks, before checking any', async () => {
+    const log = await longLog('many-witnesses.example.com', 100, witnessKeys);
+    const { document, failure, checks } = await resolveCounting(log, failingApprovals(log, witnessKeys), UNHURRIED);
+    expect(document).toBeNull();
+    expect(failure?.detail).toMatch(/more witness proof checks than the 8,192 a resolution makes/);
+    expect(checks).toBe(100);
+  });
+
+  it('refuses a DID once its resolution has checked 8,192 signatures', async () => {
+    const log = await longLog('many-checks.example.com', 100, witnessKeys.slice(0, 81));
+    const { document, failure, checks } = await resolveCounting(log, failingApprovals(log, witnessKeys.slice(0, 81)), UNHURRIED);
+    expect(document).toBeNull();
+    expect(failure?.detail).toMatch(/more than the 8,192 signature checks a resolution makes/);
+    expect(checks).toBe(8_192);
+  }, 60_000);
+
+  it('refuses a log of more than 1,000 entries before checking any of them', async () => {
+    const log = await longLog('long.example.com', 1_001);
+    const { document, failure, checks } = await resolveCounting(log, undefined, UNHURRIED);
+    expect(document).toBeNull();
+    expect(failure?.detail).toMatch(/holds more than 1,000 entries/);
+    expect(checks).toBe(0);
+  });
+
+  it('stops checking once its deadline has passed, and checks nothing after it is refused', async () => {
+    const log = await longLog('slow.example.com', 1_000);
+    const { document, failure } = await resolveCounting(log, undefined, { dependencyTimeoutMs: 20 });
+    expect(document).toBeNull();
+    expect(failure?.cause).toBe('deadline_exceeded');
+    const after = checked.count;
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    expect(checked.count).toBe(after);
+    expect(after).toBeLessThan(1_000);
+  });
+
+  it('remembers a refusal briefly, so the same log is not read and checked again at once', async () => {
+    const tampered = structuredClone(witnessed.log.slice(0, 2));
+    tampered[1]!.proof![0]!.proofValue = tampered[0]!.proof![0]!.proofValue;
+    const provider = serving({ [webvhLogUrl(witnessed.did)]: webvhLogText(tampered) });
+    const resolver = new DidWebvhResolver(provider, { cacheTtl: 60_000, versionsSeen: new WebvhVersionsSeen() });
+    expect(await resolver.resolve(witnessed.did)).toBeNull();
+    expect(await resolver.resolve(witnessed.did)).toBeNull();
+    expect(resolver.lastFailure(witnessed.did)?.detail).toMatch(/proof does not verify/);
+    expect(provider.requests).toHaveLength(1);
+    resolver.clearCacheEntry(witnessed.did);
+    expect(await resolver.resolve(witnessed.did)).toBeNull();
+    expect(provider.requests).toHaveLength(2);
+    const uncached = new DidWebvhResolver(provider, { cacheTtl: 0, versionsSeen: new WebvhVersionsSeen() });
+    await uncached.resolve(witnessed.did);
+    await uncached.resolve(witnessed.did);
+    expect(provider.requests).toHaveLength(4);
+  });
+});

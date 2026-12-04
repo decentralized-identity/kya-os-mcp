@@ -1,7 +1,7 @@
 {
   "suiteVersion": "1.15.0",
-  "vectorSetHash": "sha256:4affce7ccb71765ca4ce82e87668cee174351005069097748f44f55bbb5d3025",
-  "vectorCount": 248,
+  "vectorSetHash": "sha256:5aa2993af60eb5a11af7e24756d225507048f45ce18eb64d3af20ccd93149fc8",
+  "vectorCount": 249,
   "files": [
     [
       "audit-integrity.json",
@@ -41,7 +41,7 @@
     ],
     [
       "did-webvh-resolution.json",
-      "26744e269af297d4d33488b96aef968fd4a8fafb69199ccff2f60c5943437777"
+      "b859a36458c747c89559774199086dfc975bb448ec6c5097c845dee11fc552f9"
     ],
     [
       "entity-card-webvh.json",

@@ -445,13 +445,13 @@ describe('resolveWebvhLog', () => {
     const result = await resolveWebvhLog(rotated.did, async (url) => {
       asked.push(url);
       throw failure;
-    }, fresh());
+    }, { ...fresh(), timeoutMs: 5_000 });
     expect(asked).toEqual([webvhLogUrl(rotated.did)]);
     expect(result).toMatchObject({ ok: false, failure: { kind: 'read', url: webvhLogUrl(rotated.did), error: failure } });
   });
 
   it('returns every versionId of the log, first to last', async () => {
-    const result = await resolveWebvhLog(rotated.did, async () => webvhLogText(rotated.log), fresh());
+    const result = await resolveWebvhLog(rotated.did, async () => webvhLogText(rotated.log), { ...fresh(), timeoutMs: 5_000 });
     expect(result).toMatchObject({ ok: true, versionIds: rotated.log.map((entry) => entry.versionId), logUrl: webvhLogUrl(rotated.did) });
   });
 

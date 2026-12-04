@@ -28,6 +28,7 @@
  */
 
 import { didWebToUrl, parseDidWeb } from '../delegation/did-web-url.js';
+import { DID_RESOLUTION_TIMEOUT_MS } from '../delegation/did-resource-policy.js';
 import { readDidWebvhPolicy, resolveWebvhLog, type DidWebvhPolicy, type ReadDidWebvhPolicy, type WebvhLogFailure } from '../delegation/did-webvh-log.js';
 import { isDidWebvh, parseDidWebvh } from '../delegation/did-webvh-url.js';
 import { describeValue } from '../utils/describe-value.js';
@@ -144,7 +145,10 @@ async function resolveDidWebvh(did: string, fetch: SafeFetch, webvh: ReadDidWebv
       `resolveCard: ${describeValue(did)} names no URL: a did:webvh DID is its SCID and a location written as a did:web DID writes one`,
     );
   }
-  const resolution = await resolveWebvhLog(did, (url) => readText(url, fetch), webvh);
+  const resolution = await resolveWebvhLog(did, (url, timeoutMs) => readText(url, fetch, timeoutMs), {
+    ...webvh,
+    timeoutMs: DID_RESOLUTION_TIMEOUT_MS,
+  });
   if (!resolution.ok) throw webvhFailure(did, resolution.failure);
   return fetchCard(cardEndpointFromDidDoc(resolution.document, did), fetch, did);
 }
@@ -157,9 +161,12 @@ function webvhFailure(did: string, failure: WebvhLogFailure): Error {
   return new Error(`resolveCard: the did:webvh DID "${did}" is refused: ${failure.reason} (fail-closed)`);
 }
 
-/** GET a URL through the SafeFetch seam and return its body as the text that was sent (throws on non-2xx). */
-async function readText(url: string, fetch: SafeFetch): Promise<string> {
-  const res = await fetch(url);
+/**
+ * GET a URL through the SafeFetch seam and return its body as the text that was sent (throws on
+ * non-2xx), the read ended after `timeoutMs`, what the resolution has left of its deadline.
+ */
+async function readText(url: string, fetch: SafeFetch, timeoutMs: number): Promise<string> {
+  const res = await fetch(url, { signal: AbortSignal.timeout(timeoutMs) });
   if (!res.ok) throw new Error(`resolveCard: GET ${url} -> ${res.status}`);
   if (res.text === undefined) {
     throw new Error(`resolveCard: GET ${url} answered no text(), which a did:webvh log is read as; pass the SafeFetch createSafeFetch returns`);

@@ -26,7 +26,7 @@ import type { DIDDocument, DIDResolver, DidResolutionFailure } from './vc-verifi
 import { logger } from '../logging/index.js';
 import { fetchBoundedText } from '../utils/bounded-read.js';
 import { cacheTtlOption } from '../utils/cache-options.js';
-import { dependencyTimeout } from '../utils/deadline.js';
+import { dependencyTimeout, describeTimeout } from '../utils/deadline.js';
 import { developmentMode } from '../utils/development-mode.js';
 import { whyNotDid } from '../utils/did-syntax.js';
 import { operatorNamedRequests } from '../utils/operator-named.js';
@@ -34,7 +34,14 @@ import { underPrivateNetworkRead } from '../utils/private-network-read.js';
 import { admittingPrivateHosts, type PrivateNetworkTransport } from '../utils/private-network-rule.js';
 import { loggedWords } from '../utils/thrown-words.js';
 import { boundedDid, DidDocumentCache, MAX_DID_DOCUMENT_BYTES, type LoadedDidDocument } from './did-resource-limits.js';
-import { DidResolutionFailures, invalidDid, invalidDocument, loggedFailure, readFailureOf } from './did-resolution-failure.js';
+import {
+  DidResolutionFailures,
+  invalidDid,
+  invalidDocument,
+  loggedFailure,
+  readFailureOf,
+  resolutionDeadlineFailure,
+} from './did-resolution-failure.js';
 import { isDidWebvh, parseDidWebvh } from './did-webvh-url.js';
 import {
   readDidWebvhPolicy,
@@ -95,6 +102,15 @@ export interface DidWebvhResolverOptions extends DidWebvhPolicy {
   trustedRootIssuers?: readonly string[];
 }
 
+/**
+ * The longest a refusal is remembered (SPEC.md §4.4.2), when `cacheTtl` is longer: so the same
+ * hostile log is not read and verified again at once, and a log put right is taken soon after.
+ */
+export const WEBVH_REFUSAL_TTL_MS = 30_000;
+
+/** The most refusals a resolver remembers; the least recent is forgotten first. */
+const MAX_REMEMBERED_REFUSALS = 1_024;
+
 /** The key a document resolved for `did` at `signedAt`, or live, is cached under: a space never appears in a DID. */
 function cacheKeyOf(did: string, signedAt: Date | undefined): string {
   return signedAt === undefined ? did : `${did} ${signedAt.toISOString()}`;
@@ -111,6 +127,8 @@ export class DidWebvhResolver implements DIDResolver {
   /** The witness policy, and the store of the last version of each DID's log seen. */
   private readonly policy: ReadDidWebvhPolicy;
   private readonly failures = new DidResolutionFailures();
+  /** The refusals remembered, by cache key, each with when it is forgotten. */
+  private readonly refusals = new Map<string, { readonly failure: DidResolutionFailure; readonly expires: number }>();
 
   constructor(fetchProvider: Pick<FetchProvider, 'fetch' | 'allowPrivateNetworkHosts'>, options?: DidWebvhResolverOptions) {
     const development = developmentMode(options?.development, 'DidWebvhResolverOptions.development');
@@ -136,6 +154,11 @@ export class DidWebvhResolver implements DIDResolver {
     if (malformed !== undefined) return this.failed(did, invalidDid(`The DID ${malformed}`));
     if (parseDidWebvh(did) === null) return this.failed(did, invalidDid(UNADDRESSABLE_DID_WEBVH));
     const key = cacheKeyOf(did, signedAt);
+    const refusal = this.refusals.get(key);
+    if (refusal !== undefined) {
+      if (Date.now() < refusal.expires) return this.failed(did, refusal.failure);
+      this.refusals.delete(key);
+    }
     const cached = this.cache.loaded(key);
     if (cached !== undefined) {
       if (await this.isLastSeen(did, cached.version)) {
@@ -144,7 +167,7 @@ export class DidWebvhResolver implements DIDResolver {
       }
       this.cache.delete(key);
     }
-    return this.cache.resolve(key, this.cacheTtl, () => this.load(did, signedAt));
+    return this.cache.resolve(key, this.cacheTtl, () => this.load(did, signedAt, key));
   }
 
   /**
@@ -155,14 +178,20 @@ export class DidWebvhResolver implements DIDResolver {
     return this.failures.get(did);
   }
 
-  /** Clear the resolved documents. The last version seen of each log is kept. */
+  /** Clear the resolved documents and the refusals remembered. The last version seen of each log is kept. */
   clearCache(): void {
     this.cache.clear();
+    this.refusals.clear();
   }
 
-  /** Clear one DID's resolved documents, live and at the signing time given, if any. Its last version seen is kept. */
+  /**
+   * Clear one DID's resolved document, and its refusal, live or at the signing time given. Its last
+   * version seen is kept.
+   */
   clearCacheEntry(did: string, options?: DidWebvhResolveOptions): void {
-    this.cache.delete(cacheKeyOf(did, signedAtOption(options?.signedAt)));
+    const key = cacheKeyOf(did, signedAtOption(options?.signedAt));
+    this.cache.delete(key);
+    this.refusals.delete(key);
   }
 
   /** Whether `version`, of a cached document of `did`, is the last version of its log the store keeps. */
@@ -175,18 +204,28 @@ export class DidWebvhResolver implements DIDResolver {
     }
   }
 
-  /** Read and verify `did`'s log, hold it to the last version seen, and return its document at `signedAt`, or `null`. */
-  private async load(did: string, signedAt: Date | undefined): Promise<LoadedDidDocument | null> {
-    const resolution = await resolveWebvhLog(did, this.reader(did), { ...this.policy, ...(signedAt === undefined ? {} : { signedAt }) });
-    if (!resolution.ok) return this.failed(did, this.failureOf(did, resolution.failure));
+  /**
+   * Read and verify `did`'s log, hold it to the last version seen, and return its document at
+   * `signedAt`, or `null`, remembering a refusal under `key` for a while.
+   */
+  private async load(did: string, signedAt: Date | undefined, key: string): Promise<LoadedDidDocument | null> {
+    const resolution = await resolveWebvhLog(did, this.reader(did), {
+      ...this.policy,
+      timeoutMs: this.timeoutMs,
+      ...(signedAt === undefined ? {} : { signedAt }),
+    });
+    if (!resolution.ok) return this.refused(did, key, this.failureOf(did, resolution.failure));
     this.failures.clear(did);
     return { document: resolution.document, bytes: resolution.bytes, version: resolution.versionIds[resolution.versionIds.length - 1] };
   }
 
-  /** How `did`'s log and witness file are read: through the private-network rule, bounded, a pinned DID's own files on any host. */
+  /**
+   * How `did`'s log and witness file are read: through the private-network rule, bounded, within
+   * what the resolution has left of its deadline, a pinned DID's own files on any host.
+   */
   private reader(did: string): WebvhRead {
-    const policy = { label: 'DID resolution', maxBytes: MAX_DID_DOCUMENT_BYTES, timeoutMs: this.timeoutMs };
-    return (url) => {
+    return (url, timeoutMs) => {
+      const policy = { label: 'DID resolution', maxBytes: MAX_DID_DOCUMENT_BYTES, timeoutMs };
       const pinned = this.operatorDids.has(did) ? operatorNamedRequests(url, (hop) => hop === url) : undefined;
       const held = underPrivateNetworkRead(this.fetchProvider, {
         maxBytes: MAX_DID_DOCUMENT_BYTES,
@@ -203,12 +242,27 @@ export class DidWebvhResolver implements DIDResolver {
       return readFailureOf(failure.error, failure.url, this.timeoutMs);
     }
     logger.debug(`[DidWebvhResolver] ${did} is refused: ${failure.reason}`);
+    if (failure.kind === 'deadline') return resolutionDeadlineFailure(`The DID's log was not read and verified within ${describeTimeout(this.timeoutMs)}`);
     if (failure.kind === 'unavailable') {
       return loggedFailure({ cause: 'unavailable', detail: `The DID ${failure.reason}; the error is logged` });
     }
     return failure.url !== undefined
       ? invalidDocument(failure.url, `is refused: ${failure.reason}`)
       : loggedFailure({ cause: 'invalid_document', detail: `The DID is refused: ${failure.reason}` });
+  }
+
+  /**
+   * Record `failure` as the last for `did`, remember it under `key` for {@link WEBVH_REFUSAL_TTL_MS}
+   * or `cacheTtl`, whichever is shorter, and find no document.
+   */
+  private refused(did: string, key: string, failure: DidResolutionFailure): null {
+    const ttl = Math.min(this.cacheTtl, WEBVH_REFUSAL_TTL_MS);
+    if (ttl > 0) {
+      this.refusals.delete(key);
+      this.refusals.set(key, { failure, expires: Date.now() + ttl });
+      if (this.refusals.size > MAX_REMEMBERED_REFUSALS) this.refusals.delete(this.refusals.keys().next().value!);
+    }
+    return this.failed(did, failure);
   }
 
   /** Record `failure` as the last for `did`, and find no document. */

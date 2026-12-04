@@ -537,6 +537,8 @@ def main() -> int:
                     webvh_reasons(deactivated_rolled_back="rollback")))
     results.append(("did:webvh log cut back is refused at a signing time too",
                     webvh_reasons(rollback_signed_at="rollback")))
+    results.append(("did:webvh log of more than 1,000 entries is refused",
+                    webvh_reasons(log_too_long="too-long")))
     results.append(("did:webvh witness threshold met, and witnesses a verifier requires",
                     webvh_reasons(witnessed="resolved", witness_approval_missing="witness",
                                   witness_file_missing="unavailable", require_witnesses_unwitnessed="no-witnesses")))

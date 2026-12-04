@@ -131,9 +131,16 @@ def _did_key_of(proof: dict):
     return did, fragment
 
 
+MAX_ENTRIES = 1000
+"""The most entries a log may hold (SPEC.md 4.4.2): a longer one is refused before any entry is checked."""
+
+
 def _entries(text: str) -> list:
+    lines = [line for line in text.strip().split("\n") if line.strip()]
+    if len(lines) > MAX_ENTRIES:
+        raise Refused("too-long")
     try:
-        entries = [read_json(line) for line in text.strip().split("\n")]
+        entries = [read_json(line) for line in lines]
     except ValueError:
         raise Refused("malformed") from None
     if not entries or not all(isinstance(entry, dict) for entry in entries):

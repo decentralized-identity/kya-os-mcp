@@ -70,6 +70,7 @@ describe('did-webvh-resolution vectors', () => {
     ['fork', /holds another entry at version 2/],
     ['deactivated-rolled-back', /ends at version 2, before version 3, which this verifier has seen/],
     ['rollback-signed-at', /ends at version 1, before version 2, which this verifier has seen/],
+    ['log-too-long', /holds more than 1,000 entries/],
     ['witness-approval-missing', /witness approvals its threshold requires/],
     ['require-witnesses-unwitnessed', /names no witnesses/],
     ['version-time-not-increasing', /versionTime is not after the one before it/],

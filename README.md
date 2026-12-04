@@ -271,6 +271,9 @@ const verdict = await guard(incomingRequest, incomingRequest.params?._meta); // 
 
 Miss the proof, replay a nonce, or tamper the body and `requireProof` fails closed. To go the other direction — DISCOVER and verify another entity's card — use `resolveCard` + `verifyCard` (the verifier recomputes the conformance floor rather than trusting the card).
 
+To answer a call with a receipt, `createCardReceipts({ identity, bindResponseProofs: true })` signs a response proof that names the request proof the call carried.
+It is then the receipt for that call, and for no other call with the same tool and arguments (SPEC.md §7.8).
+
 > Run the full 10-minute path end-to-end: [examples/entity-card](./examples/entity-card/) — `npm run example:entity-card:server` (build → emit → guard, with a valid proof accepted and a replay + tamper rejected) and `npm run example:entity-card` (the discover → resolve → verify walkthrough). See [SPEC-ENTITY-CARD.md](./SPEC-ENTITY-CARD.md) for normative detail.
 
 ### Evaluate a delegation chain

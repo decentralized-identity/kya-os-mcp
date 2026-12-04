@@ -14,6 +14,8 @@ Check these, where they apply to you:
 - You verify Card request proofs for a call with no params, such as `tools/list`: [A Card request proof covers a call with no params by its method](#a-card-request-proof-covers-a-call-with-no-params-by-its-method).
 - You write a session-profile client, or call a wrapped handler yourself rather than through `toMcpToolCallback`: [A call carries its KYA-OS data in params._meta](#a-call-carries-its-kya-os-data-in-params_meta).
 - You read the handshake response, or send `clientProtocolVersion`: [The handshake states its protocol version](#the-handshake-states-its-protocol-version).
+- You keep response proofs as receipts, or run an Entity Card server: [A response proof can name the call it answers](#a-response-proof-can-name-the-call-it-answers).
+- You read `ProofMeta.sessionId`, or call `ProofGenerator.generateProof` with a session of your own: [ProofMeta.sessionId is optional](#proofmetasessionid-is-optional).
 
 ### A Card request proof covers a call with no params by its method
 
@@ -72,6 +74,60 @@ A handshake whose `clientProtocolVersion` is of another major version, such as `
 A version of this major is served, in the form `"1.0"` or the `"1.0.0"` form 1.x clients were told to send.
 A value that is not a version is read, for the 1.x line, as no version, as before; 2.0.0 refuses it.
 The `_kyaos` tool declares `clientProtocolVersion`, so the MCP SDK no longer strips it.
+
+### A response proof can name the call it answers
+
+`requestHash` covers the tool and its business arguments (SPEC.md §7.3), and nothing that tells two sendings of a call apart.
+Two calls of one tool with the same arguments therefore have one request hash, and a response proof for one of them verifies as the proof for the other.
+A request proof does tell them apart, since its nonce and time are its own.
+A response proof now names the request proof its call carried, as `requestProofDigest` (SPEC.md §7.8), and is then the receipt for that call alone.
+
+A verifier that predates the claim rejects a proof that carries it, so the server signs it only when you ask:
+
+```ts
+await withKyaOs(server, { crypto: new NodeCryptoProvider(), bindResponseProofs: true });
+```
+
+With `bindResponseProofs: true` every response proof about a call signs the request proof the call carried, and the delegation it presented, as `delegationRef` and `delegationChainDigest`: on an allowed call, a `needs_authorization` challenge, a denial and a step-up alike.
+On an allowed call it names a request proof only when the server verified it as the call's own, which takes `delegation.holderBinding: 'enforce'` or `'warn'`, or a grant resolved by its holder.
+On a refusal it names what the call carried, as evidence.
+The option is `false` by default for the 1.x line and becomes `true` at 2.0.0, as `DEPRECATIONS.md` lists.
+Turn it on once the clients that verify your proofs run this release.
+
+#### A client
+
+Pass the request proof you sent with the call to `verifyProof`, and a receipt for any other call is refused with `REQUEST_PROOF_BINDING_MISMATCH`:
+
+```ts
+const result = await verifier.verifyProof(proof, serverKey, { request, response, requestProof: sentProof });
+```
+
+`requestProofDigest(proof, hash)` computes the digest of a request proof of either form, the session form `{ jws, meta }` or an Entity Card `org.kya-os/proof.v1`.
+A proof that names no request proof, as one from a server without `bindResponseProofs`, is refused when you pass `requestProof`, so pass it only to a server that signs the claim.
+
+#### An Entity Card server
+
+The Card form has no session, and a response proof named one, so a Card server had no receipt to sign.
+`createCardReceipts` from `@kya-os/mcp/card` signs one, beside `requireProof`, which checks the request proof on the way in:
+
+```ts
+const receipts = createCardReceipts({ identity, bindResponseProofs: true });
+const proof = await receipts.sign({ request, requestProof: readCardProof(request.params._meta), response: { data: result.content } });
+result._meta = { ...result._meta, 'org.kya-os/response-proof': proof };
+```
+
+The receipt names the request proof and no session.
+Without `bindResponseProofs` it needs the call's `sessionId`, and names that instead.
+Pass `outcome` and `reason` for a refusal, and the `delegationChain` the call presented, which the receipt signs by digest.
+
+### ProofMeta.sessionId is optional
+
+A proof names its session, the request proof it answers, or both (SPEC.md §7.2), so `ProofMeta.sessionId` is now `string | undefined`.
+Every proof the session middleware makes still names its session.
+Code that reads `meta.sessionId` as a string handles `undefined`, which a receipt from an Entity Card server gives.
+`ProofGenerator.generateProof` takes a `ProofSession`: a `SessionContext`, as before, or the audience alone with an optional session id. It throws a `TypeError` for a proof that would name neither a session nor a request proof.
+`validateDetachedProof` and the verifier accept a proof with no `sessionId` that carries a `requestProofDigest`, and refuse one that carries neither.
+`schemas/detached-proof.json` moves to `https://schema.kya-os.org/v1/protocol/proof/detached/v1.3.0` to say so; v1.2.0 is unchanged.
 
 ## From 1.25.0
 

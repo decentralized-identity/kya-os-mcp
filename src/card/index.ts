@@ -41,6 +41,13 @@ export type { EffectiveCaveats } from './caveats.js';
 export * from './caveat-refusal.js';
 export * from './builder.js';
 export * from './middleware.js';
+// The server's receipt for one call, naming the request proof it answers (SPEC.md §7.8).
+export * from './receipt.js';
+export {
+  requestProofDigest,
+  REQUEST_PROOF_DIGEST_DOMAIN,
+  type RequestProof,
+} from '../proof/request-proof-digest.js';
 export * from './revocation.js';
 export * from './status-list-proof.js';
 export type { EddsaJcs2022Proof } from './data-integrity.js';

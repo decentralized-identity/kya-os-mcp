@@ -23,7 +23,10 @@ The key words "MUST", "MUST NOT", "REQUIRED", "SHALL", "SHALL NOT", "SHOULD", "S
 
 ## Status
 
-**Stable 1.0.0** — Donated to DIF TAAWG (Decentralized Identity Foundation, Trusted AI Agents Working Group) and ratified as a DIF standard. The wire format is stable: any future change that breaks compatibility with this version will require a major version bump.
+**Stable 1.0.0** — Donated to DIF TAAWG (Decentralized Identity Foundation, Trusted AI Agents Working Group) and ratified as a DIF standard.
+The wire format is stable: a change that breaks compatibility with this version ships in a major version.
+A fix for a security weakness may ship in a minor version even when it refuses what this version accepted.
+[SPEC-CHANGES.md](./SPEC-CHANGES.md) lists every edit since the ratified text, and marks each edit that refuses what that text accepted.
 
 ---
 

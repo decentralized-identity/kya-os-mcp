@@ -220,7 +220,9 @@ export class RuntimeFetchProvider extends FetchProvider {
    * is returned (SPEC-ENTITY-CARD.md §5.5). A configured
    * resolver for the DID's method is asked first, and the built-in one only
    * when it finds no document: a document of its that the limits refuse ends
-   * the resolution. Both share one deadline, `dependencyTimeoutMs`, and a miss ends the
+   * the resolution, and so does any answer of a configured did:webvh
+   * resolver, whose refusal the built-in one, under another policy, would
+   * undo. Both share one deadline, `dependencyTimeoutMs`, and a miss ends the
    * resolution too. Returns null for unsupported methods, a blocked
    * (private-network) did:web host, a refused document, a missed deadline or
    * any resolution failure (never throws).
@@ -245,6 +247,9 @@ export class RuntimeFetchProvider extends FetchProvider {
       const resolution = await resolveWithinLimits(configuredResolver, did, undefined, deadline);
       if (resolution.status === "found") return resolution.document;
       if (resolution.status === "refused") return null;
+      // A did:webvh resolver the operator configures decides the DID: asking the built-in one,
+      // under another policy and another store of the versions seen, would undo its refusal.
+      if (isDidWebvh(did)) return null;
     }
 
     if (did.startsWith("did:key:")) {

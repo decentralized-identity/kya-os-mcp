@@ -88,3 +88,39 @@ describe('the delegation gate and a did:webvh issuer', () => {
     expect(await gate.call(await signedCredential(signer(issuer.did, documentKey)))).toBe('delegation_invalid');
   });
 });
+
+describe('a did:webvh resolver of the host\'s decides the DID', () => {
+  /** A did:webvh resolver of the host's that requires witnesses, reading the issuer log the gate's own reads too. */
+  const requiringWitnesses = () =>
+    new DidWebvhResolver(serving(logOf(issuer)), { requireWitnesses: true, versionsSeen: new WebvhVersionsSeen() });
+
+  it('takes the refusal of the resolver delegation.didResolvers configures for did:webvh as final', async () => {
+    const gate = await delegationGate({
+      trustedRootIssuers: [issuer.did],
+      resolution: { fetchProvider: serving(logOf(issuer)) },
+      config: { didResolvers: { webvh: requiringWitnesses() } },
+    });
+    expect(await gate.call(await signedCredential(signer(issuer.did, documentKey)))).toBe('delegation_invalid');
+    expect(gate.runs()).toBe(0);
+  });
+
+  it('takes the refusal of the host\'s own resolver as final, when it reports why it found no document', async () => {
+    const gate = await delegationGate({
+      trustedRootIssuers: [issuer.did],
+      resolution: { fetchProvider: serving(logOf(issuer)) },
+      config: { didResolver: requiringWitnesses() },
+    });
+    expect(await gate.call(await signedCredential(signer(issuer.did, documentKey)))).toBe('delegation_invalid');
+    expect(gate.runs()).toBe(0);
+  });
+
+  it('still asks its own did:webvh resolver after a host resolver that serves other methods', async () => {
+    const otherMethods = { resolve: async () => null };
+    const gate = await delegationGate({
+      trustedRootIssuers: [issuer.did],
+      resolution: { fetchProvider: serving(logOf(issuer)) },
+      config: { didResolver: otherMethods },
+    });
+    expect(await gate.call(await signedCredential(signer(issuer.did, documentKey)))).toBe('ran');
+  });
+});

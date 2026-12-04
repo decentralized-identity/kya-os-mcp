@@ -8,6 +8,7 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vite
 import { fetchTransport, RuntimeFetchProvider } from '../../index.js';
 import { PUBLIC_ADDRESS } from '../../__tests__/utils/runtime-network.js';
 import { WebvhVersionsSeen } from '../../delegation/did-webvh-seen.js';
+import { DidWebvhResolver } from '../../delegation/did-webvh-resolver.js';
 import {
   createWebvhLog,
   updateWebvhLog,
@@ -56,6 +57,16 @@ describe('RuntimeFetchProvider and did:webvh', () => {
     files[webvhLogUrl(log.did)] = webvhLogText(log.log.slice(0, 1));
     expect(await new RuntimeFetchProvider(seams).resolveDID(log.did)).toBeNull();
     expect((await new RuntimeFetchProvider({ ...seams, didWebvh: { versionsSeen: new WebvhVersionsSeen() } }).resolveDID(log.did))?.id).toBe(log.did);
+  });
+
+  it('takes the refusal of the resolver didResolvers configures for did:webvh as final', async () => {
+    files[webvhLogUrl(log.did)] = webvhLogText(log.log);
+    const configured = new DidWebvhResolver(
+      { fetch: async (url: string) => new Response(files[url] ?? 'not found', { status: url in files ? 200 : 404 }) } as never,
+      { requireWitnesses: true, versionsSeen: new WebvhVersionsSeen() },
+    );
+    const provider = new RuntimeFetchProvider({ ...seams, didResolvers: { webvh: configured }, didWebvh: { versionsSeen: new WebvhVersionsSeen() } });
+    expect(await provider.resolveDID(log.did)).toBeNull();
   });
 
   it('refuses a didWebvh option it cannot read', () => {

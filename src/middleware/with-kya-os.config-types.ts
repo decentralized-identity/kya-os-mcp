@@ -53,7 +53,11 @@ export interface KyaOsDelegationConfig {
   /**
    * Optional custom DID resolver, asked first. If it returns null, middleware
    * falls back to `didResolvers`, then built-in did:key resolution and
-   * fetch-backed did:web resolution. When none of them finds a document, the
+   * fetch-backed did:web and did:webvh resolution, except for a did:webvh DID
+   * it refuses and reports a failure for through `DIDResolver.lastFailure`:
+   * that refusal is final, so no resolver under another policy undoes it. A
+   * resolver that serves other methods alone reports none for a did:webvh
+   * DID. When none of them finds a document, the
    * refusal shows the failure of the first that reported one through
    * `DIDResolver.lastFailure`, so this resolver's before any the middleware
    * asks after it. One deadline, `dependencyTimeoutMs`, covers the whole
@@ -80,9 +84,11 @@ export interface KyaOsDelegationConfig {
   fetchProvider?: FetchProvider;
   /**
    * Optional DID method resolver registry. Entries are keyed by DID method
-   * (for example, "cheqd") and are checked before the built-in did:key and
-   * did:web fallback, whose failure never replaces one an entry reports
-   * through `DIDResolver.lastFailure`. An entry that throws ends the
+   * (for example, "cheqd") and are checked before the built-in did:key,
+   * did:web and did:webvh fallback, whose failure never replaces one an entry
+   * reports through `DIDResolver.lastFailure`. The `webvh` entry decides a
+   * did:webvh DID: when it finds no document, the built-in did:webvh resolver
+   * is not asked. An entry that throws ends the
    * resolution, as `didResolver` does: the DID is refused with the code and
    * words of a `RefusalError` it throws, or as `did_unavailable`, its error
    * logged with the entry's method and never shown. Factory entries receive

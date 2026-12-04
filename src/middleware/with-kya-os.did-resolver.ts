@@ -6,8 +6,18 @@
  * failure of the first resolver it asked that reported one, so a refusal of the DID as unresolvable
  * shows the failure of a resolver the host chose before one of the gate's own, as
  * `DIDResolver.lastFailure` documents. A reported failure is a diagnosis: it never stops the
- * resolvers after it from being asked. A DID of a method none of them serves, with no resolver of
- * the host's to ask, is `invalid_document`: asking again cannot change that.
+ * resolvers after it from being asked, but for a did:webvh DID. A DID of a method none of them
+ * serves, with no resolver of the host's to ask, is `invalid_document`: asking again cannot change
+ * that.
+ *
+ * A did:webvh DID is decided by the first resolver of the host's that serves it: the resolver
+ * `delegation.didResolvers` configures for `webvh`, whatever it answers, and the host's own
+ * resolver, when it finds no document and reports why. A did:webvh resolver holds a log to a
+ * policy, the witnesses it requires, and to a store of the versions it has seen, so asking the
+ * gate's own resolver after one that refused would take the DID under another policy and another
+ * store, and undo the refusal (SPEC-ENTITY-CARD.md §5.5). A host's own resolver that serves other
+ * methods alone reports no failure for a did:webvh DID, as a resolver records nothing for a DID of
+ * a method it does not serve, and the gate's own did:webvh resolver is asked after it.
  *
  * A resolver of the host's that throws ends the resolution, and is answered as the verifier answers
  * the host's own resolver that throws: a `RefusalError` is passed on, for the refusal to take its
@@ -81,9 +91,13 @@ export function createGateDidResolver(resolvers: GateDidResolvers): DIDResolver 
         return document;
       };
 
+      const webvh = did.startsWith("did:webvh:");
+
       if (custom) {
         const resolved = await ask(custom);
         if (resolved) return settle(resolved);
+        // The host's own resolver refused the did:webvh DID and said why: it has decided it.
+        if (webvh && failure !== undefined) return settle(null);
       }
 
       const method = getDidMethod(did);
@@ -92,6 +106,8 @@ export function createGateDidResolver(resolvers: GateDidResolvers): DIDResolver 
         try {
           const resolved = await ask(configuredResolver);
           if (resolved) return settle(resolved);
+          // The did:webvh resolver the host configures decides the DID, as the module says.
+          if (webvh) return settle(null);
         } catch (error) {
           if (error instanceof RefusalError) throw error;
           failure ??= configuredResolverThrew(method, did, error);
@@ -107,7 +123,7 @@ export function createGateDidResolver(resolvers: GateDidResolvers): DIDResolver 
         return settle(await ask(didWeb));
       }
 
-      if (didWebvh && did.startsWith("did:webvh:") && Date.now() < deadline) {
+      if (didWebvh && webvh && Date.now() < deadline) {
         return settle(await ask(didWebvh));
       }
 

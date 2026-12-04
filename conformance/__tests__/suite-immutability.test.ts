@@ -48,6 +48,17 @@ const committedFiles: [string, string][] = committedNames.map((name) => [
 ]);
 
 describe('conformance vector-set immutability (SUITE-MANIFEST.json)', () => {
+  it('names the release that ships it in pinnedAt', () => {
+    const pkg = JSON.parse(readFileSync(join(VECTORS_DIR, '..', '..', 'package.json'), 'utf8')) as {
+      name: string;
+      version: string;
+    };
+    expect(
+      manifest.pinnedAt,
+      'pinnedAt follows the package version: `npm run changie -- merge` sets both at a release',
+    ).toEqual({ package: pkg.name, packageVersion: pkg.version });
+  });
+
   it('recomputed vectorSetHash matches the committed manifest', () => {
     const recomputed = `sha256:${sha256(canonicalizeJSON(committedFiles))}`;
     expect(recomputed, INVARIANT).toBe(manifest.vectorSetHash);

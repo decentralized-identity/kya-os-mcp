@@ -1,0 +1,10 @@
+kind: Documentation
+body: |-
+    **SPEC-CHANGES.md lists every edit to the specifications since the text
+    ratified in 1.12.0**: the sections it changed, its kind, who must change,
+    whether it refuses what that text accepted, and who approved it. A pull
+    request that edits a specification adds its row. SPEC.md's Status, and
+    the Entity Card's, say a fix for a security weakness may ship in a minor
+    version even when it refuses what the ratified text accepted; any other
+    change that breaks compatibility waits for a major version.
+time: 2026-12-04T09:00:00.000000-06:00

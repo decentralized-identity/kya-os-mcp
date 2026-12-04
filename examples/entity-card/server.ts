@@ -150,7 +150,7 @@ async function main(): Promise<void> {
   console.log("server.json _meta :", JSON.stringify(serverJson._meta['org.kya-os/card']));
 
   section('3. requireProof(deps) — per-request holder-of-key guard (fail-closed)');
-  console.log('valid proof     →', JSON.stringify(accepted));
+  console.log('valid proof     →', JSON.stringify(accepted, (key, value) => (key === 'requestProof' ? undefined : value)));
   console.log('replayed nonce  →', JSON.stringify(replayed));
   console.log('tampered body   →', JSON.stringify(tampered));
 

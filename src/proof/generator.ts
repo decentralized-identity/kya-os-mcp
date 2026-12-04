@@ -103,6 +103,11 @@ export interface ToolResponse {
 
 export interface ProofOptions {
   scopeId?: string;
+  /**
+   * Digest of the request proof the call carried (SPEC §7.8, as `requestProofDigest()` computes it): the
+   * proof then names the one call it answers. A proof that names it may leave out the session.
+   */
+  requestProofDigest?: string;
   delegationRef?: string;
   /** Digest of the delegation chain the call was decided under (SPEC §7.8). */
   delegationChainDigest?: string;
@@ -148,6 +153,13 @@ const GENERATOR_SET_MEMBERS = [
  */
 export const PROTECTED_HEADER_PARAMETERS: unique symbol = Symbol('kya-os.protected-header-parameters');
 
+/**
+ * Whom a response proof is for: the session it belongs to, or the audience alone. A proof made
+ * without a session names the request proof it answers instead ({@link ProofOptions.requestProofDigest}),
+ * as an Entity Card receipt does (SPEC §7.2).
+ */
+export type ProofSession = SessionContext | { audience: string; sessionId?: string };
+
 /** {@link ProofOptions} with the internal precomputed request hash and protected header parameters. */
 export interface InternalProofOptions extends ProofOptions {
   [PRECOMPUTED_REQUEST_HASH]?: string;
@@ -183,15 +195,17 @@ export class ProofGenerator {
    *
    * @param request - The MCP tool request (method + params)
    * @param response - The tool response data
-   * @param session - The current session context from handshake
-   * @param options - Optional proof metadata (scopeId, delegationRef, delegationChainDigest, clientDid)
+   * @param session - The current session context from handshake, or, for a proof that names the
+   *   request proof it answers (`options.requestProofDigest`), the audience alone
+   * @param options - Optional proof metadata (scopeId, requestProofDigest, delegationRef, delegationChainDigest, clientDid)
    * @returns Detached proof containing JWS and proof metadata
    * @throws {Error} If JWS generation fails (invalid key, crypto error)
+   * @throws {TypeError} If the proof would name neither a session nor a request proof
    */
   async generateProof(
     request: ToolRequest,
     response: ToolResponse | undefined,
-    session: SessionContext,
+    session: ProofSession,
     options: ProofOptions = {}
   ): Promise<DetachedProof> {
     // `profile` is a minting option, not a proof claim — destructure it out so
@@ -211,6 +225,10 @@ export class ProofGenerator {
     // Parameters for the protected header, which is signed; never copied into the meta either.
     const headerParameters = (options as InternalProofOptions)[PROTECTED_HEADER_PARAMETERS];
     Reflect.deleteProperty(metaOptions, PROTECTED_HEADER_PARAMETERS);
+    // A proof names its session, or the request proof it answers (SPEC §7.2).
+    if (session.sessionId === undefined && !metaOptions.requestProofDigest) {
+      throw new TypeError('A response proof names its session, or the request proof it answers (requestProofDigest)');
+    }
     const hashes = await this.generateCanonicalHashes(request, response, profile);
     if (precomputed !== undefined) hashes.requestHash = precomputed;
     const proofNonce = base64urlEncodeFromBytes(
@@ -225,7 +243,7 @@ export class ProofGenerator {
       ts: Math.floor(Date.now() / 1000),
       nonce: proofNonce,
       audience: session.audience,
-      sessionId: session.sessionId,
+      ...(session.sessionId === undefined ? {} : { sessionId: session.sessionId }),
       requestHash: hashes.requestHash,
       ...(hashes.responseHash !== undefined
         ? { responseHash: hashes.responseHash }

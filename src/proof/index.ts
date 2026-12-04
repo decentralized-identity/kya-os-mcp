@@ -13,10 +13,19 @@ export {
   type ToolRequest,
   type ToolResponse,
   type ProofOptions,
+  type ProofSession,
   type ResponseProofProfile,
 } from './generator.js';
 
 export { type ExpectedContent, type ProofBindingMismatch } from './binding.js';
+
+export {
+  requestProofDigest,
+  requestProofSignedForm,
+  REQUEST_PROOF_DIGEST_DOMAIN,
+  type RequestProof,
+  type RequestProofSignedForm,
+} from './request-proof-digest.js';
 
 export {
   ProofVerifier,

@@ -152,7 +152,16 @@ export async function findContentBindingMismatch(
 
 /** The members of a proof's meta its signature always covers. */
 const REQUIRED_SIGNED_MEMBERS: ReadonlySet<string> = new Set(
-  ['did', 'kid', 'ts', 'nonce', 'audience', 'sessionId', 'requestHash'] satisfies ReadonlyArray<keyof ProofMeta>,
+  ['did', 'kid', 'ts', 'nonce', 'audience', 'requestHash'] satisfies ReadonlyArray<keyof ProofMeta>,
+);
+
+/**
+ * The members a proof's signature covers whenever they are present, as given: `responseHash`,
+ * absent on denial / step-up proofs (no response), and `sessionId`, absent on a proof that names
+ * the request proof it answers instead (SPEC §7.2).
+ */
+const PRESENT_SIGNED_MEMBERS: ReadonlySet<string> = new Set(
+  ['sessionId', 'responseHash'] satisfies ReadonlyArray<keyof ProofMeta>,
 );
 
 /**
@@ -161,7 +170,7 @@ const REQUIRED_SIGNED_MEMBERS: ReadonlySet<string> = new Set(
  * among them, so it cannot be stripped to downgrade the proof to body-only semantics.
  */
 const OPTIONAL_SIGNED_CLAIMS: ReadonlySet<string> = new Set(
-  ['scopeId', 'delegationRef', 'delegationChainDigest', 'clientDid', 'outcome', 'reason', 'prf'] satisfies
+  ['scopeId', 'requestProofDigest', 'delegationRef', 'delegationChainDigest', 'clientDid', 'outcome', 'reason', 'prf'] satisfies
     ReadonlyArray<keyof ProofMeta>,
 );
 
@@ -170,8 +179,7 @@ const RENAMED_OR_IN_HEADER: ReadonlySet<string> = new Set(['did', 'kid', 'audien
 
 function isSigned(name: string, value: unknown): boolean {
   if (REQUIRED_SIGNED_MEMBERS.has(name)) return true;
-  // responseHash is absent on denial / step-up proofs (no response).
-  if (name === 'responseHash') return value !== undefined;
+  if (PRESENT_SIGNED_MEMBERS.has(name)) return value !== undefined;
   return OPTIONAL_SIGNED_CLAIMS.has(name) && Boolean(value);
 }
 

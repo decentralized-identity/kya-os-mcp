@@ -139,9 +139,10 @@ export class ProofVerifier {
    *   `tools/call` request you sent (`{method: "tools/call", params: {name,
    *   arguments}}`) or in the legacy `{method: <tool name>, params: <arguments>}`
    *   shape: a `requestHash` over either shape of that call is accepted (SPEC
-   *   §7.3; 1.x producers sign the legacy shape). The delegation chain the
-   *   server evaluated and the outcome it recorded are compared as
-   *   `ExpectedContent` says: they fail with DELEGATION_BINDING_MISMATCH and
+   *   §7.3; 1.x producers sign the legacy shape). The request proof you sent
+   *   with the call, the delegation chain the server evaluated and the
+   *   outcome it recorded are compared as `ExpectedContent` says: they fail
+   *   with REQUEST_PROOF_BINDING_MISMATCH, DELEGATION_BINDING_MISMATCH and
    *   OUTCOME_MISMATCH, and `details` names the comparison that failed.
    * @param options - Optional signer binding: the `did` the proof must come
    *   from and the `audience` it must be addressed to. Independently of these,

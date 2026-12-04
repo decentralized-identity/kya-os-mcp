@@ -161,10 +161,20 @@ export interface ProofMeta {
   ts: number;
   nonce: string;
   audience: string;
-  sessionId: string;
+  /**
+   * The session the proof belongs to. A proof names its session, or the request proof it answers
+   * (`requestProofDigest`), or both; one that names neither is not of its form (SPEC §7.2). The
+   * session form always names it; an Entity Card receipt, which has no session, may not.
+   */
+  sessionId?: string;
   requestHash: string;
   responseHash?: string;
   scopeId?: string;
+  /**
+   * Signature-covered digest of the request proof the call carried (SPEC §7.8): it names the one
+   * call the proof answers, where `requestHash` names every call with the same tool and arguments.
+   */
+  requestProofDigest?: string;
   /** Reference of the delegation credential the call presented (SPEC §7.8), whatever the `outcome`. */
   delegationRef?: string;
   /** Signature-covered digest of the delegation chain the server evaluated, root to leaf (SPEC §7.8). */
@@ -364,11 +374,19 @@ export function validateDetachedProof(proof: unknown): {
   const m = meta as Record<string, unknown>;
 
   // Required string fields
-  const requiredStrings = ['did', 'kid', 'nonce', 'audience', 'sessionId'] as const;
+  const requiredStrings = ['did', 'kid', 'nonce', 'audience'] as const;
   for (const field of requiredStrings) {
     if (typeof m[field] !== 'string' || (m[field] as string).length < 1) {
       return { success: false, error: { message: `meta.${field} must be a non-empty string` } };
     }
+  }
+
+  // A proof names its session, or the request proof it answers, or both (SPEC §7.2).
+  if (m['sessionId'] === undefined ? m['requestProofDigest'] === undefined : typeof m['sessionId'] !== 'string' || m['sessionId'].length < 1) {
+    return {
+      success: false,
+      error: { message: 'meta.sessionId must be a non-empty string, unless meta.requestProofDigest names the request proof the proof answers' },
+    };
   }
 
   // Validate ts (positive integer)
@@ -377,11 +395,11 @@ export function validateDetachedProof(proof: unknown): {
   }
 
   // Validate hash fields: requestHash is always required. responseHash (absent on
-  // denial / step-up proofs) and delegationChainDigest are validated only when present.
+  // denial / step-up proofs), requestProofDigest and delegationChainDigest are validated only when present.
   if (typeof m['requestHash'] !== 'string' || !HASH_REGEX.test(m['requestHash'] as string)) {
     return { success: false, error: { message: 'meta.requestHash must match sha256:<64 hex chars>' } };
   }
-  for (const field of ['responseHash', 'delegationChainDigest'] as const) {
+  for (const field of ['responseHash', 'requestProofDigest', 'delegationChainDigest'] as const) {
     if (m[field] !== undefined && (typeof m[field] !== 'string' || !HASH_REGEX.test(m[field] as string))) {
       return { success: false, error: { message: `meta.${field} must match sha256:<64 hex chars> when present` } };
     }

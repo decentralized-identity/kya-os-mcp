@@ -70,8 +70,8 @@ export interface WithKyaOsOptions {
   /**
    * Sign, on every response proof, the request proof the call carried
    * (`requestProofDigest`) and the delegation chain it presented
-   * (`delegationChainDigest`), so a caller can tell its call's receipt from
-   * that of another call with the same tool and arguments. Default `false` in
+   * (`delegationChainDigest`), so a caller can tell its call's response proof
+   * from that of another call with the same tool and arguments. Default `false` in
    * 1.x. Passed through to the middleware (see
    * `KyaOsConfig.bindResponseProofs`).
    */

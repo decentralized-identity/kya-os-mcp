@@ -151,8 +151,8 @@ export type ProofGateResult =
       level: ProofAssurance;
       /**
        * The request proof the guard verified for this call, as it read it from `_meta`. Hand the
-       * whole pass to `createCardReceipts` as `verified`: a receipt for an allowed call names this
-       * request proof, and no proof the guard did not verify (SPEC.md §7.8).
+       * whole pass to `createResponseProofSigner` as `verified`: a response proof for an allowed
+       * call names this request proof, and no proof the guard did not verify (SPEC.md §7.8).
        */
       requestProof: CardProofMeta;
       warnings?: string[];

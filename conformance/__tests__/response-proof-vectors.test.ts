@@ -1,5 +1,5 @@
 /**
- * The `signed-proof/receipt-*` vectors (suite 1.15.0) each have to turn on one rule of how a caller
+ * The `signed-proof/response-proof-*` vectors (suite 1.15.0) each have to turn on one rule of how a caller
  * holds a response proof to the request proof it sent (SPEC.md §7.8), and nothing else. A negative
  * one that failed for a broken signature would pass an implementation that never reads
  * `requestProofDigest`, so each is held here to the reason the reference refuses it for, and the
@@ -21,16 +21,16 @@ import { ClockProvider, FetchProvider } from '../../src/providers/base.js';
 import type { Ed25519JWK } from '../../src/utils/crypto-service.js';
 import { VECTORS_DIR, loadVectors } from '../loader.js';
 import { vectorFileText } from '../numbers-as-written.js';
-import { receiptVectorFile } from '../receipt-vectors.js';
 import { ReferenceConformanceAdapter } from '../reference-adapter.js';
+import { responseProofVectorFile } from '../response-proof-vectors.js';
 import type { SignedProofInput } from '../types.js';
 import { crypto, hash } from './helpers/delegation-vectors.js';
 
 const vectors = loadVectors();
-const receipts = vectors.filter(({ id }) => id.startsWith('signed-proof/receipt-'));
+const responseProofs = vectors.filter(({ id }) => id.startsWith('signed-proof/response-proof-'));
 const inputOf = (name: string): SignedProofInput => {
-  const vector = receipts.find(({ id }) => id === `signed-proof/receipt-${name}`);
-  if (vector === undefined) throw new Error(`missing vector signed-proof/receipt-${name}`);
+  const vector = responseProofs.find(({ id }) => id === `signed-proof/response-proof-${name}`);
+  if (vector === undefined) throw new Error(`missing vector signed-proof/response-proof-${name}`);
   return vector.input as SignedProofInput;
 };
 const proofOf = (name: string) => inputOf(name).proof as DetachedProof;
@@ -65,14 +65,14 @@ function verified(name: string): Promise<ProofVerificationResult> {
   return verifier.verifyProof(input.proof as DetachedProof, input.publicKeyJwk as Ed25519JWK, input.expected as never);
 }
 
-describe('the committed receipt vector file', () => {
+describe('the committed response proof vector file', () => {
   it('is what its generator writes, on every run', async () => {
-    const committed = readFileSync(join(VECTORS_DIR, 'signed-proof-receipt.json'), 'utf8').replace(/\r\n/g, '\n');
-    expect(vectorFileText(await receiptVectorFile(), 'signed-proof-receipt.json', [])).toBe(committed);
+    const committed = readFileSync(join(VECTORS_DIR, 'signed-proof-response-proof.json'), 'utf8').replace(/\r\n/g, '\n');
+    expect(vectorFileText(await responseProofVectorFile(), 'signed-proof-response-proof.json', [])).toBe(committed);
   });
 });
 
-describe('signed-proof/receipt-* vectors', () => {
+describe('signed-proof/response-proof-* vectors', () => {
   it('own, identical-call: two calls of one tool with the same arguments have one requestHash and two request proofs', async () => {
     expect(proofOf('own').meta.requestHash).toBe(proofOf('identical-call-own').meta.requestHash);
     const [first, second] = [inputOf('own').expected!.requestProof, inputOf('identical-call-own').expected!.requestProof];
@@ -93,7 +93,7 @@ describe('signed-proof/receipt-* vectors', () => {
   );
 
   it.each(['padded', 'white-space', 'card-attached'])(
-    '%s: the request proof held has no signed form, so the receipt is refused as naming another',
+    '%s: the request proof held has no signed form, so the response proof is refused as naming another',
     async (name) => {
       await expect(requestProofDigest(inputOf(name).expected!.requestProof, hash)).rejects.toThrow();
       expect(await verified(name)).toMatchObject({
@@ -104,7 +104,7 @@ describe('signed-proof/receipt-* vectors', () => {
     },
   );
 
-  it('unbound: a receipt that names its session alone is refused for naming no request proof', async () => {
+  it('unbound: a response proof that names its session alone is refused for naming no request proof', async () => {
     expect(proofOf('unbound').meta.requestProofDigest).toBeUndefined();
     expect(await verified('unbound')).toMatchObject({
       valid: false,
@@ -123,7 +123,7 @@ describe('signed-proof/receipt-* vectors', () => {
     });
   });
 
-  it('card, card-names-neither: a Card receipt has no session, and one that names neither is no proof', async () => {
+  it('card, card-names-neither: a Card response proof has no session, and one that names neither is no proof', async () => {
     expect(proofOf('card').meta).not.toHaveProperty('sessionId');
     expect(await verified('card')).toMatchObject({ valid: true });
     expect(proofOf('card-names-neither').meta).not.toHaveProperty('sessionId');
@@ -134,7 +134,7 @@ describe('signed-proof/receipt-* vectors', () => {
     });
   });
 
-  it('delegation-chain, refused: a receipt names the call and the chain, on an allowed call and on a refusal', async () => {
+  it('delegation-chain, refused: a response proof names the call and the chain, on an allowed call and on a refusal', async () => {
     for (const name of ['delegation-chain', 'refused']) {
       expect(proofOf(name).meta).toMatchObject({
         requestProofDigest: expect.stringMatching(/^sha256:/),
@@ -156,8 +156,8 @@ describe('signed-proof/receipt-* vectors', () => {
 
   it('have the verdict the reference adapter reaches', async () => {
     const adapter = new ReferenceConformanceAdapter();
-    expect(receipts).toHaveLength(20);
-    for (const vector of receipts) {
+    expect(responseProofs).toHaveLength(20);
+    for (const vector of responseProofs) {
       expect((await adapter.verifySignedProof(vector.input as SignedProofInput)).outcome, vector.id).toBe(vector.expected);
     }
   });

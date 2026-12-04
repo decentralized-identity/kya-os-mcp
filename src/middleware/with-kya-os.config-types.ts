@@ -352,7 +352,8 @@ export interface KyaOsConfig {
    * an allowed call, a `needs_authorization` challenge, a denial and a step-up.
    *
    * Two calls with the same tool and arguments have one `requestHash`, so
-   * without `requestProofDigest` one call's receipt verifies as the other's.
+   * without `requestProofDigest` one call's response proof verifies as the
+   * other's.
    * A caller that holds the response proof to the request proof it sent
    * (`ExpectedContent.requestProof`) tells them apart.
    *

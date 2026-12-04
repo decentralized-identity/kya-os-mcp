@@ -1,6 +1,6 @@
 {
   "suiteVersion": "1.15.0",
-  "vectorSetHash": "sha256:591e7bb1c36b6bbc4e20be9a7113ac237bb7b49f6dd585ad175af12809d060c2",
+  "vectorSetHash": "sha256:1d6088f98ed543931dc3ae3dbf5e087b5a2a9ad73b573fd0c7f63fc865b9c7b0",
   "vectorCount": 231,
   "files": [
     [
@@ -44,12 +44,12 @@
       "c2fa9257c09b50d4aacb2b2c1a12478cdcba0a1c69501fa4830567971ab77528"
     ],
     [
-      "signed-proof-receipt.json",
-      "e32b85b22ce0e197d16abbe3f8c6a658aa3cfa7fbf15d0d31f56b16792b3c925"
-    ],
-    [
       "signed-proof-request-binding.json",
       "07166c57a6fb526beb7a7e118faa00dc0d6fbbe4dc08cb7dc095e77a1d163b80"
+    ],
+    [
+      "signed-proof-response-proof.json",
+      "e272782c10672208c64f0b4f3f2aa5a952f1da5271f42872bea3a7181e00e5a4"
     ],
     [
       "signed-proof.json",

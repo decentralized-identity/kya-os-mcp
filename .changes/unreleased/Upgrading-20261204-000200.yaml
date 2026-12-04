@@ -1,7 +1,8 @@
 kind: Upgrading
 body: |-
     **`ProofMeta.sessionId` is optional.** A proof that names the request
-    proof it answers may leave it out, as an Entity Card receipt does.
+    proof it answers may leave it out, as an Entity Card response proof
+    does.
     Code that reads `meta.sessionId` as a string handles `undefined`.
     `ProofGenerator.generateProof` takes a `SessionContext`, as before, or
     the audience alone. `schemas/detached-proof.json` moves to v1.3.0. See

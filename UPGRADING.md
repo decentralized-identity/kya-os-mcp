@@ -14,7 +14,7 @@ Check these, where they apply to you:
 - You verify Card request proofs for a call with no params, such as `tools/list`: [A Card request proof covers a call with no params by its method](#a-card-request-proof-covers-a-call-with-no-params-by-its-method).
 - You write a session-profile client, or call a wrapped handler yourself rather than through `toMcpToolCallback`: [A call carries its KYA-OS data in params._meta](#a-call-carries-its-kya-os-data-in-params_meta).
 - You read the handshake response, or send `clientProtocolVersion`: [The handshake states its protocol version](#the-handshake-states-its-protocol-version).
-- You keep response proofs as receipts, or run an Entity Card server: [A response proof can name the call it answers](#a-response-proof-can-name-the-call-it-answers).
+- You keep response proofs as evidence of your calls, or run an Entity Card server: [A response proof can name the call it answers](#a-response-proof-can-name-the-call-it-answers).
 - You read `ProofMeta.sessionId`, or call `ProofGenerator.generateProof` with a session of your own: [ProofMeta.sessionId is optional](#proofmetasessionid-is-optional).
 
 ### A Card request proof covers a call with no params by its method
@@ -80,7 +80,7 @@ The `_kyaos` tool declares `clientProtocolVersion`, so the MCP SDK no longer str
 `requestHash` covers the tool and its business arguments (SPEC.md §7.3), and nothing that tells two sendings of a call apart.
 Two calls of one tool with the same arguments therefore have one request hash, and a response proof for one of them verifies as the proof for the other.
 A request proof does tell them apart, since its nonce and time are its own.
-A response proof now names the request proof its call carried, as `requestProofDigest` (SPEC.md §7.8), and is then the receipt for that call alone.
+A response proof now names the request proof its call carried, as `requestProofDigest` (SPEC.md §7.8), and then answers that call alone.
 
 A verifier that predates the claim rejects a proof that carries it, so the server signs it only when you ask:
 
@@ -96,7 +96,7 @@ Turn it on once the clients that verify your proofs run this release.
 
 #### A client
 
-Pass the request proof you sent with the call to `verifyProof`, and a receipt for any other call is refused with `REQUEST_PROOF_BINDING_MISMATCH`:
+Pass the request proof you sent with the call to `verifyProof`, and a response proof for any other call is refused with `REQUEST_PROOF_BINDING_MISMATCH`:
 
 ```ts
 const result = await verifier.verifyProof(proof, serverKey, { request, response, requestProof: sentProof });
@@ -107,31 +107,31 @@ A proof that names no request proof, as one from a server without `bindResponseP
 
 #### An Entity Card server
 
-The Card form has no session, and a response proof named one, so a Card server had no receipt to sign.
-`createCardReceipts` from `@kya-os/mcp/card` signs one, beside `requireProof`, which checks the request proof on the way in.
-A pass of `requireProof` now carries the request proof it verified, as `requestProof`, and a receipt for an allowed call takes that pass:
+The Card form has no session, and a response proof named one, so a Card server had no response proof to sign.
+`createResponseProofSigner` from `@kya-os/mcp/card` signs one, beside `requireProof`, which checks the request proof on the way in.
+A pass of `requireProof` now carries the request proof it verified, as `requestProof`, and a response proof for an allowed call takes that pass:
 
 ```ts
-const receipts = createCardReceipts({ identity, bindResponseProofs: true });
+const signer = createResponseProofSigner({ identity, bindResponseProofs: true });
 const verified = await guard(request, request.params._meta);
 if (!verified.ok) return refuse(verified.error);
 const result = await runTool(request);
-const proof = await receipts.sign({ request, verified, response: { data: result.content } });
+const proof = await signer.sign({ request, verified, response: { data: result.content } });
 result._meta = { ...result._meta, 'org.kya-os/response-proof': proof };
 ```
 
-The receipt names the request proof and no session.
-On an allowed call it names only the request proof in the pass, and a raw `requestProof` is a `TypeError`: one read from the call and not verified may be another caller's, and that caller would take the receipt as its own.
+The response proof names the request proof and no session.
+On an allowed call it names only the request proof in the pass, and a raw `requestProof` is a `TypeError`: one read from the call and not verified may be another caller's, and that caller would take the response proof as its own.
 A refusal, with its `outcome`, takes the request proof the call carried as `requestProof` instead, as evidence.
 Code that builds a pass of `ProofGateResult` itself, as a stand-in for the guard, adds `requestProof`.
 Without `bindResponseProofs` it needs the call's `sessionId`, and names that instead.
-Pass `outcome` and `reason` for a refusal, and the `delegationChain` the call presented, which the receipt signs by digest.
+Pass `outcome` and `reason` for a refusal, and the `delegationChain` the call presented, which the response proof signs by digest.
 
 ### ProofMeta.sessionId is optional
 
 A proof names its session, the request proof it answers, or both (SPEC.md §7.2), so `ProofMeta.sessionId` is now `string | undefined`.
 Every proof the session middleware makes still names its session.
-Code that reads `meta.sessionId` as a string handles `undefined`, which a receipt from an Entity Card server gives.
+Code that reads `meta.sessionId` as a string handles `undefined`, which a response proof from an Entity Card server gives.
 `ProofGenerator.generateProof` takes a `ProofSession`: a `SessionContext`, as before, or the audience alone with an optional session id. It throws a `TypeError` for a proof that would name neither a session nor a request proof.
 `validateDetachedProof` and the verifier accept a proof with no `sessionId` that carries a `requestProofDigest`, and refuse one that carries neither.
 `schemas/detached-proof.json` moves to `https://schema.kya-os.org/v1/protocol/proof/detached/v1.3.0` to say so; v1.2.0 is unchanged.

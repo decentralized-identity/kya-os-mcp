@@ -221,7 +221,7 @@ export function proofOf(result: object): DetachedProof | undefined {
  * `delegationChain`, root first, the proof must also bind that chain and
  * name its last credential, and must record a call that was allowed unless
  * `outcome` asks for another outcome. With a `requestProof`, the proof must
- * name it: the receipt for that call and no other. A proof that verifies must carry only the
+ * name it: the response proof for that call and no other. A proof that verifies must carry only the
  * meta its signature covers, which the verifier hands back; the valid result is
  * given without it.
  */

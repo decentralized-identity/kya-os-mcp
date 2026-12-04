@@ -156,7 +156,7 @@ export const PROTECTED_HEADER_PARAMETERS: unique symbol = Symbol('kya-os.protect
 /**
  * Whom a response proof is for: the session it belongs to, or the audience alone. A proof made
  * without a session names the request proof it answers instead ({@link ProofOptions.requestProofDigest}),
- * as an Entity Card receipt does (SPEC §7.2).
+ * as an Entity Card response proof does (SPEC §7.2).
  */
 export type ProofSession = SessionContext | { audience: string; sessionId?: string };
 

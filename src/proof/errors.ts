@@ -24,7 +24,7 @@ export const PROOF_VERIFICATION_ERROR_CODES = {
   // Request proof: the proof is authentic and binds the request, but names no
   // request proof, or another one than the request proof the verifier sent with
   // the call. Two calls with the same tool and arguments share a requestHash, so
-  // this is what tells one call's receipt from another's (SPEC §7.8).
+  // this is what tells one call's response proof from another's (SPEC §7.8).
   REQUEST_PROOF_BINDING_MISMATCH: "REQUEST_PROOF_BINDING_MISMATCH",
   // Outcome: the proof is authentic and binds the content, but states another
   // outcome than the one required of it. A refusal is a signed proof too, so a

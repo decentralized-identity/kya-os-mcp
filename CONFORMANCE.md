@@ -225,7 +225,7 @@ All Level 2 requirements, plus:
 | L3.28 | Compute the delegation chain digest and the delegation reference, holding each credential to the nesting bound; reject a chain that is not the one a proof binds, a credential that is not the one it names, and an outcome that is not the one expected | `src/delegation/__tests__/chain-digest.test.ts`, `src/delegation/__tests__/delegation-ref.test.ts`, `src/delegation/__tests__/signed-form.test.ts`, `src/proof/__tests__/delegation-chain-binding.test.ts`, `src/proof/__tests__/outcome-binding.test.ts` | `reproduces the SPEC Appendix C.4 vector`; `delegationReference` (all tests); `of an object nested as deep as a credential may be` (all tests); `a verifier that holds the chain` and `the credential a proof names, for a verifier that holds the chain` (all tests); `a verifier that requires an outcome` (all tests) |
 | L3.29 | State the delegation a request proof is made for in its JWS protected header, and hold a request proof to the credential its call presents: reject one that states another credential or a value that is neither a credential digest nor `none`, read the statement only from the header that verified, and, where naming is required, reject one that names no credential | `src/delegation/__tests__/stated-delegation.test.ts`, `src/delegation/__tests__/holder-binding.stated-delegation.test.ts`, `src/delegation/__tests__/delegated-call-proof.test.ts`, `src/delegation/__tests__/spec-appendix-c5.test.ts`, `src/middleware/__tests__/holder-binding-gate.stated-delegation.test.ts`, `src/card/__tests__/request-binding.test.ts` | All tests; `reproduces` SPEC Appendix C.5 in `SPEC Appendix C.5: a request proof that names its delegation` |
 | L3.30 | Check the `parentCredentialDigest` a re-delegation states against its parent credential, and reject one stated by a credential with no parent | `src/delegation/__tests__/chain-enforcement.parent-commitment.test.ts` | All tests |
-| L3.31 | Compute the digest of a request proof of either form, and hold a response proof to the request proof its caller sent: reject one that names another, names none, or is held to a request proof with no signed form; accept one that names its request proof and no session | `src/proof/__tests__/request-proof-digest.test.ts`, `src/proof/__tests__/spec-appendix-c6.test.ts`, `src/middleware/__tests__/proof-call-binding.test.ts`, `src/card/__tests__/receipt.test.ts`; `conformance/vectors/signed-proof-receipt.json` | All tests; every vector in the file |
+| L3.31 | Compute the digest of a request proof of either form, and hold a response proof to the request proof its caller sent: reject one that names another, names none, or is held to a request proof with no signed form; accept one that names its request proof and no session | `src/proof/__tests__/request-proof-digest.test.ts`, `src/proof/__tests__/spec-appendix-c6.test.ts`, `src/middleware/__tests__/proof-call-binding.test.ts`, `src/card/__tests__/response-proof-signer.test.ts`; `conformance/vectors/signed-proof-response-proof.json` | All tests; every vector in the file |
 
 ### Detailed Requirements
 
@@ -362,7 +362,7 @@ A verifier MUST:
 #### L3.31 - Response Proof Names Its Call
 
 A response proof may name the request proof its call carried, as `requestProofDigest` (SPEC §7.8).
-Two calls of one tool with the same arguments have one `requestHash`, so only this claim makes a response proof the receipt for one call.
+Two calls of one tool with the same arguments have one `requestHash`, so only this claim ties a response proof to one call.
 Emitting it is OPTIONAL in 1.x: a verifier that predates it rejects a proof that carries it, so a producer opts in.
 
 An implementation that emits it MUST:
@@ -376,7 +376,7 @@ A verifier that holds the request proof its caller sent MUST:
 - Reject every proof held to a request proof with no signed form
 - Accept a proof that names the request proof it answers and no session, and reject one that names neither
 
-The reference implementation's server signs the claim only under `bindResponseProofs: true`, on the session middleware and on the Entity Card receipt signer (`createCardReceipts`), with `delegationRef` and `delegationChainDigest` beside it where the call presented a delegation; the default becomes `true` at 2.0.0.
+The reference implementation's server signs the claim only under `bindResponseProofs: true`, on the session middleware and on the Entity Card response proof signer (`createResponseProofSigner`), with `delegationRef` and `delegationChainDigest` beside it where the call presented a delegation; the default becomes `true` at 2.0.0.
 
 ---
 
@@ -684,21 +684,21 @@ The key-relationship files have their own generator, `pnpm run conformance:gener
 `status-list-authority.json` has its own generator too, `pnpm run conformance:generate:status-authority`, which also mints fresh keys and writes no other file.
 `status-list-validity.json` has its own as well, `pnpm run conformance:generate:status-validity`, which mints fresh keys and writes no other file.
 `signed-proof-request-binding.json` and `delegation-chain-parent-commitment.json` have one generator, `pnpm run conformance:generate:request-binding`, which signs with fixed test keys at a fixed time and so writes the same two files on every run, as `pnpm run conformance:generate:card` does for the card vectors.
-`signed-proof-receipt.json` has its own, `pnpm run conformance:generate:receipt`, which also signs with fixed test keys at a fixed time and writes no other file.
+`signed-proof-response-proof.json` has its own, `pnpm run conformance:generate:response-proof`, which also signs with fixed test keys at a fixed time and writes no other file.
 Because fresh keys change the committed bytes, regenerated output MUST NOT be committed over an existing `suiteVersion` (see [Suite versioning and immutability](#suite-versioning-and-immutability)).
 
 ### Suite versioning and immutability
 
-Suite 1.15.0 adds the twenty `signed-proof/receipt-*` vectors of `signed-proof-receipt.json`, for 231 vectors total (SPEC.md §7.8).
+Suite 1.15.0 adds the twenty `signed-proof/response-proof-*` vectors of `signed-proof-response-proof.json`, for 231 vectors total (SPEC.md §7.8).
 Each holds a server's response proof that names the request proof its call carried, by `requestProofDigest`, to the request proof the caller sent, as `expected.requestProof`.
-`own`, `identical-call-own`, `not-held`, `delegation-chain`, `refused` and `card` must pass; `card` is an Entity Card receipt with no `sessionId`, held to the call as sent and its `org.kya-os/proof.v1`, and `not-held` holds no request proof, so the claim is compared with nothing.
-`identical-call`, `identical-call-crossed` and `card-identical-call` hold a receipt to the request proof of a second call of the same tool with the same arguments, whose `requestHash` is the same, and must fail.
-`delegation-chain-other-call` and `refused-other-call` hold a receipt that binds the right chain to another call's request proof, and must fail: the request proof is compared before the chain.
-`unbound` is a receipt that names its session alone, `digest-swapped` has its `requestProofDigest` replaced after signing, and `card-names-neither` is signed with neither a `sessionId` nor a `requestProofDigest`; each must fail.
-`detached`, `spare-bits` and `card-spare-bits` hold a receipt to its own request proof written another way, sent detached or with the spare bits of the signature's last character set, and must pass: the signed form rebuilds the payload and reads the signature to its bytes.
-`padded`, `white-space` and `card-attached` hold a receipt to its own request proof with `==` after the signature, a space inside it, or a payload segment in a Card proof's detached JWS, and must fail: such a request proof has no signed form.
-`signed-proof-receipt.json` is generated deterministically; the other vector files change only their `version`.
-The Python cross-language check holds every receipt vector to its verdict and reason, and reproduces the digest of SPEC.md Appendix C.6.
+`own`, `identical-call-own`, `not-held`, `delegation-chain`, `refused` and `card` must pass; `card` is an Entity Card response proof with no `sessionId`, held to the call as sent and its `org.kya-os/proof.v1`, and `not-held` holds no request proof, so the claim is compared with nothing.
+`identical-call`, `identical-call-crossed` and `card-identical-call` hold a response proof to the request proof of a second call of the same tool with the same arguments, whose `requestHash` is the same, and must fail.
+`delegation-chain-other-call` and `refused-other-call` hold a response proof that binds the right chain to another call's request proof, and must fail: the request proof is compared before the chain.
+`unbound` is a response proof that names its session alone, `digest-swapped` has its `requestProofDigest` replaced after signing, and `card-names-neither` is signed with neither a `sessionId` nor a `requestProofDigest`; each must fail.
+`detached`, `spare-bits` and `card-spare-bits` hold a response proof to its own request proof written another way, sent detached or with the spare bits of the signature's last character set, and must pass: the signed form rebuilds the payload and reads the signature to its bytes.
+`padded`, `white-space` and `card-attached` hold a response proof to its own request proof with `==` after the signature, a space inside it, or a payload segment in a Card proof's detached JWS, and must fail: such a request proof has no signed form.
+`signed-proof-response-proof.json` is generated deterministically; the other vector files change only their `version`.
+The Python cross-language check holds every response proof vector to its verdict and reason, and reproduces the digest of SPEC.md Appendix C.6.
 
 Suite 1.14.0 adds three `card-proof` vectors, for 211 vectors total (SPEC-ENTITY-CARD.md §8.3).
 Each holds a `tools/list` call as it travels, its `params` holding only the `_meta` that carries the proof.
@@ -805,7 +805,7 @@ Suite 1.12.0 adds `status-list/legacy-encoding-2021`, which a verifier that read
 Suite 1.13.0 adds `entity-card/hop-parent-digest`, which a verifier that decodes a `proofValue` as base58 before digesting it fails, and `entity-card/hop-parent-digest-reissued-root`, which a verifier that checks no `parentCredentialDigest` fails.
 It also adds `signed-proof-request-binding.json`, which a verifier that does not hold a request proof to the delegation statement of its protected header fails, and `delegation-chain/parent-digest-reissued-parent`, which a verifier that checks no `parentCredentialDigest` in a §6.2 credential fails.
 Suite 1.14.0 adds `card-proof/no-params`, which a verifier that hashes the empty `params` a call is left with once `_meta` is removed fails, and `card-proof/no-params-legacy-form`, which a verifier that accepts only the covered request fails.
-Suite 1.15.0 adds `signed-proof-receipt.json`, which a verifier that does not hold a response proof to the request proof its caller sent fails, and which a verifier that predates it fails too: it rejects the receipts that name a request proof, and those that name no session.
+Suite 1.15.0 adds `signed-proof-response-proof.json`, which a verifier that does not hold a response proof to the request proof its caller sent fails, and which a verifier that predates it fails too: it rejects the response proofs that name a request proof, and those that name no session.
 The SIGNED public suite manifest published by the Conformance Attestation Program is a separate artifact built on this committed one.
 
 ### Running the harness against YOUR implementation
@@ -954,7 +954,7 @@ It reads a `null` as the TypeScript verifier does: a chain or an outcome the ver
 It reads the parent commitment of each signed chain of the `entity-card/hop-parent-digest*` and `entity-card/root-states-parent-digest` vectors: the digest a hop states must be the SPEC.md §7.8 digest of the hop before it, and the root states none.
 It reads the same commitment in the `delegation-chain/parent-digest-*` vectors, where a §6.2 credential states it in its `delegation` object.
 It holds every `signed-proof/request-binding-*` vector to the verdict it expects, and each negative one to its intended reason (`request_binding.py`): the proof is held as a response proof is, its signer to the did:key of the key the vector gives, and then the statement of the protected header its signature covers, and the `delegationRef` it signs, to the credential presented.
-It holds every `signed-proof/receipt-*` vector to the verdict it expects, and each negative one to its intended reason (`request_proof.py`, `chain_binding.py`): the receipt is held as a response proof is, and then the `requestProofDigest` it signs to the digest of the request proof the caller sent, of the session form or the Entity Card form; it also reproduces the digest of SPEC.md Appendix C.6.
+It holds every `signed-proof/response-proof-*` vector to the verdict it expects, and each negative one to its intended reason (`request_proof.py`, `chain_binding.py`): the proof is held as any response proof is, and then the `requestProofDigest` it signs to the digest of the request proof the caller sent, of the session form or the Entity Card form; it also reproduces the digest of SPEC.md Appendix C.6.
 It holds its reading of a signed form, and of a credential's id and reference, to the cases the TypeScript tests hold theirs to (`src/delegation/__tests__/chain-digest.test.ts`, `src/delegation/__tests__/delegation-ref.test.ts`): the values §7.8 gives no signed form are refused, and the others come to the same digests and references.
 It holds its reading of a response proof to the cases the TypeScript reference is held to under the same names (`conformance/__tests__/proof-path-cases.test.ts`): the verifier's clock, skew and key, the JWS as received, the request, the response and the chain it holds, and each claim signed again with the test key of RFC 8032 §7.1.
 The cases sign the payload §7.4 lists, written out apart from the code that rebuilds it, with a signer first held to the public key and the signature RFC 8032 gives for that key.
@@ -965,7 +965,7 @@ What it checks with is in the modules beside it in `conformance/`, one job to ea
 python3 conformance/verify.py       # npm run conformance:verify:crosslang
 npm run conformance:generate:card   # deterministically regenerate the card vectors
 npm run conformance:generate:request-binding   # deterministically regenerate the request-binding and parent-commitment vectors
-npm run conformance:generate:receipt   # deterministically regenerate the receipt vectors
+npm run conformance:generate:response-proof   # deterministically regenerate the response proof vectors
 ```
 
 Expected output:
@@ -1046,16 +1046,16 @@ KYA-OS cross-language verifier (Python 3.x, stdlib-only)
   [PASS] of statements that share the parameter's name the last is read
   [PASS] request proof that also signs the delegationRef of another credential
   [PASS] every request-binding vector has the verdict it expects, and one that names no policy has it under both
-  [PASS] receipt that names the request proof its call carried, held to it
-  [PASS] receipt held to the request proof of another call with the same tool and arguments
-  [PASS] receipt that names no request proof, held to one
-  [PASS] receipt whose request proof digest was swapped after signing
-  [PASS] receipt that names its request proof and the chain, allowed or refused
-  [PASS] Entity Card receipt with no session names its request proof, and one that names neither is none
+  [PASS] response proof that names the request proof its call carried, held to it
+  [PASS] response proof held to the request proof of another call with the same tool and arguments
+  [PASS] response proof that names no request proof, held to one
+  [PASS] response proof whose request proof digest was swapped after signing
+  [PASS] response proof that names its request proof and the chain, allowed or refused
+  [PASS] Entity Card response proof with no session names its request proof, and one that names neither is none
   [PASS] request proof sent detached, or with the spare bits of its signature set, has one digest
   [PASS] request proof padded, with white space, or a Card proof with a payload segment, has no signed form
   [PASS] SPEC.md Appendix C.6: the digest of the first request proof of Appendix C.5
-  [PASS] every receipt vector has the verdict it expects
+  [PASS] every response proof vector has the verdict it expects
   [PASS] every detached proof key-relationship vector has the verdict it expects
   [PASS] verifier that ran out of stack reports a fault, which is no verdict
   [PASS] empty delegationRef in meta names no credential, as leaving it out does

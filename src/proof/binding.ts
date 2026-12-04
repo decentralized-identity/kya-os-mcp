@@ -102,7 +102,7 @@ export interface ExpectedContent {
    * form `{ jws, meta }` or an Entity Card `org.kya-os/proof.v1` (SPEC §7.8).
    * Two calls with the same tool and arguments have one `requestHash`, so a
    * caller that holds the response proof to the request proof it sent is
-   * what tells its call's receipt from another's.
+   * what tells its call's response proof from another's.
    *
    * When given, the proof must carry a `requestProofDigest`, and it must be
    * this request proof's ({@link requestProofDigest}). A request proof with
@@ -156,8 +156,8 @@ export async function findBindingMismatch(
 ): Promise<ProofBindingMismatch | undefined> {
   const content = await findContentBindingMismatch(meta, expected, hash);
   if (content === 'request') return { binding: content };
-  // Which call the proof answers, before what it says of the call: a receipt
-  // for another call is that, whatever it records.
+  // Which call the proof answers, before what it says of the call: a response
+  // proof for another call is that, whatever it records.
   const requestProof = expected.requestProof ?? undefined;
   if (requestProof !== undefined) {
     const answered = await requestProofMismatch(meta.requestProofDigest, requestProof, hash);

@@ -54,7 +54,7 @@
         "sessionId": {
           "type": "string",
           "minLength": 1,
-          "description": "Session identifier from handshake response. A proof names its session, or the request proof it answers (requestProofDigest), or both; an Entity Card receipt, which has no session, names the request proof (SPEC §7.2)."
+          "description": "Session identifier from handshake response. A proof names its session, or the request proof it answers (requestProofDigest), or both; an Entity Card response proof, which has no session, names the request proof (SPEC §7.2)."
         },
         "requestHash": {
           "type": "string",

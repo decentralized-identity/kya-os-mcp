@@ -3,8 +3,8 @@
  *
  * Two calls with the same tool and arguments have one `requestHash`. A request proof tells them
  * apart: its nonce and time are its own, under its signature. So a response proof that signs the
- * digest of the request proof it answers is the receipt for one call, and a caller that holds it to
- * the request proof it sent refuses the receipt for another.
+ * digest of the request proof it answers is the response proof for one call, and a caller that
+ * holds it to the request proof it sent refuses the response proof for another.
  *
  * The digest is checked here against one computed from its definition, with node:crypto, and not
  * through the library's own helpers.
@@ -56,7 +56,7 @@ async function sessionProof(): Promise<DetachedProof> {
     toolName: 'records.read',
     args: { recordId: 'r-1' },
     audience: 'did:web:vault.example',
-    sessionId: 'sess_receipt',
+    sessionId: 'sess_response_proof',
   });
 }
 

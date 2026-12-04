@@ -164,7 +164,7 @@ export interface ProofMeta {
   /**
    * The session the proof belongs to. A proof names its session, or the request proof it answers
    * (`requestProofDigest`), or both; one that names neither is not of its form (SPEC §7.2). The
-   * session form always names it; an Entity Card receipt, which has no session, may not.
+   * session form always names it; an Entity Card response proof, which has no session, may not.
    */
   sessionId?: string;
   requestHash: string;

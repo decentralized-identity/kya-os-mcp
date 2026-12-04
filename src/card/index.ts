@@ -41,8 +41,8 @@ export type { EffectiveCaveats } from './caveats.js';
 export * from './caveat-refusal.js';
 export * from './builder.js';
 export * from './middleware.js';
-// The server's receipt for one call, naming the request proof it answers (SPEC.md §7.8).
-export * from './receipt.js';
+// The server's response proof for one call, naming the request proof it answers (SPEC.md §7.8).
+export * from './response-proof-signer.js';
 export {
   requestProofDigest,
   REQUEST_PROOF_DIGEST_DOMAIN,

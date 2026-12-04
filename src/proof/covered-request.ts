@@ -106,7 +106,7 @@ export function alternateRequestShapes(request: ToolRequest): ToolRequest[] {
  * The request SPEC §7.3 covers, from a request as it was sent: a `tools/call`
  * without its `params._meta` and its control arguments; any other request
  * without its `params._meta`, its other params as they are. A producer that
- * signs this, as an Entity Card receipt does, signs the request a verifier
+ * signs this, as an Entity Card response proof does, signs the request a verifier
  * recomputes from the call it sent.
  */
 export function coveredRequest(request: ToolRequest): ToolRequest {

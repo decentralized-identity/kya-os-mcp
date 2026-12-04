@@ -6,7 +6,7 @@
  * hash covers `{ method, params }` and nothing that tells two sendings apart.
  * A request proof does tell them apart: its nonce and time are its own, and its
  * signature covers them. So a response proof that names the request proof it
- * answers is the receipt for one call, and not for every call like it.
+ * answers is the response proof for one call, and not for every call like it.
  *
  * The digest is over the request proof's signed form: the JWS signing input
  * exactly as signed, and the signature's bytes. A request proof travels in two

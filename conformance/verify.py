@@ -49,10 +49,10 @@ delegation its call presented, by the statement of the protected header its
 signature covers (SPEC.md 7.8). A proof that names the credential presented
 must be bound, and one that names another, states a malformed value, or had its
 statement changed after signing must each fail for that reason and no other.
-Every `signed-proof/receipt-*` vector is checked by request_proof.py and chain_binding.py: a
+Every `signed-proof/response-proof-*` vector is checked by request_proof.py and chain_binding.py: a
 response proof that names the request proof its call carried, by the digest of that request
 proof's signed form (SPEC.md 7.8), is held to the request proof the caller sent, of the session
-form or the Entity Card form. A receipt held to its own request proof must be accepted, sent
+form or the Entity Card form. A response proof held to its own request proof must be accepted, sent
 detached or with the spare bits of its signature set as well, and one held to the request proof
 of another call with the same tool and arguments, one that names none, and one held to a request
 proof with no signed form must each fail for that reason and no other. The digest of the first
@@ -77,7 +77,7 @@ name. What it checks with is in the modules beside it, one job to each:
     response_proof.py    a response proof, and the request and response it binds (7.3, 7.4)
     chain_binding.py     how a response proof stands against what its verifier holds (7.8)
     request_binding.py   how a holder's request proof stands against the delegation presented (7.8)
-    request_proof.py     a request proof's signed form, and the digest a receipt names it by (7.8)
+    request_proof.py     a request proof's signed form, and the digest a response proof names it by (7.8)
     delegation_cases.py  the cases the readings of 7.8 are held to beyond the vectors
     proof_cases.py       the cases a response proof is held to beyond the vectors
     status_list.py       a status list's authority, its proofs, its window and the bit an entry indexes
@@ -117,7 +117,7 @@ from strict_json import jcs, read_json
 
 
 # SPEC.md Appendix C.6: the first request proof of Appendix C.5, sent with its payload, and the
-# digest a receipt names it by.
+# digest a response proof names it by.
 APPENDIX_C5_PROOF = {
     "jws": ("eyJhbGciOiJFZERTQSIsImtpZCI6ImRpZDprZXk6ejZNa3R3dXBkbUxYVlZxVHpDdzRpNDZyNHVHeW9zR1hSblIzWGpONFpxN29NTXN3I3o2"
             "TWt0d3VwZG1MWFZWcVR6Q3c0aTQ2cjR1R3lvc0dYUm5SM1hqTjRacTdvTU1zdyIsIm9yZy5reWEtb3MvZGVsZWdhdGlvbiI6InNoYTI1Njo1"
@@ -424,34 +424,34 @@ def main() -> int:
 
     # A response proof that names the request proof its call carried (SPEC.md 7.8), held to the
     # request proof the caller sent, of the session form or the Entity Card form.
-    receipt_file = read_vector_file(HERE / "vectors" / "signed-proof-receipt.json")
+    response_proof_file = read_vector_file(HERE / "vectors" / "signed-proof-response-proof.json")
 
-    def receipt(name: str) -> str:
-        return chain_binding(vector_by_id(receipt_file, "signed-proof/receipt-" + name))
+    def response_proof(name: str) -> str:
+        return chain_binding(vector_by_id(response_proof_file, "signed-proof/response-proof-" + name))
 
-    results.append(("receipt that names the request proof its call carried, held to it",
-                    receipt("own") == "no-chain" and receipt("identical-call-own") == "no-chain"))
-    results.append(("receipt held to the request proof of another call with the same tool and arguments",
-                    all(receipt(name) == "request-proof" for name in (
+    results.append(("response proof that names the request proof its call carried, held to it",
+                    response_proof("own") == "no-chain" and response_proof("identical-call-own") == "no-chain"))
+    results.append(("response proof held to the request proof of another call with the same tool and arguments",
+                    all(response_proof(name) == "request-proof" for name in (
                         "identical-call", "identical-call-crossed", "card-identical-call",
                         "delegation-chain-other-call", "refused-other-call"))))
-    results.append(("receipt that names no request proof, held to one",
-                    receipt("unbound") == "request-proof-unbound"))
-    results.append(("receipt whose request proof digest was swapped after signing",
-                    receipt("digest-swapped") == "invalid"))
-    results.append(("receipt that names its request proof and the chain, allowed or refused",
-                    receipt("delegation-chain") == "bound" and receipt("refused") == "bound"))
-    results.append(("Entity Card receipt with no session names its request proof, and one that names neither is none",
-                    receipt("card") == "no-chain" and receipt("card-names-neither") == "invalid"))
+    results.append(("response proof that names no request proof, held to one",
+                    response_proof("unbound") == "request-proof-unbound"))
+    results.append(("response proof whose request proof digest was swapped after signing",
+                    response_proof("digest-swapped") == "invalid"))
+    results.append(("response proof that names its request proof and the chain, allowed or refused",
+                    response_proof("delegation-chain") == "bound" and response_proof("refused") == "bound"))
+    results.append(("Entity Card response proof with no session names its request proof, and one that names neither is none",
+                    response_proof("card") == "no-chain" and response_proof("card-names-neither") == "invalid"))
     results.append(("request proof sent detached, or with the spare bits of its signature set, has one digest",
-                    all(receipt(name) == "no-chain" for name in ("detached", "spare-bits", "card-spare-bits"))))
+                    all(response_proof(name) == "no-chain" for name in ("detached", "spare-bits", "card-spare-bits"))))
     results.append(("request proof padded, with white space, or a Card proof with a payload segment, has no signed form",
-                    all(receipt(name) == "request-proof" for name in ("padded", "white-space", "card-attached"))))
+                    all(response_proof(name) == "request-proof" for name in ("padded", "white-space", "card-attached"))))
     results.append(("SPEC.md Appendix C.6: the digest of the first request proof of Appendix C.5",
                     request_proof_digest(APPENDIX_C5_PROOF) == APPENDIX_C6_DIGEST))
-    results.append(("every receipt vector has the verdict it expects",
+    results.append(("every response proof vector has the verdict it expects",
                     all((chain_binding(vector["input"]) in ("bound", "no-chain")) == (vector["expected"] == "pass")
-                        for vector in receipt_file["vectors"])))
+                        for vector in response_proof_file["vectors"])))
 
     relationship_file = read_vector_file(HERE / "vectors" / "signed-proof-key-relationship.json")
     results.append(("every detached proof key-relationship vector has the verdict it expects",

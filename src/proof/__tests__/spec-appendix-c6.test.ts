@@ -38,7 +38,7 @@ const SIGNATURE_VC_JWT = 'tki3aTL2MZwFUmKHZHQ28GRmI1kEahphrsJr-1v245z4M_n-qVp_Wa
 const SIGNED_FORM = `{"signature":"${SIGNATURE}","signingInput":"${HEADER}.${PAYLOAD}"}`;
 const DIGEST = 'sha256:ef206caa1f8334b640800ce100e087b4be6128ad7ae8080e7e7cc21c99473e16';
 const RESPONSE_HASH = 'sha256:5c9b2c6b02db7f154754a06d122a2de898b77e4efde4d5f083082696d089abf5';
-const RECEIPT_PAYLOAD =
+const RESPONSE_PROOF_PAYLOAD =
   `{"aud":"${SERVER}","iss":"${SERVER}","nonce":"bm9uY2UtYzYtcmVjZWlwdA","requestHash":"${REQUEST_HASH}",` +
   `"requestProofDigest":"${DIGEST}","responseHash":"${RESPONSE_HASH}","sub":"${SERVER}","ts":${TS}}`;
 
@@ -67,7 +67,7 @@ describe('SPEC Appendix C.6: a response proof that names its request proof', () 
     expect(await requestProofDigest(second, hash)).not.toBe(DIGEST);
   });
 
-  it('is signed in the payload of a receipt with no session, as the appendix writes it', async () => {
+  it('is signed in the payload of a response proof with no session, as the appendix writes it', async () => {
     const { responseHash } = await computeCanonicalHashes(
       { method: 'tools/call', params: { name: 'echo', arguments: { msg: 'hi' } } },
       { data: [{ type: 'text', text: 'hi' }] },
@@ -84,6 +84,6 @@ describe('SPEC Appendix C.6: a response proof that names its request proof', () 
       responseHash: RESPONSE_HASH,
       requestProofDigest: DIGEST,
     });
-    expect(canonicalizeJson(payload)).toBe(RECEIPT_PAYLOAD);
+    expect(canonicalizeJson(payload)).toBe(RESPONSE_PROOF_PAYLOAD);
   });
 });

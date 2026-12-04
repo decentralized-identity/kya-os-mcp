@@ -2,7 +2,7 @@
  * A response proof names the call it answers (SPEC.md §7.8), under `bindResponseProofs`.
  *
  * `requestHash` covers the tool and its business arguments, so two calls of one tool with the same
- * arguments have one hash, and without more one call's receipt verifies as the other's. The server
+ * arguments have one hash, and without more one call's response proof verifies as the other's. The server
  * therefore signs the digest of the request proof the call carried (`requestProofDigest`), and the
  * delegation it presented (`delegationRef`, `delegationChainDigest`), on every outcome: an allowed
  * call, a challenge, a denial and a step-up. A client holds the proof to the request proof it sent.
@@ -71,7 +71,7 @@ describe('a response proof that names the call it answers', () => {
     expect(verified).toEqual({ valid: true });
   });
 
-  it("tells two identical calls apart: neither receipt verifies against the other's request proof", async () => {
+  it("tells two identical calls apart: neither response proof verifies against the other's request proof", async () => {
     const { server, leaf, subAgent, handler } = await bindingServer();
     const args = { ...ARGS, _kyaos_delegation: leaf };
     const first = await requestProof(subAgent, args, server.did);

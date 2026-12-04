@@ -1,20 +1,20 @@
 /**
- * KYA-OS Entity Card: the server's receipt for one call (`createCardReceipts`).
+ * KYA-OS Entity Card: the server's response proof for one call (`createResponseProofSigner`).
  *
  * The Card form has no session (SPEC-ENTITY-CARD §8): every request carries its own proof,
  * `org.kya-os/proof.v1`, under `_meta['org.kya-os/request-proof']`. A session response proof
  * (SPEC.md §7.2) names the session it belongs to, so until now a Card server had nothing to sign
- * one with. A receipt is that response proof, signed by the server, naming the request proof it
- * answers instead (`requestProofDigest`, SPEC.md §7.8): the one call it answers, where the request
- * hash names every call with the same tool and arguments. The caller holds it to the request proof
- * it sent (`ExpectedContent.requestProof` of `ProofVerifier.verifyProof`).
+ * one with. The response proof signed here names the request proof it answers instead
+ * (`requestProofDigest`, SPEC.md §7.8): the one call it answers, where the request hash names
+ * every call with the same tool and arguments. The caller holds it to the request proof it sent
+ * (`ExpectedContent.requestProof` of `ProofVerifier.verifyProof`).
  *
  * This sits beside `requireProof`, which checks the request proof on the way in: the server
- * runs the call, then signs its receipt over the result, naming the request proof the guard's pass
- * carries (`verified`). A receipt for an allowed call names no other request proof: one read from
- * the call and never verified could be copied from another caller's call, and that caller would
- * take the receipt as its own (SPEC.md §7.8). It signs a refusal's too, with its `outcome`, naming
- * the request proof the call carried as evidence.
+ * runs the call, then signs its response proof over the result, naming the request proof the
+ * guard's pass carries (`verified`). A response proof for an allowed call names no other request
+ * proof: one read from the call and never verified could be copied from another caller's call, and
+ * that caller would take the response proof as its own (SPEC.md §7.8). It signs a refusal's too,
+ * with its `outcome`, naming the request proof the call carried as evidence.
  */
 
 import { digestDelegationChain, type ReceivedCredential } from '../delegation/chain-digest.js';
@@ -37,40 +37,40 @@ import type { DetachedProof } from '../types/protocol.js';
 import { isRecord } from '../utils/guards.js';
 import type { ProofGateResult } from './middleware.js';
 
-/** Options for {@link createCardReceipts}. */
-export interface CardReceiptOptions {
+/** Options for {@link createResponseProofSigner}. */
+export interface ResponseProofSignerOptions {
   /** The server's signing identity: its DID, key id and Ed25519 key. */
   identity: ProofAgentIdentity;
-  /** The crypto the receipts are signed with. Default: WebCrypto. */
+  /** The crypto the response proofs are signed with. Default: WebCrypto. */
   crypto?: CryptoProvider;
   /**
-   * Sign, on every receipt, the request proof the call carried (`requestProofDigest`) and the
-   * delegation chain it presented, when one is given (`delegationChainDigest`, with the
+   * Sign, on every response proof, the request proof the call carried (`requestProofDigest`) and
+   * the delegation chain it presented, when one is given (`delegationChainDigest`, with the
    * `delegationRef` of its last credential) (SPEC.md §7.8). A
-   * receipt that names its request proof needs no session, which is what lets a Card server sign
-   * one at all.
+   * response proof that names its request proof needs no session, which is what lets a Card server
+   * sign one at all.
    *
    * Default `false` for the 1.x line, as on the session middleware (`bindResponseProofs`): a
-   * verifier that predates a claim rejects a proof that signs it, so a receipt then names the
-   * call's session instead (`CardReceiptCall.sessionId`), and only a server that has one can sign
-   * it. Turn it on once the verifiers of your receipts know both claims. The default becomes
-   * `true` at 2.0.0 (DEPRECATIONS.md). Any value but a boolean throws a `TypeError`.
+   * verifier that predates a claim rejects a proof that signs it, so a response proof then names
+   * the call's session instead (`CardResponseProofCall.sessionId`), and only a server that has one
+   * can sign it. Turn it on once the verifiers of your response proofs know both claims. The
+   * default becomes `true` at 2.0.0 (DEPRECATIONS.md). Any value but a boolean throws a `TypeError`.
    */
   bindResponseProofs?: boolean;
-  /** Response-proof profile the receipts are bound under (SPEC.md §7.3). Default: the body profile. */
+  /** Response-proof profile the response proofs are bound under (SPEC.md §7.3). Default: the body profile. */
   profile?: ResponseProofProfile;
 }
 
 /** The pass `requireProof` gave a call: the request proof it verified, with its principal. */
 export type CardProofPass = Extract<ProofGateResult, { ok: true }>;
 
-/** What every receipt binds: the call, what it returned, the chain it presented, its session. */
-interface CardReceiptCallBase {
+/** What every response proof binds: the call, what it returned, the chain it presented, its session. */
+interface CardResponseProofCallBase {
   /**
-   * The call as it arrived: `{ method, params }`, its request proof in `params._meta`. The receipt
-   * binds the request SPEC.md §7.3 covers, without `params._meta` and, for a `tools/call`, without
-   * the `_kyaos*` arguments. A caller verifies a `tools/call` receipt with the call it sent; for
-   * another method, with the call without its `params._meta`.
+   * The call as it arrived: `{ method, params }`, its request proof in `params._meta`. The response
+   * proof binds the request SPEC.md §7.3 covers, without `params._meta` and, for a `tools/call`,
+   * without the `_kyaos*` arguments. A caller verifies the response proof of a `tools/call` with
+   * the call it sent; for another method, with the call without its `params._meta`.
    */
   request: ToolRequest;
   /**
@@ -93,15 +93,15 @@ interface CardReceiptCallBase {
 }
 
 /** A call the server allowed and ran. */
-export interface AllowedCardReceiptCall extends CardReceiptCallBase {
+export interface AllowedCardResponseProofCall extends CardResponseProofCallBase {
   /** Left out, or `allowed`. */
   outcome?: 'allowed';
   /**
-   * The pass `requireProof` gave this call. Under `bindResponseProofs` the receipt names the
-   * request proof it carries (`verified.requestProof`): on an allowed call a receipt names a
-   * request proof only when the server verified it as the call's own (SPEC.md §7.8). Required
-   * under `bindResponseProofs` unless `sessionId` names the call, and then the receipt names the
-   * session alone.
+   * The pass `requireProof` gave this call. Under `bindResponseProofs` the response proof names
+   * the request proof it carries (`verified.requestProof`): on an allowed call a response proof
+   * names a request proof only when the server verified it as the call's own (SPEC.md §7.8).
+   * Required under `bindResponseProofs` unless `sessionId` names the call, and then the response
+   * proof names the session alone.
    */
   verified?: CardProofPass;
   /**
@@ -113,15 +113,15 @@ export interface AllowedCardReceiptCall extends CardReceiptCallBase {
 }
 
 /** A call the server refused or challenged, and did not run. */
-export interface RefusedCardReceiptCall extends CardReceiptCallBase {
+export interface RefusedCardResponseProofCall extends CardResponseProofCallBase {
   /** The outcome of the call. */
   outcome: Exclude<NonNullable<ProofOptions['outcome']>, 'allowed'>;
   /** Why. */
   reason?: string;
   /**
    * The request proof the call carried, as read from it (`readCardProof`), whether or not it
-   * verified. The receipt names it as evidence of what the server was shown, never a statement
-   * that it is valid. One with no signed form is named by no receipt.
+   * verified. The response proof names it as evidence of what the server was shown, never a
+   * statement that it is valid. One with no signed form is named by no response proof.
    */
   requestProof?: unknown;
   /** Not taken on a refusal, and a `TypeError` when given: pass the request proof as `requestProof`. */
@@ -129,41 +129,41 @@ export interface RefusedCardReceiptCall extends CardReceiptCallBase {
 }
 
 /** One call, as the server answered it: allowed, with the guard's pass, or refused. */
-export type CardReceiptCall = AllowedCardReceiptCall | RefusedCardReceiptCall;
+export type CardResponseProofCall = AllowedCardResponseProofCall | RefusedCardResponseProofCall;
 
-/** Signs the server's receipts. */
-export interface CardReceipts {
+/** Signs the server's response proofs. */
+export interface ResponseProofSigner {
   /**
-   * The receipt for `call`: a detached response proof (SPEC.md §7.2) signed by the server's
+   * The response proof for `call`: a detached response proof (SPEC.md §7.2) signed by the server's
    * identity, its audience the server's own DID, which a verified Card request proof names as its
    * audience. Attach it to the result under `_meta['org.kya-os/response-proof']`.
    *
    * @throws {NoSignedFormError} under `bindResponseProofs`, for a call whose request proof has no
-   *   signed form and that names no session: such a receipt would name no call.
+   *   signed form and that names no session: such a response proof would name no call.
    * @throws {TypeError} for an allowed call given a raw `requestProof`, or a `verified` that is not
    *   a pass of `requireProof`; under `bindResponseProofs`, for an allowed call given no pass and no
    *   `sessionId`; for a refusal given `verified`; and without `bindResponseProofs`, for a call that
    *   names no session, or that gives a `delegationChain`, which only `bindResponseProofs` signs.
    */
-  sign(call: CardReceiptCall): Promise<DetachedProof>;
+  sign(call: CardResponseProofCall): Promise<DetachedProof>;
 }
 
 /**
- * Build the receipt signer of a Card server. See {@link CardReceipts.sign}.
+ * Build the response proof signer of a Card server. See {@link ResponseProofSigner.sign}.
  *
  * @throws {TypeError} for a `bindResponseProofs` that is not a boolean.
  */
-export function createCardReceipts(options: CardReceiptOptions): CardReceipts {
+export function createResponseProofSigner(options: ResponseProofSignerOptions): ResponseProofSigner {
   const bindResponseProofs = options.bindResponseProofs ?? false;
   if (typeof bindResponseProofs !== 'boolean') {
-    throw new TypeError('[kya-os] createCardReceipts: bindResponseProofs must be true or false');
+    throw new TypeError('[kya-os] createResponseProofSigner: bindResponseProofs must be true or false');
   }
   const crypto = options.crypto ?? new WebCryptoProvider();
   const generator = new ProofGenerator(options.identity, crypto);
   const hash = (bytes: Uint8Array): Promise<string> => crypto.hash(bytes);
   const profile = options.profile ?? RESPONSE_PROOF_PROFILE_BODY;
 
-  /** A digest of `value`, or undefined for one with no signed form, which no receipt names. */
+  /** A digest of `value`, or undefined for one with no signed form, which no response proof names. */
   async function digestOrNone(digest: () => Promise<string>): Promise<string | undefined> {
     try {
       return await digest();
@@ -180,16 +180,18 @@ export function createCardReceipts(options: CardReceiptOptions): CardReceipts {
       if (!bindResponseProofs) {
         if (sessionId === undefined) {
           throw new TypeError(
-            '[kya-os] createCardReceipts: a receipt names the call\'s session, unless bindResponseProofs names its request proof',
+            '[kya-os] createResponseProofSigner: a response proof names the call\'s session, unless bindResponseProofs names its request proof',
           );
         }
         if (call.delegationChain !== undefined) {
-          throw new TypeError('[kya-os] createCardReceipts: a delegationChain is signed only under bindResponseProofs');
+          throw new TypeError('[kya-os] createResponseProofSigner: a delegationChain is signed only under bindResponseProofs');
         }
       }
       const named = bindResponseProofs ? await digestOrNone(() => requestProofDigest(carried, hash)) : undefined;
       if (bindResponseProofs && named === undefined && sessionId === undefined) {
-        throw new NoSignedFormError('The request proof has no signed form, so a receipt that names no session would name no call');
+        throw new NoSignedFormError(
+          'The request proof has no signed form, so a response proof that names no session would name no call',
+        );
       }
       const chain = call.delegationChain;
       const presented = bindResponseProofs && chain !== undefined && chain.length > 0 ? chain : undefined;
@@ -215,37 +217,38 @@ export function createCardReceipts(options: CardReceiptOptions): CardReceipts {
 }
 
 /**
- * The request proof a receipt for `call` may name: on an allowed call, the one `requireProof`
- * verified, from its pass, and on any other outcome the one the call carried, as evidence.
+ * The request proof a response proof for `call` may name: on an allowed call, the one
+ * `requireProof` verified, from its pass, and on any other outcome the one the call carried, as
+ * evidence.
  *
- * @throws {TypeError} for a call of the wrong shape, as {@link CardReceipts.sign} lists.
+ * @throws {TypeError} for a call of the wrong shape, as {@link ResponseProofSigner.sign} lists.
  */
-function requestProofOf(call: CardReceiptCall, bindResponseProofs: boolean): unknown {
+function requestProofOf(call: CardResponseProofCall, bindResponseProofs: boolean): unknown {
   const given = call as { outcome?: unknown; requestProof?: unknown; verified?: unknown; sessionId?: unknown };
   if (given.outcome !== undefined && given.outcome !== 'allowed') {
     if (given.verified !== undefined) {
       throw new TypeError(
-        '[kya-os] createCardReceipts: a refusal names the request proof the call carried, as requestProof, not a pass as verified',
+        '[kya-os] createResponseProofSigner: a refusal names the request proof the call carried, as requestProof, not a pass as verified',
       );
     }
     return given.requestProof;
   }
   if (given.requestProof !== undefined) {
     throw new TypeError(
-      '[kya-os] createCardReceipts: an allowed call names only the request proof requireProof verified: pass its pass as verified, not a requestProof',
+      '[kya-os] createResponseProofSigner: an allowed call names only the request proof requireProof verified: pass its pass as verified, not a requestProof',
     );
   }
   const { verified } = given;
   if (verified === undefined) {
     if (bindResponseProofs && given.sessionId === undefined) {
       throw new TypeError(
-        '[kya-os] createCardReceipts: an allowed call needs the pass requireProof gave it (verified), or the sessionId that names it',
+        '[kya-os] createResponseProofSigner: an allowed call needs the pass requireProof gave it (verified), or the sessionId that names it',
       );
     }
     return undefined;
   }
   if (!isRecord(verified) || verified.ok !== true || verified.requestProof === undefined) {
-    throw new TypeError('[kya-os] createCardReceipts: verified must be the pass requireProof gave the call');
+    throw new TypeError('[kya-os] createResponseProofSigner: verified must be the pass requireProof gave the call');
   }
   return verified.requestProof;
 }

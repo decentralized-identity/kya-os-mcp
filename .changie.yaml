@@ -37,12 +37,17 @@ newlines:
   beforeKind: 1
   afterKind: 1
   endOfVersion: 1
-# `changie merge` sets the package version to the newest release. In
-# package-lock.json only the root entries carry this package's name.
+# `changie merge` sets the package version to the newest release, and the
+# conformance suite manifest's `pinnedAt` with it. In package-lock.json only the
+# root entries carry this package's name.
 replacements:
   - path: package.json
     find: '^(  "name": "@kya-os/mcp",\n  "version": )"[^"]*"'
     replace: '${1}"{{.VersionNoPrefix}}"'
   - path: package-lock.json
     find: '^( *"name": "@kya-os/mcp",\n *"version": )"[^"]*"'
+    replace: '${1}"{{.VersionNoPrefix}}"'
+  # The conformance suite manifest names the release that ships it.
+  - path: conformance/SUITE-MANIFEST.json
+    find: '^(    "package": "@kya-os/mcp",\n    "packageVersion": )"[^"]*"'
     replace: '${1}"{{.VersionNoPrefix}}"'

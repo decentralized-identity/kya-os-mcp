@@ -185,3 +185,34 @@ describe('a host resolver the gate does not ask for a did:webvh DID', () => {
     expect(skipWarnings(warn)).toEqual([]);
   });
 });
+
+describe('two resolvers of the host\'s that both claim did:webvh', () => {
+  it('are refused as the middleware is built, each named', async () => {
+    const declared = new DidWebvhResolver(serving(logOf(issuer)), { versionsSeen: new WebvhVersionsSeen() });
+    const configured = new DidWebvhResolver(serving(logOf(issuer)), { requireWitnesses: true, versionsSeen: new WebvhVersionsSeen() });
+    for (const webvh of [configured, () => configured]) {
+      await expect(
+        delegationGate({
+          trustedRootIssuers: [issuer.did],
+          resolution: { fetchProvider: serving(logOf(issuer)) },
+          config: { didResolver: declared, didResolvers: { webvh } },
+        }),
+      ).rejects.toThrow(new TypeError(
+        "[kya-os] delegation.didResolver declares did:webvh in its methods, and delegation.didResolvers.webvh is configured too: " +
+          'the gate decides a did:webvh DID with one resolver, so configure one of them',
+      ));
+    }
+  });
+
+  it('are not refused when the host resolver serves other methods alone', async () => {
+    const gate = await delegationGate({
+      trustedRootIssuers: [issuer.did],
+      resolution: { fetchProvider: serving(logOf(issuer)) },
+      config: {
+        didResolver: { methods: ['cheqd'], resolve: async () => null },
+        didResolvers: { webvh: new DidWebvhResolver(serving(logOf(issuer)), { versionsSeen: new WebvhVersionsSeen() }) },
+      },
+    });
+    expect(await gate.call(await signedCredential(signer(issuer.did, documentKey)))).toBe('ran');
+  });
+});

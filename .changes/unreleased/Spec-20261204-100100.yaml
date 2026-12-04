@@ -1,0 +1,13 @@
+kind: Spec
+body: |-
+    **SPEC-ENTITY-CARD §5.5: an accountable Entity may be `did:web` or
+    `did:webvh`, and a did:webvh is resolved from its verified log.** A
+    Verifier checks the whole log, refuses the DID on any failed check,
+    verifies a live request against the last entry and later evidence
+    against the entry in force when it was signed, refuses a log older than
+    one it has seen, and never reads the did:web of the same location in
+    its place. Witnesses are optional unless a Verifier requires them. The
+    binding reads `client_id -> did:web or did:webvh -> mandate-VC`; a
+    did:webvh binds its `client_id` one way. SPEC.md §4.1 lists did:webvh.
+    Conformance suite 1.15.0 adds thirty-five vectors, for 246.
+time: 2026-12-04T10:01:00.000000-06:00

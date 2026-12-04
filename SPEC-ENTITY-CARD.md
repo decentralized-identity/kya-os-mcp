@@ -17,7 +17,7 @@ The **KYA-OS Entity Card** is one canonical, typed, DID-anchored identity object
 the discovery rails the agent ecosystem already indexes: the MCP `server.json` / `catalog.json`
 `_meta`, the A2A `AgentExtension`, and the NANDA `AgentFacts` document. Each projection points
 back to the same card, anchored by a `KyaOsEntityCard` service entry on the entity's `did:web`
-DID document. On top of that discovery layer rides a per-request, sender-constrained
+or `did:webvh` DID document. On top of that discovery layer rides a per-request, sender-constrained
 holder-of-key proof (`org.kya-os/proof.v1`) carried under its own `_meta["org.kya-os/request-proof"]`
 key: discover like everyone, prove like no one. An unaware peer safely ignores the KYA-OS layer;
 a KYA-OS-aware peer can verify the caller cryptographically on every request.
@@ -39,8 +39,8 @@ The key words "MUST", "MUST NOT", "REQUIRED", "SHALL", "SHALL NOT", "SHOULD", "S
 BCP 14 [RFC2119] [RFC8174] when, and only when, they appear in all capitals, as shown here.
 
 Two sub-primitives in this specification are marked **[TAAWG-NORMATIVE]**: the entity **type
-axis** (§3) and the per-request holder-of-key **binding** `client_id → did:web → mandate-VC`
-(§7–§8). These are the two primitives ratified by the DIF Trusted AI Agents Working Group (TAAWG)
+axis** (§3) and the per-request holder-of-key **binding** `client_id -> did:web or did:webvh -> mandate-VC`
+(§7-§8). These are the two primitives ratified by the DIF Trusted AI Agents Working Group (TAAWG)
 as part of KYA-OS v1; every other normative requirement in this document is shipped
 as the reference implementation (§15.6).
 
@@ -88,7 +88,7 @@ This document specifies, normatively:
 
 - the **entity model** and its `type` axis (§3);
 - the **Card object** - fields, claim-minimalism, JSON Schema (§4, Appendix A);
-- **anchoring** on `did:web` / `did:key` and the `KyaOsEntityCard` DID-document service (§5);
+- **anchoring** on `did:web` / `did:webvh` / `did:key` and the `KyaOsEntityCard` DID-document service (§5);
 - the four **discovery projections** and their graceful-degradation contract (§6);
 - the **CIMD on-ramp** binding `client_id ⇄ did:web`, `jwks_uri ⇄ DID keys` (§7);
 - the **per-request holder-of-key proof** `org.kya-os/proof.v1`, its dual carrier, and the
@@ -123,10 +123,12 @@ recomputes from the chain must equal the request-proof key (`leafInvoker === pro
 a captured credential is inert to anyone who does not hold the key. Delegations are short-lived and
 attenuating (the delegation profile in SPEC.md; §10), which keeps the key's exposure window small.
 
-An Entity that needs a durable, resolvable name across devices MAY instead use a `did:web` subject.
+An Entity that needs a durable, resolvable name across devices MAY instead use a `did:web` or `did:webvh` subject.
 There, key rotation is a DID-document update with superseded keys retained for historical proof
 verification, and delegations are reissued bound to a specific `kid` (§12.5); that likewise removes
-any before-or-after-rotation ambiguity. The per-request holder-of-key check for `did:web` subjects is
+any before-or-after-rotation ambiguity.
+A `did:webvh` subject rotates in its log instead, where evidence signed before a rotation verifies against the entry then in force, with no superseded key kept in its document (§5.5).
+The per-request holder-of-key check for `did:web` and `did:webvh` subjects is
 the `cnf.jkt` sender-constraint fusion (§8.6), and is OPTIONAL relative to the RECOMMENDED one-off-key
 model. See also the per-delegation-keys note (§13).
 
@@ -212,7 +214,7 @@ version bump.
 The runtime source of truth is the Zod schema `EntityCardSchema`
 (`@kya-os/mcp/card`, `src/card/schema.ts`), which mirrors the published JSON Schema
 `schemas/kya-os-card.schema.json` (`$id`
-`https://schema.kya-os.org/v1/protocol/identity/card/v1.2.0`, Appendix A). The JSON Schema declares
+`https://schema.kya-os.org/v1/protocol/identity/card/v1.3.0`, Appendix A). The JSON Schema declares
 `additionalProperties: false` on the Card object; a conformant Card MUST NOT carry unknown
 top-level properties.
 
@@ -228,11 +230,11 @@ top-level properties.
 | `createdAt` | string (date-time) | MAY | Creation timestamp. |
 | `capabilities` | array of (string \| `{name, attestations[≥1]}`) | MAY | Declared capabilities. A bare string is **L1**; an object with `attestations` is **L2** (§9). |
 | `conformanceLevel` | enum `L1`\|`L2`\|`L3` | MAY | **DERIVED** summary. A Verifier MUST ignore this on input and RECOMPUTE it (§9, §11). |
-| `responsibleParty` | DID | MAY | Root-accountable Entity (§2.2, §10.2). SHOULD be `did:web`. |
+| `responsibleParty` | DID | MAY | Root-accountable Entity (§2.2, §10.2). SHOULD be `did:web` or `did:webvh`. |
 | `principal` | DID | MAY | Immediate human delegator, when distinct. |
 | `delegationRef` | string | MAY | Locator for the signed delegation chain backing `responsibleParty`/`principal` (e.g. `vc_root>del_123`, hops joined by `>`); resolved, not inlined on the Card. A request may carry the chain itself instead (§10.5). |
 | `attestations` | array of `{type: "IdentityVerification"\|"CapabilityAttestation", vc, subject?, issuer?}` | MAY | Resolvable, signed credentials about the Entity or its `responsibleParty` (e.g. KYC/KYB). |
-| `didDocument` | string | MAY | URL of the DID document (for `did:web`, otherwise derivable, §5.3). |
+| `didDocument` | string | MAY | URL of the DID document (for `did:web`, otherwise derivable, §5.3), or of a `did:webvh`'s log (§5.4). |
 | `proofProfile` | literal `"org.kya-os/proof.v1"` | MAY | Names the per-request proof profile the Entity's requests carry (§8). The proof itself is NEVER on the Card. |
 | `cimd` | `{clientId, jwksUri}` | MAY | CIMD on-ramp coordinates (§7). |
 | `revocation` | `{statusListCredential, statusListIndex}` | MAY | W3C Bitstring Status List v1.0 entry for the Card's backing credential, on a list the Entity signs, or the issuer the Verifier's configuration binds the list's URL to (§10.3). |
@@ -241,7 +243,7 @@ top-level properties.
 
 Each DID member of a Card, `id`, `responsibleParty`, `principal`, and an attestation's `subject` and `issuer`, MUST be a DID as [DID-CORE] §3.1 writes one, of a method §5.1 lists.
 A DID URL, which adds a path, a query or a fragment to a DID, is not one: a key id such as `did:web:example.com#key-1` names a verification method, not an Entity.
-The schema checks DID syntax alone; whether a DID is a usable one of its method, such as a `did:web` DID that names a host, is for the method's resolver to check.
+The schema checks DID syntax alone; whether a DID is a usable one of its method, such as a `did:web` DID that names a host, or a `did:webvh` DID whose SCID its log's first entry hashes to, is for the method's resolver to check.
 
 ### 4.2 Claim-minimalism
 
@@ -264,14 +266,17 @@ Verifier should expect; a stripped `proofProfile` MUST NOT be treated as a failu
 
 ### 5.1 DID methods
 
-- **`did:web` is REQUIRED** for any Entity that is accountable or KYC/KYB-bearing. A `did:web`
+- **`did:web` or `did:webvh` is REQUIRED** for any Entity that is accountable or KYC/KYB-bearing. A `did:web`
   Entity is domain-anchored: its DID document is served from its own origin, and the Card gains
   the holder-of-key + Verifiable-Credential layer **on top of** DNS+TLS namespace trust.
+- **`did:webvh`** (did:webvh v1.0 [DID-WEBVH]) is domain-anchored as `did:web` is, its log served from its own location, and adds a verifiable history.
+  Its DID names the hash of its log's first entry, each later entry is signed by a key the log holds in force, and its DID document is the `state` of an entry of a log a Verifier checks whole (§5.5).
+  It takes every place this profile gives `did:web`: an Entity's `id`, `responsibleParty` and `principal`, a proof's `kid` (§8.2), and the issuer of a delegation credential or of a status list (§10).
 - **`did:key` is permitted** for development / ephemeral Entities and for `human` principals. A
   `did:key` Card is self-asserted (identity + type + L1 capabilities + holder-of-key-on-use only);
   it has no domain anchor and therefore MUST NOT be resolved by discovery (it must be supplied
   directly, §6.5). An Entity MAY be `did:key` while its `responsibleParty` is `did:web` (an
-  ephemeral agent accountable to a registered org).
+  ephemeral agent accountable to a registered org), or `did:webvh`.
 
 ### 5.2 did:web ADDS on top of DNS (explicit)
 
@@ -280,10 +285,11 @@ resolvable set of verification keys enabling holder-of-key proofs, and (b) Verif
 that are offline-verifiable independent of a live fetch. The anchor's *resolution* still trusts
 DNS+TLS and a domain takeover still compromises the anchor; §12.8 gives the residual risk and
 hardening guidance.
+A `did:webvh` adds a third: a log whose entries are bound to the DID and signed by keys the log holds in force, so the document it gives is checked against the DID itself, not only against the host that serves it (§5.5, §12.8).
 
 ### 5.3 The `KyaOsEntityCard` DID-document service
 
-The Card's **canonical home** is a `service` entry on the Entity's `did:web` DID document:
+The Card's **canonical home** is a `service` entry on the Entity's DID document, a `did:web`'s `did.json` or the document a `did:webvh`'s log resolves to (§5.5):
 
 ```json
 { "id": "#kya-os-card", "type": "KyaOsEntityCard",
@@ -296,6 +302,7 @@ entry is the **canonical** card home. A bare `did:web:host` org root has no path
 `card.json` from, so it additionally publishes at the well-known path
 `/.well-known/kya-os-card.json` (§5.4) - origin-authenticated on the entity's own host, mirroring
 did:web's own `/.well-known/did.json`.
+For a `did:webvh` the service entry is the only home: a Verifier finds its Card through the `KyaOsEntityCard` service of the document its verified log resolves to, and through nothing else.
 
 ### 5.4 URL derivation
 
@@ -311,6 +318,52 @@ For a path-form `did:web`, with percent-decoded segments `host:seg1:…:segN`:
   and the two-step `did.json → service entry` resolve stays gated on it; the well-known path is the
   direct-derivation fallback, not a bypass of the service entry. A non-`did:web` DID (e.g.
   `did:key`) has no web home, so a direct card-URL derivation for it MUST fail closed.
+
+For a `did:webvh`, whose location is written as a `did:web`'s after its SCID:
+
+- **DID log:** `did:webvh:{SCID}:host:a:b -> https://host/a/b/did.jsonl`; a bare `did:webvh:{SCID}:host -> https://host/.well-known/did.jsonl`.
+  The witness file, `did-witness.json`, is beside the log.
+- **Card:** none is derived.
+  A `did:webvh` names its Card only through its document's `KyaOsEntityCard` service (§5.3), so a direct card-URL derivation for it MUST fail closed, as for a `did:key`.
+- **Never `did.json`:** a Verifier MUST NOT read `https://host/a/b/did.json`, the document of the `did:web` of the same location, for a `did:webvh` (§5.5).
+
+### 5.5 did:webvh resolution
+
+A `did:webvh` DID is one of did:webvh v1.0 [DID-WEBVH], `did:webvh:{SCID}:{location}`.
+Its DID document is not served on its own: it is the `state` of an entry of the DID's log, `did.jsonl`, which a Verifier MUST verify whole before it uses any entry.
+This section states what a Verifier of this profile does; the log's formats and hashes are those [DID-WEBVH] defines.
+
+**Reading.** A Verifier reads the log at the URL §5.4 derives, and the witness file beside it when the log names witnesses, each through SafeFetch (§6.6) and under the limits a DID document read has.
+A log it cannot read resolves nothing.
+
+**Verifying.** A Verifier MUST refuse the DID unless all of these hold:
+
+1. the first entry names the method version `did:webvh:1.0`, and hashes to the SCID the DID names;
+2. each entry's `versionId` is its place in the log and the hash of the entry with the `versionId` of the entry before it (for the first entry, the SCID), so that no entry can be changed, dropped or moved without breaking every hash after it;
+3. each entry carries a Data Integrity proof (`eddsa-jcs-2022`) that verifies under an update key in force for it: one the entry before it left in `updateKeys`, or, where that entry committed to `nextKeyHashes` (pre-rotation), one of the keys the entry itself names, each of which hashes to one of those commitments;
+4. each `versionTime` is later than the one before it, and none is later than the Verifier's clock plus its skew (five minutes in the reference implementation);
+5. no entry follows one that deactivates the DID;
+6. an entry under a witness threshold, the one in force before it or the one it is first to set, has approvals of it or of a later entry from at least that many of the witnesses named, in the witness file; and
+7. the document of the entry used names the DID as its `id`.
+
+A log that fails any check refuses the DID, the entries before the one that fails included.
+
+**Which entry.** A live request (§11.2) is verified against the log's last entry, as it is against a `did:web` document read now.
+Evidence verified after it was signed, such as an audit record or a receipt, MAY be verified against the entry in force when it was signed: the last entry whose `versionTime` is at or before that time, the whole log still verified.
+That time MUST be one the Verifier has from outside the evidence's own signature, such as when it recorded the evidence, since whoever holds a key rotated out of the log can sign any time they like.
+A key rotated out of the log therefore verifies nothing signed after it was rotated out, and no live request.
+Evidence signed before the log's first entry resolves nothing, and neither does a DID whose entry in force deactivates it.
+
+**Witnesses.** Witnesses are OPTIONAL: a Verifier holds a log that names witnesses to the threshold it names, and accepts a log that names none.
+A Verifier MAY require witnesses by policy, and then refuses a DID whose entry in force names none.
+
+**Caching and rollback.** A Verifier MAY cache a resolved document as it caches a `did:web` document, by the DID and the last version of its log.
+It MUST keep the last version it has seen of each DID's log, its number and its `versionId`, and MUST refuse a log that ends before that version or holds another entry at it.
+A server that serves an older copy of the log, from before a key was rotated out, or a rewritten one, then gets the DID refused, never resolved to that older entry.
+
+**The `did:web` of the same location.** A `did:webvh` controller MAY also publish a `did:web` document at the same location.
+They are two DIDs: a Card names one of them, and a Verifier MUST NOT resolve one in place of the other, nor take a key, a service or a Card found under one as the other's.
+`alsoKnownAs` does not join them, in either document: a `did:web` document read in place of a `did:webvh` would skip every check above.
 
 ---
 
@@ -384,16 +437,17 @@ A catalog index row is always **by-ref** (the index stays cheap; the card lazy-f
 
 ### 6.5 Resolution
 
-A Verifier resolves a Card from any of: a bare `did:web` or `{ did }` (two-step: `did.json` →
-`KyaOsEntityCard` service → `card.json`); `{ cardUrl }`; `{ serverMeta }` (inline summary parses
+A Verifier resolves a Card from any of: a bare `did:web` or `did:webvh`, or `{ did }` (two-step: `did.json` ->
+`KyaOsEntityCard` service -> `card.json`); `{ cardUrl }`; `{ serverMeta }` (inline summary parses
 with no fetch, a `cardRef` is fetched); `{ a2a }` (follow `params.cardUrl`); or `{ agentFacts }`
 (two-step from the AgentFacts `id`). Every outbound fetch MUST go through the SafeFetch seam
 (§6.6). A `did:key` Card MUST NOT be resolved (no anchor); it is supplied directly.
+A `did:webvh` takes the same two steps from the document its verified log gives (§5.5): `did.jsonl -> KyaOsEntityCard service -> card.json`.
 
 ### 6.6 SafeFetch (SSRF hardening, MANDATORY)
 
 Because resolution follows attacker-influenced URLs across four surfaces, every outbound fetch
-(card, DID document, JWKS, status list) MUST be routed through an SSRF-hardened fetch that enforces,
+(card, DID document, DID log and witness file, JWKS, status list) MUST be routed through an SSRF-hardened fetch that enforces,
 fail-closed: **https-only**; **public-unicast only** - RFC1918, loopback (`127/8`, `::1`),
 link-local (`169.254/16` incl. the `169.254.169.254` cloud-metadata endpoint, `fe80::/10`), CGNAT
 `100.64/10`, IPv6 ULA `fc00::/7` (incl. `fd00::/8`), multicast, and other non-public ranges are
@@ -416,8 +470,9 @@ CIMD (draft-ietf-oauth-client-id-metadata-document; MCP default since the 2025-1
 **verified-at 2026-06-30**) is the L1 on-ramp with zero new infrastructure: the OAuth `client_id`
 IS the Entity's `did:web` in HTTPS form, and the `jwks_uri` the authorization server (AS) validates
 `private_key_jwt` against IS a mechanical projection of the DID document's keys. OAuth
-client-authentication therefore *is* a DID-key proof. This binding - `client_id → did:web →
+client-authentication therefore *is* a DID-key proof. This binding - `client_id -> did:web or did:webvh ->
 mandate-VC` - is the second of the two TAAWG-normative primitives.
+For a `did:webvh` Entity the `client_id` is its location's HTTPS URL, bound one way (§7.1).
 
 ### 7.1 `client_id ⇄ did:web` bijection
 
@@ -429,6 +484,10 @@ did:web:host          ⇄  https://host
 
 `bindClientId(did)` and `didFromClientId(clientId)` are inverse functions; `didFromClientId` is
 https-only and fails closed on a non-https or malformed `client_id`.
+
+A `did:webvh` binds one way: `bindClientId` maps `did:webvh:{SCID}:host:a:b` to `https://host/a/b`, its location's URL, and `didFromClientId` never yields a `did:webvh`, since a URL names no SCID.
+It yields the `did:web` of that location, which is another DID (§5.5).
+A `did:webvh` client therefore declares its DID in `_meta["org.kya-os/did"]` (§7.3) on the `client_id`'s origin, and the bind of §7.4 is checked against the document its verified log resolves to.
 
 ### 7.2 `jwks_uri ⇄ DID keys`
 
@@ -459,7 +518,7 @@ it cannot bind a `did:web` origin and never reaches L2.
 
 Before trusting a CIMD binding, a Verifier MUST enforce, fail-closed (`verifyCimdBind`):
 
-1. **origin-equality** - `did:web` host origin === `client_id` origin === `jwks_uri` origin (a
+1. **origin-equality** - the `did:web` or `did:webvh` host origin === `client_id` origin === `jwks_uri` origin (a
    hostile CIMD pointing `jwks_uri` at another origin's keys fails here); and
 2. a **reciprocal `alsoKnownAs` bind** - the DID document's `alsoKnownAs` MUST list the `client_id`
    URL, so a CIMD cannot unilaterally claim a DID it does not control.
@@ -706,13 +765,13 @@ Each rung is a named standard a Verifier independently RECOMPUTES; the Card's se
 
 ### 9.1 L1 - key possession
 
-Evidence: a resolvable CIMD document whose `client_id` is the Card's `did:web` HTTPS form, a
+Evidence: a resolvable CIMD document whose `client_id` is the Card's `did:web` HTTPS form or `did:webvh` location (§7.1), a
 `jwks_uri` resolving to DID keys, and a validated `private_key_jwt` (§7) - or a `did:key`
 self-asserted Card. Capabilities are bare strings.
 
 ### 9.2 L2 - DID + VC, offline-verifiable
 
-Evidence: a `did:web` anchor with a `KyaOsEntityCard` service on the DID document; every declared
+Evidence: a `did:web` or `did:webvh` anchor with a `KyaOsEntityCard` service on the DID document; every declared
 capability backed by a trusted-issuer `CapabilityAttestationCredential`
 (`credentialSubject.id === card.id`, capability name matches, `validUntil` in the future, not
 revoked per a cached Bitstring Status List, §10.3); OPTIONALLY a KYC/KYB
@@ -899,7 +958,9 @@ than erroring open.
    escape). Let `proofDid = proof.ok ? proof.did : undefined`.
    The proof floor of step 7 holds only when `proofDid` is the Card's own `id`, compared as Card
    resolution compares a fetched Card's `id` with the DID it was resolved for: a `did:web` DID's host
-   in any case and each segment in one percent-encoding, any other DID as written. A valid proof by
+   in any case and each segment in one percent-encoding, any other DID as written.
+   A `did:webvh` DID's location after its SCID is compared as a `did:web` DID's is, and its SCID as written; it never equals a `did:web` DID, the one of its own location included (§5.5).
+   A valid proof by
    another DID proves possession of that DID's key, not the Card's, so it leaves the level at L2;
    step 3 still receives its `proofDid`.
 3. **Accountability** - if `card.responsibleParty` is present, run the accountability verifier with
@@ -929,6 +990,7 @@ than erroring open.
    proof, so a verifier MUST fail closed with `did_membership_unverifiable` UNLESS it explicitly attests
    its `resolveKey` is authoritative (`trustResolveKeyAuthority`), in which case binding rests on step 2
    plus that contract. A conformant production verifier SHOULD supply `resolveDidKeys`.
+   For a `did:webvh` `did`, steps 3 and 4 read the document §5.5 resolves from its log at its last entry, since a request proof is verified live: a key the log has rotated out fails step 4, and the `did:web` document of the same location is never read in its place.
 5. `audience === expectedAudience`, else `audience_mismatch`.
 6. `requestHash` is the hash of the §8.3 covered request of the call received (`params._meta`
    removed, and `params` left out when nothing else is in it), or for the 1.x line its §8.3 legacy
@@ -1051,6 +1113,7 @@ An Entity's secret key is exfiltrated. Mitigations: short-lived proofs and deleg
 revocation (§10.3); key rotation via DID-document update (old keys SHOULD remain for historical proof
 verification; reissue delegations bound to specific `kid`s). Residual: the window between compromise
 and detection/revocation.
+A `did:webvh` Entity rotates its keys in its log and need not keep a superseded key in its document: evidence signed before the rotation verifies against the entry then in force, and the superseded key verifies nothing signed after (§5.5).
 The Entity keeps the URL its own Card's status entry names unless the Verifier's configuration binds that URL to another issuer (§10.3), so whoever holds its key and controls what the list's URL returns can serve a list with the Card's bit clear.
 Against a compromised Entity key the responsible party therefore revokes the root delegation credential, which the accountability check (§11.1 step 3) reads, so the Card fails that check whatever its own list says.
 
@@ -1081,13 +1144,19 @@ A client strips the KYA-OS layer, or an intermediary strips the proof `cnf` whil
 `proofProfile` so a Verifier knows a proof is expected. Residual: a non-compliant client the operator
 has not configured to require identity.
 
-### 12.8 did:web DNS trust
+### 12.8 did:web DNS trust, and what a did:webvh log adds
 
 `did:web` resolution trusts DNS+TLS; a domain takeover can silently forge the anchor (§5.2).
 Mitigations/guidance: operators SHOULD deploy DNSSEC and CAA; a registry MAY publish an offline
 key-pin (a "tier 1.5" out-of-band anchor) so a takeover does not silently re-key; the reciprocal
 CIMD `alsoKnownAs` bind (§7.4) raises the bar on substitution. Residual: without an out-of-band pin,
 anchor authenticity is bounded by DNS+TLS.
+
+A `did:webvh` log is read over the same DNS+TLS, but what it says is checked against the DID itself (§5.5).
+The SCID binds the DID to its first entry and that entry's update keys, and every later entry must be signed by a key then in force, so a domain takeover cannot forge an entry or re-key the DID without an update key.
+Under pre-rotation a stolen current update key is not enough either, since an entry is signed by a key whose hash the entry before it committed to.
+What a takeover can still do is withhold the log, which refuses the DID, or serve an older copy of it, which verifies, to a Verifier that has not seen a later version; a Verifier that has refuses it (§5.5).
+Residual: a Verifier that meets a `did:webvh` for the first time, or after it has forgotten it, trusts DNS+TLS for how current the log it reads is, though not for what its entries say.
 
 ### 12.9 SSRF via attacker-influenced resolution
 
@@ -1108,6 +1177,9 @@ redirects, size/time caps. Residual: standard transport-layer DoS is out of scop
 | Revocation race | live status + short TTL + cascading (§12.6) | Lamport-concurrent race |
 | Downgrade | fail-closed + `cnf_required_by_token` (§12.7) | unconfigured non-compliant client |
 | did:web DNS | DNSSEC/CAA + key-pin + `alsoKnownAs` (§12.8) | DNS+TLS trust floor |
+| did:webvh log forged or re-keyed | SCID + hash chain + entry proofs under the update keys in force + pre-rotation (§5.5, §12.8) | update-key compromise |
+| did:webvh log rolled back or rewritten | last version seen of each log (§5.5) | a Verifier that has not seen the later version |
+| did:web read in place of did:webvh | two DIDs, never resolved one for the other; `alsoKnownAs` joins nothing (§5.5) | none |
 | SSRF | mandatory SafeFetch (§12.9) | transport-layer DoS |
 | did:key revocation via unauthenticated discovery | `did:web` REQUIRED for revocable Entities (§12.6) | `did:key` is self-asserted, non-revocable through unauthenticated discovery |
 | Carried-chain substitution | the proof's delegation statement (§8.4) + leaf join + a distinct key per delegation (§12.11) | a proof that names no credential, where a Verifier still accepts one: attribution swap where one key leads several chains |
@@ -1134,9 +1206,10 @@ By-reference resolution has the same ambiguity, with the Verifier rather than an
 - **Selective disclosure (forward seam).** The delegation/attestation rail is VC 2.0, so
   selective-disclosure / BBS unlinkable proofs are a forward-compatible upgrade path; a Verifier
   that receives an SD credential MUST NOT require full disclosure where a predicate proof suffices.
-- **DID correlation.** A persistent `did:web`/`did:key` is a pseudonym; reuse across recipients
+- **DID correlation.** A persistent `did:web`/`did:webvh`/`did:key` is a pseudonym; reuse across recipients
   enables cross-recipient correlation. Privacy-sensitive Entities SHOULD consider per-recipient DID
   rotation.
+  A `did:webvh` log is public and kept whole: every key, service and document an Entity has published under the DID stays readable in it.
 - **Per-delegation keys.** A delegate MAY present a fresh single-purpose key per delegation it
   receives (the delegator issues the ZCAP to that one-off key), keeping activity unlinkable across
   delegations.
@@ -1183,6 +1256,7 @@ use-time (§15.7).
 
 `KyaOsEntityCard` - the single service-`type` string KYA-OS owns (§5.3). W3C decentralizes DID
 service types; no central registration is required.
+It names the Card the same way in a `did:webvh` document, in the `state` of its log's entries, and this profile registers nothing for did:webvh.
 
 ---
 
@@ -1233,7 +1307,7 @@ to be deprecated at 2.0 in favour of the self-contained profile.
 ### 15.6 Governance - standardize exactly two primitives
 
 KYA-OS marks **[TAAWG-NORMATIVE]** exactly two sub-primitives - the entity **type axis** (§3) and the
-per-request holder-of-key **binding** `client_id → did:web → mandate-VC` (§7–§8) - and nothing else.
+per-request holder-of-key **binding** `client_id -> did:web or did:webvh -> mandate-VC` (§7-§8) - and nothing else.
 These are the only two properties this survey (§15.1–§15.5) confirmed *unfilled*: nobody else types
 the principal, and nobody else proves the live caller per request. Every other requirement in this
 document is KYA-OS **profiling or projecting** standards it does not own, so it ships as
@@ -1244,7 +1318,7 @@ implementation, not as a ratified primitive.
 | Ratified (DIF TAAWG, KYA-OS v1) | Shipped (DIF reference implementation) |
 |---|---|
 | The `entityType` vocabulary and its closed value space (§3). | Discovery projections onto MCP `_meta`, A2A, NANDA, catalog (§6). |
-| The `client_id → did:web → mandate-VC` binding and its `cnf.jkt` fusion (§7–§8, §8.6). | The CIMD document, proof wire-format, and RFC 9421 sibling mechanics (§7–§8). |
+| The `client_id -> did:web or did:webvh -> mandate-VC` binding and its `cnf.jkt` fusion (§7-§8, §8.6). | The CIMD document, proof wire-format, and RFC 9421 sibling mechanics (§7-§8). |
 | The machine-checkable conformance vectors that pin both (Appendix C). | The L1/L2/L3 ladder (§9), ZCAP-LD delegation (§10), revocation (§10.3), verification order (§11), SafeFetch (§6.6). |
 
 Ratifying the vectors alongside the two primitives was deliberate: a vocabulary and a binding are
@@ -1270,7 +1344,7 @@ mechanisms are implied by `proofProfile`, `cimd`, and the delegation locators ra
 ## Appendix A: JSON Schema
 
 The normative Card schema is published at `schemas/kya-os-card.schema.json`
-(`$id: https://schema.kya-os.org/v1/protocol/identity/card/v1.2.0`), `additionalProperties: false`,
+(`$id: https://schema.kya-os.org/v1/protocol/identity/card/v1.3.0`), `additionalProperties: false`,
 `required: ["id", "entityType", "name"]`, mirrored by the Zod `EntityCardSchema` in
 `@kya-os/mcp/card`. It defines `$defs` for `Ed25519PublicJwk`, `Capability` (L1 string | L2 object),
 `CapabilityAttestation`, `Attestation`, `CimdBinding`, and `BitstringStatusListEntry`. The
@@ -1346,7 +1420,10 @@ reuse them.
 |-------------|----------|
 | `conformance/vectors/card-proof.json` | Signed `org.kya-os/proof.v1` proofs + their RFC 9421 siblings, each carrying its request, the DID-keyed JWKS (`input.jwks`), audience, and window. Three positive vectors (the golden proof; a call with no params held as it travels, with its proof over `{ method }`, and for the 1.x line over `{ method, params: {} }`) and seven negatives (tampered body, tampered signature, wrong audience, expired, kid⇄did forgery, no nonce seam, the legacy-form proof held against a call with params). |
 | `conformance/vectors/entity-card.json` | Golden `parseCard`-valid Cards, one per `entityType`, plus the multi-hop VC 2.0 + ZCAP-LD delegation chain (attenuation invariants; leaf invoker === proof `did`) carried by the agent accountability vector. |
+| `conformance/vectors/card-proof-webvh.json`, `conformance/vectors/entity-card-webvh.json` | A proof whose `kid` is a `did:webvh` key, and a `did:webvh` agent Card, each with a negative: the `kid` of the `did:web` of the same location, and a `did:webvh` DID URL as `id`. |
+| `conformance/vectors/did-webvh-resolution.json`, `conformance/vectors/delegation-chain-webvh.json` | `did:webvh` logs held to each check of §5.5, one at a time, and a delegation chain whose issuer is a `did:webvh` (CONFORMANCE.md). |
 | `conformance/card-vectors.ts` | Deterministic regenerator (TypeScript). |
+| `conformance/webvh-vectors.ts` | Deterministic regenerator of the `did:webvh` vectors (`npm run conformance:generate:webvh`). |
 | `conformance/verify.py` | The INDEPENDENT cross-language verifier (pure Python stdlib). |
 
 **Two independent verifications:**
@@ -1460,6 +1537,7 @@ Retained for the legacy session-bound path (§15.5): `handshake_failed`, `sessio
 - **[DID-CORE]** W3C. *Decentralized Identifiers (DIDs) v1.0*. https://www.w3.org/TR/did-core/
 - **[CID]** W3C. *Controlled Identifiers v1.0*. https://www.w3.org/TR/cid-1.0/
 - **[DID-WEB]** W3C CCG. *did:web Method Specification*. https://w3c-ccg.github.io/did-method-web/
+- **[DID-WEBVH]** DIF. *The did:webvh DID Method v1.0*. https://identity.foundation/didwebvh/v1.0/
 - **[DID-KEY]** W3C CCG. *did:key Method Specification*. https://w3c-ccg.github.io/did-method-key/
 - **[VC-DATA-MODEL-2]** W3C. *Verifiable Credentials Data Model v2.0*. https://www.w3.org/TR/vc-data-model-2.0/
 - **[VC-DI-EDDSA]** W3C. *Data Integrity EdDSA Cryptosuites v1.0*. https://www.w3.org/TR/vc-di-eddsa/

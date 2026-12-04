@@ -151,6 +151,7 @@ KYA-OS implementations MUST support:
 |--------|----------|------------|
 | `did:key` | Ephemeral agents, development, testing | Local derivation from public key bytes |
 | `did:web` | Production servers, organizational identity | HTTPS fetch of `/.well-known/did.json` or path-based document |
+| `did:webvh` | Production servers and organizational identity with a verifiable history (did:webvh v1.0) | HTTPS fetch of the DID's log, `did.jsonl`, verified whole as [SPEC-ENTITY-CARD.md](./SPEC-ENTITY-CARD.md) §5.5 specifies |
 
 Implementations MAY support additional DID methods. `did:cheqd` support, when
 implemented, MUST be additive: it MUST NOT replace or weaken existing `did:key`
@@ -329,7 +330,7 @@ The reference implementation refuses DID resolution and status-list inputs over 
 | --- | --- |
 | DID: the one resolved, a document's `id` and a listed method's `controller` | 2,048 UTF-16 code units |
 | Key identifier: the one a proof names, a listed method's `id` and a relationship reference | 4,096 UTF-16 code units |
-| did:web response | 1,048,576 decompressed UTF-8 bytes |
+| did:web response, and a did:webvh log or witness file | 1,048,576 decompressed UTF-8 bytes |
 | cheqd resolver response, a bare document or a DID Resolution Result | 4,194,304 decompressed UTF-8 bytes, 65 containers deep, 131,072 object members in all |
 | DID document | 1,048,576 bytes of compact JSON in UTF-8 |
 | JSON nesting / object member name | 64 containers / 256 UTF-16 code units, decoded |
@@ -338,7 +339,8 @@ The reference implementation refuses DID resolution and status-list inputs over 
 | Status-list response | 1,048,576 decompressed UTF-8 bytes, under the same JSON nesting, member name and member limits as a DID document |
 | Fetch and body consumption | One deadline for each DID resolution and each status-list read: 5 seconds, unless the host sets another as `dependencyTimeoutMs` |
 | One check of a delegation chain | 30 seconds for the chain's resolution, every credential's verification and every status or revocation answer together, unless the host sets another as `totalTimeoutMs`; the number of credentials is not limited unless the host sets `maxChainLength` |
-| Redirects a did:web, status-list or cheqd resolver read follows | 3 |
+| Redirects a did:web, did:webvh, status-list or cheqd resolver read follows | 3 |
+| did:webvh logs whose last version seen a resolver keeps (SPEC-ENTITY-CARD.md §5.5) | 4,096 DIDs, forgetting the least recently resolved first |
 | Each built-in network resolver's cache | 128 documents and 8 MiB of compact JSON, plus its TTL, evicting the least recently used |
 
 In a document, the identifier limits apply to its `id` and to each entry of `verificationMethod` and the five verification relationships: an embedded method's `id` and `controller`, and a reference to a method.
@@ -1259,6 +1261,7 @@ The option remains optional for compatibility until the next major version; omit
 Whichever verifier is injected, it MUST accept an `eddsa-jcs-2022` proof, on a hop or on a status list credential, only from a key that the signer's DID document lists under the verification relationship the proof's `proofPurpose` names: `assertionMethod` in this profile, by reference or embedded (W3C Controlled Identifiers v1.0 [CID] §3.3).
 The cryptosuite retrieves that key as CID §3.3 does, so its verification method MUST also be a conforming one (step 8) whose `controller` is the signer's DID (step 10).
 The method is looked for only among those in `verificationMethod` and those `assertionMethod` embeds, never among those another relationship embeds.
+A `did:webvh` signer's DID document is the one its verified log gives (SPEC-ENTITY-CARD.md §5.5), never the `did:web` document of the same location.
 If more than one of them has the method's id, written as an absolute DID URL of the signer or a `#fragment`, the id names no method, whether or not each of them conforms or names the signer as its `controller`, and a verifier MUST NOT verify the proof with any of them.
 An issuer MUST create the proof as [VC-DI-EDDSA] §3.3.1 does, setting `proof.@context` to the credential's `@context`, since a verifier MUST verify it as §3.3.2 does, rebuilding the signed configuration from the proof alone.
 During 1.x a verifier MUST also accept a proof without `proof.@context` whose configuration, as signed, includes the credential's `@context`, a shape issuers wrote before this rule, the reference implementation from 1.22.0 to 1.25.0 among them.

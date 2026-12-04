@@ -99,7 +99,8 @@ export interface WebvhStoreCallOptions {
    * Aborted once no resolution waits for the answer any longer: a verifier makes one call for each
    * DID, and for `admit` each version, however many of its resolutions wait on it, and gives up on
    * it at the deadline of the last of them. A store that can cancel the work, such as a query, stops
-   * it then; one that cannot may ignore the signal, and its late answer is dropped.
+   * it then; one that cannot may ignore the signal, and its late answer is dropped. A call to keep
+   * a version whose log was checked after its resolution's deadline is never aborted.
    */
   readonly signal?: AbortSignal;
 }

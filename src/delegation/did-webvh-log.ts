@@ -54,7 +54,7 @@ import { describeOptionValue } from '../utils/describe-value.js';
 import { DeadlineExceededError, describeTimeout } from '../utils/deadline.js';
 import { isRecord } from '../utils/guards.js';
 import { sharedWebvhVersionsSeen, webvhVersionStoreOption, type WebvhVersionStore } from './did-webvh-seen.js';
-import { admitWithin } from './did-webvh-store-calls.js';
+import { admitWithin, keepVersion } from './did-webvh-store-calls.js';
 
 type Didwebvh = typeof import('didwebvh-ts');
 
@@ -553,11 +553,15 @@ export async function resolveWebvhLog(did: string, read: WebvhRead, policy: Webv
   const versionIds = versionIdsOf(logText);
   const deactivatedAt = deactivationNumberOf(logText);
   // Kept before anything else is decided, so a deactivation or a refusal is a version seen, within
-  // what is left of the deadline: a store that does not answer by then refuses the DID.
+  // what is left of the deadline: a store that does not answer by then refuses the DID. A log
+  // whose checks passed only after the deadline is refused, and its version still kept, unwaited.
   const checked = { versionIds, deactivated: deactivatedAt !== undefined };
   const pinned = policy.pinned === true;
   const left = deadline - performance.now();
-  if (!(left > 0)) return refused('deadline', `its log was not read and verified within ${describeTimeout(policy.timeoutMs)}`, logUrl);
+  if (!(left > 0)) {
+    keepVersion(policy.versionsSeen, did, checked, pinned);
+    return refused('deadline', `its log was not read and verified within ${describeTimeout(policy.timeoutMs)}`, logUrl);
+  }
   let older: string | undefined;
   try {
     older = await admitWithin(policy.versionsSeen, did, checked, pinned, left);

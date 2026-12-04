@@ -10,6 +10,7 @@
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import type { DIDLogEntry } from 'didwebvh-ts';
 import type { FetchProvider } from '../../providers/base.js';
+import { logger } from '../../logging/index.js';
 import { DidWebvhResolver } from '../did-webvh-resolver.js';
 import { WebvhVersionsSeen, type CheckedWebvhLog, type WebvhAdmitOptions, type WebvhStoreCallOptions } from '../did-webvh-seen.js';
 import {
@@ -24,8 +25,8 @@ import {
   type WebvhLog,
 } from './helpers/webvh-logs.js';
 
-/** How many Ed25519 signatures the library has checked. */
-const checked = { count: 0 };
+/** How many Ed25519 signatures the library has checked, and what to do once each check is done. */
+const checked: { count: number; after?: () => void } = { count: 0 };
 
 vi.mock('../../card/proof/canonical.js', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../../card/proof/canonical.js')>();
@@ -33,7 +34,10 @@ vi.mock('../../card/proof/canonical.js', async (importOriginal) => {
     ...actual,
     ed25519VerifyRaw: (...args: Parameters<typeof actual.ed25519VerifyRaw>) => {
       checked.count += 1;
-      return actual.ed25519VerifyRaw(...args);
+      return actual.ed25519VerifyRaw(...args).then((verified) => {
+        checked.after?.();
+        return verified;
+      });
     },
   };
 });
@@ -408,5 +412,51 @@ describe('a store of the operator\'s that never answers', () => {
     expect(await Promise.all(resolutions)).toEqual([null, null, null]);
     expect(calls.lastSeen).toHaveLength(1);
     expect(calls.lastSeen[0]?.signal?.aborted).toBe(true);
+  });
+});
+
+describe('a log whose checks finish after the deadline', () => {
+  let plain: WebvhLog;
+  beforeAll(async () => {
+    plain = await longLog('late-checks.example.com', 2);
+  });
+  afterEach(() => {
+    checked.after = undefined;
+    vi.useRealTimers();
+    vi.restoreAllMocks();
+  });
+
+  /** Resolve `plain`'s DID with `store`, the deadline passing as its last signature is checked. */
+  async function resolvedLate(store: ConstructorParameters<typeof DidWebvhResolver>[1]['versionsSeen']) {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'performance'] });
+    checked.count = 0;
+    checked.after = () => {
+      if (checked.count === plain.log.length) vi.advanceTimersByTime(1_000);
+    };
+    const resolver = new DidWebvhResolver(serving({ [webvhLogUrl(plain.did)]: webvhLogText(plain.log) }), {
+      cacheTtl: 0,
+      versionsSeen: store,
+      dependencyTimeoutMs: 500,
+    });
+    const document = await resolver.resolve(plain.did);
+    await vi.advanceTimersByTimeAsync(0);
+    return { document, failure: resolver.lastFailure(plain.did) };
+  }
+
+  it('is refused at the deadline, and its version is still kept, so an older log of the DID is refused after', async () => {
+    const versionsSeen = new WebvhVersionsSeen();
+    const { document, failure } = await resolvedLate(versionsSeen);
+    expect(document).toBeNull();
+    expect(failure?.cause).toBe('deadline_exceeded');
+    expect(versionsSeen.lastSeen(plain.did)?.number).toBe(plain.log.length);
+  });
+
+  it('has a store that fails to keep it logged, and is refused at the deadline all the same', async () => {
+    const warn = vi.spyOn(logger, 'warn').mockImplementation(() => undefined);
+    const failing = { admit: () => Promise.reject(new Error('the database is down')), lastSeen: () => undefined };
+    const { document, failure } = await resolvedLate(failing);
+    expect(document).toBeNull();
+    expect(failure?.cause).toBe('deadline_exceeded');
+    expect(warn.mock.calls.map(([line]) => String(line))).toContainEqual(expect.stringMatching(/failed for did:webvh:.*database is down/));
   });
 });

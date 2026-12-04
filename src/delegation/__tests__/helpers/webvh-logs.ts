@@ -90,7 +90,7 @@ export function webvhDocument(did: string, documentKey: WebvhKey, extra: Record<
 
 /** The did:webvh template of `location`, `{SCID}` where the SCID goes. */
 export function webvhTemplate(location: WebvhLocation): string {
-  return ['did:webvh:{SCID}', location.host.replace(':', '%3A'), ...(location.paths ?? [])].join(':');
+  return ['did:webvh:{SCID}', location.host.replaceAll(':', '%3A'), ...(location.paths ?? [])].join(':');
 }
 
 /** What {@link createWebvhLog} makes a log from. */

@@ -30,7 +30,9 @@ import {
   buildCardProof,
   createCardReceipts,
   ed25519SignerFromJwk,
+  requireProof,
   type CardProofMeta,
+  type CardProofPass,
 } from '../src/card/index.js';
 import { extractPublicKeyFromDidKey, publicKeyToJwk } from '../src/delegation/did-key-resolver.js';
 import { jwsProtectedHeader } from '../src/utils/crypto-service.js';
@@ -95,6 +97,24 @@ async function cardProof(call: { method: string; params: Record<string, unknown>
   return (await buildCardProof(call, signer, { audience: SERVER.did, nonce, now: () => T0_MS }))[KYA_OS_CARD_PROOF_META_KEY];
 }
 
+/**
+ * The pass the Entity Card guard gives `request`, whose request proof it reads from `params._meta`:
+ * the card fixtures' key, the server as the audience, and the fixtures' clock. A Card receipt for
+ * an allowed call names the request proof of this pass, and no other.
+ */
+async function guarded(request: { method: string; params: Record<string, unknown> }): Promise<CardProofPass> {
+  const guard = requireProof({
+    resolveKey: () => ({ kty: 'OKP', crv: 'Ed25519', x: ENTITY_KEY.x, kid: ENTITY_KID }),
+    trustResolveKeyAuthority: true,
+    expectedAudience: SERVER.did,
+    consumeNonceIfFresh: () => true,
+    now: () => T0_MS,
+  });
+  const verdict = await guard(request, request.params._meta);
+  if (!verdict.ok) throw new Error(`expected the card guard to pass the call: ${verdict.error.reasons.join(', ')}`);
+  return verdict;
+}
+
 /** `proof` with the signature of its JWS written as `rewrite` writes it. */
 function withSignature<P extends { jws: string }>(proof: P, rewrite: (signature: string) => string): P {
   const [header, payload, signature] = proof.jws.split('.') as [string, string, string];
@@ -145,7 +165,7 @@ export async function receiptVectorFile(): Promise<VectorFile> {
     params: { ...REQUEST.params, _meta: { [KYA_OS_CARD_PROOF_META_KEY]: proof } },
   });
   const cardDraft = await createCardReceipts({ identity: SERVER, crypto, bindResponseProofs: true })
-    .sign({ request: cardCall(cardFirst), requestProof: cardFirst, response: RESPONSE });
+    .sign({ request: cardCall(cardFirst), verified: await guarded(cardCall(cardFirst)), response: RESPONSE });
   const cardReceipt = await signedAtNow(SERVER, cardDraft.meta, 'nonce-receipt-server-0006');
   const { requestProofDigest: _named, ...namingNeither } = cardReceipt.meta;
   const cardNamingNeither = await signedAtNow(SERVER, namingNeither as DetachedProof['meta'], 'nonce-receipt-server-0006');

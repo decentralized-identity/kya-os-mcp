@@ -713,6 +713,9 @@ Two calls with the same `method` and `params` have one `requestHash`, and two re
 So the request proof is what tells the receipt for one call from the receipt for the other.
 A caller that holds the request proof it sent, and is to take the receipt as evidence of its call, MUST compute the digest of that request proof and reject a receipt that names another request proof, or none (SPEC.md §7.8).
 
+The receipt for a call the server allowed, with no `outcome` or with `outcome: "allowed"`, MUST name only a request proof the server verified for that call by §11.2 (SPEC.md §7.8).
+A request proof read from a call and not verified may have been copied from another caller's call, and that caller would take the receipt as its own.
+
 A server signs a receipt for a call it refused too, with its `outcome`.
 There, `requestProofDigest` names the request proof the call carried as evidence of what the server was shown, and never says that the proof verified (SPEC.md §7.8).
 
@@ -720,6 +723,7 @@ An ES256 signature has a second valid form that anyone can write without the key
 The receipt then names the request proof as it arrived, and its caller rejects it: the caller is denied a receipt, and is never given the receipt for another call (SPEC.md §7.8).
 
 The reference implementation's `createCardReceipts` (`@kya-os/mcp/card`) signs receipts, beside `requireProof`, which checks the request proof on the way in.
+A pass of `requireProof` carries the request proof it verified, and a receipt for an allowed call takes that pass, as `verified`, and no request proof read from the call; a refusal takes the request proof the call carried, as `requestProof`.
 
 ---
 

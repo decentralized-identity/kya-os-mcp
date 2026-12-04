@@ -108,15 +108,22 @@ A proof that names no request proof, as one from a server without `bindResponseP
 #### An Entity Card server
 
 The Card form has no session, and a response proof named one, so a Card server had no receipt to sign.
-`createCardReceipts` from `@kya-os/mcp/card` signs one, beside `requireProof`, which checks the request proof on the way in:
+`createCardReceipts` from `@kya-os/mcp/card` signs one, beside `requireProof`, which checks the request proof on the way in.
+A pass of `requireProof` now carries the request proof it verified, as `requestProof`, and a receipt for an allowed call takes that pass:
 
 ```ts
 const receipts = createCardReceipts({ identity, bindResponseProofs: true });
-const proof = await receipts.sign({ request, requestProof: readCardProof(request.params._meta), response: { data: result.content } });
+const verified = await guard(request, request.params._meta);
+if (!verified.ok) return refuse(verified.error);
+const result = await runTool(request);
+const proof = await receipts.sign({ request, verified, response: { data: result.content } });
 result._meta = { ...result._meta, 'org.kya-os/response-proof': proof };
 ```
 
 The receipt names the request proof and no session.
+On an allowed call it names only the request proof in the pass, and a raw `requestProof` is a `TypeError`: one read from the call and not verified may be another caller's, and that caller would take the receipt as its own.
+A refusal, with its `outcome`, takes the request proof the call carried as `requestProof` instead, as evidence.
+Code that builds a pass of `ProofGateResult` itself, as a stand-in for the guard, adds `requestProof`.
 Without `bindResponseProofs` it needs the call's `sessionId`, and names that instead.
 Pass `outcome` and `reason` for a refusal, and the `delegationChain` the call presented, which the receipt signs by digest.
 

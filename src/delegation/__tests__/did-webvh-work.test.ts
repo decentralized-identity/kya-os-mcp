@@ -18,6 +18,7 @@ import {
   webvhKey,
   webvhLogText,
   webvhLogUrl,
+  webvhWitnessFile,
   webvhWitnessUrl,
   type WebvhKey,
   type WebvhLog,
@@ -96,6 +97,11 @@ function failingApprovals(log: WebvhLog, witnesses: readonly WebvhKey[], copies 
   return JSON.stringify([{ versionId: last.versionId, proof }]);
 }
 
+/** The witness file approving the last entry of `log`, by each of `witnesses`, with proofs that verify. */
+async function approvals(log: WebvhLog, witnesses: readonly WebvhKey[]): Promise<string> {
+  return JSON.stringify(await webvhWitnessFile(log.log.slice(-1), witnesses));
+}
+
 /** A deadline long enough that a busy machine reaches the bound under test first. */
 const UNHURRIED = { dependencyTimeoutMs: 60_000 };
 
@@ -114,24 +120,67 @@ describe('the work of a did:webvh resolution', { timeout: 30_000 }, () => {
     witnessed = await longLog('witnessed-work.example.com', 40, witnessKeys.slice(0, 1));
   });
 
-  it('checks one proof of each witness the log names, however many its witness file repeats', async () => {
+  it('hands the method one proof of each witness, however many times its witness file repeats it', async () => {
+    const [valid] = JSON.parse(await approvals(witnessed, witnessKeys.slice(0, 1))) as [{ versionId: string; proof: unknown[] }];
+    const repeated = JSON.stringify([{ versionId: valid.versionId, proof: Array.from({ length: 300 }, () => valid.proof[0]) }]);
+    const { document, checks } = await resolveCounting(witnessed, repeated, UNHURRIED);
+    expect(document).not.toBeNull();
+    expect(checks).toBeLessThanOrEqual(40 + 1 + 40);
+  });
+
+  it('checks each witness proof that does not verify against the signature budget', async () => {
     const { document, failure, checks } = await resolveCounting(witnessed, failingApprovals(witnessed, witnessKeys.slice(0, 1), 300), UNHURRIED);
     expect(document).toBeNull();
     expect(failure?.detail).toMatch(/witness approvals its threshold requires/);
-    expect(checks).toBeLessThanOrEqual(40 + 40);
+    expect(checks).toBe(40 + 300);
   });
 
-  it('refuses a witness file whose proofs would ask more than 8,192 witness proof checks, before checking any', async () => {
+  it('takes a witness\'s proof that verifies, listed after one of its proofs that does not', async () => {
+    const [valid] = JSON.parse(await approvals(witnessed, witnessKeys.slice(0, 1))) as [{ versionId: string; proof: unknown[] }];
+    const [failing] = JSON.parse(failingApprovals(witnessed, witnessKeys.slice(0, 1))) as [{ versionId: string; proof: unknown[] }];
+    const file = JSON.stringify([{ versionId: valid.versionId, proof: [failing.proof[0], valid.proof[0]] }]);
+    expect((await resolveCounting(witnessed, file, UNHURRIED)).document).not.toBeNull();
+  });
+
+  it('takes a witness\'s proof of the latest version it approves, listed after a proof of an earlier one', async () => {
+    const both = JSON.stringify(await webvhWitnessFile(witnessed.log.slice(-2), witnessKeys.slice(0, 1)));
+    expect((await resolveCounting(witnessed, both, UNHURRIED)).document).not.toBeNull();
+  });
+
+  it('takes a witness\'s proof that verifies at an earlier version, when its proof at a later one does not', async () => {
+    const created = await createWebvhLog({
+      location: { host: 'witness-withdrawn.example.com' },
+      updateKey,
+      documentKey,
+      created: '2026-01-01T00:00:00Z',
+      witnesses: { keys: witnessKeys.slice(0, 1), threshold: 1 },
+    });
+    const genesis = created.log[0]!;
+    const later = [{ witness: {} }, {}].map((parameters, index) => ({
+      versionId: '',
+      versionTime: new Date(GENESIS + (index + 1) * 1000).toISOString().replace('.000Z', 'Z'),
+      parameters,
+      state: structuredClone(genesis.state),
+      proof: [],
+    })) as unknown as DIDLogEntry[];
+    const withdrawn = { did: created.did, log: await resealed([genesis, ...later], 1, [updateKey]) };
+    const [earlier] = await webvhWitnessFile(withdrawn.log.slice(1, 2), witnessKeys.slice(0, 1));
+    const [latest] = JSON.parse(failingApprovals(withdrawn, witnessKeys.slice(0, 1))) as [unknown];
+    expect((await resolveCounting(withdrawn, JSON.stringify([earlier, latest]), UNHURRIED)).document).not.toBeNull();
+    expect((await resolveCounting(withdrawn, JSON.stringify([latest]), UNHURRIED)).document).toBeNull();
+  });
+
+  it('refuses a witness file whose proofs kept would ask more than 8,192 witness proof checks, before the method checks any', async () => {
     const log = await longLog('many-witnesses.example.com', 100, witnessKeys);
-    const { document, failure, checks } = await resolveCounting(log, failingApprovals(log, witnessKeys), UNHURRIED);
+    const { document, failure, checks } = await resolveCounting(log, await approvals(log, witnessKeys), UNHURRIED);
     expect(document).toBeNull();
     expect(failure?.detail).toMatch(/more witness proof checks than the 8,192 a resolution makes/);
-    expect(checks).toBe(100);
+    expect(checks).toBe(100 + 90);
   });
 
-  it('refuses a DID once its resolution has checked 8,192 signatures', async () => {
+  it('refuses a DID once its resolution has checked 8,192 signatures, a witness file inside the witness bound included', async () => {
     const log = await longLog('many-checks.example.com', 100, witnessKeys.slice(0, 81));
-    const { document, failure, checks } = await resolveCounting(log, failingApprovals(log, witnessKeys.slice(0, 81)), UNHURRIED);
+    const { document, failure, checks } = await resolveCounting(log, await approvals(log, witnessKeys.slice(0, 81)), UNHURRIED);
     expect(document).toBeNull();
     expect(failure?.detail).toMatch(/more than the 8,192 signature checks a resolution makes/);
     expect(checks).toBe(8_192);

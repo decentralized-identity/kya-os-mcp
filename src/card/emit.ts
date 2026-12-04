@@ -14,8 +14,8 @@
  *   - `toA2AExtension`     — an A2A `AgentCard.capabilities.extensions[]` entry (agents only,
  *     `required:false` IS the graceful-degradation contract);
  *   - `toAgentFacts`       - a NANDA AgentFacts JSON-LD projection (our axes live under the
- *     `kya:` context; NANDA's `owner` is left unset, since the Card's `responsibleParty` is
- *     asserted, and the chain `kya:delegationRef` names is what proves it).
+ *     `kya:` context; the Responsible Party is not projected, since the chain
+ *     `kya:delegationRef` names is what proves it).
  *
  * The per-request holder-of-key proof is NEVER projected here — it rides per-request `_meta`.
  * A stripped `_meta` degrades to a fetch, never a failure.
@@ -187,9 +187,9 @@ export function toA2AExtension(
 
 /**
  * A NANDA AgentFacts JSON-LD projection; the uniquely-ours axes live under the `kya:` context.
- * NANDA's `owner` slot is left unset: the Card's `responsibleParty` is an assertion until a
- * Verifier checks the chain `kya:delegationRef` names (SPEC-ENTITY-CARD §6.3), and copying it
- * into `owner` would hand a NANDA consumer an accountability claim nobody has verified.
+ * It emits AgentFacts members and `kya:` axes only. The Card's `responsibleParty` is not
+ * projected: it is an assertion until a Verifier checks the chain `kya:delegationRef` names
+ * (SPEC-ENTITY-CARD §6.3).
  * Optional fields are omitted when absent (claim-minimalism, deterministic output).
  */
 export function toAgentFacts(card: EntityCard): AgentFacts {

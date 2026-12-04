@@ -1,10 +1,10 @@
 kind: Changed
 body: |-
-    **`toAgentFacts` no longer copies the Card's `responsibleParty` into
-    NANDA's `owner`, and `AgentFacts` has no `owner` member.** The Card
-    asserts its Responsible Party, and only a Verifier that checks the chain
-    `kya:delegationRef` names learns that it holds; a NANDA consumer read the
-    copy as a verified owner. SPEC-ENTITY-CARD §6.3 now says a projection
-    MUST NOT set `owner` from `responsibleParty`. A consumer that needs the
-    Responsible Party resolves the Card and verifies its chain.
+    **`toAgentFacts` no longer emits `owner`, and `AgentFacts` has no
+    `owner` member: NANDA's AgentFacts schema defines no such field.** The
+    projection put the Card's `responsibleParty` there, an assertion until a
+    Verifier checks the chain `kya:delegationRef` names. SPEC-ENTITY-CARD no
+    longer describes an `owner` slot in AgentFacts, and cites the paper and
+    the schema it describes. A consumer that needs the Responsible Party
+    resolves the Card and verifies its chain.
 time: 2026-12-03T13:00:00.000000-06:00

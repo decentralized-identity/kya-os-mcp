@@ -1,13 +1,19 @@
 /**
  * The did:webvh resolver (SPEC-ENTITY-CARD.md §5.5): a DID's log, `did.jsonl`, read through the
  * private-network rule and the bounded reader, as a did:web document is, and verified whole by
- * `./did-webvh-log`, before the document of the entry in force is returned.
+ * `./did-webvh-log`, before the document of the entry in force is returned: of the log's last entry
+ * for a live request, or of the entry in force at the `signedAt` a call gives, for evidence.
  *
- * A resolved document is cached for `cacheTtl`, as a did:web document is. The resolver also keeps,
- * for each DID it has resolved, the last version of the log it has seen, and refuses a log that ends
- * before that version, or that holds another entry at it: a server that serves an older copy of the
- * log, before a key was rotated out, or a rewritten one, gets the DID refused, never resolved to that
- * older entry (`./did-webvh-seen`).
+ * Each log is held to the last version of it the verifier has seen, kept in `versionsSeen`, by
+ * default the store every verifier of the process shares: a log that ends before that version, or
+ * holds another entry at it, is refused, so a server that serves an older copy of the log, before a
+ * key was rotated out or the DID deactivated, or a rewritten one, gets the DID refused, never
+ * resolved to that older entry (`./did-webvh-seen`).
+ *
+ * A resolved document is cached for `cacheTtl`, as a did:web document is, under the DID and the
+ * signing time it was resolved at, with the version of the log it came from; a cached document is
+ * served only while that version is still the last the store has seen of the DID's log, so the
+ * cache never serves a document older than a version seen since.
  *
  * Like every DID-method resolver of the library, it never throws: a DID it cannot resolve is `null`,
  * with the cause in `lastFailure` and the words of the failure in the log at debug level.
@@ -21,7 +27,6 @@ import { logger } from '../logging/index.js';
 import { fetchBoundedText } from '../utils/bounded-read.js';
 import { cacheTtlOption } from '../utils/cache-options.js';
 import { dependencyTimeout } from '../utils/deadline.js';
-import { describeValue } from '../utils/describe-value.js';
 import { developmentMode } from '../utils/development-mode.js';
 import { whyNotDid } from '../utils/did-syntax.js';
 import { operatorNamedRequests } from '../utils/operator-named.js';
@@ -31,18 +36,39 @@ import { loggedWords } from '../utils/thrown-words.js';
 import { boundedDid, DidDocumentCache, MAX_DID_DOCUMENT_BYTES, type LoadedDidDocument } from './did-resource-limits.js';
 import { DidResolutionFailures, invalidDid, invalidDocument, loggedFailure, readFailureOf } from './did-resolution-failure.js';
 import { isDidWebvh, parseDidWebvh } from './did-webvh-url.js';
-import { resolveWebvhLog, type DidWebvhPolicy, type WebvhLogFailure, type WebvhRead } from './did-webvh-log.js';
-import { WebvhVersionsSeen } from './did-webvh-seen.js';
+import {
+  readDidWebvhPolicy,
+  resolveWebvhLog,
+  signedAtOption,
+  type DidWebvhPolicy,
+  type DidWebvhResolveOptions,
+  type ReadDidWebvhPolicy,
+  type WebvhLogFailure,
+  type WebvhRead,
+} from './did-webvh-log.js';
 import { assertTrustedRootIssuers } from './root-admission.js';
 
 export { isDidWebvh, parseDidWebvh, didWebvhLocationUrl, type ParsedDidWebvh } from './did-webvh-url.js';
-export type { DidWebvhPolicy } from './did-webvh-log.js';
-export { MAX_SEEN_LOGS, WebvhVersionsSeen } from './did-webvh-seen.js';
+export type { DidWebvhPolicy, DidWebvhResolveOptions } from './did-webvh-log.js';
+export {
+  DEFAULT_MAX_SEEN_DIDS,
+  lastVersionOf,
+  sharedWebvhVersionsSeen,
+  webvhVersionRefusal,
+  WebvhVersionsSeen,
+  type CheckedWebvhLog,
+  type SeenWebvhVersion,
+  type WebvhVersionsSeenOptions,
+  type WebvhVersionStore,
+} from './did-webvh-seen.js';
 
 /** Why the resolver finds no document for a did:webvh DID whose SCID, host and path make no URL. */
 const UNADDRESSABLE_DID_WEBVH = 'the DID is not a did:webvh DID whose SCID, host and path make a URL';
 
-/** Options of {@link DidWebvhResolver} and {@link createDidWebvhResolver}. */
+/**
+ * Options of {@link DidWebvhResolver} and {@link createDidWebvhResolver}: the verifier's policy,
+ * `requireWitnesses` and `versionsSeen`, and how it reads and caches.
+ */
 export interface DidWebvhResolverOptions extends DidWebvhPolicy {
   /**
    * How long a resolved document is cached, in milliseconds: a finite number, 0 or more. Default
@@ -69,17 +95,9 @@ export interface DidWebvhResolverOptions extends DidWebvhPolicy {
   trustedRootIssuers?: readonly string[];
 }
 
-/** `value` as the option `signedAt`: a `Date` that holds an instant, or `undefined`; a `TypeError` otherwise. */
-function signedAtOption(value: unknown): Date | undefined {
-  if (value === undefined) return undefined;
-  if (value instanceof Date && Number.isFinite(value.getTime())) return new Date(value.getTime());
-  throw new TypeError(`[kya-os] DidWebvhResolverOptions.signedAt must be a Date that holds an instant (got ${describeValue(value)})`);
-}
-
-/** `value` as the option `requireWitnesses`: a boolean, or `undefined`; a `TypeError` otherwise. */
-function requireWitnessesOption(value: unknown): boolean | undefined {
-  if (value === undefined || typeof value === 'boolean') return value;
-  throw new TypeError(`[kya-os] DidWebvhResolverOptions.requireWitnesses must be a boolean (got ${describeValue(value)})`);
+/** The key a document resolved for `did` at `signedAt`, or live, is cached under: a space never appears in a DID. */
+function cacheKeyOf(did: string, signedAt: Date | undefined): string {
+  return signedAt === undefined ? did : `${did} ${signedAt.toISOString()}`;
 }
 
 /** The did:webvh resolver. */
@@ -90,38 +108,43 @@ export class DidWebvhResolver implements DIDResolver {
   private readonly cache: DidDocumentCache;
   private readonly cacheTtl: number;
   private readonly timeoutMs: number;
-  private readonly policy: DidWebvhPolicy;
+  /** The witness policy, and the store of the last version of each DID's log seen. */
+  private readonly policy: ReadDidWebvhPolicy;
   private readonly failures = new DidResolutionFailures();
-  /** The last version of each DID's log seen. */
-  private readonly seen = new WebvhVersionsSeen();
 
   constructor(fetchProvider: Pick<FetchProvider, 'fetch' | 'allowPrivateNetworkHosts'>, options?: DidWebvhResolverOptions) {
     const development = developmentMode(options?.development, 'DidWebvhResolverOptions.development');
     assertTrustedRootIssuers(options?.trustedRootIssuers, 'DidWebvhResolverOptions.');
-    const signedAt = signedAtOption(options?.signedAt);
-    const requireWitnesses = requireWitnessesOption(options?.requireWitnesses);
+    this.policy = readDidWebvhPolicy(options, 'DidWebvhResolverOptions.');
     this.fetchProvider = development ? admittingPrivateHosts(fetchProvider) : fetchProvider;
     this.operatorDids = new Set(options?.trustedRootIssuers ?? []);
     this.timeoutMs = dependencyTimeout(options?.dependencyTimeoutMs);
     this.cache = new DidDocumentCache(this.timeoutMs);
     this.cacheTtl = cacheTtlOption(options?.cacheTtl, 'cacheTtl') ?? 300_000;
-    this.policy = {
-      ...(signedAt !== undefined ? { signedAt } : {}),
-      ...(requireWitnesses !== undefined ? { requireWitnesses } : {}),
-    };
   }
 
   /**
    * The document of `did`'s log, once the whole log verifies, of its last entry, or of the entry in
-   * force at the `signedAt` this resolver was given; `null` for a DID of another method, and for one
-   * whose log could not be read, fails a check, or is older than a version already seen.
+   * force at `options.signedAt`; `null` for a DID of another method, and for one whose log could not
+   * be read, fails a check, or is older than a version already seen. A `signedAt` that is not a
+   * `Date` holding an instant throws a `TypeError`.
    */
-  async resolve(did: string): Promise<DIDDocument | null> {
+  async resolve(did: string, options?: DidWebvhResolveOptions): Promise<DIDDocument | null> {
+    const signedAt = signedAtOption(options?.signedAt);
     if (!boundedDid(did) || !isDidWebvh(did)) return null;
     const malformed = whyNotDid(did, ['webvh']);
     if (malformed !== undefined) return this.failed(did, invalidDid(`The DID ${malformed}`));
     if (parseDidWebvh(did) === null) return this.failed(did, invalidDid(UNADDRESSABLE_DID_WEBVH));
-    return this.cache.resolve(did, this.cacheTtl, () => this.load(did));
+    const key = cacheKeyOf(did, signedAt);
+    const cached = this.cache.loaded(key);
+    if (cached !== undefined) {
+      if (await this.isLastSeen(did, cached.version)) {
+        this.failures.clear(did);
+        return cached.document;
+      }
+      this.cache.delete(key);
+    }
+    return this.cache.resolve(key, this.cacheTtl, () => this.load(did, signedAt));
   }
 
   /**
@@ -137,17 +160,27 @@ export class DidWebvhResolver implements DIDResolver {
     this.cache.clear();
   }
 
-  /** Clear one DID's resolved document. Its last version seen is kept. */
-  clearCacheEntry(did: string): void {
-    this.cache.delete(did);
+  /** Clear one DID's resolved documents, live and at the signing time given, if any. Its last version seen is kept. */
+  clearCacheEntry(did: string, options?: DidWebvhResolveOptions): void {
+    this.cache.delete(cacheKeyOf(did, signedAtOption(options?.signedAt)));
   }
 
-  /** Read and verify `did`'s log, hold it to the last version seen, and return its document, or `null`. */
-  private async load(did: string): Promise<LoadedDidDocument | null> {
-    const resolution = await resolveWebvhLog(did, this.reader(did), this.policy, this.seen);
+  /** Whether `version`, of a cached document of `did`, is the last version of its log the store keeps. */
+  private async isLastSeen(did: string, version: string | undefined): Promise<boolean> {
+    try {
+      return version !== undefined && (await this.policy.versionsSeen.lastSeen(did))?.versionId === version;
+    } catch (error) {
+      logger.debug(`[DidWebvhResolver] The store of the versions seen failed for ${did}: ${loggedWords(error)}`);
+      return false;
+    }
+  }
+
+  /** Read and verify `did`'s log, hold it to the last version seen, and return its document at `signedAt`, or `null`. */
+  private async load(did: string, signedAt: Date | undefined): Promise<LoadedDidDocument | null> {
+    const resolution = await resolveWebvhLog(did, this.reader(did), { ...this.policy, ...(signedAt === undefined ? {} : { signedAt }) });
     if (!resolution.ok) return this.failed(did, this.failureOf(did, resolution.failure));
     this.failures.clear(did);
-    return { document: resolution.document, bytes: resolution.bytes };
+    return { document: resolution.document, bytes: resolution.bytes, version: resolution.versionIds[resolution.versionIds.length - 1] };
   }
 
   /** How `did`'s log and witness file are read: through the private-network rule, bounded, a pinned DID's own files on any host. */
@@ -192,6 +225,6 @@ export class DidWebvhResolver implements DIDResolver {
 export function createDidWebvhResolver(
   fetchProvider: Pick<FetchProvider, 'fetch' | 'allowPrivateNetworkHosts'>,
   options?: DidWebvhResolverOptions,
-): DIDResolver {
+): DidWebvhResolver {
   return new DidWebvhResolver(fetchProvider, options);
 }

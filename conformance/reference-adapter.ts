@@ -16,6 +16,7 @@ import {
   createDidKeyResolver,
   createDidWebResolver,
   DidWebvhResolver,
+  WebvhVersionsSeen,
   generateDidKeyFromBase64,
   MemoryNonceCacheProvider,
   parseExtensionSettings,
@@ -385,7 +386,8 @@ export class ReferenceConformanceAdapter implements ConformanceAdapter {
   /**
    * A did:webvh DID resolved from the log the vector serves, through the package's resolver, at
    * the vector's signing time and witness policy, after the vector's previous log where it gives
-   * one, so that the resolver has seen that log's last version, whether the DID then resolved or not.
+   * one, read as a live request reads it, so that the resolver has seen that log's last version,
+   * whether the DID then resolved or not.
    */
   async resolveDidWebvh(input: DidWebvhResolutionInput): Promise<AdapterResult> {
     try {
@@ -394,9 +396,10 @@ export class ReferenceConformanceAdapter implements ConformanceAdapter {
       const bodies: Record<string, unknown> = {};
       if (input.witness !== undefined) bodies[urls.witness] = input.witness;
       if (input.didWebDocument !== undefined) bodies[urls.didWeb] = input.didWebDocument;
+      // A store of its own, so that each vector meets a verifier that has seen no log but the one it gives.
       const resolver = new DidWebvhResolver(new StaticFetchProvider({}, bodies), {
         cacheTtl: 0,
-        ...(input.signedAt !== undefined ? { signedAt: new Date(input.signedAt) } : {}),
+        versionsSeen: new WebvhVersionsSeen(),
         ...(input.requireWitnesses !== undefined ? { requireWitnesses: input.requireWitnesses } : {}),
       });
       if (input.previousLog !== undefined) {
@@ -406,7 +409,7 @@ export class ReferenceConformanceAdapter implements ConformanceAdapter {
       }
       if (input.log === undefined) delete bodies[urls.log];
       else bodies[urls.log] = input.log;
-      const doc = await resolver.resolve(input.did);
+      const doc = await resolver.resolve(input.did, input.signedAt === undefined ? undefined : { signedAt: new Date(input.signedAt) });
       if (doc === null) return fail(resolver.lastFailure(input.did)?.detail ?? `${input.did} does not resolve`);
       return listsAssertionKey(doc, input.did, input.key)
         ? PASS

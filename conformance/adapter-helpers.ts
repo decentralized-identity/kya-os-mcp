@@ -11,6 +11,7 @@ import {
   createDidKeyResolver,
   createDidWebResolver,
   createDidWebvhResolver,
+  WebvhVersionsSeen,
   parseDidWebvh,
   type DIDDocument,
 } from '../src/index.js';
@@ -43,7 +44,8 @@ export function makeMultiResolver(
 ): { resolve(did: string): Promise<DIDDocument | null> } {
   const didKey = createDidKeyResolver();
   const didWeb = createDidWebResolver(fetchProvider);
-  const didWebvh = createDidWebvhResolver(fetchProvider, { cacheTtl: 0 });
+  // A store of its own, so that each vector meets a verifier that has seen no log but its own.
+  const didWebvh = createDidWebvhResolver(fetchProvider, { cacheTtl: 0, versionsSeen: new WebvhVersionsSeen() });
   return {
     resolve: async (did: string): Promise<DIDDocument | null> => {
       if (did.startsWith('did:webvh:')) {

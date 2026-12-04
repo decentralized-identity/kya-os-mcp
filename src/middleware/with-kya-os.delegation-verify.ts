@@ -10,6 +10,7 @@
 import { createDidKeyResolver } from "../delegation/did-key-resolver.js";
 import { createDidWebResolver } from "../delegation/did-web-resolver.js";
 import { createDidWebvhResolver } from "../delegation/did-webvh-resolver.js";
+import { readDidWebvhPolicy } from "../delegation/did-webvh-log.js";
 import { dependencyTimeout, totalTimeout } from "../utils/deadline.js";
 import {
   buildDidResolverRegistry,
@@ -140,19 +141,21 @@ export function createDelegationVerification(
   assertTrustedRootIssuers(trustedRootIssuers, "delegation.");
   // The operator names the roots it pins, so their did:web documents and did:webvh logs are read wherever they are.
   const pinnedRoots = trustedRootIssuers !== undefined ? { trustedRootIssuers } : {};
+  // Read once, so the gate's own resolver and the default provider's share one store.
+  const didWebvh = readDidWebvhPolicy(delegationConfig?.didWebvh, "delegation.didWebvh.");
   const didKeyResolver = createDidKeyResolver();
   // In development every resolver built here admits private and local hosts, whatever provider it reads through.
   const developing = development ? { development } : {};
   const fetchProvider =
     delegationConfig?.fetchProvider ??
     (typeof globalThis.fetch === "function"
-      ? new RuntimeFetchProvider({ dependencyTimeoutMs, ...developing, ...pinnedRoots })
+      ? new RuntimeFetchProvider({ dependencyTimeoutMs, ...developing, ...pinnedRoots, didWebvh })
       : undefined);
   const didWebResolver = fetchProvider
     ? createDidWebResolver(fetchProvider, { dependencyTimeoutMs, ...developing, ...pinnedRoots })
     : undefined;
   const didWebvhResolver = fetchProvider
-    ? createDidWebvhResolver(fetchProvider, { dependencyTimeoutMs, ...developing, ...pinnedRoots })
+    ? createDidWebvhResolver(fetchProvider, { dependencyTimeoutMs, ...developing, ...pinnedRoots, ...didWebvh })
     : undefined;
   const configuredDidResolvers = buildDidResolverRegistry(
     delegationConfig?.didResolvers,

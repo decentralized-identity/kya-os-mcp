@@ -7,7 +7,7 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { createDidWebvhResolver } from '../../src/index.js';
+import { createDidWebvhResolver, WebvhVersionsSeen } from '../../src/index.js';
 import { VECTORS_DIR, loadVectors } from '../loader.js';
 import { vectorFileText } from '../numbers-as-written.js';
 import { didWebvhUrls } from '../adapter-helpers.js';
@@ -44,7 +44,7 @@ async function refusal(id: string): Promise<string | undefined> {
     },
     {
       cacheTtl: 0,
-      ...(input.signedAt !== undefined ? { signedAt: new Date(input.signedAt) } : {}),
+      versionsSeen: new WebvhVersionsSeen(),
       ...(input.requireWitnesses !== undefined ? { requireWitnesses: input.requireWitnesses } : {}),
     },
   );
@@ -53,7 +53,7 @@ async function refusal(id: string): Promise<string | undefined> {
     await resolver.resolve(input.did);
   }
   serve(input.log);
-  if ((await resolver.resolve(input.did)) !== null) return undefined;
+  if ((await resolver.resolve(input.did, input.signedAt === undefined ? undefined : { signedAt: new Date(input.signedAt) })) !== null) return undefined;
   return resolver.lastFailure?.(input.did)?.detail;
 }
 
@@ -69,6 +69,7 @@ describe('did-webvh-resolution vectors', () => {
     ['rollback', /ends at version 1, before version 2/],
     ['fork', /holds another entry at version 2/],
     ['deactivated-rolled-back', /ends at version 2, before version 3, which this verifier has seen/],
+    ['rollback-signed-at', /ends at version 1, before version 2, which this verifier has seen/],
     ['witness-approval-missing', /witness approvals its threshold requires/],
     ['require-witnesses-unwitnessed', /names no witnesses/],
     ['version-time-not-increasing', /versionTime is not after the one before it/],

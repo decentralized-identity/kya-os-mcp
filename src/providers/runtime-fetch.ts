@@ -63,6 +63,7 @@ import {
   isDidWeb,
 } from "../delegation/did-web-resolver.js";
 import { createDidWebvhResolver, isDidWebvh } from "../delegation/did-webvh-resolver.js";
+import { readDidWebvhPolicy, type DidWebvhPolicy, type ReadDidWebvhPolicy } from "../delegation/did-webvh-log.js";
 import {
   buildDidResolverRegistry,
   type DIDResolverRegistry,
@@ -156,6 +157,14 @@ export interface RuntimeFetchProviderOptions {
    * reader's to decide. A value the verifier would refuse throws a `TypeError`.
    */
   statusListIssuers?: StatusListIssuers;
+  /**
+   * How `resolveDID` holds a did:webvh DID beyond its log's own checks
+   * (SPEC-ENTITY-CARD.md §5.5): `requireWitnesses`, and `versionsSeen`, where
+   * the last version of each log seen is kept, by default the store every
+   * verifier of the process shares. A member it cannot read throws a
+   * `TypeError` naming it.
+   */
+  didWebvh?: DidWebvhPolicy;
 }
 
 export class RuntimeFetchProvider extends FetchProvider {
@@ -175,6 +184,7 @@ export class RuntimeFetchProvider extends FetchProvider {
   private readonly pinning: (url: string) => Promise<AddressPinning | undefined>;
   private readonly trustedRootIssuers: readonly string[] | undefined;
   private readonly statusListIssuers: StatusListIssuers | undefined;
+  private readonly didWebvh: ReadDidWebvhPolicy;
 
   constructor(options?: RuntimeFetchProviderOptions) {
     super();
@@ -186,6 +196,7 @@ export class RuntimeFetchProvider extends FetchProvider {
     sayBindingsNoRedirectReaches(options?.statusListIssuers);
     this.trustedRootIssuers = options?.trustedRootIssuers;
     this.statusListIssuers = options?.statusListIssuers;
+    this.didWebvh = readDidWebvhPolicy(options?.didWebvh, "RuntimeFetchProviderOptions.didWebvh.");
     this.pinning = addressPinning({ lookup: options?.lookup, transport: options?.transport });
     this.didResolvers = buildDidResolverRegistry(options?.didResolvers, this, { dependencyTimeoutMs: this.timeoutMs });
   }
@@ -256,6 +267,7 @@ export class RuntimeFetchProvider extends FetchProvider {
       if (!this.didWebvhResolver) {
         this.didWebvhResolver = createDidWebvhResolver(this, {
           dependencyTimeoutMs: this.timeoutMs,
+          ...this.didWebvh,
           ...(this.trustedRootIssuers === undefined ? {} : { trustedRootIssuers: this.trustedRootIssuers }),
         });
       }

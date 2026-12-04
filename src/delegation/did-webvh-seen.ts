@@ -11,17 +11,24 @@
  * A deactivation once seen stays seen: no later log of the DID is taken that does not end in it, so
  * the DID never resolves live again.
  *
- * A {@link DidWebvhResolver} keeps one of its own. `resolveCard` keeps none unless the caller passes
- * one, as `ResolveCardDeps.didWebvh.seen`, since it holds no state between calls; a caller that
- * resolves Cards over time passes the same one to each call.
+ * Where the versions are kept is a {@link WebvhVersionStore}. By default every verifier of the
+ * process, each `DidWebvhResolver`, `RuntimeFetchProvider`, delegation gate and `resolveCard` call,
+ * keeps them in one {@link WebvhVersionsSeen}, {@link sharedWebvhVersionsSeen}, so that none takes a
+ * log older than one another has seen. An operator gives a store of its own, such as one backed by
+ * a database, so that the versions outlive the process and every process of a deployment shares
+ * them; a store in memory loses them at each restart.
  *
- * It keeps the last versions of the {@link MAX_SEEN_LOGS} DIDs held to it most recently, and
- * forgets the least recent first. It holds no document, only a number, a `versionId` and whether the
- * DID was deactivated, for each DID.
+ * A store that forgets a DID's last version loses rollback protection for it: a verifier that has
+ * no history of a DID cannot tell a log cut back from a log that is short. The in-memory store keeps
+ * {@link DEFAULT_MAX_SEEN_DIDS} DIDs unless it is given another bound, and when it is full forgets
+ * first the DIDs it has seen at version 1 alone, which a log cannot be cut back from, then the least
+ * recently held; an attacker who controls many DIDs can still push others out of it.
  */
 
-/** The DIDs whose last log version a {@link WebvhVersionsSeen} keeps, the least recently held forgotten first. */
-export const MAX_SEEN_LOGS = 4_096;
+import { describeOptionValue } from '../utils/describe-value.js';
+
+/** How many DIDs a {@link WebvhVersionsSeen} keeps the last log version of unless it is told otherwise. */
+export const DEFAULT_MAX_SEEN_DIDS = 16_384;
 
 /** A log of a DID whose method checks hold, as the verifier holds it to the last version it has seen. */
 export interface CheckedWebvhLog {
@@ -31,49 +38,136 @@ export interface CheckedWebvhLog {
   readonly deactivated: boolean;
 }
 
-/** The last version of a DID's log seen: its number, its `versionId`, and whether it deactivated the DID. */
-interface SeenVersion {
+/** What a verifier keeps of the last version it has seen of one DID's log. */
+export interface SeenWebvhVersion {
+  /** The number of the log's last entry: 1 for a log of its first entry alone. */
   readonly number: number;
+  /** That entry's `versionId`. */
   readonly versionId: string;
+  /** Whether that entry deactivated the DID. */
   readonly deactivated: boolean;
 }
 
-/** The last version of each did:webvh log seen, by DID. */
-export class WebvhVersionsSeen {
-  /** The last version of each DID's log seen, in order of use, least recent first. */
-  private readonly seen = new Map<string, SeenVersion>();
+/** The last version of `log`, as a verifier keeps it once it has taken the log. */
+export function lastVersionOf(log: CheckedWebvhLog): SeenWebvhVersion {
+  const { versionIds } = log;
+  return { number: versionIds.length, versionId: versionIds[versionIds.length - 1] ?? '', deactivated: log.deactivated };
+}
 
+/**
+ * Why `log`, a log of a DID whose method checks hold, is refused when `seen` is the last version
+ * kept of the DID's log: it ends before that version, holds another entry at it, or does not end
+ * in a deactivation seen. `undefined` when it is taken, or when nothing is kept. Every
+ * {@link WebvhVersionStore} holds a log to this rule.
+ */
+export function webvhVersionRefusal(seen: SeenWebvhVersion | undefined, log: CheckedWebvhLog): string | undefined {
+  if (seen === undefined) return undefined;
+  const number = log.versionIds.length;
+  if (number < seen.number) {
+    return `ends at version ${number}, before version ${seen.number}, which this verifier has seen`;
+  }
+  if (log.versionIds[seen.number - 1] !== seen.versionId) {
+    return `holds another entry at version ${seen.number} than the one this verifier has seen`;
+  }
+  if (seen.deactivated && !log.deactivated) {
+    return `does not end in the deactivation at version ${seen.number}, which this verifier has seen`;
+  }
+  return undefined;
+}
+
+/**
+ * Where a verifier keeps the last version of each did:webvh log it has seen. The library keeps
+ * them in a {@link WebvhVersionsSeen} in memory unless it is given another; one of an operator's,
+ * backed by storage that outlives the process, implements these two methods over it. Either may
+ * answer at once or with a promise. A store that throws, or rejects, refuses the DID it was asked
+ * about as unavailable: no log is taken that the store could not hold to the version it keeps.
+ */
+export interface WebvhVersionStore {
   /**
-   * Hold `log`, a log of `did` whose method checks hold, to the last version seen of it: why it ends
-   * before that version, holds another entry at it, or does not end in a deactivation seen, or
-   * `undefined` when it does none of these, in which case its last version is remembered as the
-   * last seen.
+   * Hold `log`, a log of `did` whose method checks hold, to the version kept for `did` by
+   * {@link webvhVersionRefusal}, and keep `lastVersionOf(log)` for `did` when the log is taken:
+   * answer the refusal, or `undefined`. Both are one step for one DID, as a transaction or a
+   * compare-and-set makes them, so that two logs of a DID admitted at once are each held to the
+   * version the other keeps.
    */
+  admit(did: string, log: CheckedWebvhLog): string | undefined | Promise<string | undefined>;
+  /** The version kept for `did`, or `undefined` when none is. */
+  lastSeen(did: string): SeenWebvhVersion | undefined | Promise<SeenWebvhVersion | undefined>;
+}
+
+/** Options of {@link WebvhVersionsSeen}. */
+export interface WebvhVersionsSeenOptions {
+  /**
+   * How many DIDs it keeps the last log version of: a whole number, 1 or more. Default
+   * {@link DEFAULT_MAX_SEEN_DIDS}. Any other value throws a `TypeError` naming the option.
+   */
+  readonly maxDids?: number;
+}
+
+/**
+ * The last version of each did:webvh log seen, by DID, in memory: the store every verifier of the
+ * process shares by default ({@link sharedWebvhVersionsSeen}). When it holds `maxDids` DIDs, it
+ * forgets first the DIDs it has seen at version 1 alone, then the least recently held.
+ */
+export class WebvhVersionsSeen implements WebvhVersionStore {
+  /** The DIDs seen at version 1 alone, in order of use, least recent first. */
+  private readonly firstOnly = new Map<string, SeenWebvhVersion>();
+  /** The DIDs seen at a later version, in order of use, least recent first. */
+  private readonly later = new Map<string, SeenWebvhVersion>();
+  private readonly maxDids: number;
+
+  constructor(options?: WebvhVersionsSeenOptions) {
+    const maxDids: unknown = options?.maxDids;
+    if (maxDids !== undefined && !(typeof maxDids === 'number' && Number.isSafeInteger(maxDids) && maxDids >= 1)) {
+      throw new TypeError(`[kya-os] WebvhVersionsSeenOptions.maxDids must be a whole number of DIDs, 1 or more (got ${describeOptionValue(maxDids)})`);
+    }
+    this.maxDids = maxDids ?? DEFAULT_MAX_SEEN_DIDS;
+  }
+
   admit(did: string, log: CheckedWebvhLog): string | undefined {
-    const { versionIds } = log;
-    const last: SeenVersion = {
-      number: versionIds.length,
-      versionId: versionIds[versionIds.length - 1] ?? '',
-      deactivated: log.deactivated,
-    };
-    const seen = this.seen.get(did);
-    if (seen !== undefined && last.number < seen.number) {
-      return `ends at version ${last.number}, before version ${seen.number}, which this verifier has seen`;
+    const refusal = webvhVersionRefusal(this.lastSeen(did), log);
+    if (refusal !== undefined) return refusal;
+    const last = lastVersionOf(log);
+    this.firstOnly.delete(did);
+    this.later.delete(did);
+    (last.number === 1 ? this.firstOnly : this.later).set(did, last);
+    while (this.size > this.maxDids) {
+      const forgotten = this.firstOnly.size > 0 ? this.firstOnly : this.later;
+      forgotten.delete(forgotten.keys().next().value!);
     }
-    if (seen !== undefined && versionIds[seen.number - 1] !== seen.versionId) {
-      return `holds another entry at version ${seen.number} than the one this verifier has seen`;
-    }
-    if (seen?.deactivated === true && !last.deactivated) {
-      return `does not end in the deactivation at version ${seen.number}, which this verifier has seen`;
-    }
-    this.seen.delete(did);
-    this.seen.set(did, last);
-    if (this.seen.size > MAX_SEEN_LOGS) this.seen.delete(this.seen.keys().next().value!);
     return undefined;
+  }
+
+  lastSeen(did: string): SeenWebvhVersion | undefined {
+    return this.later.get(did) ?? this.firstOnly.get(did);
   }
 
   /** How many DIDs' last versions are kept. */
   get size(): number {
-    return this.seen.size;
+    return this.firstOnly.size + this.later.size;
   }
+}
+
+let shared: WebvhVersionsSeen | undefined;
+
+/**
+ * The {@link WebvhVersionsSeen} every verifier of the process holds did:webvh logs to unless it is
+ * given a store of its own: made the first time it is asked for, and the same one after.
+ */
+export function sharedWebvhVersionsSeen(): WebvhVersionsSeen {
+  shared ??= new WebvhVersionsSeen();
+  return shared;
+}
+
+/**
+ * `value` as the option `versionsSeen` named `name`: a {@link WebvhVersionStore}, an object whose
+ * `admit` and `lastSeen` are functions, or `undefined`; a `TypeError` naming the option otherwise.
+ */
+export function webvhVersionStoreOption(value: unknown, name: string): WebvhVersionStore | undefined {
+  if (value === undefined) return undefined;
+  const store = value as Partial<Record<keyof WebvhVersionStore, unknown>> | null;
+  if (typeof store === 'object' && store !== null && typeof store.admit === 'function' && typeof store.lastSeen === 'function') {
+    return value as WebvhVersionStore;
+  }
+  throw new TypeError(`[kya-os] ${name} must be a store of did:webvh versions, with admit and lastSeen methods (got ${describeOptionValue(value)})`);
 }

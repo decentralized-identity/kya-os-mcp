@@ -7,7 +7,9 @@ import {
   didWebvhLocationUrl,
   isDidWebvh,
   parseDidWebvh,
+  type DidWebvhResolverOptions,
 } from '../did-webvh-resolver.js';
+import { WebvhVersionsSeen } from '../did-webvh-seen.js';
 import { resolveWebvhLog } from '../did-webvh-log.js';
 import type { DIDDocument } from '../vc-verifier.types.js';
 import {
@@ -60,10 +62,16 @@ function keysOf(document: DIDDocument | null): string[] {
   return (document?.verificationMethod ?? []).map((method) => String((method as unknown as Record<string, unknown>).publicKeyMultibase));
 }
 
-/** Resolve `did` once against `files`, with a fresh resolver, and report the document and the failure. */
-async function resolveOnce(did: string, files: Record<string, string>, options = {}) {
-  const resolver = new DidWebvhResolver(serving(files), options);
-  const document = await resolver.resolve(did);
+/** A store of the versions seen of this test's own, so that no test sees a log another test resolved. */
+const fresh = () => ({ versionsSeen: new WebvhVersionsSeen() });
+
+/**
+ * Resolve `did` once against `files`, at `signedAt` where it is given, with a fresh resolver that
+ * has seen no log, and report the document and the failure.
+ */
+async function resolveOnce(did: string, files: Record<string, string>, { signedAt, ...options }: DidWebvhResolverOptions & { signedAt?: Date } = {}) {
+  const resolver = new DidWebvhResolver(serving(files), { ...fresh(), ...options });
+  const document = await resolver.resolve(did, signedAt === undefined ? undefined : { signedAt });
   return { document, failure: resolver.lastFailure(did) };
 }
 
@@ -106,7 +114,7 @@ describe('did:webvh syntax', () => {
 describe('DidWebvhResolver', () => {
   it('reads the log at its location and resolves the document of its last entry', async () => {
     const provider = serving(logOf(rotated));
-    const resolver = createDidWebvhResolver(provider);
+    const resolver = createDidWebvhResolver(provider, fresh());
     const document = await resolver.resolve(rotated.did);
     expect(document?.id).toBe(rotated.did);
     expect(keysOf(document)).toEqual([secondDocumentKey.multikey]);
@@ -116,14 +124,14 @@ describe('DidWebvhResolver', () => {
 
   it('reads a bare host log under /.well-known', async () => {
     const provider = serving(logOf(bare));
-    const document = await new DidWebvhResolver(provider).resolve(bare.did);
+    const document = await new DidWebvhResolver(provider, fresh()).resolve(bare.did);
     expect(document?.id).toBe(bare.did);
     expect(provider.requests).toEqual(['https://org.example.com/.well-known/did.jsonl']);
   });
 
   it('caches a resolved document for cacheTtl, as a did:web document is', async () => {
     const provider = serving(logOf(rotated));
-    const resolver = new DidWebvhResolver(provider, { cacheTtl: 60_000 });
+    const resolver = new DidWebvhResolver(provider, { cacheTtl: 60_000, ...fresh() });
     await resolver.resolve(rotated.did);
     await resolver.resolve(rotated.did);
     expect(provider.requests).toHaveLength(1);
@@ -299,7 +307,7 @@ describe('DidWebvhResolver', () => {
     it('resolves a log whose entries carry the approvals its threshold requires', async () => {
       const files = { ...logOf(witnessed), [webvhWitnessUrl(witnessed.did)]: JSON.stringify(await webvhWitnessFile(witnessed.log, [witnessKey])) };
       const provider = serving(files);
-      const document = await new DidWebvhResolver(provider, { requireWitnesses: true }).resolve(witnessed.did);
+      const document = await new DidWebvhResolver(provider, { requireWitnesses: true, ...fresh() }).resolve(witnessed.did);
       expect(document?.id).toBe(witnessed.did);
       expect(provider.requests).toEqual([webvhLogUrl(witnessed.did), webvhWitnessUrl(witnessed.did)]);
     });
@@ -328,7 +336,7 @@ describe('DidWebvhResolver', () => {
   describe('never serves an older version than one already seen', () => {
     it('refuses a log that ends before the last version the resolver has seen', async () => {
       const files = logOf(rotated);
-      const resolver = new DidWebvhResolver(serving(files), { cacheTtl: 0 });
+      const resolver = new DidWebvhResolver(serving(files), { cacheTtl: 0, ...fresh() });
       expect(await resolver.resolve(rotated.did)).not.toBeNull();
       files[webvhLogUrl(rotated.did)] = webvhLogText(rotated.log.slice(0, 1));
       expect(await resolver.resolve(rotated.did)).toBeNull();
@@ -337,7 +345,7 @@ describe('DidWebvhResolver', () => {
 
     it('refuses a log that holds another entry at a version the resolver has seen', async () => {
       const files = logOf(rotated);
-      const resolver = new DidWebvhResolver(serving(files), { cacheTtl: 0 });
+      const resolver = new DidWebvhResolver(serving(files), { cacheTtl: 0, ...fresh() });
       expect(await resolver.resolve(rotated.did)).not.toBeNull();
       const fork = await updateWebvhLog({ did: rotated.did, log: rotated.log.slice(0, 1) }, { signer: updateKey, updated: '2026-02-02T00:00:00Z' });
       files[webvhLogUrl(rotated.did)] = webvhLogText(fork.log);
@@ -348,7 +356,7 @@ describe('DidWebvhResolver', () => {
     it('refuses the log from before a deactivation it has seen, so a rollback never undoes one', async () => {
       const deactivated = await deactivateWebvhLog(rotated, updateKey, MARCH);
       const files = logOf(deactivated);
-      const resolver = new DidWebvhResolver(serving(files), { cacheTtl: 0 });
+      const resolver = new DidWebvhResolver(serving(files), { cacheTtl: 0, ...fresh() });
       expect(await resolver.resolve(rotated.did)).toBeNull();
       expect(resolver.lastFailure(rotated.did)?.detail).toMatch(/it is deactivated/);
       files[webvhLogUrl(rotated.did)] = webvhLogText(rotated.log);
@@ -358,7 +366,7 @@ describe('DidWebvhResolver', () => {
 
     it('keeps the last version of a log it refuses for its policy, once the log itself verifies', async () => {
       const files = logOf(rotated);
-      const strict = new DidWebvhResolver(serving(files), { cacheTtl: 0, requireWitnesses: true });
+      const strict = new DidWebvhResolver(serving(files), { cacheTtl: 0, requireWitnesses: true, ...fresh() });
       expect(await strict.resolve(rotated.did)).toBeNull();
       expect(strict.lastFailure(rotated.did)?.detail).toMatch(/names no witnesses/);
       files[webvhLogUrl(rotated.did)] = webvhLogText(rotated.log.slice(0, 1));
@@ -368,7 +376,7 @@ describe('DidWebvhResolver', () => {
 
     it('takes a log that extends the version seen, and the cache keeps no version once cleared', async () => {
       const files = { [webvhLogUrl(rotated.did)]: webvhLogText(rotated.log.slice(0, 1)) };
-      const resolver = new DidWebvhResolver(serving(files), { cacheTtl: 60_000 });
+      const resolver = new DidWebvhResolver(serving(files), { cacheTtl: 60_000, ...fresh() });
       expect(keysOf(await resolver.resolve(rotated.did))).toEqual([firstDocumentKey.multikey]);
       files[webvhLogUrl(rotated.did)] = webvhLogText(rotated.log);
       resolver.clearCacheEntry(rotated.did);
@@ -379,17 +387,54 @@ describe('DidWebvhResolver', () => {
     });
   });
 
-  it('refuses options it cannot read', () => {
-    expect(() => new DidWebvhResolver(serving({}), { signedAt: new Date('not a date') })).toThrow(TypeError);
-    expect(() => new DidWebvhResolver(serving({}), { signedAt: '2026-01-01' as unknown as Date })).toThrow(/signedAt/);
+  it('refuses options it cannot read, and a signing time that is not an instant, at the call', async () => {
     expect(() => new DidWebvhResolver(serving({}), { requireWitnesses: 'yes' as unknown as boolean })).toThrow(/requireWitnesses/);
+    expect(() => new DidWebvhResolver(serving({}), { versionsSeen: {} as unknown as WebvhVersionsSeen })).toThrow(/versionsSeen/);
+    const resolver = new DidWebvhResolver(serving(logOf(rotated)), fresh());
+    await expect(resolver.resolve(rotated.did, { signedAt: new Date('not a date') })).rejects.toThrow(TypeError);
+    await expect(resolver.resolve(rotated.did, { signedAt: '2026-01-01' as unknown as Date })).rejects.toThrow(/signedAt/);
   });
 
-  it('keeps the signing time it was given, whatever happens to the Date after', async () => {
-    const signedAt = new Date('2026-01-15T00:00:00Z');
-    const resolver = new DidWebvhResolver(serving(logOf(rotated)), { signedAt });
-    signedAt.setTime(Date.parse('2026-02-15T00:00:00Z'));
-    expect(keysOf(await resolver.resolve(rotated.did))).toEqual([firstDocumentKey.multikey]);
+  it('resolves each call at the signing time that call gives, and caches each apart', async () => {
+    const provider = serving(logOf(rotated));
+    const resolver = new DidWebvhResolver(provider, { cacheTtl: 60_000, ...fresh() });
+    expect(keysOf(await resolver.resolve(rotated.did))).toEqual([secondDocumentKey.multikey]);
+    expect(keysOf(await resolver.resolve(rotated.did, { signedAt: new Date('2026-01-15T00:00:00Z') }))).toEqual([firstDocumentKey.multikey]);
+    expect(keysOf(await resolver.resolve(rotated.did, { signedAt: new Date('2026-01-15T00:00:00Z') }))).toEqual([firstDocumentKey.multikey]);
+    expect(keysOf(await resolver.resolve(rotated.did))).toEqual([secondDocumentKey.multikey]);
+    expect(provider.requests).toHaveLength(2);
+  });
+});
+
+describe('the versions seen a process shares', () => {
+  let shared: WebvhLog;
+  beforeAll(async () => {
+    const created = await createWebvhLog({
+      location: { host: 'shared.example.com' },
+      updateKey,
+      documentKey: firstDocumentKey,
+      created: JANUARY,
+    });
+    shared = await updateWebvhLog(created, { signer: updateKey, updated: FEBRUARY, documentKey: secondDocumentKey });
+  });
+
+  it('is what every resolver built with no store of its own holds a log to, at any signing time', async () => {
+    expect(await new DidWebvhResolver(serving(logOf(shared)), { cacheTtl: 0 }).resolve(shared.did)).not.toBeNull();
+    const evidence = new DidWebvhResolver(serving(logOf({ did: shared.did, log: shared.log.slice(0, 1) })), { cacheTtl: 0 });
+    expect(await evidence.resolve(shared.did, { signedAt: new Date('2026-02-16T00:00:00Z') })).toBeNull();
+    expect(evidence.lastFailure(shared.did)?.detail).toMatch(/ends at version 1, before version 2, which this verifier has seen/);
+  });
+
+  it('keeps a resolver from serving a cached document older than a version another resolver has seen since', async () => {
+    const versionsSeen = new WebvhVersionsSeen();
+    const files = logOf({ did: shared.did, log: shared.log.slice(0, 1) });
+    const provider = serving(files);
+    const cached = new DidWebvhResolver(provider, { cacheTtl: 60_000, versionsSeen });
+    expect(keysOf(await cached.resolve(shared.did))).toEqual([firstDocumentKey.multikey]);
+    expect(keysOf(await new DidWebvhResolver(serving(logOf(shared)), { versionsSeen }).resolve(shared.did))).toEqual([secondDocumentKey.multikey]);
+    files[webvhLogUrl(shared.did)] = webvhLogText(shared.log);
+    expect(keysOf(await cached.resolve(shared.did))).toEqual([secondDocumentKey.multikey]);
+    expect(provider.requests).toHaveLength(2);
   });
 });
 
@@ -400,13 +445,13 @@ describe('resolveWebvhLog', () => {
     const result = await resolveWebvhLog(rotated.did, async (url) => {
       asked.push(url);
       throw failure;
-    });
+    }, fresh());
     expect(asked).toEqual([webvhLogUrl(rotated.did)]);
     expect(result).toMatchObject({ ok: false, failure: { kind: 'read', url: webvhLogUrl(rotated.did), error: failure } });
   });
 
   it('returns every versionId of the log, first to last', async () => {
-    const result = await resolveWebvhLog(rotated.did, async () => webvhLogText(rotated.log));
+    const result = await resolveWebvhLog(rotated.did, async () => webvhLogText(rotated.log), fresh());
     expect(result).toMatchObject({ ok: true, versionIds: rotated.log.map((entry) => entry.versionId), logUrl: webvhLogUrl(rotated.did) });
   });
 

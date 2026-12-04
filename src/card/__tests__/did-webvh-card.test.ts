@@ -113,21 +113,31 @@ describe('resolveCard for a did:webvh DID', () => {
 
   it('refuses a log older than one the verifier has seen, given the same seen versions on each call', async () => {
     const longer = await updateWebvhLog(log, { signer: updateKey, updated: '2026-02-01T00:00:00Z' });
-    const seen = new WebvhVersionsSeen();
-    expect((await resolveCard(log.did, { fetch: serving(home(log.did, webvhLogText(longer.log))).fetch, didWebvh: { seen } })).id).toBe(log.did);
-    await expect(resolveCard(log.did, { fetch: serving(home(log.did)).fetch, didWebvh: { seen } })).rejects.toThrow(
+    const versionsSeen = new WebvhVersionsSeen();
+    expect((await resolveCard(log.did, { fetch: serving(home(log.did, webvhLogText(longer.log))).fetch, didWebvh: { versionsSeen } })).id).toBe(log.did);
+    await expect(resolveCard(log.did, { fetch: serving(home(log.did)).fetch, didWebvh: { versionsSeen } })).rejects.toThrow(
       /ends at version 1, before version 2, which this verifier has seen/,
     );
-    expect((await resolveCard(log.did, { fetch: serving(home(log.did)).fetch })).id).toBe(log.did);
+  });
+
+  it('holds each call to the versions the process has seen when the caller passes no store of its own', async () => {
+    const location = { host: 'shared-card.example.com' };
+    const first = await createWebvhLog({ location, updateKey, documentKey, created: '2026-01-01T00:00:00Z', extra: { service: [{ id: '#kya-os-card', type: 'KyaOsEntityCard', serviceEndpoint: CARD_URL }] } });
+    const second = await updateWebvhLog(first, { signer: updateKey, updated: '2026-02-01T00:00:00Z' });
+    const files = (entries: WebvhLog['log']) => ({ [webvhLogUrl(first.did)]: webvhLogText(entries), [CARD_URL]: { id: first.did, entityType: 'agent', name: 'Pay' } });
+    expect((await resolveCard(first.did, { fetch: serving(files(second.log)).fetch })).id).toBe(first.did);
+    await expect(resolveCard(first.did, { fetch: serving(files(first.log)).fetch })).rejects.toThrow(
+      /ends at version 1, before version 2, which this verifier has seen/,
+    );
   });
 
   it('refuses the log from before a deactivation it has seen, given the same seen versions on each call', async () => {
     const deactivated = await deactivateWebvhLog(log, updateKey, '2026-02-01T00:00:00Z');
-    const seen = new WebvhVersionsSeen();
-    await expect(resolveCard(log.did, { fetch: serving(home(log.did, webvhLogText(deactivated.log))).fetch, didWebvh: { seen } })).rejects.toThrow(
+    const versionsSeen = new WebvhVersionsSeen();
+    await expect(resolveCard(log.did, { fetch: serving(home(log.did, webvhLogText(deactivated.log))).fetch, didWebvh: { versionsSeen } })).rejects.toThrow(
       /it is deactivated/,
     );
-    await expect(resolveCard(log.did, { fetch: serving(home(log.did)).fetch, didWebvh: { seen } })).rejects.toThrow(
+    await expect(resolveCard(log.did, { fetch: serving(home(log.did)).fetch, didWebvh: { versionsSeen } })).rejects.toThrow(
       /ends at version 1, before version 2, which this verifier has seen/,
     );
   });

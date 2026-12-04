@@ -306,9 +306,18 @@ export {
   parseDidWebvh,
   didWebvhLocationUrl,
   type DidWebvhResolverOptions,
+  type DidWebvhResolveOptions,
   type DidWebvhPolicy,
   type ParsedDidWebvh,
   WebvhVersionsSeen,
+  sharedWebvhVersionsSeen,
+  webvhVersionRefusal,
+  lastVersionOf,
+  DEFAULT_MAX_SEEN_DIDS,
+  type WebvhVersionStore,
+  type WebvhVersionsSeenOptions,
+  type SeenWebvhVersion,
+  type CheckedWebvhLog,
 } from './delegation/did-webvh-resolver.js';
 
 export {

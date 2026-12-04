@@ -28,8 +28,7 @@
  */
 
 import { didWebToUrl, parseDidWeb } from '../delegation/did-web-url.js';
-import { resolveWebvhLog, type WebvhLogFailure } from '../delegation/did-webvh-log.js';
-import type { WebvhVersionsSeen } from '../delegation/did-webvh-seen.js';
+import { readDidWebvhPolicy, resolveWebvhLog, type DidWebvhPolicy, type ReadDidWebvhPolicy, type WebvhLogFailure } from '../delegation/did-webvh-log.js';
 import { isDidWebvh, parseDidWebvh } from '../delegation/did-webvh-url.js';
 import { describeValue } from '../utils/describe-value.js';
 import { whyNotDid } from '../utils/did-syntax.js';
@@ -74,23 +73,14 @@ export interface ResolveCardDeps {
    * read as text, so resolving one needs the `text()` `createSafeFetch` answers.
    */
   fetch: SafeFetch;
-  /** How a `did:webvh` DID is held beyond its log's own checks (SPEC-ENTITY-CARD.md §5.5). */
-  didWebvh?: ResolveCardWebvhOptions;
-}
-
-/** How `resolveCard` holds a `did:webvh` DID beyond its log's own checks. */
-export interface ResolveCardWebvhOptions {
   /**
-   * Refuse a `did:webvh` DID whose last entry names no witnesses. Default `false`: witnesses are
-   * optional, and a log that names them is held to their approvals either way.
+   * How a `did:webvh` DID is held beyond its log's own checks (SPEC-ENTITY-CARD.md §5.5): whether
+   * its last entry must name witnesses, and where the last version of each log seen is kept, by
+   * default the store every verifier of the process shares, so that a log older than one seen by
+   * any of them, or rewritten at a version seen, is refused. A member it cannot read throws a
+   * `TypeError` naming it.
    */
-  requireWitnesses?: boolean;
-  /**
-   * The last version of each `did:webvh` log this verifier has seen. `resolveCard` keeps no state
-   * between calls; pass the same one to each call so that a log older than one already seen, or
-   * rewritten at a version already seen, is refused. Omitted, each call sees each log afresh.
-   */
-  seen?: WebvhVersionsSeen;
+  didWebvh?: DidWebvhPolicy;
 }
 
 /**
@@ -118,7 +108,7 @@ export async function resolveCard(
   deps: ResolveCardDeps,
 ): Promise<EntityCard> {
   const { fetch } = deps;
-  const webvh = deps.didWebvh ?? {};
+  const webvh = readDidWebvhPolicy(deps.didWebvh, 'ResolveCardDeps.didWebvh.');
   if (typeof input === 'string') return resolveDid(input, fetch, webvh);
   if ('did' in input) return resolveDid(input.did, fetch, webvh);
   if ('cardUrl' in input) return fetchCard(input.cardUrl, fetch);
@@ -129,7 +119,7 @@ export async function resolveCard(
 }
 
 /** Two-step resolution of a `did:web` or a `did:webvh`: its DID document -> `KyaOsEntityCard` service -> `card.json`. */
-async function resolveDid(did: string, fetch: SafeFetch, webvh: ResolveCardWebvhOptions): Promise<EntityCard> {
+async function resolveDid(did: string, fetch: SafeFetch, webvh: ReadDidWebvhPolicy): Promise<EntityCard> {
   if (isDidWebvh(did)) return resolveDidWebvh(did, fetch, webvh);
   if (!did.startsWith('did:web:')) {
     throw new Error(
@@ -145,21 +135,16 @@ async function resolveDid(did: string, fetch: SafeFetch, webvh: ResolveCardWebvh
  * Two-step `did:webvh` resolution: its log, `did.jsonl`, read through `fetch` and verified whole
  * (SPEC-ENTITY-CARD.md §5.5) -> the `KyaOsEntityCard` service of its last entry's document ->
  * `card.json`, bound to the DID as a `did:web` card is. A log that fails any check, is older than
- * a version `webvh.seen` has seen, or whose last entry is deactivated, refuses the DID.
+ * a version `webvh.versionsSeen` keeps, or whose last entry is deactivated, refuses the DID.
  */
-async function resolveDidWebvh(did: string, fetch: SafeFetch, webvh: ResolveCardWebvhOptions): Promise<EntityCard> {
+async function resolveDidWebvh(did: string, fetch: SafeFetch, webvh: ReadDidWebvhPolicy): Promise<EntityCard> {
   refuseMalformedDid(did, 'webvh');
   if (parseDidWebvh(did) === null) {
     throw new Error(
       `resolveCard: ${describeValue(did)} names no URL: a did:webvh DID is its SCID and a location written as a did:web DID writes one`,
     );
   }
-  const resolution = await resolveWebvhLog(
-    did,
-    (url) => readText(url, fetch),
-    { ...(webvh.requireWitnesses === undefined ? {} : { requireWitnesses: webvh.requireWitnesses }) },
-    webvh.seen,
-  );
+  const resolution = await resolveWebvhLog(did, (url) => readText(url, fetch), webvh);
   if (!resolution.ok) throw webvhFailure(did, resolution.failure);
   return fetchCard(cardEndpointFromDidDoc(resolution.document, did), fetch, did);
 }
@@ -196,7 +181,7 @@ function refuseMalformedDid(did: string, method: 'web' | 'webvh'): void {
  * `org.kya-os/cardRef` is a lazy-fetch URL; an inline summary is a discovery INDEX handled by
  * `resolveInlineSummary` (dereference for `did:web` and `did:webvh`, parse-in-place for `did:key`).
  */
-async function resolveFromServerMeta(serverMeta: unknown, fetch: SafeFetch, webvh: ResolveCardWebvhOptions): Promise<EntityCard> {
+async function resolveFromServerMeta(serverMeta: unknown, fetch: SafeFetch, webvh: ReadDidWebvhPolicy): Promise<EntityCard> {
   const entry = isRecord(serverMeta) ? serverMeta[KYA_OS_CARD_META_KEY] : undefined;
   if (entry === undefined) {
     throw new Error(`resolveCard: serverMeta has no "${KYA_OS_CARD_META_KEY}" entry`);
@@ -222,7 +207,7 @@ async function resolveFromServerMeta(serverMeta: unknown, fetch: SafeFetch, webv
  * revocable Entities. A `did:webvh` summary has no card URL its DID names, so it dereferences
  * through its verified log, as the `did:webvh` two-step does.
  */
-async function resolveInlineSummary(entry: unknown, fetch: SafeFetch, webvh: ResolveCardWebvhOptions): Promise<EntityCard> {
+async function resolveInlineSummary(entry: unknown, fetch: SafeFetch, webvh: ReadDidWebvhPolicy): Promise<EntityCard> {
   const id = isRecord(entry) ? entry.id : undefined;
   if (typeof id !== 'string') {
     throw new Error(`resolveCard: inline "${KYA_OS_CARD_META_KEY}" summary has no string id (DID)`);

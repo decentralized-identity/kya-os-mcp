@@ -37,29 +37,84 @@ import { loggedWords } from '../utils/thrown-words.js';
 import { admitParsedDidDocument } from './did-document-walk.js';
 import { DID_DOCUMENT_JSON } from './did-resource-policy.js';
 import { hasIdTypeAndController } from './verification-method-shape.js';
-import type { WebvhVersionsSeen } from './did-webvh-seen.js';
+import { describeOptionValue } from '../utils/describe-value.js';
+import { sharedWebvhVersionsSeen, webvhVersionStoreOption, type WebvhVersionStore } from './did-webvh-seen.js';
 
 type Didwebvh = typeof import('didwebvh-ts');
 
 /** Reads the body of one https URL a did:webvh resolution asks for, as text; throws why it could not. */
 export type WebvhRead = (url: string) => Promise<string>;
 
-/** What a verifier holds a did:webvh DID to beyond the log's own checks. */
+/**
+ * What a verifier holds every did:webvh DID it resolves to beyond the log's own checks
+ * (SPEC-ENTITY-CARD.md §5.5): the option `didWebvh` of `RuntimeFetchProvider`, of the delegation
+ * gate and of `resolveCard`, and the options of `DidWebvhResolver`.
+ */
 export interface DidWebvhPolicy {
+  /**
+   * Refuse a DID whose entry in force names no witnesses, or a threshold below 1. Default `false`:
+   * witnesses are optional, and a log that names them is held to their approvals either way. Any
+   * value but a boolean throws a `TypeError` naming the option.
+   */
+  readonly requireWitnesses?: boolean;
+  /**
+   * Where the last version of each log seen is kept, so that no log older than one seen is taken.
+   * Default: the store every verifier of the process shares, `sharedWebvhVersionsSeen()`. Pass one
+   * backed by storage that outlives the process to keep the versions across restarts and share them
+   * between processes. Anything but an object with `admit` and `lastSeen` methods throws a
+   * `TypeError` naming the option.
+   */
+  readonly versionsSeen?: WebvhVersionStore;
+}
+
+/** What one resolution of a did:webvh DID is asked beyond its verifier's policy. */
+export interface DidWebvhResolveOptions {
   /**
    * The instant the evidence being verified was signed, for evidence verified after that instant:
    * the DID resolves to the entry of its log in force then, so a key the log has since rotated out
    * still verifies what it signed while it was in force, and verifies nothing signed after. Omitted,
    * the DID resolves to the log's last entry, as a live request is verified. It must be an instant
    * the verifier trusts, such as when it recorded the evidence, and never one the evidence states
-   * alone, which whoever holds a rotated-out key can state as they please.
+   * alone, which whoever holds a rotated-out key can state as they please. A value that is not a
+   * `Date` holding an instant throws a `TypeError`.
    */
   readonly signedAt?: Date;
-  /**
-   * Refuse a DID whose entry in force names no witnesses, or a threshold below 1. Default `false`:
-   * witnesses are optional, and a log that names them is held to their approvals either way.
-   */
+}
+
+/** What {@link resolveWebvhLog} holds a DID to: a verifier's policy, its store given, and the signing time of one resolution. */
+export interface WebvhLogOptions extends DidWebvhResolveOptions {
   readonly requireWitnesses?: boolean;
+  readonly versionsSeen: WebvhVersionStore;
+}
+
+/** A verifier's {@link DidWebvhPolicy} once read: its witness policy, and its store, the shared one where it names none. */
+export interface ReadDidWebvhPolicy {
+  readonly requireWitnesses?: boolean;
+  readonly versionsSeen: WebvhVersionStore;
+}
+
+/**
+ * `value`, the {@link DidWebvhPolicy} whose members are named `${prefix}requireWitnesses` and
+ * `${prefix}versionsSeen`, read: its store, or the process's when it names none. Throws a
+ * `TypeError` naming the member it cannot read.
+ */
+export function readDidWebvhPolicy(value: DidWebvhPolicy | undefined, prefix: string): ReadDidWebvhPolicy {
+  if (value !== undefined && (typeof value !== 'object' || value === null)) {
+    throw new TypeError(`[kya-os] ${prefix.replace(/\.$/, '')} must be an object (got ${describeOptionValue(value)})`);
+  }
+  const requireWitnesses: unknown = value?.requireWitnesses;
+  if (requireWitnesses !== undefined && typeof requireWitnesses !== 'boolean') {
+    throw new TypeError(`[kya-os] ${prefix}requireWitnesses must be a boolean (got ${describeOptionValue(requireWitnesses)})`);
+  }
+  const versionsSeen = webvhVersionStoreOption(value?.versionsSeen, `${prefix}versionsSeen`) ?? sharedWebvhVersionsSeen();
+  return { ...(requireWitnesses === undefined ? {} : { requireWitnesses }), versionsSeen };
+}
+
+/** `value` as the option `signedAt`: a `Date` that holds an instant, copied, or `undefined`; a `TypeError` otherwise. */
+export function signedAtOption(value: unknown): Date | undefined {
+  if (value === undefined) return undefined;
+  if (value instanceof Date && Number.isFinite(value.getTime())) return new Date(value.getTime());
+  throw new TypeError(`[kya-os] DidWebvhResolveOptions.signedAt must be a Date that holds an instant (got ${describeOptionValue(value)})`);
 }
 
 /** Why a did:webvh DID did not resolve. */
@@ -67,7 +122,7 @@ export interface WebvhLogFailure {
   /**
    * `read`: a read of the log or the witness file failed, with `error` the read's error; `refused`:
    * the log, the document or the policy refuses the DID; `unavailable`: `didwebvh-ts` could not be
-   * loaded.
+   * loaded, or the store of the versions seen failed.
    */
   readonly kind: 'read' | 'refused' | 'unavailable';
   /** What refused the DID, in the library's words; it quotes nothing the log's server chose. */
@@ -195,15 +250,10 @@ function hasWellFormedMethods(document: DIDDocument): boolean {
 /**
  * Resolve `did`, a did:webvh DID, from its log, read through `read`, under `policy`: the document of
  * the log's last entry, or of the entry in force at `policy.signedAt`, once the whole log verifies
- * and, where `seen` is given, reaches the last version of the log it has seen, which it then keeps.
- * Never throws: every failure is a {@link WebvhLogFailure}.
+ * and reaches the last version of the log `policy.versionsSeen` keeps, which it then keeps. Never
+ * throws: every failure is a {@link WebvhLogFailure}.
  */
-export async function resolveWebvhLog(
-  did: string,
-  read: WebvhRead,
-  policy: DidWebvhPolicy = {},
-  seen?: WebvhVersionsSeen,
-): Promise<WebvhLogResolution> {
+export async function resolveWebvhLog(did: string, read: WebvhRead, policy: WebvhLogOptions): Promise<WebvhLogResolution> {
   let method: Didwebvh;
   try {
     method = await didwebvh();
@@ -263,7 +313,13 @@ export async function resolveWebvhLog(
   const versionIds = versionIdsOf(logText);
   const deactivatedAt = deactivationNumberOf(logText);
   // Kept before anything else is decided, so a deactivation or a refusal is a version seen.
-  const older = seen?.admit(did, { versionIds, deactivated: deactivatedAt !== undefined });
+  let older: string | undefined;
+  try {
+    older = await policy.versionsSeen.admit(did, { versionIds, deactivated: deactivatedAt !== undefined });
+  } catch (error) {
+    logger.warn(`[kya-os] The store of the did:webvh versions seen failed for ${did}: ${loggedWords(error)}`);
+    return refused('unavailable', 'the store of the versions of did:webvh logs this verifier has seen failed; its error is logged', logUrl);
+  }
   if (older !== undefined) {
     logger.debug(`[did:webvh] The log of ${did} ${older}`);
     return refused('refused', `its log ${older}`, logUrl);

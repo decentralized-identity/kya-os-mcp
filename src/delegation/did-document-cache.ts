@@ -18,6 +18,11 @@ import {
 export interface LoadedDidDocument {
   readonly document: DIDDocument;
   readonly bytes: number;
+  /**
+   * The version of what the document was resolved from, where the resolver has one to hold a hit
+   * to, as the did:webvh resolver has the last `versionId` of the log ({@link DidDocumentCache.loaded}).
+   */
+  readonly version?: string;
 }
 
 interface Entry extends LoadedDidDocument {
@@ -35,6 +40,11 @@ export class DidDocumentCache {
 
   /** The unexpired document cached for `did`, now the most recently used. */
   get(did: string): DIDDocument | undefined {
+    return this.loaded(did)?.document;
+  }
+
+  /** The unexpired document cached for `did`, with its size and version, now the most recently used. */
+  loaded(did: string): LoadedDidDocument | undefined {
     const entry = this.entries.get(did);
     if (entry === undefined) return undefined;
     this.entries.delete(did);
@@ -43,14 +53,15 @@ export class DidDocumentCache {
       return undefined;
     }
     this.entries.set(did, entry);
-    return entry.document;
+    return entry;
   }
 
   /**
-   * Cache `document` for `ttl` ms, evicting the least recently used entries until it fits. A size
-   * that is not a whole number of bytes up to the document limit stores nothing.
+   * Cache `document`, of `version` where it has one, for `ttl` ms, evicting the least recently used
+   * entries until it fits. A size that is not a whole number of bytes up to the document limit
+   * stores nothing.
    */
-  set(did: string, document: DIDDocument, bytes: number, ttl: number): void {
+  set(did: string, document: DIDDocument, bytes: number, ttl: number, version?: string): void {
     if (!Number.isSafeInteger(bytes) || bytes < 0 || bytes > MAX_DID_DOCUMENT_BYTES) return;
     this.evict(did);
     while (this.entries.size >= MAX_CACHED_DOCUMENTS || this.bytes + bytes > MAX_CACHED_BYTES) {
@@ -58,7 +69,7 @@ export class DidDocumentCache {
       if (leastRecent.done) return;
       this.evict(leastRecent.value);
     }
-    this.entries.set(did, { document, bytes, expires: Date.now() + ttl });
+    this.entries.set(did, { document, bytes, expires: Date.now() + ttl, ...(version === undefined ? {} : { version }) });
     this.bytes += bytes;
   }
 
@@ -78,7 +89,7 @@ export class DidDocumentCache {
     };
     const loaded: Promise<DIDDocument | null> = load().then(result => {
       if (result === null) return null;
-      if (this.loading.get(did) === loaded) this.set(did, result.document, result.bytes, ttl);
+      if (this.loading.get(did) === loaded) this.set(did, result.document, result.bytes, ttl, result.version);
       return result.document;
     }).finally(() => {
       clearTimeout(deadline);

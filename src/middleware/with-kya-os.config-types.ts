@@ -28,6 +28,7 @@ import type {
 import type { DIDResolverRegistry } from "../delegation/did-resolver-registry.js";
 import type { RevocationChecker } from "../delegation/chain-enforcement.js";
 import type { RequestBindingMode } from "../delegation/stated-delegation.js";
+import type { DidWebvhPolicy } from "../delegation/did-webvh-log.js";
 import type { DelegationCredential, ResponseProofProfile } from "../types/protocol.js";
 
 export interface KyaOsIdentityConfig {
@@ -88,6 +89,16 @@ export interface KyaOsDelegationConfig {
    * the active fetch provider.
    */
   didResolvers?: DIDResolverRegistry;
+  /**
+   * How the gate holds a did:webvh DID beyond its log's own checks
+   * (SPEC-ENTITY-CARD.md §5.5), in its built-in did:webvh resolver and in the
+   * default `fetchProvider`'s: `requireWitnesses`, and `versionsSeen`, where
+   * the last version of each log seen is kept, by default the store every
+   * verifier of the process shares. A resolver the host builds, in
+   * `didResolver`, `didResolvers` or its own `fetchProvider`, takes its own.
+   * Creating the middleware throws a `TypeError` for a member it cannot read.
+   */
+  didWebvh?: DidWebvhPolicy;
   /**
    * Resolver for StatusList2021 checks. Credentials with credentialStatus are
    * rejected when no resolver is configured.

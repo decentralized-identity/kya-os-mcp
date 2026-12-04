@@ -673,10 +673,10 @@ Because fresh keys change the committed bytes, regenerated output MUST NOT be co
 
 ### Suite versioning and immutability
 
-Suite 1.15.0 adds the did:webvh vectors, thirty-six in four files, for 247 vectors total (SPEC-ENTITY-CARD.md §5.1, §5.5).
+Suite 1.15.0 adds the did:webvh vectors, thirty-seven in four files, for 248 vectors total (SPEC-ENTITY-CARD.md §5.1, §5.5).
 `did-webvh-resolution.json` is a new category, `did-webvh-resolution`, with an adapter method of its own, `resolveDidWebvh`: an adapter written for suite 1.14.0 or earlier does not type-check against `conformance/types.ts` until it implements it.
 Its input gives the DID, the log served at its `did.jsonl` (absent, the log answers 404), the witness file and the did:web document of the same location where a vector serves them, the key the resolved document must list under `assertionMethod`, and, where a vector asks for them, the time the evidence was signed, a policy that requires witnesses, and a log the verifier read before, whose checks of the method hold whether or not the DID then resolved, so that a log whose last entry deactivates the DID is a version seen.
-Its twenty-eight vectors hold each check of SPEC-ENTITY-CARD.md §5.5 one at a time: every negative breaks one check and keeps the others, the entries after the one changed given the hash and proof they would have had.
+Its twenty-nine vectors hold each check of SPEC-ENTITY-CARD.md §5.5 one at a time: every negative breaks one check and keeps the others, the entries after the one changed given the hash and proof they would have had.
 `delegation-chain-webvh.json` adds an optional `didLogs` member to the `delegation-chain` input, the log of each did:webvh DID keyed by DID, from which a did:webvh issuer resolves, and never from `didDocuments`.
 `card-proof-webvh.json` and `entity-card-webvh.json` hold a did:webvh `kid` and a did:webvh Card `id` as their did:web counterparts are held.
 The four files are generated deterministically, from test-only keys whose seeds are the SHA-256 of their labels, at fixed times in 2026, by `pnpm run conformance:generate:webvh`, which writes no other file; the other vector files change only their `version`.
@@ -1052,6 +1052,7 @@ KYA-OS cross-language verifier (Python 3.x, stdlib-only)
   [PASS] did:webvh key rotated out verifies only evidence signed while it was in force
   [PASS] did:webvh log older than one seen, or rewritten at a version seen
   [PASS] did:webvh deactivation once seen is never rolled back
+  [PASS] did:webvh log cut back is refused at a signing time too
   [PASS] did:webvh witness threshold met, and witnesses a verifier requires
   [PASS] did:webvh DID deactivated verifies only evidence signed before
   [PASS] did:webvh DID never resolves through the did:web DID of its location

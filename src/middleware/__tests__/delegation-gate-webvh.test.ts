@@ -1,0 +1,90 @@
+/**
+ * The delegation gate and a did:webvh issuer (SPEC-ENTITY-CARD.md §5.5): the gate resolves the
+ * issuer from its verified log, holds it to the policy `delegation.didWebvh` sets, and to the last
+ * version of each log the process has seen, so that no verifier of the process takes a log older
+ * than one another has seen. Real Ed25519 keys sign every log and every delegation.
+ */
+
+import { beforeAll, describe, expect, it } from 'vitest';
+import { delegationGate } from './helpers/delegation-gate.js';
+import { keyFromJwk, signedCredential } from '../../__tests__/utils/delegation-credentials.js';
+import { DidWebvhResolver } from '../../delegation/did-webvh-resolver.js';
+import { WebvhVersionsSeen } from '../../delegation/did-webvh-seen.js';
+import {
+  createWebvhLog,
+  updateWebvhLog,
+  webvhKey,
+  webvhLogText,
+  webvhLogUrl,
+  type WebvhKey,
+  type WebvhLog,
+} from '../../delegation/__tests__/helpers/webvh-logs.js';
+import type { FetchProvider } from '../../providers/base.js';
+
+const updateKey = webvhKey('gate-update-1');
+const documentKey = webvhKey('gate-document-1');
+
+/** The issuer's key as an identity that signs delegations as `did`, under `#key-1`, the id its log lists. */
+const signer = (did: string, key: WebvhKey) =>
+  keyFromJwk(did, `${did}#key-1`, { x: key.publicJwk.x, d: Buffer.from(key.seedHex, 'hex').toString('base64url') });
+
+/** A provider serving `files`, URL to body, and 404 for any other URL. */
+const serving = (files: Record<string, string>) => ({
+  fetch: async (url: string) => {
+    const body = files[url];
+    return body === undefined ? new Response('not found', { status: 404 }) : new Response(body, { status: 200 });
+  },
+}) as unknown as FetchProvider;
+
+/** The log of `fixture`, or of its first `entries` entries, served where its DID names it. */
+const logOf = (fixture: WebvhLog, entries = fixture.log.length) => ({
+  [webvhLogUrl(fixture.did)]: webvhLogText(fixture.log.slice(0, entries)),
+});
+
+/** A did:webvh issuer at `host` whose log has two entries, both listing the issuer's key. */
+async function issuerAt(host: string): Promise<WebvhLog> {
+  const created = await createWebvhLog({ location: { host }, updateKey, documentKey, created: '2026-01-01T00:00:00Z' });
+  return updateWebvhLog(created, { signer: updateKey, updated: '2026-02-01T00:00:00Z' });
+}
+
+let issuer: WebvhLog;
+
+beforeAll(async () => {
+  issuer = await issuerAt('issuer.example.com');
+});
+
+describe('the delegation gate and a did:webvh issuer', () => {
+  it('runs the tool for a delegation signed with the key the issuer log lists', async () => {
+    const gate = await delegationGate({ trustedRootIssuers: [issuer.did], resolution: { fetchProvider: serving(logOf(issuer)) } });
+    expect(await gate.call(await signedCredential(signer(issuer.did, documentKey)))).toBe('ran');
+  });
+
+  it('refuses it when delegation.didWebvh requires witnesses and the log names none', async () => {
+    const gate = await delegationGate({
+      trustedRootIssuers: [issuer.did],
+      resolution: { fetchProvider: serving(logOf(issuer)) },
+      config: { didWebvh: { requireWitnesses: true } },
+    });
+    expect(await gate.call(await signedCredential(signer(issuer.did, documentKey)))).toBe('delegation_invalid');
+    expect(gate.runs()).toBe(0);
+  });
+
+  it('holds the issuer log to the versions the process has seen, by default', async () => {
+    const rolled = await issuerAt('rolled-back.example.com');
+    expect(await new DidWebvhResolver(serving(logOf(rolled))).resolve(rolled.did)).not.toBeNull();
+    const gate = await delegationGate({ trustedRootIssuers: [rolled.did], resolution: { fetchProvider: serving(logOf(rolled, 1)) } });
+    expect(await gate.call(await signedCredential(signer(rolled.did, documentKey)))).toBe('delegation_invalid');
+    expect(gate.runs()).toBe(0);
+  });
+
+  it('holds it to the store delegation.didWebvh names, in place of the process store', async () => {
+    const versionsSeen = new WebvhVersionsSeen();
+    versionsSeen.admit(issuer.did, { versionIds: issuer.log.map((entry) => entry.versionId), deactivated: false });
+    const gate = await delegationGate({
+      trustedRootIssuers: [issuer.did],
+      resolution: { fetchProvider: serving(logOf(issuer, 1)) },
+      config: { didWebvh: { versionsSeen } },
+    });
+    expect(await gate.call(await signedCredential(signer(issuer.did, documentKey)))).toBe('delegation_invalid');
+  });
+});

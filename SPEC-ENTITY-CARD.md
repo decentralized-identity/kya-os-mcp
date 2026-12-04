@@ -54,7 +54,8 @@ non-breaking with respect to, the KYA-OS 1.x protocol. The `org.kya-os/proof.v1`
 here coexists with the legacy session-bound proof, and each rides its own `_meta` key:
 `org.kya-os/request-proof` for this profile, `org.kya-os/response-proof` for the response proof (§8.1, §15.5). The
 card proof additionally names its profile in a `prf` field. The wire shapes in §3–§8 and
-Appendix A are stable for the 1.x line; a breaking change requires a major version bump.
+Appendix A are stable for the 1.x line; a breaking change requires a major version bump, unless it
+fixes a security weakness, as SPEC.md's Status says.
 
 Several referents are **moving targets**; each normative reference to one is pinned with a
 **verified-at** date (§15). Implementers MUST re-verify a moving target at use-time before relying

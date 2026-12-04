@@ -1,7 +1,8 @@
 /**
  * The published proof schema admits the claims a proof may make of its
  * delegation (SPEC.md §7.8): `delegationRef`, and `delegationChainDigest` in
- * the `sha256:<hex>` form and no other.
+ * the `sha256:<hex>` form and no other; and a signer whose DID is a did:key,
+ * did:web or did:webvh DID (SPEC-ENTITY-CARD.md §5.5), as the validator does.
  */
 import { readFileSync } from 'node:fs';
 import { Ajv2020, type AnySchema } from 'ajv/dist/2020.js';
@@ -10,6 +11,7 @@ import { makeServer } from './helpers/delegation-gate-server.js';
 import { ARGS, CONSENT, SCOPE, TOOL, released } from './helpers/delegated-call.js';
 import { chainDigestOf, threeHops } from './helpers/delegation-chains.js';
 import { proofOf } from './helpers/received-proof.js';
+import { validateDetachedProof } from '../../types/protocol.js';
 
 describe('the published proof schema', () => {
   const schema = JSON.parse(
@@ -38,6 +40,18 @@ describe('the published proof schema', () => {
       const claimed = { ...proof, meta: { ...proof.meta, delegationRef: reference, delegationChainDigest: digest } };
       expect(conforms(claimed), JSON.stringify(conforms.errors)).toBe(true);
     }
+  });
+
+  it('admits a proof signed by a did:webvh DID, its kid a DID URL of it, and no DID of another method', async () => {
+    const { allowed } = await proofs();
+    const did = 'did:webvh:QmPEQVM1JPTyrvEgBcDXwjK4TeyLGSX1PxjgyeAisdWM1p:agent.example.com';
+    const webvh = { ...allowed, meta: { ...allowed.meta, did, kid: `${did}#key-1` } };
+    expect(conforms(webvh), JSON.stringify(conforms.errors)).toBe(true);
+    expect(validateDetachedProof(webvh).success).toBe(true);
+    for (const other of ['did:webx:agent.example.com', 'did:webvh', 'did:ion:EiA']) {
+      expect(conforms({ ...allowed, meta: { ...allowed.meta, did: other } })).toBe(false);
+    }
+    expect((schema as { $id: string }).$id).toBe('https://schema.kya-os.org/v1/protocol/proof/detached/v1.3.0');
   });
 
   it('rejects a chain digest that is not a sha256 digest', async () => {

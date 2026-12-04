@@ -86,7 +86,7 @@ The `_kyaos` tool declares `clientProtocolVersion`, so the MCP SDK no longer str
 | Write a `WebvhVersionStore` that bounds the DIDs it keeps | Never forget a DID `admit` is told is `pinned`, and keep deactivated DIDs apart, where other DIDs cannot push them out. |
 | Resolve did:webvh DIDs in the gate with your own `delegation.didResolver` | Give it `methods: ['webvh']`, which a `DidWebvhResolver` has, or configure it as `delegation.didResolvers.webvh`, not both: the gate asks an undeclared one for no did:webvh DID, and warns once that it passed it over. |
 | Write a `WebvhVersionStore` over storage that can cancel a query | Stop the work when the `signal` in `admit`'s options, or in `lastSeen`'s new second argument, is aborted. |
-| Install with yarn 1 on Node 20 | Use Node 22.12.0 or later, or install with `--ignore-engines`. |
+| Install with yarn 1 on Node 20 | Use Node 22.12.0 or later, since Node 20 is past its end of life, or install with `--ignore-engines`. |
 
 A Card's `id`, `responsibleParty`, `principal`, a proof's `kid`, and the issuer of a delegation credential or of a status list may now be a `did:webvh` DID (did:webvh v1.0), wherever they took a `did:web` (SPEC-ENTITY-CARD.md §5.1).
 A did:webvh is resolved from its log, `did.jsonl`, which is verified whole before any entry is used: its SCID, its hash chain, each entry's proof under the update keys then in force, its version times and its witness approvals (§5.5).
@@ -130,7 +130,9 @@ Its `SafeFetch` must answer `text()`, since a log is read as text; a did:webvh r
 A refusal of a DID of another method now says `uses "did:ion", not did:key, did:web or did:webvh`.
 
 The library depends on `didwebvh-ts` 3.2.1, DIF's did:webvh implementation, which it loads only when it first resolves a did:webvh.
-That package declares Node 22.12.0 or later; its own tests and this library's did:webvh tests pass on Node 20, and npm and pnpm install it there with at most a warning, but yarn 1 refuses to install it on Node 20 unless given `--ignore-engines`.
+That package declares Node 22.12.0 or later, where the library runs with it as with any other dependency.
+On Node 20, which has been past its end of life since April 2026, npm installs it with an `EBADENGINE` warning and pnpm without a word, and its own tests and this library's did:webvh tests pass, but yarn 1 refuses to install it unless given `--ignore-engines`.
+Where the package cannot be loaded, every did:webvh DID fails closed: it is refused as unavailable before anything is read, with a reason that names `didwebvh-ts` and the Node it declares, and no other DID method is affected.
 
 ### Conformance suite 1.15.0
 

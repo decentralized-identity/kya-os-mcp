@@ -285,7 +285,7 @@ export class DidWebvhResolver implements DIDResolver {
     logger.debug(`[DidWebvhResolver] ${did} is refused: ${failure.reason}`);
     if (failure.kind === 'deadline') return resolutionDeadlineFailure(`The DID's log was not read and verified within ${describeTimeout(this.timeoutMs)}`);
     if (failure.kind === 'unavailable') {
-      return loggedFailure({ cause: 'unavailable', detail: `The DID ${failure.reason}; the error is logged` });
+      return loggedFailure({ cause: 'unavailable', detail: `The DID could not be resolved: ${failure.reason}` });
     }
     return failure.url !== undefined
       ? invalidDocument(failure.url, `is refused: ${failure.reason}`)

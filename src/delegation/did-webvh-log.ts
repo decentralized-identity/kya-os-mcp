@@ -37,8 +37,8 @@
  * witnesses, where the policy requires them.
  *
  * `didwebvh-ts` is imported the first time a did:webvh DID is resolved, so a process that never
- * meets one never loads it; where it cannot be loaded, every did:webvh DID is refused and the
- * reason says why.
+ * meets one never loads it. Where it cannot be loaded, as where an install or a bundle left it out,
+ * every did:webvh DID is refused as unavailable, and the reason says what it needs.
  */
 
 import type { DIDDocument } from './vc-verifier.types.js';
@@ -450,7 +450,7 @@ export async function resolveWebvhLog(did: string, read: WebvhRead, policy: Webv
     method = await didwebvh();
   } catch (error) {
     logger.debug(`[did:webvh] didwebvh-ts could not be loaded: ${loggedWords(error)}`);
-    return refused('unavailable', 'resolving a did:webvh DID needs the didwebvh-ts package, which could not be loaded');
+    return refused('unavailable', 'did:webvh needs the didwebvh-ts package, which declares Node 22.12.0 or later, and it could not be loaded; its error is logged');
   }
   let own: WebvhFileUrls;
   try {

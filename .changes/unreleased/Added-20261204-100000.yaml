@@ -12,9 +12,12 @@ body: |-
     one store, which `didWebvh.versionsSeen` replaces with an operator's
     `WebvhVersionStore`; `didWebvh.requireWitnesses` requires witnesses.
     `resolveCard`, `withKyaOs`, the delegation verifier and the runtime
-    fetch provider resolve did:webvh through it, and a did:webvh resolver
-    the host configures decides the DID. A resolution reads the DID's own
-    log and witness file alone and bounds its entries, signature checks
-    and time. A did:web at the same location is another DID, never read in
-    its place. See UPGRADING.md, "A Card DID may be a did:webvh".
+    fetch provider resolve did:webvh through it. The gate decides a
+    did:webvh DID with one resolver it chooses by declaration: the host's
+    `didResolver` when its new `methods` names `webvh`, otherwise
+    `didResolvers.webvh`, otherwise its own. A resolution reads the DID's
+    own log and witness file alone and bounds its entries, signature checks
+    and time, the store's answer included. A did:web at the same location is
+    another DID, never read in its place. See UPGRADING.md, "A Card DID may
+    be a did:webvh".
 time: 2026-12-04T10:00:00.000000-06:00

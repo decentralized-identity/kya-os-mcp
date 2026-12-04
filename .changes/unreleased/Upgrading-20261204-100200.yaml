@@ -5,7 +5,10 @@ body: |-
     implements `resolveDidWebvh`.** The schemas' DID members take
     did:webvh; each `v1.2.0` stays published. A deployment of several
     processes passes `didWebvh.versionsSeen`, a store they share, so a
-    restart or another process does not forget the versions seen. A
+    restart or another process does not forget the versions seen; a store
+    that bounds what it keeps never forgets a DID `admit` names `pinned`.
+    A host resolver that resolves did:webvh in the gate declares
+    `methods: ['webvh']`, or the gate never asks it. A
     `withKyaOsCard` mount of a
     did:webvh Card by reference passes `serviceEndpoint`. The new
     dependency `didwebvh-ts` declares Node 22.12.0 or later: it runs on

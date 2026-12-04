@@ -337,14 +337,14 @@ The reference implementation refuses DID resolution and status-list inputs over 
 | JSON object members | 8,192 in all, counting duplicate names before parsing |
 | Entries of `verificationMethod` and the five verification relationships | 8,192 in all |
 | Status-list response | 1,048,576 decompressed UTF-8 bytes, under the same JSON nesting, member name and member limits as a DID document |
-| Fetch and body consumption | One deadline for each DID resolution and each status-list read: 5 seconds, unless the host sets another as `dependencyTimeoutMs`; for a did:webvh DID, over its reads and its signature checks together |
+| Fetch and body consumption | One deadline for each DID resolution and each status-list read: 5 seconds, unless the host sets another as `dependencyTimeoutMs`; for a did:webvh DID, over its reads, its signature checks and the answers of the record of the versions seen together, a record that gives no answer by then refusing the DID as unavailable |
 | One check of a delegation chain | 30 seconds for the chain's resolution, every credential's verification and every status or revocation answer together, unless the host sets another as `totalTimeoutMs`; the number of credentials is not limited unless the host sets `maxChainLength` |
 | Redirects a did:web, did:webvh, status-list or cheqd resolver read follows | 3 |
-| Entries of a did:webvh log | 1,000, counted before any entry is checked |
-| Signatures one did:webvh resolution checks, entry proofs and witness proofs together | 8,192 |
-| Witness proofs a did:webvh witness file holds | One of each witness the log names, at the latest version of the log it approves; proofs of versions the log does not hold, of DIDs it names no witness and repeats are dropped, and a file whose proofs kept would ask more than 8,192 witness proof checks, each counted once for each entry it can approve, is refused before any is checked |
-| did:webvh refusals a resolver remembers | 1,024, each for 30 seconds or the resolver's TTL, whichever is shorter |
-| did:webvh logs whose last version seen the in-memory record keeps (SPEC-ENTITY-CARD.md §5.5) | 16,384 DIDs, in the record every verifier of the process shares unless given another, unless the operator sets another bound; forgetting first the DIDs seen at version 1 alone, then the least recently held |
+| Entries of a did:webvh log | 1,000 lines, counted before any entry is checked |
+| Signatures one did:webvh resolution checks, entry proofs and witness proofs together | 8,192, the witness proofs checked to choose one of each witness included; a witness file inside the bound on witness proof checks below can still exceed it once the entry proofs are counted, and then refuses the DID |
+| Witness proofs a did:webvh witness file holds | One of each witness the log names: the first of its proofs that verifies, those of the latest version of the log first; proofs of versions the log does not hold, of DIDs it names no witness, and not in the form the method verifies are dropped unchecked; a file whose proofs kept would ask more than 8,192 witness proof checks of the method, each counted once for each entry it can approve, is refused before the method checks any |
+| did:webvh refusals a resolver remembers | 1,024 refusals of a log, each for 30 seconds or the resolver's TTL, whichever is shorter: a check of the log or of its witness file, a bound above, the witness policy, a rollback or a deactivation; a failed read, a missed deadline and a record of the versions seen that fails or gives no answer are never remembered |
+| did:webvh logs whose last version seen the in-memory record keeps (SPEC-ENTITY-CARD.md §5.5) | In the record every verifier of the process shares unless given another: the roots the operator pins, never forgotten; 65,536 deactivated DIDs, unless the operator sets another bound, forgetting the least recently held of them first, which no other DID can push out; and 16,384 other DIDs, unless the operator sets another bound, forgetting first the DIDs seen at version 1 alone, then the least recently held |
 | Each built-in network resolver's cache | 128 documents and 8 MiB of compact JSON, plus its TTL, evicting the least recently used |
 
 In a document, the identifier limits apply to its `id` and to each entry of `verificationMethod` and the five verification relationships: an embedded method's `id` and `controller`, and a reference to a method.
@@ -354,6 +354,8 @@ DID syntax sets no length limit, and some valid DIDs are longer than 2,048 UTF-1
 The reference implementation refuses such a DID before it asks any resolver, so it verifies no credential or proof that such a DID issued.
 `RuntimeFetchProvider.resolveDID` asks a resolver configured for the DID's method first, and falls back to its built-in did:web or did:key resolver only when the configured one finds no document: not after it returns a document these limits refuse, nor after it misses the deadline.
 It never falls back for a did:webvh DID: a did:webvh resolver the operator configures decides it, since the built-in one, under another witness policy and another record of the versions seen, would undo its refusal.
+The delegation gate decides a did:webvh DID with one resolver, chosen by what the host declares and never by what a resolver answers: the host's own `didResolver` when its `methods` names `webvh`, otherwise the `webvh` entry of `didResolvers`, otherwise its built-in did:webvh resolver.
+The resolver chosen decides the DID, with a document or none, and the host's own resolver that does not declare `webvh` is never asked for a did:webvh DID.
 One deadline covers the configured resolver and the fallback; a fallback read the deadline abandons ends by its own deadline.
 
 The built-in readers count the bytes they receive after content decoding, never trusting `Content-Length`, and check JSON nesting and members before `JSON.parse`.

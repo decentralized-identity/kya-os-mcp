@@ -83,6 +83,8 @@ The `_kyaos` tool declares `clientProtocolVersion`, so the MCP SDK no longer str
 | Implement `ConformanceAdapter` for your own verifier | Add `resolveDidWebvh`, which suite 1.15.0 requires of every adapter, an existing one too: see CONFORMANCE.md. |
 | Mount a did:webvh Card with `withKyaOsCard(card, { byRef: true })` | Pass `serviceEndpoint`, the Card URL your log's `KyaOsEntityCard` service names. |
 | Resolve did:webvh DIDs in more than one process, or in one that restarts | Pass `didWebvh.versionsSeen`, a `WebvhVersionStore` over storage the processes share. |
+| Write a `WebvhVersionStore` that bounds the DIDs it keeps | Never forget a DID `admit` is told is `pinned`, and keep deactivated DIDs apart, where other DIDs cannot push them out. |
+| Resolve did:webvh DIDs in the gate with your own `delegation.didResolver` | Give it `methods: ['webvh']`, which a `DidWebvhResolver` has, or configure it as `delegation.didResolvers.webvh`: the gate asks an undeclared one for no did:webvh DID. |
 | Install with yarn 1 on Node 20 | Use Node 22.12.0 or later, or install with `--ignore-engines`. |
 
 A Card's `id`, `responsibleParty`, `principal`, a proof's `kid`, and the issuer of a delegation credential or of a status list may now be a `did:webvh` DID (did:webvh v1.0), wherever they took a `did:web` (SPEC-ENTITY-CARD.md §5.1).
@@ -100,11 +102,18 @@ Its options are those of the did:web resolver, plus `requireWitnesses`, which re
 Every did:webvh verifier of the process holds each log to the last version of it that any of them has seen, kept in one store, `sharedWebvhVersionsSeen()`.
 It refuses a log that ends before that version, holds another entry at it, or does not end in a deactivation seen, so a deactivated DID never resolves live again.
 `RuntimeFetchProvider`, `withKyaOs` (as `delegation.didWebvh`) and `resolveCard` take `didWebvh: { requireWitnesses, versionsSeen }`, and `DidWebvhResolver` takes both as options of its own, to set the policy and to name another store.
-The store in memory keeps 16,384 DIDs unless `new WebvhVersionsSeen({ maxDids })` sets another bound, forgets first the DIDs it has seen at version 1 alone, and forgets them all when the process ends.
+The store in memory never forgets the roots the verifier's operator pins, keeps 65,536 deactivated DIDs apart from the rest unless `maxDeactivatedDids` sets another bound, and 16,384 other DIDs unless `maxDids` does, forgetting first the DIDs it has seen at version 1 alone; it forgets them all when the process ends.
 A verifier that forgets a DID's last version loses rollback protection for it, so a deployment of several processes, or one that restarts, passes a `WebvhVersionStore` of its own, whose `admit` and `lastSeen` read and write storage the processes share, `admit` as one transaction for each DID.
+`admit(did, log, { pinned })` says whether the DID is a pinned root, which a store that bounds what it keeps never forgets.
+A verifier waits for the store no longer than the resolution's deadline, and refuses the DID as unavailable when it has no answer by then.
 
-A resolution is bounded: a log of more than 1,000 entries, a witness file that asks more than 8,192 witness proof checks, more than 8,192 signature checks in all, or a resolution still running at `dependencyTimeoutMs` refuses the DID, and the resolver remembers a refusal for 30 s, or `cacheTtl` when that is shorter.
-A did:webvh resolver you configure decides a did:webvh DID: the gate no longer asks its own did:webvh resolver after `delegation.didResolvers.webvh` finds no document, or after `delegation.didResolver` finds none and reports why, and `RuntimeFetchProvider` no longer asks its built-in one after its configured `didResolvers.webvh` finds none.
+A resolution is bounded: a log of more than 1,000 entries, a witness file that asks more than 8,192 witness proof checks, more than 8,192 signature checks in all, or a resolution still running at `dependencyTimeoutMs` refuses the DID.
+Of each witness, the resolver keeps the first proof that verifies, the latest version first, and counts each proof it checks against the 8,192.
+The resolver remembers a refusal of the log for 30 s, or `cacheTtl` when that is shorter, and never a failed read, a missed deadline or a store that failed, which may pass on the next call.
+
+The gate decides a did:webvh DID with one resolver, chosen by declaration: `delegation.didResolver` when its `methods` names `webvh`, otherwise `delegation.didResolvers.webvh`, otherwise its own did:webvh resolver under `delegation.didWebvh`.
+The resolver chosen decides the DID, a document or none, and no other is asked after it; `delegation.didResolver` that does not declare `webvh` is not asked for a did:webvh DID at all.
+`RuntimeFetchProvider` no longer asks its built-in did:webvh resolver after its configured `didResolvers.webvh` finds none.
 
 `resolveCard` reads a did:webvh Card through the `KyaOsEntityCard` service of the document its log resolves to; a did:webvh has no derived card URL, so `didWebToCardUrl` throws for one.
 It holds every log to the process store unless `didWebvh.versionsSeen` names another, so a call refuses a log older than one any verifier of the process has seen.

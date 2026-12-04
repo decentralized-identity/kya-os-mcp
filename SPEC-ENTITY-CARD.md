@@ -337,6 +337,7 @@ This section states what a Verifier of this profile does; the log's formats and 
 In the reference implementation that is SafeFetch where `resolveCard` reads a Card, and, where a DID resolver reads the log, the private-network rule and the bounded reader every `did:web` read goes through (SPEC.md §4.4.2).
 It reads those two URLs and no other, both derived from the DID alone: a URL beside them that the method would have it read, on another host or path or with a query, is refused before it is read.
 A log it cannot read resolves nothing.
+Each line of the log is one entry, as JSON Lines writes it, so a log with a blank line between two entries is refused.
 A Verifier SHOULD bound the work a log can ask of it: the entries it holds, the signatures it checks, entry proofs and witness proofs together, and the time the whole resolution takes; the reference implementation's bounds are in SPEC.md §4.4.2.
 
 **Verifying.** A Verifier MUST refuse the DID unless all of these hold:
@@ -359,16 +360,20 @@ Evidence signed before the log's first entry resolves nothing, and neither does 
 
 **Witnesses.** Witnesses are OPTIONAL: a Verifier holds a log that names witnesses to the threshold it names, and accepts a log that names none.
 A Verifier MAY require witnesses by policy, and then refuses a DID whose entry in force names none.
+An approval of an entry approves every entry before it, so a Verifier needs, of each witness, one approval that verifies, the latest it can find; the reference implementation checks a witness's proofs from the latest version of the log down, keeps the first that verifies, and counts every proof it checks against the signatures a resolution may check (SPEC.md §4.4.2).
 
 **Caching and rollback.** A Verifier MAY cache a resolved document as it caches a `did:web` document, by the DID and the signing time it was resolved at, none for a live request, with the version of the log it came from.
 It MUST NOT serve a cached document of a version older than the last version of the DID's log it has seen since.
-It MUST keep the last version it has seen of each DID's log, its number, its `versionId` and whether it deactivates the DID, once the log passes every check above, whatever it then decides of the DID, so that a log whose last entry deactivates the DID, or that its policy refuses, is still a version seen.
+It MUST keep the last version it has seen of each DID's log, its number, its `versionId` and whether it deactivates the DID, once the log passes checks 1 to 6 above, whatever it then decides of the DID, so that a log whose last entry deactivates the DID, whose document check 7 refuses, or that its policy refuses, is still a version seen.
 It MUST refuse a log that ends before that version, holds another entry at it, or does not end in a deactivation it has seen, for a live request and at any signing time alike.
 A server that serves an older copy of the log, from before a key was rotated out or the DID deactivated, or a rewritten one, then gets the DID refused, never resolved to that older entry, and a DID once seen deactivated never resolves for a live request again.
 A Verifier SHOULD hold every resolution it makes, by any of its parts, to one record of these versions, and a Verifier that runs as several processes, or restarts, SHOULD keep that record where it outlives each process.
 A Verifier that forgets a DID's last version loses rollback protection for it (§12.8).
 The reference implementation keeps the record in memory, one for each process, which every resolver, provider, delegation gate and `resolveCard` call of the process shares unless it is given another; an operator gives one backed by storage the processes share.
-That record keeps 16,384 DIDs unless the operator sets another bound, and when it is full forgets first the DIDs it has seen at version 1 alone, whose logs cannot be cut back, then the least recently held (SPEC.md §4.4.2).
+It asks the record within the resolution's deadline, and refuses the DID as unavailable when the record gives no answer by then.
+That record keeps three kinds of DID apart, so that no kind pushes another out (SPEC.md §4.4.2): the roots the operator pins, which it never forgets; up to 65,536 DIDs it has seen deactivated, forgetting the least recently held of them first; and up to 16,384 other DIDs, forgetting first the DIDs it has seen at version 1 alone, whose logs cannot be cut back, then the least recently held.
+The operator can set other bounds.
+A resolver remembers a refusal of a log for a short while, so the same log is not read and checked again at once, and never a failed read, a missed deadline or a record that failed, which may pass at once (SPEC.md §4.4.2).
 
 **The `did:web` of the same location.** A `did:webvh` controller MAY also publish a `did:web` document at the same location.
 They are two DIDs: a Card names one of them, and a Verifier MUST NOT resolve one in place of the other, nor take a key, a service or a Card found under one as the other's.
@@ -1170,6 +1175,8 @@ Residual: a Verifier that meets a `did:webvh` for the first time, or after it ha
 That protection lasts only as long as the Verifier's record of the versions it has seen (§5.5).
 A Verifier that forgets a DID's last version, at a restart with a record in memory or when a bounded record evicts it, loses rollback protection for that DID until it reads a later log again.
 An attacker who controls many DIDs can push others out of a bounded record by having the Verifier resolve its own; forgetting the DIDs seen at version 1 alone first makes that cost a log of two entries for each DID it adds, but does not prevent it.
+The reference implementation keeps the roots the operator pins, which it never forgets, and the DIDs it has seen deactivated apart from the rest, so that only a deactivation pushes out a deactivation: to have a deactivated DID resolve again from its log before the deactivation, an attacker must have the Verifier see more deactivated DIDs than the record keeps, 65,536 by default, deactivating each of its own.
+Residual: a bounded record still forgets a deactivation under that many deactivations, and any other DID under enough DIDs of its kind; only a record that keeps every DID it has seen closes this.
 A Verifier with no history of a DID cannot tell a log cut back from a log that is short, since the older copy verifies.
 Witnesses are what answer this: a Verifier that requires witnesses (§5.5), and learns the latest version they approved from other than the log's own host, such as from the witnesses themselves or a watcher [DID-WEBVH], learns how current the log is; this profile reads the witness file at the log's location alone, which a takeover serves too.
 

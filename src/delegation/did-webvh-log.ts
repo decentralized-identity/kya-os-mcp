@@ -18,7 +18,7 @@
  * first, and the witness file is refused when those proofs would ask more than
  * {@link MAX_WEBVH_WITNESS_PROOF_CHECKS} witness proof checks of it; a resolution checks at most
  * {@link MAX_WEBVH_SIGNATURE_CHECKS} signatures, the witness proofs this module checks to choose
- * them included; and one deadline, `timeoutMs`, holds the reads and the checks
+ * them included; and one deadline, `timeoutMs`, holds the reads, the checks and the store's answer
  * together. Once a resolution is refused, for any of these or any other reason, nothing more is
  * read or verified for it.
  *
@@ -51,7 +51,7 @@ import { admitParsedDidDocument } from './did-document-walk.js';
 import { DID_DOCUMENT_JSON } from './did-resource-policy.js';
 import { hasIdTypeAndController } from './verification-method-shape.js';
 import { describeOptionValue } from '../utils/describe-value.js';
-import { describeTimeout } from '../utils/deadline.js';
+import { answerWithinDeadline, DeadlineExceededError, describeTimeout } from '../utils/deadline.js';
 import { isRecord } from '../utils/guards.js';
 import { sharedWebvhVersionsSeen, webvhVersionStoreOption, type WebvhVersionStore } from './did-webvh-seen.js';
 
@@ -119,7 +119,10 @@ export interface DidWebvhResolveOptions {
 export interface WebvhLogOptions extends DidWebvhResolveOptions {
   readonly requireWitnesses?: boolean;
   readonly versionsSeen: WebvhVersionStore;
+  /** The resolution's deadline: every read, check and store call ends `timeoutMs` after `startedAt`. */
   readonly timeoutMs: number;
+  /** The `performance.now()` the resolution began at, where it began before this call. Default: now. */
+  readonly startedAt?: number;
 }
 
 /** A verifier's {@link DidWebvhPolicy} once read: its witness policy, and its store, the shared one where it names none. */
@@ -457,8 +460,8 @@ export async function resolveWebvhLog(did: string, read: WebvhRead, policy: Webv
   let logUrl: string | undefined;
   let logText: string | undefined;
   let failure: WebvhLogFailure | undefined;
-  // One deadline over every read and check, and one count of the signatures checked.
-  const deadline = performance.now() + policy.timeoutMs;
+  // One deadline over every read, check and store call, and one count of the signatures checked.
+  const deadline = (policy.startedAt ?? performance.now()) + policy.timeoutMs;
   let signatureChecks = 0;
   /** Record `refusal` as the failure, unless one is recorded already, and throw it, to stop `didwebvh-ts`. */
   const stop = (refusal: WebvhLogFailure): never => {
@@ -546,11 +549,23 @@ export async function resolveWebvhLog(did: string, read: WebvhRead, policy: Webv
 
   const versionIds = versionIdsOf(logText);
   const deactivatedAt = deactivationNumberOf(logText);
-  // Kept before anything else is decided, so a deactivation or a refusal is a version seen.
+  // Kept before anything else is decided, so a deactivation or a refusal is a version seen, within
+  // what is left of the deadline: a store that does not answer by then refuses the DID.
+  const left = deadline - performance.now();
+  if (!(left > 0)) return refused('deadline', `its log was not read and verified within ${describeTimeout(policy.timeoutMs)}`, logUrl);
+  const checked = { versionIds, deactivated: deactivatedAt !== undefined };
   let older: string | undefined;
   try {
-    older = await policy.versionsSeen.admit(did, { versionIds, deactivated: deactivatedAt !== undefined });
+    older = await answerWithinDeadline(
+      'the store of the did:webvh versions seen',
+      () => policy.versionsSeen.admit(did, checked),
+      left,
+    );
   } catch (error) {
+    if (error instanceof DeadlineExceededError) {
+      logger.warn(`[kya-os] The store of the did:webvh versions seen did not answer for ${did} within the resolution's deadline`);
+      return refused('unavailable', `the store of the versions of did:webvh logs this verifier has seen did not answer within the ${describeTimeout(policy.timeoutMs)} of the resolution`, logUrl);
+    }
     logger.warn(`[kya-os] The store of the did:webvh versions seen failed for ${did}: ${loggedWords(error)}`);
     return refused('unavailable', 'the store of the versions of did:webvh logs this verifier has seen failed; its error is logged', logUrl);
   }

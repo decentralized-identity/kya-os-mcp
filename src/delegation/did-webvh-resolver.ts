@@ -26,7 +26,7 @@ import type { DIDDocument, DIDResolver, DidResolutionFailure } from './vc-verifi
 import { logger } from '../logging/index.js';
 import { fetchBoundedText } from '../utils/bounded-read.js';
 import { cacheTtlOption } from '../utils/cache-options.js';
-import { dependencyTimeout, describeTimeout } from '../utils/deadline.js';
+import { answerWithinDeadline, DeadlineExceededError, dependencyTimeout, describeTimeout } from '../utils/deadline.js';
 import { developmentMode } from '../utils/development-mode.js';
 import { whyNotDid } from '../utils/did-syntax.js';
 import { operatorNamedRequests } from '../utils/operator-named.js';
@@ -83,9 +83,10 @@ export interface DidWebvhResolverOptions extends DidWebvhPolicy {
    */
   cacheTtl?: number;
   /**
-   * How long, in milliseconds, one read, of the log or of the witness file, headers and body, may
-   * take: a number greater than 0 and at most 2,147,483,647. Default 5,000. Any other value throws a
-   * `TypeError` naming the option.
+   * How long, in milliseconds, one resolution may take: the reads of the log and the witness file,
+   * the signatures checked and the answers of the store of the versions seen, together. A number
+   * greater than 0 and at most 2,147,483,647. Default 5,000. Any other value throws a `TypeError`
+   * naming the option.
    */
   dependencyTimeoutMs?: number;
   /**
@@ -151,6 +152,8 @@ export class DidWebvhResolver implements DIDResolver {
    */
   async resolve(did: string, options?: DidWebvhResolveOptions): Promise<DIDDocument | null> {
     const signedAt = signedAtOption(options?.signedAt);
+    // One deadline over the whole call: the store's answer for a cached document, and any load.
+    const startedAt = performance.now();
     if (!boundedDid(did) || !isDidWebvh(did)) return null;
     const malformed = whyNotDid(did, ['webvh']);
     if (malformed !== undefined) return this.failed(did, invalidDid(`The DID ${malformed}`));
@@ -163,13 +166,20 @@ export class DidWebvhResolver implements DIDResolver {
     }
     const cached = this.cache.loaded(key);
     if (cached !== undefined) {
-      if (await this.isLastSeen(did, cached.version)) {
+      const current = await this.isLastSeen(did, cached.version, startedAt);
+      if (current === 'unanswered') {
+        return this.failed(did, loggedFailure({
+          cause: 'unavailable',
+          detail: `The store of the versions of did:webvh logs this verifier has seen did not answer within the ${describeTimeout(this.timeoutMs)} of the resolution`,
+        }));
+      }
+      if (current) {
         this.failures.clear(did);
         return cached.document;
       }
       this.cache.delete(key);
     }
-    return this.cache.resolve(key, this.cacheTtl, () => this.load(did, signedAt, key));
+    return this.cache.resolve(key, this.cacheTtl, () => this.load(did, signedAt, key, startedAt));
   }
 
   /**
@@ -196,11 +206,23 @@ export class DidWebvhResolver implements DIDResolver {
     this.refusals.delete(key);
   }
 
-  /** Whether `version`, of a cached document of `did`, is the last version of its log the store keeps. */
-  private async isLastSeen(did: string, version: string | undefined): Promise<boolean> {
+  /**
+   * Whether `version`, of a cached document of `did`, is the last version of its log the store keeps,
+   * as the store answers within the deadline of the call that began at `startedAt`: `false` when the
+   * store fails, so the log is read again, and `'unanswered'` when it gives no answer by the deadline,
+   * which leaves no time to read it.
+   */
+  private async isLastSeen(did: string, version: string | undefined, startedAt: number): Promise<boolean | 'unanswered'> {
+    if (version === undefined) return false;
     try {
-      return version !== undefined && (await this.policy.versionsSeen.lastSeen(did))?.versionId === version;
+      const left = startedAt + this.timeoutMs - performance.now();
+      const seen = await answerWithinDeadline('the store of the did:webvh versions seen', () => this.policy.versionsSeen.lastSeen(did), left);
+      return seen?.versionId === version;
     } catch (error) {
+      if (error instanceof DeadlineExceededError) {
+        logger.debug(`[DidWebvhResolver] The store of the versions seen did not answer for ${did} within the resolution's deadline`);
+        return 'unanswered';
+      }
       logger.debug(`[DidWebvhResolver] The store of the versions seen failed for ${did}: ${loggedWords(error)}`);
       return false;
     }
@@ -208,12 +230,14 @@ export class DidWebvhResolver implements DIDResolver {
 
   /**
    * Read and verify `did`'s log, hold it to the last version seen, and return its document at
-   * `signedAt`, or `null`, remembering a refusal under `key` for a while.
+   * `signedAt`, or `null`, within the deadline of the call that began at `startedAt`, remembering a
+   * refusal of the log under `key` for a while.
    */
-  private async load(did: string, signedAt: Date | undefined, key: string): Promise<LoadedDidDocument | null> {
+  private async load(did: string, signedAt: Date | undefined, key: string, startedAt: number): Promise<LoadedDidDocument | null> {
     const resolution = await resolveWebvhLog(did, this.reader(did), {
       ...this.policy,
       timeoutMs: this.timeoutMs,
+      startedAt,
       ...(signedAt === undefined ? {} : { signedAt }),
     });
     if (!resolution.ok) {

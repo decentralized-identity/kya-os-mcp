@@ -4,7 +4,8 @@
  * `client_id`, its mounts, and how it compares with other DIDs.
  */
 
-import { beforeAll, describe, expect, it } from 'vitest';
+import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
+import { DID_RESOLUTION_TIMEOUT_MS } from '../../delegation/did-resource-policy.js';
 import { WebvhVersionsSeen } from '../../delegation/did-webvh-seen.js';
 import {
   createWebvhLog,
@@ -129,6 +130,32 @@ describe('resolveCard for a did:webvh DID', () => {
     await expect(resolveCard(first.did, { fetch: serving(files(first.log)).fetch })).rejects.toThrow(
       /ends at version 1, before version 2, which this verifier has seen/,
     );
+  });
+
+  describe('under its one deadline', () => {
+    afterEach(() => {
+      vi.useRealTimers();
+    });
+
+    it('refuses the DID when the store of versions never answers, once the deadline has passed', async () => {
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'performance'] });
+      let asked!: () => void;
+      const admitted = new Promise<void>((resolve) => {
+        asked = resolve;
+      });
+      const hung = {
+        admit: () => {
+          asked();
+          return new Promise<undefined>(() => undefined);
+        },
+        lastSeen: () => undefined,
+      };
+      const resolution = resolveCard(log.did, { fetch: serving(home(log.did)).fetch, didWebvh: { versionsSeen: hung } });
+      const settled = resolution.then(() => 'resolved', (error: Error) => error.message);
+      await admitted;
+      await vi.advanceTimersByTimeAsync(DID_RESOLUTION_TIMEOUT_MS);
+      expect(await settled).toMatch(/store of the versions .* did not answer/);
+    });
   });
 
   it('refuses the log from before a deactivation it has seen, given the same seen versions on each call', async () => {

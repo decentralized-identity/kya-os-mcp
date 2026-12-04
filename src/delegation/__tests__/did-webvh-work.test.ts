@@ -279,3 +279,75 @@ describe('what a did:webvh resolver remembers of a failure', () => {
     expect(await resolver.resolve(plain.did)).not.toBeNull();
   });
 });
+
+describe('a store of the operator\'s that never answers', () => {
+  let plain: WebvhLog;
+  beforeAll(async () => {
+    plain = await longLog('hung-store.example.com', 2);
+  });
+
+  /** How long `work` takes to settle, in milliseconds, or `Infinity` when it has not within `ms`. */
+  async function settlesWithin<T>(work: Promise<T>, ms: number): Promise<number> {
+    const started = performance.now();
+    const settled = await Promise.race([work.then(() => true, () => true), new Promise<boolean>((resolve) => setTimeout(() => resolve(false), ms))]);
+    return settled ? performance.now() - started : Infinity;
+  }
+
+  it('is refused as unavailable at the deadline when it is asked to keep a version', async () => {
+    const hung = { admit: () => new Promise<undefined>(() => undefined), lastSeen: () => undefined };
+    const resolver = new DidWebvhResolver(serving({ [webvhLogUrl(plain.did)]: webvhLogText(plain.log) }), {
+      cacheTtl: 0,
+      versionsSeen: hung,
+      dependencyTimeoutMs: 300,
+    });
+    const resolution = resolver.resolve(plain.did);
+    expect(await settlesWithin(resolution, 3_000)).toBeLessThan(2_000);
+    expect(await resolution).toBeNull();
+    expect(resolver.lastFailure(plain.did)?.cause).toBe('unavailable');
+  });
+
+  it('shares the deadline of the call between its answer for a cached document and the reads after it', async () => {
+    const versionsSeen = new WebvhVersionsSeen();
+    const slow = { now: false };
+    const later = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
+    const store = {
+      admit: (did: string, log: Parameters<WebvhVersionsSeen['admit']>[1]) => versionsSeen.admit(did, log),
+      // Slow, and naming a version the cached document is not of, so the log is read again.
+      lastSeen: async (did: string) => {
+        if (!slow.now) return versionsSeen.lastSeen(did);
+        await later(700);
+        return { number: 2, versionId: 'another', deactivated: false };
+      },
+    };
+    const provider = {
+      fetch: async (url: string) => {
+        if (slow.now) await later(700);
+        return url === webvhLogUrl(plain.did) ? new Response(webvhLogText(plain.log), { status: 200 }) : new Response('not found', { status: 404 });
+      },
+    } as unknown as FetchProvider;
+    const resolver = new DidWebvhResolver(provider, { cacheTtl: 60_000, versionsSeen: store, dependencyTimeoutMs: 1_000 });
+    expect(await resolver.resolve(plain.did)).not.toBeNull();
+    slow.now = true;
+    expect(await resolver.resolve(plain.did)).toBeNull();
+    expect(resolver.lastFailure(plain.did)?.cause).toBe('deadline_exceeded');
+  });
+
+  it('is refused as unavailable at the deadline when it is asked whether a cached document is current', async () => {
+    const versionsSeen = new WebvhVersionsSeen();
+    const hang = { now: false };
+    const store = {
+      admit: (did: string, log: Parameters<WebvhVersionsSeen['admit']>[1]) => versionsSeen.admit(did, log),
+      lastSeen: (did: string) => (hang.now ? new Promise<undefined>(() => undefined) : versionsSeen.lastSeen(did)),
+    };
+    const provider = serving({ [webvhLogUrl(plain.did)]: webvhLogText(plain.log) });
+    const resolver = new DidWebvhResolver(provider, { cacheTtl: 60_000, versionsSeen: store, dependencyTimeoutMs: 300 });
+    expect(await resolver.resolve(plain.did)).not.toBeNull();
+    hang.now = true;
+    const resolution = resolver.resolve(plain.did);
+    expect(await settlesWithin(resolution, 3_000)).toBeLessThan(2_000);
+    expect(await resolution).toBeNull();
+    expect(resolver.lastFailure(plain.did)?.cause).toBe('unavailable');
+    hang.now = false;
+    expect(await resolver.resolve(plain.did)).not.toBeNull();
+  });
+});

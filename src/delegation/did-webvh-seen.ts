@@ -88,10 +88,14 @@ export interface WebvhVersionStore {
    * {@link webvhVersionRefusal}, and keep `lastVersionOf(log)` for `did` when the log is taken:
    * answer the refusal, or `undefined`. Both are one step for one DID, as a transaction or a
    * compare-and-set makes them, so that two logs of a DID admitted at once are each held to the
-   * version the other keeps.
+   * version the other keeps. A verifier waits for the answer no longer than its resolution's
+   * deadline, and refuses the DID as unavailable when it has none by then.
    */
   admit(did: string, log: CheckedWebvhLog): string | undefined | Promise<string | undefined>;
-  /** The version kept for `did`, or `undefined` when none is. */
+  /**
+   * The version kept for `did`, or `undefined` when none is. A verifier that asks it whether a
+   * cached document is current reads the log again when it has no answer within its deadline.
+   */
   lastSeen(did: string): SeenWebvhVersion | undefined | Promise<SeenWebvhVersion | undefined>;
 }
 

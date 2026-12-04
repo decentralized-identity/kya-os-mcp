@@ -221,7 +221,9 @@ export class DidWebvhResolver implements DIDResolver {
 
   /**
    * How `did`'s log and witness file are read: through the private-network rule, bounded, within
-   * what the resolution has left of its deadline, a pinned DID's own files on any host.
+   * what the resolution has left of its deadline. A pinned DID's own two files, the only URLs
+   * `resolveWebvhLog` hands a read, are read on any host, and a redirect from either is held to the
+   * rule.
    */
   private reader(did: string): WebvhRead {
     return (url, timeoutMs) => {

@@ -6,7 +6,10 @@
  * read: SafeFetch for Card resolution, the private-network rule and the bounded reader for a DID
  * resolver. `didwebvh-ts` asks for the log, and for the witness file `did-witness.json` when an
  * entry names witnesses, through the `fetch` this module hands it, which reads each through that
- * reader, so no read of a did:webvh resolution is made any other way. Each line of the log is held
+ * reader, so no read of a did:webvh resolution is made any other way. It reads those two URLs and
+ * no other, both derived from the DID string alone: a URL the method asks for that is neither is
+ * refused before it is read, so nothing a log says sends a read, or a pinned root's operator-named
+ * one, anywhere else. Each line of the log is held
  * to the shape limits of a DID document's JSON (SPEC.md §4.4.2) before it is parsed.
  *
  * The work a log can ask of a resolution is bounded (SPEC.md §4.4.2): a log of more than
@@ -202,8 +205,23 @@ const LIBRARY_ED25519 = {
     ed25519VerifyRaw({ kty: 'OKP', crv: 'Ed25519', x: base64urlEncodeFromBytes(publicKey) }, signature, message),
 };
 
-/** The file of a did:webvh DID's log, at its location or under `/.well-known` for a bare host. */
-const LOG_FILE = '/did.jsonl';
+/** The two files a did:webvh resolution reads, derived from the DID string alone. */
+interface WebvhFileUrls {
+  /** The log, `did.jsonl`. */
+  readonly log: string;
+  /** The witness file, `did-witness.json`. */
+  readonly witness: string;
+}
+
+/**
+ * The URLs of the log and the witness file of the DID whose location `didwebvh-ts` writes as `base`
+ * (its `didWebvhToHttps`, as it builds the URLs it asks for): beside each other at the location, or
+ * under `/.well-known` for a bare host.
+ */
+function webvhFileUrls(base: string): WebvhFileUrls {
+  const files = new URL(base).pathname === '/' ? `${base}/.well-known` : base;
+  return { log: `${files}/did.jsonl`, witness: `${files}/did-witness.json` };
+}
 
 /**
  * Why `didwebvh-ts` refused the log, in the library's words, from the words it refused it with,
@@ -355,6 +373,13 @@ export async function resolveWebvhLog(did: string, read: WebvhRead, policy: Webv
     logger.debug(`[did:webvh] didwebvh-ts could not be loaded: ${loggedWords(error)}`);
     return refused('unavailable', 'resolving a did:webvh DID needs the didwebvh-ts package, which could not be loaded');
   }
+  let own: WebvhFileUrls;
+  try {
+    own = webvhFileUrls(method.didWebvhToHttps(did));
+  } catch (error) {
+    logger.debug(`[did:webvh] ${did} names no location didwebvh-ts reads: ${loggedWords(error)}`);
+    return refused('refused', 'it names no location its log can be read from');
+  }
 
   let logUrl: string | undefined;
   let logText: string | undefined;
@@ -377,10 +402,12 @@ export async function resolveWebvhLog(did: string, read: WebvhRead, policy: Webv
 
   const fetch = async (input: string): Promise<Response> => {
     const url = String(input);
-    const isLog = url.endsWith(LOG_FILE);
+    const isLog = url === own.log;
     if (isLog) logUrl = url;
+    if (!isLog && url !== own.witness) {
+      stop({ kind: 'refused', reason: 'it would have a URL read that is neither its own log nor its own witness file', url });
+    }
     const left = timeLeft();
-    if (!url.startsWith('https://')) stop({ kind: 'refused', reason: 'its log would be read from a URL that is not https', url });
     let text: string;
     try {
       text = await read(url, Math.ceil(left));

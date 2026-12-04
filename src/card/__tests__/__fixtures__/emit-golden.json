@@ -59,7 +59,6 @@
     "id": "did:web:example.com:agents:acme-pay",
     "agent_name": "Acme Pay Agent",
     "kya:entityType": "agent",
-    "owner": "did:web:example.com:org:acme",
     "capabilities": ["handshake", "payments.transfer"],
     "kya:conformanceLevel": "L2",
     "kya:proofProfile": "org.kya-os/proof.v1",

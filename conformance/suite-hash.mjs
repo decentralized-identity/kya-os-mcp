@@ -20,7 +20,7 @@
  *
  * Usage:
  *   node conformance/suite-hash.mjs           # print the vectorSetHash
- *   node conformance/suite-hash.mjs --json    # print {suiteVersion, vectorSetHash, vectorCount, files}
+ *   node conformance/suite-hash.mjs --json    # print the manifest: {suiteVersion, vectorSetHash, vectorCount, files, pinnedAt}
  *   node conformance/suite-hash.mjs --check   # exit non-zero if SUITE-MANIFEST.json does not match
  */
 import { createHash } from 'node:crypto';
@@ -57,7 +57,10 @@ export function computeSuite(vectorsDir = join(HERE, 'vectors')) {
 const mode = process.argv[2] ?? '';
 const computed = computeSuite();
 if (mode === '--json') {
-  console.log(JSON.stringify(computed, null, 2));
+  // pinnedAt names the release that ships the manifest; `changie merge` moves it to each release.
+  const pkg = JSON.parse(readFileSync(join(HERE, '..', 'package.json'), 'utf8'));
+  const pinnedAt = { package: pkg.name, packageVersion: pkg.version };
+  console.log(JSON.stringify({ ...computed, pinnedAt }, null, 2));
 } else if (mode === '--check') {
   const manifest = JSON.parse(readFileSync(MANIFEST_PATH, 'utf8'));
   const mismatched = ['suiteVersion', 'vectorSetHash', 'vectorCount', 'files'].filter(

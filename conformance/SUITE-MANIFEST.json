@@ -83,5 +83,9 @@
       "status-list.json",
       "20b8825f1d07597d551c6e045e6219a645fecfe769ac1be4a68e53462aec7120"
     ]
-  ]
+  ],
+  "pinnedAt": {
+    "package": "@kya-os/mcp",
+    "packageVersion": "1.27.0"
+  }
 }

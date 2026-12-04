@@ -27,8 +27,7 @@ entities**: nothing in A2A, NANDA, CIMD, MCP `server.json`, or the AIP capabilit
 types the principal (`mcp | agent | client | verifier | human`). Second, **per-request proven
 accountability**: other card and document schemes prove card- or document-integrity, not that the
 live caller currently holds the key bound to a typed entity that is accountable up a verifiable
-delegation chain. KYA-OS does not re-claim NANDA's `owner` edge (it populates it) and does not
-claim novelty for using DIDs or VCs (it profiles them).
+delegation chain. KYA-OS does not claim novelty for using DIDs or VCs (it profiles them).
 
 ---
 
@@ -55,7 +54,8 @@ non-breaking with respect to, the KYA-OS 1.x protocol. The `org.kya-os/proof.v1`
 here coexists with the legacy session-bound proof, and each rides its own `_meta` key:
 `org.kya-os/request-proof` for this profile, `org.kya-os/response-proof` for the response proof (§8.1, §15.5). The
 card proof additionally names its profile in a `prf` field. The wire shapes in §3–§8 and
-Appendix A are stable for the 1.x line; a breaking change requires a major version bump.
+Appendix A are stable for the 1.x line; a breaking change requires a major version bump, unless it
+fixes a security weakness, as SPEC.md's Status says.
 
 Several referents are **moving targets**; each normative reference to one is pinned with a
 **verified-at** date (§15). Implementers MUST re-verify a moving target at use-time before relying
@@ -107,9 +107,9 @@ KYC/KYB adjudication (§10.4 points at the credential shape that carries its *re
 ### 1.3 The two claims
 
 KYA-OS claims exactly two uniquely-filled seams: **typed entities** (§3) and **per-request proven
-accountability** (§8–§11). For comparison: A2A signs the card (card-integrity); NANDA names an
-`owner` and signs `AgentFacts` (document-integrity plus a static accountability claim KYA-OS
-populates); CIMD proves key possession once, at the token endpoint (session-integrity). None of
+accountability** (§8–§11). For comparison: A2A signs the card (card-integrity); NANDA signs
+`AgentFacts`, which names the agent's `provider` (document-integrity plus a static claim); CIMD
+proves key possession once, at the token endpoint (session-integrity). None of
 them type the principal, and none prove the live caller per request. The `cnf.jkt` fusion (§8.6)
 connects the two claims, from the L1 token to the L3 per-request proof, through one DID key.
 
@@ -164,8 +164,7 @@ For the accountability edge, the ONLY normative terms are **Responsible Party** 
 **Principal** (immediate delegator). An implementation MUST NOT introduce `owner`, `operator`, or
 `controller` as accountability-role synonyms on the Card. (Note: ZCAP-LD's
 `credentialSubject.controller` - SPEC.md §6.10 - names the *delegate* of a capability, a distinct concept
-that is retained under its ZCAP meaning; and NANDA's `owner` slot is *populated from*
-`responsibleParty` in the AgentFacts projection - §6.3 - not adopted as a Card field.)
+that is retained under its ZCAP meaning.)
 
 ---
 
@@ -359,13 +358,12 @@ AgentCard. The extension is activated by the `A2A-Extensions` request/response h
 
 ### 6.3 NANDA `AgentFacts`
 
-KYA-OS POPULATES NANDA's shipped `owner` slot from `responsibleParty` (it does not re-claim it);
-the uniquely-KYA-OS axes live under a `kya:` JSON-LD `@context`:
+The uniquely-KYA-OS axes live under a `kya:` JSON-LD `@context`:
 
 ```json
 { "@context": { "kya": "https://kya-os.org/ns/agentfacts/v1#" },
   "id": "did:web:…", "agent_name": "…", "kya:entityType": "agent",
-  "owner": "did:web:…", "capabilities": ["…"],
+  "capabilities": ["…"],
   "kya:conformanceLevel": "L2", "kya:proofProfile": "org.kya-os/proof.v1",
   "kya:delegationRef": "vc_root>del_123" }
 ```
@@ -373,6 +371,9 @@ the uniquely-KYA-OS axes live under a `kya:` JSON-LD `@context`:
 Optional fields are omitted when absent (claim-minimalism; deterministic output). Unknown JSON-LD
 keys MUST be preserved by conforming NANDA consumers, which is the graceful-degradation contract on
 this rail.
+
+The projection names the delegation chain (`kya:delegationRef`) and not the Responsible Party.
+A consumer that needs the Responsible Party resolves the Card and verifies that chain (§10, §11).
 
 ### 6.4 MCP `catalog.json` index entry
 
@@ -1236,10 +1237,9 @@ scoped to `entityType: "agent"`.
 
 ### 15.3 NANDA
 
-NANDA AgentFacts (MIT, arXiv:2507.14263, v1.2 schema; VC + ZK selective disclosure slated v1.3)
-already ships an `owner: did:org` accountability slot and positions AgentFacts as a superset of the
-A2A card. KYA-OS **populates** `owner` from `responsibleParty` rather than re-claiming it, and adds
-its unique axes under the `kya:` context (§6.3).
+NANDA AgentFacts (MIT, arXiv:2507.14263) describes an agent, its `provider` among other fields,
+maps many of those fields onto the A2A card, and proposes signing the document as a Verifiable
+Credential. KYA-OS adds its unique axes under the `kya:` context (§6.3).
 
 ### 15.4 AIP - distinguished
 
@@ -1279,7 +1279,7 @@ Ratifying the vectors alongside the two primitives was deliberate: a vocabulary 
 only interoperable once a second implementation can reproduce them byte-for-byte (§8.3), so the
 vectors *are* the ratified artifact.
 
-**Timing.** NANDA v1.3 (VC + ZK selective disclosure, §15.3) and A2A's `AgentExtension` momentum
+**Timing.** NANDA's signed AgentFacts (§15.3) and A2A's `AgentExtension` momentum
 (§15.2) are converging on the same identity seam; ratifying the two primitives (the type
 vocabulary, the binding, and the vectors) in TAAWG fixed their definitions before a peer rail
 shipped an equivalent.
@@ -1501,7 +1501,7 @@ Retained for the legacy session-bound path (§15.5): `handshake_failed`, `sessio
 - **[SEP-2127]** MCP Server Card (Extensions-Track `io.modelcontextprotocol/server-card`).
 - **[SEP-991]** MCP Client ID Metadata Document.
 - **[A2A]** Agent2Agent Protocol (Linux Foundation). https://a2a-protocol.org/
-- **[NANDA-AGENTFACTS]** *AgentFacts*. arXiv:2507.14263.
+- **[NANDA-AGENTFACTS]** *Beyond DNS: Unlocking the Internet of AI Agents via the NANDA Index and Verified AgentFacts*. arXiv:2507.14263. The AgentFacts schema: https://github.com/projnanda/agentfacts-format.
 - **[AIP-IBCT]** *Invocation-Bound Capability Tokens*. arXiv:2603.24775.
 - **[MULTIBASE]** Multiformats. *Multibase*. https://github.com/multiformats/multibase
 </content>

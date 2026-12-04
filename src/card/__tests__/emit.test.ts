@@ -24,6 +24,12 @@ const golden = (() => {
 
 const card = parseCard(golden.card);
 
+// The top-level members of NANDA's AgentFacts schema (projnanda/agentfacts-format, agentfacts_schema.json).
+const AGENTFACTS_MEMBERS = new Set([
+  'id', 'agent_name', 'label', 'description', 'version', 'documentationUrl', 'jurisdiction', 'provider',
+  'endpoints', 'capabilities', 'skills', 'evaluations', 'telemetry', 'certification',
+]);
+
 describe('emit — discovery projections (golden file)', () => {
   it('toDidServiceEntry → the KyaOsEntityCard DID-document service entry', () => {
     expect(toDidServiceEntry(card)).toEqual(golden.didServiceEntry);
@@ -45,7 +51,7 @@ describe('emit — discovery projections (golden file)', () => {
     expect(toA2AExtension(card)).toEqual(golden.a2aExtension);
   });
 
-  it('toAgentFacts → a NANDA AgentFacts projection (owner ← responsibleParty)', () => {
+  it('toAgentFacts -> a NANDA AgentFacts projection', () => {
     expect(toAgentFacts(card)).toEqual(golden.agentFacts);
   });
 });
@@ -60,11 +66,14 @@ describe('emit — invariants', () => {
     expect(() => toA2AExtension(mcp)).toThrow(/scoped to entityType "agent"/);
   });
 
-  it('toAgentFacts omits owner when there is no responsibleParty', () => {
-    const bare: EntityCard = { id: 'did:web:example.com:agents:solo', entityType: 'agent', name: 'Solo' };
-    const facts = toAgentFacts(bare);
-    expect(facts.owner).toBeUndefined();
-    expect(facts['kya:entityType']).toBe('agent');
+  it('toAgentFacts emits only AgentFacts members and kya: axes, and no Responsible Party', () => {
+    expect(card.responsibleParty).toBeDefined();
+    const facts: Record<string, unknown> = { ...toAgentFacts(card) };
+    for (const key of Object.keys(facts)) {
+      expect(key === '@context' || key.startsWith('kya:') || AGENTFACTS_MEMBERS.has(key), key).toBe(true);
+    }
+    expect(Object.values(facts)).not.toContain(card.responsibleParty);
+    expect(facts['kya:delegationRef']).toBe(card.delegationRef);
   });
 
   it('every did:web-anchored surface references the SAME card.json endpoint', () => {

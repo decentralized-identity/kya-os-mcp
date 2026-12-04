@@ -110,7 +110,7 @@ CI checks both rules, and that CHANGELOG.md matches `.changes/`.
 ### Releasing
 
 1. On a `chore/release-X.Y.Z` branch, run `npm run changie -- batch auto` (or `batch X.Y.Z` to choose the version), then `npm run changie -- merge`.
-   `batch` moves the unreleased entries into `.changes/X.Y.Z.md`, and `merge` regenerates CHANGELOG.md and sets the version in `package.json` and `package-lock.json`.
+   `batch` moves the unreleased entries into `.changes/X.Y.Z.md`, and `merge` regenerates CHANGELOG.md and sets the version in `package.json`, `package-lock.json` and the conformance suite manifest's `pinnedAt`.
 2. Commit the result as `chore(release): X.Y.Z` with `git commit -s` and open a PR.
 3. After it merges, tag `vX.Y.Z` on the merge commit, run `npm publish` from the tag, and create the GitHub release: `gh release create vX.Y.Z --title vX.Y.Z --notes-file <(tail -n +3 .changes/X.Y.Z.md)`.
 
@@ -119,6 +119,8 @@ CI checks both rules, and that CHANGELOG.md matches `.changes/`.
 ## Spec Changes
 
 Protocol changes should be discussed in DIF TAAWG before implementation. Open an issue first.
+
+A pull request that edits a specification adds its row to [SPEC-CHANGES.md](./SPEC-CHANGES.md).
 
 ---
 

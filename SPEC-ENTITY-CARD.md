@@ -658,6 +658,9 @@ integrator who intended L3 observe the downgrade rather than have it pass silent
 | `kid` → a DID verification method (and `kid.split('#')[0] === did`) | forged principal (§11.2, §12.1) |
 | `cnf.jkt` fusion | session-carry / stolen bearer token (§12.4) |
 
+These bind the request to its caller.
+The server's answer is bound to this request proof by its receipt (§8.9).
+
 ### 8.8 Relationship to RFC 9449 (DPoP)
 
 `org.kya-os/proof.v1` is a per-request proof-of-possession mechanism and it deliberately overlaps with
@@ -696,6 +699,27 @@ points where the binding differs, and why, so that the mechanisms are not confla
 For a conventional HTTP resource server, DPoP remains the appropriate mechanism. This profile targets
 the MCP/JSON-RPC transport and the DID-anchored, typed-identity model, and reuses DPoP's
 sender-constraint semantics wherever they are present.
+
+### 8.9 The server's receipt
+
+This profile has no session.
+A response proof of the session profile names its session (SPEC.md §7.2), so a server of this profile signs one that names this request proof instead: its receipt for the call.
+The receipt is a response proof (SPEC.md §7.2) that carries `requestProofDigest` (SPEC.md §7.8) and no `sessionId`.
+`requestProofDigest` is the digest of the request proof's signed form: the detached JWS signing input over the covered claims of §8.4, and the signature.
+The receipt's `audience` is the server's own DID, which this proof names as its `audience` (§8.4), and its `requestHash` covers the call as SPEC.md §7.3 covers one, with `params._meta` removed.
+It rides the result's `_meta["org.kya-os/response-proof"]`.
+
+Two calls with the same `method` and `params` have one `requestHash`, and two request proofs, each with a nonce of its own.
+So the request proof is what tells the receipt for one call from the receipt for the other.
+A caller that holds the request proof it sent, and is to take the receipt as evidence of its call, MUST compute the digest of that request proof and reject a receipt that names another request proof, or none (SPEC.md §7.8).
+
+A server signs a receipt for a call it refused too, with its `outcome`.
+There, `requestProofDigest` names the request proof the call carried as evidence of what the server was shown, and never says that the proof verified (SPEC.md §7.8).
+
+An ES256 signature has a second valid form that anyone can write without the key, which gives a request proof relayed so another digest.
+The receipt then names the request proof as it arrived, and its caller rejects it: the caller is denied a receipt, and is never given the receipt for another call (SPEC.md §7.8).
+
+The reference implementation's `createCardReceipts` (`@kya-os/mcp/card`) signs receipts, beside `requireProof`, which checks the request proof on the way in.
 
 ---
 

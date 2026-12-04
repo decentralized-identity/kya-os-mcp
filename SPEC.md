@@ -1383,13 +1383,20 @@ interface ProofMeta {
   ts: number;           // Unix epoch seconds when proof was generated
   nonce: string;        // Fresh random nonce per proof (replay protection, §5.5)
   audience: string;     // Session audience
-  sessionId: string;    // Session identifier
+  sessionId?: string;   // Session identifier. REQUIRED unless requestProofDigest
+                         // is present: a proof names its session, the request
+                         // proof it answers, or both.
   requestHash: string;  // SHA-256 of the canonicalized request (§7.3)
   responseHash?: string; // SHA-256 of canonicalized response. Present on success
                          // AND on needs_authorization challenges (binds the
                          // challenge content, incl. authorizationUrl); ABSENT on
                          // denial / step-up proofs (no response body).
   scopeId?: string;     // Scope under which the call was made
+  requestProofDigest?: string; // Digest of the request proof the call carried
+                         // (§7.8): names the one call the proof answers.
+                         // ABSENT when the producer does not sign the claim,
+                         // and for a call that carried no request proof with
+                         // a signed form.
   delegationRef?: string; // Reference of the delegation credential the call presented (§7.8)
   delegationChainDigest?: string; // Digest of the delegation chain the server
                          // evaluated, root to leaf (§7.8). ABSENT when the producer
@@ -1408,6 +1415,11 @@ interface ProofMeta {
                          // MUST reject any other value (fail-closed; §7.3).
 }
 ```
+
+A proof names the session it belongs to, the request proof it answers, or both.
+`sessionId` is REQUIRED on a proof that carries no `requestProofDigest`, and a proof that carries neither is not of its form.
+A server of the session profile (§5) names the session on every proof it makes.
+A server of the Entity Card profile has no session, and its receipt names the request proof alone (§7.8, SPEC-ENTITY-CARD.md §8.9).
 
 A detached proof is an assertion by its signer.
 A verifier MUST retrieve its key by `meta.kid` from the signer's own DID document, whose `id` MUST equal `meta.did`, and MUST use only a method listed under `assertionMethod`, by reference or embedded (W3C Controlled Identifiers v1.0 [CID] §3.3).
@@ -1503,7 +1515,21 @@ A verifier ignores a header parameter it does not know (RFC 7515 §4), so a proo
 ```
 
 An envelope-profile proof (§7.3) additionally carries its `prf` claim in this payload — profile selection is signed, never advisory.
-Every optional `ProofMeta` member present on the proof with a value (`scopeId`, `delegationRef`, `delegationChainDigest`, `clientDid`, `outcome`, `reason`, `prf`) appears in the payload, and one given as an empty string does not (see "Members no signature covers" below).
+Every optional `ProofMeta` member present on the proof with a value (`scopeId`, `requestProofDigest`, `delegationRef`, `delegationChainDigest`, `clientDid`, `outcome`, `reason`, `prf`) appears in the payload, and one given as an empty string does not (see "Members no signature covers" below).
+`sessionId` appears in the payload when the proof names a session.
+A proof that names the request proof it answers and no session (§7.2) leaves it out, and its payload carries `requestProofDigest`:
+```json
+{
+  "aud": "did:web:server.example.com",
+  "iss": "did:web:server.example.com",
+  "nonce": "...",
+  "requestHash": "sha256:...",
+  "requestProofDigest": "sha256:...",
+  "responseHash": "sha256:...",
+  "sub": "did:web:server.example.com",
+  "ts": 1710288000
+}
+```
 Every member of the mirrored `meta` block that the payload signs MUST reconcile exactly with the decoded payload.
 
 **Denial** and **step-up** proofs have no response body, so `responseHash` is
@@ -1725,6 +1751,7 @@ Those links are ids, and an id names a credential without fixing its bytes.
 ### 7.8 Delegation Binding
 
 A proof about a delegated call says which delegation the server decided it under, in two members.
+A proof about any call may also say which call it answers, in a third, `requestProofDigest` (below).
 
 **`delegationRef`** names the credential the caller presented, the last of its chain.
 It is derived from the credential in two steps, and this is its only definition: a producer signs it, an audit trail records it and a verifier that holds the credential recomputes it, all by these steps.
@@ -1894,10 +1921,69 @@ The reference implementation's `generateRequestProof` makes the statement from t
 Its server accepts a proof that names no credential by default, with a warning, through 1.x (`delegation.requestBinding: 'prefer'`), refuses one under `'require'`, and refuses one by default from 2.0.0.
 Appendix C.5 gives a vector, and the `signed-proof/request-binding-*` conformance vectors hold a verifier to each rule.
 
+**`requestProofDigest`** names the call.
+`requestHash` covers the tool and its business arguments (§7.3), and nothing that tells two sendings of a call apart.
+Two calls of one tool with the same arguments therefore have one request hash, and without more a proof about one of them verifies as a proof about the other.
+A request proof does tell them apart: its nonce and its time are its own, and its signature covers them.
+A response proof that names the request proof its call carried is the receipt for that call and no other.
+The member is the digest of the request proof, built in two steps from what its signature covers and that signature.
+
+1. **Signed form.**
+   The JSON object `{"signingInput": "<header>.<payload>", "signature": S}`.
+   `<header>` is the protected header segment of the request proof's JWS, exactly as received, and not empty.
+   `<payload>` is the payload a verifier rebuilds from the request proof's claims, written as base64url without padding.
+   For a request proof of the session form, `{jws, meta}` (§7.4, §11.8), that is the RFC 8785 form of the payload §7.4 builds from `meta`.
+   For one of the Entity Card form, `org.kya-os/proof.v1` (SPEC-ENTITY-CARD.md §8), that is the RFC 8785 form of its covered claims (SPEC-ENTITY-CARD.md §8.4).
+   Whether the JWS carries a payload segment plays no part, so a request proof sent with its payload and the same proof sent detached have one signed form.
+   An Entity Card proof's JWS is detached, and one whose JWS carries a payload segment has no signed form.
+   `S` is the base64url encoding (RFC 4648 §5), without padding, of the signature's bytes.
+   Every segment of the JWS is read as step 1 of §7.4 reads a proof's: the base64url alphabet alone, with no white space and no `=`, a last group of one character refused, and bits short of a byte dropped.
+   So the strings that differ only in the spare bits of their last character give one `S`, and a segment written in another way, padded, with white space or in the base64 alphabet, gives none.
+2. **Digest.** `SHA-256(UTF8("org.kya-os.request-proof.v1") || 0x00 || JCS(signed form))`, written in the hash format of §7.3.
+
+A value has no signed form when it is neither form, when its claims are not of its form (§7.2 for the session form, SPEC-ENTITY-CARD.md §8.2 for the Entity Card form), or when its JWS is not three segments, has an empty header or signature, or holds a segment that does not read as above.
+No response proof names a value with no signed form.
+Appendix C.6 gives a vector.
+
+The digest is over what the request proof's signature covers and over that signature, and not over the JSON text the request proof arrived in, so a request proof that was stored, re-serialized or relayed keeps its digest.
+It does not depend on whether the request proof verifies: it names what the call carried.
+
+**When `requestProofDigest` is present.**
+A producer that signs `requestProofDigest` sets it on every proof about a call that carried a request proof with a signed form, whatever the outcome, with one exception.
+On a proof with no `outcome`, or with `outcome: "allowed"`, it names a request proof only when the server verified it as the call's own: the holder-of-key binding of §11.8, or the Entity Card proof SPEC-ENTITY-CARD.md §11.2 verifies.
+Such a proof says the server ran the call the request proof asked for, and a server that did not verify the request proof cannot say that.
+On any other outcome the member is evidence of what the call carried, as the delegation members are (above), never a statement that the request proof is valid.
+A proof about a call that carried no request proof with a signed form carries no `requestProofDigest`, and names its session.
+
+**Verification of `requestProofDigest`.**
+The member is covered by the JWS signature (§7.4).
+A caller that holds the request proof it sent, and is to take a response proof as the receipt for its call, MUST compute the digest of that request proof and reject a response proof whose `requestProofDigest` differs, or that carries none.
+A request proof with no signed form has no digest, and the caller rejects every response proof held to it.
+The comparison is made once the request hash matches, and before the outcome, the response and the delegation members are compared.
+A caller that makes no such comparison takes a response proof as evidence about every call with the same tool and arguments, so a party on the path can answer one call with the receipt for another.
+
+**A malleable signature.**
+An ES256 signature `(r, s)` has a second valid form, `(r, n - s)`, which anyone can write without the key.
+The second form is another `S`, so a request proof relayed with its signature rewritten so has another digest.
+The server's receipt then names the request proof as it arrived, and the caller, which holds the one it sent, rejects the receipt.
+That denies the caller a receipt, and never gives it the receipt for another call: the party that rewrote the signature could as well have dropped the response.
+An Ed25519 signature that is verified as RFC 8032 §5.1.7 requires has no second form.
+
+**A proof without a session.**
+A proof that names the request proof it answers needs no session, and MAY leave out `sessionId` (§7.2).
+That is how a server of the Entity Card profile, which has no session, signs its receipt for a call (SPEC-ENTITY-CARD.md §8.9).
+The receipt's `audience` is the server's own DID, the one the Entity Card request proof names as its audience.
+
+The reference implementation's `requestProofDigest` computes the digest of either form, its `ProofVerifier.verifyProof` holds a proof to the request proof a caller passes as `requestProof`, refusing it with `REQUEST_PROOF_BINDING_MISMATCH`, and its `createCardReceipts` signs an Entity Card receipt.
+The `signed-proof/receipt-*` conformance vectors hold a verifier to each rule.
+
 **Compatibility.**
-`delegationChainDigest` is a new signed claim.
-A verifier that predates it rebuilds the payload of §7.4 without it and rejects the proof, so a producer SHOULD make the claim an explicit opt-in until the verifiers of its proofs know it.
-Signing either member from the server is not part of this release of the reference implementation: its server sets neither `delegationRef` nor `delegationChainDigest`, and its verifier checks both against a chain it is given.
+`delegationChainDigest` and `requestProofDigest` are new signed claims.
+A verifier that predates one of them rebuilds the payload of §7.4 without it and rejects the proof, so a producer SHOULD make each claim an explicit opt-in until the verifiers of its proofs know it.
+A verifier that predates `requestProofDigest` also rejects a proof that names no session.
+The reference implementation's verifier checks all three members, against the chain and the request proof it is given.
+Its server signs `requestProofDigest`, `delegationRef` and `delegationChainDigest` only when `bindResponseProofs` is `true`, on the session middleware and on the Entity Card receipt signer alike, and through 1.x the option is `false` by default: such a server sets none of the three, as earlier releases did, and its Entity Card receipt names the call's session.
+From 2.0.0 the option is `true` by default.
 `delegationRef` has been a payload member since the first version of this chapter and needs no opt-in.
 The statement of a holder's request proof is a protected header parameter, and not a payload claim, for this reason: a verifier that predates it ignores the parameter (RFC 7515 §4) and verifies the proof as it did before, and one that knows it holds the proof to it.
 Releases 1.11.0 to 1.25.0 of the reference implementation accept a request proof that carries the parameter, and refuse one whose header was changed after signing (UPGRADING.md).
@@ -2875,6 +2961,33 @@ A verifier that is presented the VC-JWT beside this proof binds it, and refuses 
 ```
 eyJhbGciOiJFZERTQSIsImtpZCI6ImRpZDprZXk6ejZNa3R3dXBkbUxYVlZxVHpDdzRpNDZyNHVHeW9zR1hSblIzWGpONFpxN29NTXN3I3o2TWt0d3VwZG1MWFZWcVR6Q3c0aTQ2cjR1R3lvc0dYUm5SM1hqTjRacTdvTU1zdyIsIm9yZy5reWEtb3MvZGVsZWdhdGlvbiI6Im5vbmUifQ.eyJhdWQiOiJkaWQ6d2ViOnNlcnZlci5leGFtcGxlLmNvbSIsImlzcyI6ImRpZDprZXk6ejZNa3R3dXBkbUxYVlZxVHpDdzRpNDZyNHVHeW9zR1hSblIzWGpONFpxN29NTXN3Iiwibm9uY2UiOiJibTl1WTJVdFl6VXRNREF3TURBd01RIiwicmVxdWVzdEhhc2giOiJzaGEyNTY6YzhmM2Q1OTk1OWM5MjQ3MjExZGU4Yzc2Yjk0ZWYxN2YwYzI3OWYwOTM2MjM1MGNlZDY3ZjY5ZWNkYjg5ZDZjNyIsInNlc3Npb25JZCI6Imt5YW9zX2M1LXNlc3Npb24iLCJzdWIiOiJkaWQ6a2V5Ono2TWt0d3VwZG1MWFZWcVR6Q3c0aTQ2cjR1R3lvc0dYUm5SM1hqTjRacTdvTU1zdyIsInRzIjoxNzEwMjg4MDAwfQ.o0ar1iBiL7mHkjvhOEvKqgtBqxG5t6O_byDoAqUv3ZXB9pwvlCHqG9fhFS1ugg2vznN1D-FFgpI_LCly9FAJBA
 ```
+
+### C.6 Response Proof Naming Its Request Proof
+
+The digest a response proof signs as `requestProofDigest` (§7.8), for the first request proof of C.5: the one that states the credential object, sent with its payload.
+
+**Signed form, canonical (RFC 8785):**
+```
+{"signature":"wn1TFvrzCXbbYlB4f8q3g3JTJvVZOO7CzyutpqvVILWfAo1Xg-VXJZ1H0lbVgfi_ImIPdytpT561MBCOUqwtBw","signingInput":"eyJhbGciOiJFZERTQSIsImtpZCI6ImRpZDprZXk6ejZNa3R3dXBkbUxYVlZxVHpDdzRpNDZyNHVHeW9zR1hSblIzWGpONFpxN29NTXN3I3o2TWt0d3VwZG1MWFZWcVR6Q3c0aTQ2cjR1R3lvc0dYUm5SM1hqTjRacTdvTU1zdyIsIm9yZy5reWEtb3MvZGVsZWdhdGlvbiI6InNoYTI1Njo1MmJmMTNiODk3MTdiY2VjMjJlMjMwZjc3MDQ3MWYwOTc0NmIwODFiN2Y3M2RhNDMwOTRjZDlhYWQ1MTFkYzFhIn0.eyJhdWQiOiJkaWQ6d2ViOnNlcnZlci5leGFtcGxlLmNvbSIsImlzcyI6ImRpZDprZXk6ejZNa3R3dXBkbUxYVlZxVHpDdzRpNDZyNHVHeW9zR1hSblIzWGpONFpxN29NTXN3Iiwibm9uY2UiOiJibTl1WTJVdFl6VXRNREF3TURBd01RIiwicmVxdWVzdEhhc2giOiJzaGEyNTY6YzhmM2Q1OTk1OWM5MjQ3MjExZGU4Yzc2Yjk0ZWYxN2YwYzI3OWYwOTM2MjM1MGNlZDY3ZjY5ZWNkYjg5ZDZjNyIsInNlc3Npb25JZCI6Imt5YW9zX2M1LXNlc3Npb24iLCJzdWIiOiJkaWQ6a2V5Ono2TWt0d3VwZG1MWFZWcVR6Q3c0aTQ2cjR1R3lvc0dYUm5SM1hqTjRacTdvTU1zdyIsInRzIjoxNzEwMjg4MDAwfQ"}
+```
+
+**`requestProofDigest`** (SHA-256 over `org.kya-os.request-proof.v1`, a zero byte, and the line above):
+```
+sha256:ef206caa1f8334b640800ce100e087b4be6128ad7ae8080e7e7cc21c99473e16
+```
+
+The same digest results when the request proof is sent detached, its JWS carrying an empty payload segment, since the payload of the signed form is the one rebuilt from its claims.
+It results too when the last character of the signature is `_` in place of `w`: the two differ only in the four spare bits of that character, and carry the same signature.
+A signature written with `==` after it, or with a space inside it, is not read at all (§7.4), and the request proof then has no signed form and no digest.
+The second request proof of C.5, which states the same delegation as a VC-JWT, has another signature, so another digest, although it is for the same call.
+
+**Payload of a receipt that names it**, canonical, from a server with no session, for the call allowed with the result content `[{"type":"text","text":"hi"}]`:
+```
+{"aud":"did:web:server.example.com","iss":"did:web:server.example.com","nonce":"bm9uY2UtYzYtcmVjZWlwdA","requestHash":"sha256:c8f3d59959c9247211de8c76b94ef17f0c279f09362350ced67f69ecdb89d6c7","requestProofDigest":"sha256:ef206caa1f8334b640800ce100e087b4be6128ad7ae8080e7e7cc21c99473e16","responseHash":"sha256:5c9b2c6b02db7f154754a06d122a2de898b77e4efde4d5f083082696d089abf5","sub":"did:web:server.example.com","ts":1710288000}
+```
+
+A caller that sent the request proof above accepts this receipt for its call.
+A caller that sent any other request proof for the same call, the second of C.5 among them, rejects it, although the `requestHash` is the one its call has.
 
 ---
 

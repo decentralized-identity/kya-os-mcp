@@ -54,7 +54,9 @@ held to its SCID, its hash chain, each entry's proof under the update keys in
 force and their pre-rotation commitments, its version times, its witness
 threshold and its deactivation, then read at the entry in force when the
 evidence was signed, or at its last (SPEC-ENTITY-CARD.md 5.5). Each negative
-must fail for the reason it was made for and no other. The did:webvh issuers of
+must fail for the reason it was made for and no other. A vector that serves the
+did:web document of the DID's location, which lists the key, must fail without
+that document ever being read. The did:webvh issuers of
 `delegation-chain/did-webvh-*` resolve from their logs the same way, and each
 delegation's signature is checked under the key its issuer lists; the card
 proof of `card-proof/did-webvh-kid` is checked as the golden one is, and the
@@ -115,7 +117,7 @@ from response_proof import jws_segment_json, proof_of_its_form
 from signed_form import credential_digest, parent_commitment
 from status_list import verify_input as verify_status_input
 from strict_json import jcs, read_json
-from webvh_log import issued_by_log, verdict as webvh_verdict
+from webvh_log import issued_by_log, lists_assertion_key, verdict as webvh_verdict
 
 
 def read_vector_file(path: Path) -> dict:
@@ -129,6 +131,22 @@ def positive_vector(vector_file: dict) -> dict:
         if vector.get("expected") == "pass":
             return vector["input"]
     raise SystemExit("FAIL: card-proof.json has no positive (expected: pass) vector")
+
+
+class ReadInput(dict):
+    """A vector's input that keeps the name of each member a verdict reads."""
+
+    def __init__(self, members: dict):
+        super().__init__(members)
+        self.read = set()
+
+    def __getitem__(self, name):
+        self.read.add(name)
+        return super().__getitem__(name)
+
+    def get(self, name, default=None):
+        self.read.add(name)
+        return super().get(name, default)
 
 
 def vector_by_id(vector_file: dict, vector_id: str) -> dict:
@@ -517,6 +535,16 @@ def main() -> int:
     def webvh_reasons(**expected: str) -> bool:
         return all(webvh(name.replace("_", "-")) == reason for name, reason in expected.items())
 
+    def webvh_without_did_web(name: str) -> str:
+        """The reason of a vector whose did:web document of the DID's location lists the key: `read-did-web`
+        when the verdict read that document, or it lists no key, so the reason alone is not why."""
+        members = vector_by_id(webvh_file, "did-webvh-resolution/" + name)
+        if not lists_assertion_key(members["didWebDocument"], members["key"]):
+            return "read-did-web"
+        vector_input = ReadInput(members)
+        reason = webvh_verdict(vector_input)
+        return "read-did-web" if "didWebDocument" in vector_input.read else reason
+
     results.append(("did:webvh log held whole: SCID, hash chain, each proof under the update keys in force",
                     webvh_reasons(valid="resolved", valid_bare_host="resolved", prerotation_honoured="resolved")))
     results.append(("did:webvh log whose first entry does not hash to the SCID the DID names",
@@ -546,7 +574,8 @@ def main() -> int:
                     webvh_reasons(deactivated="deactivated", deactivated_signed_before="resolved",
                                   deactivated_signed_after="deactivated")))
     results.append(("did:webvh DID never resolves through the did:web DID of its location",
-                    webvh_reasons(parallel_did_web_only="unavailable", also_known_as_joins_nothing="key")))
+                    webvh_without_did_web("parallel-did-web-only") == "unavailable"
+                    and webvh_without_did_web("also-known-as-joins-nothing") == "key"))
     results.append(("every did-webvh-resolution vector has the verdict it expects",
                     all((webvh_verdict(item["input"]) == "resolved") == (item["expected"] == "pass")
                         for item in webvh_file["vectors"])))

@@ -7,11 +7,11 @@
  * hostile log is not verified again at once. Every signature check is counted here.
  */
 
-import { beforeAll, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import type { DIDLogEntry } from 'didwebvh-ts';
 import type { FetchProvider } from '../../providers/base.js';
 import { DidWebvhResolver } from '../did-webvh-resolver.js';
-import { WebvhVersionsSeen } from '../did-webvh-seen.js';
+import { WebvhVersionsSeen, type CheckedWebvhLog } from '../did-webvh-seen.js';
 import {
   createWebvhLog,
   resealed,
@@ -229,6 +229,9 @@ describe('what a did:webvh resolver remembers of a failure', () => {
   beforeAll(async () => {
     plain = await longLog('transient.example.com', 2);
   });
+  afterEach(() => {
+    vi.useRealTimers();
+  });
 
   /** A provider that answers `trouble` for the log while `failing.now`, and the log after. */
   function flaky(trouble: () => Promise<Response>) {
@@ -253,9 +256,12 @@ describe('what a did:webvh resolver remembers of a failure', () => {
   });
 
   it('remembers no missed deadline', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'performance'] });
     const { provider, failing } = flaky(() => new Promise((resolve) => setTimeout(() => resolve(new Response('late', { status: 200 })), 400)));
     const resolver = new DidWebvhResolver(provider, { cacheTtl: 60_000, versionsSeen: new WebvhVersionsSeen(), dependencyTimeoutMs: 100 });
-    expect(await resolver.resolve(plain.did)).toBeNull();
+    const resolution = resolver.resolve(plain.did);
+    await vi.advanceTimersByTimeAsync(100);
+    expect(await resolution).toBeNull();
     expect(resolver.lastFailure(plain.did)?.cause).toBe('deadline_exceeded');
     failing.now = false;
     expect(await resolver.resolve(plain.did)).not.toBeNull();
@@ -285,33 +291,60 @@ describe('a store of the operator\'s that never answers', () => {
   beforeAll(async () => {
     plain = await longLog('hung-store.example.com', 2);
   });
+  afterEach(() => {
+    vi.useRealTimers();
+  });
 
-  /** How long `work` takes to settle, in milliseconds, or `Infinity` when it has not within `ms`. */
-  async function settlesWithin<T>(work: Promise<T>, ms: number): Promise<number> {
-    const started = performance.now();
-    const settled = await Promise.race([work.then(() => true, () => true), new Promise<boolean>((resolve) => setTimeout(() => resolve(false), ms))]);
-    return settled ? performance.now() - started : Infinity;
+  /** Whether `work` has settled, once the microtasks queued so far have run. */
+  async function isSettled(work: Promise<unknown>): Promise<boolean> {
+    let settled = false;
+    void work.then(() => (settled = true), () => (settled = true));
+    await vi.advanceTimersByTimeAsync(0);
+    return settled;
+  }
+
+  /** A store over `versionsSeen` whose `admit` and `lastSeen` never answer while `hang` says so. */
+  function hanging(versionsSeen = new WebvhVersionsSeen()) {
+    const hang = { admit: false, lastSeen: false };
+    let admitted!: () => void;
+    const asked = new Promise<void>((resolve) => (admitted = resolve));
+    const store = {
+      admit: (did: string, log: CheckedWebvhLog) => {
+        if (!hang.admit) return versionsSeen.admit(did, log);
+        admitted();
+        return new Promise<undefined>(() => undefined);
+      },
+      lastSeen: (did: string) => (hang.lastSeen ? new Promise<undefined>(() => undefined) : versionsSeen.lastSeen(did)),
+    };
+    return { store, hang, asked };
   }
 
   it('is refused as unavailable at the deadline when it is asked to keep a version', async () => {
-    const hung = { admit: () => new Promise<undefined>(() => undefined), lastSeen: () => undefined };
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'performance'] });
+    const { store, hang, asked } = hanging();
+    hang.admit = true;
     const resolver = new DidWebvhResolver(serving({ [webvhLogUrl(plain.did)]: webvhLogText(plain.log) }), {
       cacheTtl: 0,
-      versionsSeen: hung,
+      versionsSeen: store,
       dependencyTimeoutMs: 300,
     });
     const resolution = resolver.resolve(plain.did);
-    expect(await settlesWithin(resolution, 3_000)).toBeLessThan(2_000);
+    await asked;
+    await vi.advanceTimersByTimeAsync(299);
+    expect(await isSettled(resolution)).toBe(false);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(await isSettled(resolution)).toBe(true);
     expect(await resolution).toBeNull();
     expect(resolver.lastFailure(plain.did)?.cause).toBe('unavailable');
   });
 
   it('shares the deadline of the call between its answer for a cached document and the reads after it', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'performance'] });
     const versionsSeen = new WebvhVersionsSeen();
     const slow = { now: false };
     const later = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
     const store = {
-      admit: (did: string, log: Parameters<WebvhVersionsSeen['admit']>[1]) => versionsSeen.admit(did, log),
+      admit: (did: string, log: CheckedWebvhLog) => versionsSeen.admit(did, log),
       // Slow, and naming a version the cached document is not of, so the log is read again.
       lastSeen: async (did: string) => {
         if (!slow.now) return versionsSeen.lastSeen(did);
@@ -328,26 +361,30 @@ describe('a store of the operator\'s that never answers', () => {
     const resolver = new DidWebvhResolver(provider, { cacheTtl: 60_000, versionsSeen: store, dependencyTimeoutMs: 1_000 });
     expect(await resolver.resolve(plain.did)).not.toBeNull();
     slow.now = true;
-    expect(await resolver.resolve(plain.did)).toBeNull();
+    const resolution = resolver.resolve(plain.did);
+    await vi.advanceTimersByTimeAsync(999);
+    expect(await isSettled(resolution)).toBe(false);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(await isSettled(resolution)).toBe(true);
+    expect(await resolution).toBeNull();
     expect(resolver.lastFailure(plain.did)?.cause).toBe('deadline_exceeded');
   });
 
   it('is refused as unavailable at the deadline when it is asked whether a cached document is current', async () => {
-    const versionsSeen = new WebvhVersionsSeen();
-    const hang = { now: false };
-    const store = {
-      admit: (did: string, log: Parameters<WebvhVersionsSeen['admit']>[1]) => versionsSeen.admit(did, log),
-      lastSeen: (did: string) => (hang.now ? new Promise<undefined>(() => undefined) : versionsSeen.lastSeen(did)),
-    };
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'performance'] });
+    const { store, hang } = hanging();
     const provider = serving({ [webvhLogUrl(plain.did)]: webvhLogText(plain.log) });
     const resolver = new DidWebvhResolver(provider, { cacheTtl: 60_000, versionsSeen: store, dependencyTimeoutMs: 300 });
     expect(await resolver.resolve(plain.did)).not.toBeNull();
-    hang.now = true;
+    hang.lastSeen = true;
     const resolution = resolver.resolve(plain.did);
-    expect(await settlesWithin(resolution, 3_000)).toBeLessThan(2_000);
+    await vi.advanceTimersByTimeAsync(299);
+    expect(await isSettled(resolution)).toBe(false);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(await isSettled(resolution)).toBe(true);
     expect(await resolution).toBeNull();
     expect(resolver.lastFailure(plain.did)?.cause).toBe('unavailable');
-    hang.now = false;
+    hang.lastSeen = false;
     expect(await resolver.resolve(plain.did)).not.toBeNull();
   });
 });

@@ -17,7 +17,8 @@
  * the witnesses it requires, and to a store of the versions it has seen, so asking another after
  * one that found no document would take the DID under another policy and another store, and undo
  * the refusal. The host's own resolver that does not declare `webvh` is never asked for a did:webvh
- * DID.
+ * DID; where no `delegation.didResolvers` entry holds a did:webvh policy of the host's either, the
+ * gate says so once, in a warning that names the two ways to keep one.
  *
  * A resolver of the host's that throws ends the resolution, and is answered as the verifier answers
  * the host's own resolver that throws: a `RefusalError` is passed on, for the refusal to take its
@@ -54,6 +55,8 @@ export interface GateDidResolvers {
 export function createGateDidResolver(resolvers: GateDidResolvers): DIDResolver {
   const { custom, configured, didKey, didWeb, didWebvh, dependencyTimeoutMs } = resolvers;
   const failures = new DidResolutionFailures();
+  // Whether the host has been told its own resolver is passed over for did:webvh, which it is once.
+  let toldOfSkip = false;
 
   /**
    * The resolver `delegation.didResolvers` configures for `method`, when the registry holds one as
@@ -95,6 +98,14 @@ export function createGateDidResolver(resolvers: GateDidResolvers): DIDResolver 
       // The host's own resolver is asked for a did:webvh DID only when it declares the method, and
       // then decides it, as the module says.
       const askCustom = custom !== undefined && (!webvh || declares(custom, "webvh"));
+      if (webvh && custom !== undefined && !askCustom && configuredFor("webvh") === undefined && !toldOfSkip) {
+        toldOfSkip = true;
+        logger.warn(
+          "[kya-os] delegation.didResolver does not declare did:webvh in its methods, so the gate does not ask it for a did:webvh DID " +
+            "and decides one with its own did:webvh resolver, under delegation.didWebvh. To keep a did:webvh policy of the host's, " +
+            "give that resolver methods: ['webvh'], or configure it as delegation.didResolvers.webvh.",
+        );
+      }
 
       if (askCustom) {
         const resolved = await ask(custom);

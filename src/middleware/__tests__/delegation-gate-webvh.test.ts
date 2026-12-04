@@ -5,10 +5,11 @@
  * than one another has seen. Real Ed25519 keys sign every log and every delegation.
  */
 
-import { beforeAll, describe, expect, it } from 'vitest';
+import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { delegationGate } from './helpers/delegation-gate.js';
 import { keyFromJwk, signedCredential } from '../../__tests__/utils/delegation-credentials.js';
 import { DidWebvhResolver } from '../../delegation/did-webvh-resolver.js';
+import { logger } from '../../logging/index.js';
 import { WebvhVersionsSeen } from '../../delegation/did-webvh-seen.js';
 import {
   createWebvhLog,
@@ -137,5 +138,50 @@ describe('which resolver decides a did:webvh DID', () => {
       expect(await gate.call(await signedCredential(signer(issuer.did, documentKey)))).toBe('ran');
     }
     expect(asked).toBe(0);
+  });
+});
+
+describe('a host resolver the gate does not ask for a did:webvh DID', () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  /** The warnings logged that name the two ways to keep a did:webvh policy of the host's. */
+  const skipWarnings = (warn: { mock: { calls: unknown[][] } }) =>
+    warn.mock.calls.map(([line]) => String(line)).filter((line) => line.includes("methods: ['webvh']"));
+
+  it('is named in one warning for each middleware, the first time it is passed over, with the two ways to keep its policy', async () => {
+    const warn = vi.spyOn(logger, 'warn').mockImplementation(() => undefined);
+    const strict = new DidWebvhResolver(serving(logOf(issuer)), { requireWitnesses: true, versionsSeen: new WebvhVersionsSeen() });
+    const wrapper = { resolve: (did: string) => strict.resolve(did) };
+    const gate = await delegationGate({
+      trustedRootIssuers: [issuer.did],
+      resolution: { fetchProvider: serving(logOf(issuer)) },
+      config: { didResolver: wrapper },
+    });
+    expect(skipWarnings(warn)).toEqual([]);
+    for (let call = 0; call < 3; call++) await gate.call(await signedCredential(signer(issuer.did, documentKey)));
+    expect(skipWarnings(warn)).toEqual([expect.stringMatching(/delegation\.didResolver .*did:webvh.*delegation\.didResolvers\.webvh/)]);
+    const another = await delegationGate({
+      trustedRootIssuers: [issuer.did],
+      resolution: { fetchProvider: serving(logOf(issuer)) },
+      config: { didResolver: wrapper },
+    });
+    await another.call(await signedCredential(signer(issuer.did, documentKey)));
+    expect(skipWarnings(warn)).toHaveLength(2);
+  });
+
+  it('is not warned of when delegation.didResolvers.webvh holds the host\'s did:webvh policy', async () => {
+    const warn = vi.spyOn(logger, 'warn').mockImplementation(() => undefined);
+    const gate = await delegationGate({
+      trustedRootIssuers: [issuer.did],
+      resolution: { fetchProvider: serving(logOf(issuer)) },
+      config: {
+        didResolver: { resolve: async () => null },
+        didResolvers: { webvh: new DidWebvhResolver(serving(logOf(issuer)), { versionsSeen: new WebvhVersionsSeen() }) },
+      },
+    });
+    expect(await gate.call(await signedCredential(signer(issuer.did, documentKey)))).toBe('ran');
+    expect(skipWarnings(warn)).toEqual([]);
   });
 });

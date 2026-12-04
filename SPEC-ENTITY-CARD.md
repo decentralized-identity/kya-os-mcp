@@ -39,8 +39,8 @@ The key words "MUST", "MUST NOT", "REQUIRED", "SHALL", "SHALL NOT", "SHOULD", "S
 BCP 14 [RFC2119] [RFC8174] when, and only when, they appear in all capitals, as shown here.
 
 Two sub-primitives in this specification are marked **[TAAWG-NORMATIVE]**: the entity **type
-axis** (§3) and the per-request holder-of-key **binding** `client_id -> did:web or did:webvh -> mandate-VC`
-(§7-§8). These are the two primitives ratified by the DIF Trusted AI Agents Working Group (TAAWG)
+axis** (§3) and the per-request holder-of-key **binding** `client_id → did:web or did:webvh → mandate-VC`
+(§7–§8). These are the two primitives ratified by the DIF Trusted AI Agents Working Group (TAAWG)
 as part of KYA-OS v1; every other normative requirement in this document is shipped
 as the reference implementation (§15.6).
 
@@ -484,7 +484,7 @@ CIMD (draft-ietf-oauth-client-id-metadata-document; MCP default since the 2025-1
 **verified-at 2026-06-30**) is the L1 on-ramp with zero new infrastructure: the OAuth `client_id`
 IS the Entity's `did:web` in HTTPS form, and the `jwks_uri` the authorization server (AS) validates
 `private_key_jwt` against IS a mechanical projection of the DID document's keys. OAuth
-client-authentication therefore *is* a DID-key proof. This binding - `client_id -> did:web or did:webvh ->
+client-authentication therefore *is* a DID-key proof. This binding - `client_id → did:web or did:webvh →
 mandate-VC` - is the second of the two TAAWG-normative primitives.
 For a `did:webvh` Entity the `client_id` is its location's HTTPS URL, bound one way (§7.1).
 
@@ -532,7 +532,7 @@ it cannot bind a `did:web` origin and never reaches L2.
 
 Before trusting a CIMD binding, a Verifier MUST enforce, fail-closed (`verifyCimdBind`):
 
-1. **origin-equality** - the `did:web` or `did:webvh` host origin === `client_id` origin === `jwks_uri` origin (a
+1. **origin-equality** - `did:web` or `did:webvh` host origin === `client_id` origin === `jwks_uri` origin (a
    hostile CIMD pointing `jwks_uri` at another origin's keys fails here); and
 2. a **reciprocal `alsoKnownAs` bind** - the DID document's `alsoKnownAs` MUST list the `client_id`
    URL, so a CIMD cannot unilaterally claim a DID it does not control.
@@ -1329,7 +1329,7 @@ to be deprecated at 2.0 in favour of the self-contained profile.
 ### 15.6 Governance - standardize exactly two primitives
 
 KYA-OS marks **[TAAWG-NORMATIVE]** exactly two sub-primitives - the entity **type axis** (§3) and the
-per-request holder-of-key **binding** `client_id -> did:web or did:webvh -> mandate-VC` (§7-§8) - and nothing else.
+per-request holder-of-key **binding** `client_id → did:web or did:webvh → mandate-VC` (§7–§8) - and nothing else.
 These are the only two properties this survey (§15.1–§15.5) confirmed *unfilled*: nobody else types
 the principal, and nobody else proves the live caller per request. Every other requirement in this
 document is KYA-OS **profiling or projecting** standards it does not own, so it ships as
@@ -1340,7 +1340,7 @@ implementation, not as a ratified primitive.
 | Ratified (DIF TAAWG, KYA-OS v1) | Shipped (DIF reference implementation) |
 |---|---|
 | The `entityType` vocabulary and its closed value space (§3). | Discovery projections onto MCP `_meta`, A2A, NANDA, catalog (§6). |
-| The `client_id -> did:web or did:webvh -> mandate-VC` binding and its `cnf.jkt` fusion (§7-§8, §8.6). | The CIMD document, proof wire-format, and RFC 9421 sibling mechanics (§7-§8). |
+| The `client_id → did:web or did:webvh → mandate-VC` binding and its `cnf.jkt` fusion (§7–§8, §8.6). | The CIMD document, proof wire-format, and RFC 9421 sibling mechanics (§7–§8). |
 | The machine-checkable conformance vectors that pin both (Appendix C). | The L1/L2/L3 ladder (§9), ZCAP-LD delegation (§10), revocation (§10.3), verification order (§11), SafeFetch (§6.6). |
 
 Ratifying the vectors alongside the two primitives was deliberate: a vocabulary and a binding are

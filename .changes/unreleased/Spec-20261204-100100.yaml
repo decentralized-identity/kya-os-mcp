@@ -11,8 +11,9 @@ body: |-
     Verifier that forgets a version loses, and what keeping deactivations
     apart leaves. Witnesses are optional unless a Verifier requires them.
     SPEC.md §4.4.2 bounds a log's entries and a resolution's signature
-    checks, and says which refusals a resolver remembers and which
-    resolver decides a did:webvh DID in the gate. The binding reads
+    checks, and says how a resolution calls the record of the versions
+    seen, which refusals a resolver remembers and which resolver decides a
+    did:webvh DID in the gate. The binding reads
     `client_id -> did:web or did:webvh -> mandate-VC`; a
     did:webvh binds its `client_id` one way. SPEC.md §4.1 lists did:webvh.
     Conformance suite 1.15.0 adds thirty-nine vectors, for 250.

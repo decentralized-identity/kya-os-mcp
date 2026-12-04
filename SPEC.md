@@ -337,7 +337,7 @@ The reference implementation refuses DID resolution and status-list inputs over 
 | JSON object members | 8,192 in all, counting duplicate names before parsing |
 | Entries of `verificationMethod` and the five verification relationships | 8,192 in all |
 | Status-list response | 1,048,576 decompressed UTF-8 bytes, under the same JSON nesting, member name and member limits as a DID document |
-| Fetch and body consumption | One deadline for each DID resolution and each status-list read: 5 seconds, unless the host sets another as `dependencyTimeoutMs`; for a did:webvh DID, over its reads, its signature checks and the answers of the record of the versions seen together, a record that gives no answer by then refusing the DID as unavailable |
+| Fetch and body consumption | One deadline for each DID resolution and each status-list read: 5 seconds, unless the host sets another as `dependencyTimeoutMs`; for a did:webvh DID, over its reads, its signature checks and the answers of the record of the versions seen together. A record that gives no answer by then refuses the DID as unavailable. A log whose checks pass only after the deadline is refused, and its version is still kept. The record is asked once for each DID, and for each version kept, however many resolutions wait on its answer, and the call's signal is aborted once none does |
 | One check of a delegation chain | 30 seconds for the chain's resolution, every credential's verification and every status or revocation answer together, unless the host sets another as `totalTimeoutMs`; the number of credentials is not limited unless the host sets `maxChainLength` |
 | Redirects a did:web, did:webvh, status-list or cheqd resolver read follows | 3 |
 | Entries of a did:webvh log | 1,000 lines, counted before any entry is checked |
@@ -354,8 +354,9 @@ DID syntax sets no length limit, and some valid DIDs are longer than 2,048 UTF-1
 The reference implementation refuses such a DID before it asks any resolver, so it verifies no credential or proof that such a DID issued.
 `RuntimeFetchProvider.resolveDID` asks a resolver configured for the DID's method first, and falls back to its built-in did:web or did:key resolver only when the configured one finds no document: not after it returns a document these limits refuse, nor after it misses the deadline.
 It never falls back for a did:webvh DID: a did:webvh resolver the operator configures decides it, since the built-in one, under another witness policy and another record of the versions seen, would undo its refusal.
-The delegation gate decides a did:webvh DID with one resolver, chosen by what the host declares and never by what a resolver answers: the host's own `didResolver` when its `methods` names `webvh`, otherwise the `webvh` entry of `didResolvers`, otherwise its built-in did:webvh resolver.
-The resolver chosen decides the DID, with a document or none, and the host's own resolver that does not declare `webvh` is never asked for a did:webvh DID.
+The delegation gate decides a did:webvh DID with one resolver, chosen by what the host declares and never by what a resolver answers: the host's own `didResolver` when its `methods` names `webvh`, or the `webvh` entry of `didResolvers`, otherwise its built-in did:webvh resolver.
+A host that configures both is refused as the middleware is built.
+The resolver chosen decides the DID, with a document or none, and the host's own resolver that does not declare `webvh` is never asked for a did:webvh DID; where no `webvh` entry of `didResolvers` is configured either, the gate logs one warning the first time it passes that resolver over.
 One deadline covers the configured resolver and the fallback; a fallback read the deadline abandons ends by its own deadline.
 
 The built-in readers count the bytes they receive after content decoding, never trusting `Content-Length`, and check JSON nesting and members before `JSON.parse`.

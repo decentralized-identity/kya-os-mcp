@@ -14,8 +14,9 @@ body: |-
     `resolveCard`, `withKyaOs`, the delegation verifier and the runtime
     fetch provider resolve did:webvh through it. The gate decides a
     did:webvh DID with one resolver it chooses by declaration: the host's
-    `didResolver` when its new `methods` names `webvh`, otherwise
-    `didResolvers.webvh`, otherwise its own. A resolution reads the DID's
+    `didResolver` when its new `methods` names `webvh`, or
+    `didResolvers.webvh`, never both, otherwise its own, warning once when
+    it passes an undeclared `didResolver` over. A resolution reads the DID's
     own log and witness file alone and bounds its entries, signature checks
     and time, the store's answer included. A did:web at the same location is
     another DID, never read in its place. See UPGRADING.md, "A Card DID may

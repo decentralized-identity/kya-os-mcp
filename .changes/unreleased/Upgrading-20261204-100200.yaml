@@ -8,9 +8,11 @@ body: |-
     restart or another process does not forget the versions seen; a store
     that bounds what it keeps never forgets a DID `admit` names `pinned`.
     A host resolver that resolves did:webvh in the gate declares
-    `methods: ['webvh']`, or the gate never asks it. A
-    `withKyaOsCard` mount of a
-    did:webvh Card by reference passes `serviceEndpoint`. The new
+    `methods: ['webvh']`, or the gate never asks it; declaring it beside
+    `didResolvers.webvh` throws a `TypeError`. A store that can cancel its
+    work stops it when the `signal` passed with `admit` or `lastSeen` is
+    aborted. A `withKyaOsCard` mount of a did:webvh Card by reference
+    passes `serviceEndpoint`. The new
     dependency `didwebvh-ts` declares Node 22.12.0 or later: it runs on
     Node 20, but yarn 1 refuses to install it there without
     `--ignore-engines`. See UPGRADING.md, "A Card DID may be a did:webvh".

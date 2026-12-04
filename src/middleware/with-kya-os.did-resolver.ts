@@ -6,18 +6,18 @@
  * failure of the first resolver it asked that reported one, so a refusal of the DID as unresolvable
  * shows the failure of a resolver the host chose before one of the gate's own, as
  * `DIDResolver.lastFailure` documents. A reported failure is a diagnosis: it never stops the
- * resolvers after it from being asked, but for a did:webvh DID. A DID of a method none of them
- * serves, with no resolver of the host's to ask, is `invalid_document`: asking again cannot change
- * that.
+ * resolvers after it from being asked. A DID of a method none of them serves, with no resolver of
+ * the host's to ask, is `invalid_document`: asking again cannot change that.
  *
- * A did:webvh DID is decided by the first resolver of the host's that serves it: the resolver
- * `delegation.didResolvers` configures for `webvh`, whatever it answers, and the host's own
- * resolver, when it finds no document and reports why. A did:webvh resolver holds a log to a
- * policy, the witnesses it requires, and to a store of the versions it has seen, so asking the
- * gate's own resolver after one that refused would take the DID under another policy and another
- * store, and undo the refusal (SPEC-ENTITY-CARD.md §5.5). A host's own resolver that serves other
- * methods alone reports no failure for a did:webvh DID, as a resolver records nothing for a DID of
- * a method it does not serve, and the gate's own did:webvh resolver is asked after it.
+ * A did:webvh DID is decided by one resolver, chosen by what the host declares, never by what a
+ * resolver answers (SPEC-ENTITY-CARD.md §5.5): the host's own resolver when its `methods` names
+ * `webvh`; otherwise the resolver `delegation.didResolvers` configures for `webvh`; otherwise the
+ * gate's own did:webvh resolver, under `delegation.didWebvh`. The resolver chosen decides the DID
+ * whatever it answers, and no other is asked for it: a did:webvh resolver holds a log to a policy,
+ * the witnesses it requires, and to a store of the versions it has seen, so asking another after
+ * one that found no document would take the DID under another policy and another store, and undo
+ * the refusal. The host's own resolver that does not declare `webvh` is never asked for a did:webvh
+ * DID.
  *
  * A resolver of the host's that throws ends the resolution, and is answered as the verifier answers
  * the host's own resolver that throws: a `RefusalError` is passed on, for the refusal to take its
@@ -92,12 +92,13 @@ export function createGateDidResolver(resolvers: GateDidResolvers): DIDResolver 
       };
 
       const webvh = did.startsWith("did:webvh:");
+      // The host's own resolver is asked for a did:webvh DID only when it declares the method, and
+      // then decides it, as the module says.
+      const askCustom = custom !== undefined && (!webvh || declares(custom, "webvh"));
 
-      if (custom) {
+      if (askCustom) {
         const resolved = await ask(custom);
-        if (resolved) return settle(resolved);
-        // The host's own resolver refused the did:webvh DID and said why: it has decided it.
-        if (webvh && failure !== undefined) return settle(null);
+        if (resolved || webvh) return settle(resolved);
       }
 
       const method = getDidMethod(did);
@@ -105,9 +106,8 @@ export function createGateDidResolver(resolvers: GateDidResolvers): DIDResolver 
       if (configuredResolver) {
         try {
           const resolved = await ask(configuredResolver);
-          if (resolved) return settle(resolved);
           // The did:webvh resolver the host configures decides the DID, as the module says.
-          if (webvh) return settle(null);
+          if (resolved || webvh) return settle(resolved);
         } catch (error) {
           if (error instanceof RefusalError) throw error;
           failure ??= configuredResolverThrew(method, did, error);
@@ -127,13 +127,19 @@ export function createGateDidResolver(resolvers: GateDidResolvers): DIDResolver 
         return settle(await ask(didWebvh));
       }
 
-      if (custom === undefined && !serves(did, method)) {
+      if (!askCustom && !serves(did, method)) {
         failure = unservedMethod("the delegation gate", did);
       }
       return settle(null);
     },
     lastFailure: (did: string) => failures.get(did),
   };
+}
+
+/** Whether `resolver` declares that it serves `method`, in its `methods`. */
+function declares(resolver: DIDResolver, method: string): boolean {
+  const methods: unknown = resolver.methods;
+  return Array.isArray(methods) && methods.includes(method);
 }
 
 /**

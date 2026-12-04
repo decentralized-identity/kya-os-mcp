@@ -124,6 +124,8 @@ function cacheKeyOf(did: string, signedAt: Date | undefined): string {
 
 /** The did:webvh resolver. */
 export class DidWebvhResolver implements DIDResolver {
+  /** It serves did:webvh, which the delegation middleware reads to take its answer for a did:webvh DID as final. */
+  readonly methods: readonly string[] = Object.freeze(['webvh']);
   /** What every read goes through: the provider, admitting private hosts under `development: true`. */
   private readonly fetchProvider: PrivateNetworkTransport;
   private readonly operatorDids: ReadonlySet<string>;

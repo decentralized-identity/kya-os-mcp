@@ -144,14 +144,8 @@ export class DidWebvhResolver implements DIDResolver {
 
   /** Read and verify `did`'s log, hold it to the last version seen, and return its document, or `null`. */
   private async load(did: string): Promise<LoadedDidDocument | null> {
-    const resolution = await resolveWebvhLog(did, this.reader(did), this.policy);
+    const resolution = await resolveWebvhLog(did, this.reader(did), this.policy, this.seen);
     if (!resolution.ok) return this.failed(did, this.failureOf(did, resolution.failure));
-
-    const older = this.seen.admit(did, resolution.versionIds);
-    if (older !== undefined) {
-      logger.debug(`[DidWebvhResolver] The log of ${did} ${older}`);
-      return this.failed(did, invalidDocument(resolution.logUrl, older));
-    }
     this.failures.clear(did);
     return { document: resolution.document, bytes: resolution.bytes };
   }

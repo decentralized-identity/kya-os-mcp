@@ -385,7 +385,7 @@ export class ReferenceConformanceAdapter implements ConformanceAdapter {
   /**
    * A did:webvh DID resolved from the log the vector serves, through the package's resolver, at
    * the vector's signing time and witness policy, after the vector's previous log where it gives
-   * one, so that the resolver has seen that log's last version.
+   * one, so that the resolver has seen that log's last version, whether the DID then resolved or not.
    */
   async resolveDidWebvh(input: DidWebvhResolutionInput): Promise<AdapterResult> {
     try {
@@ -400,10 +400,9 @@ export class ReferenceConformanceAdapter implements ConformanceAdapter {
         ...(input.requireWitnesses !== undefined ? { requireWitnesses: input.requireWitnesses } : {}),
       });
       if (input.previousLog !== undefined) {
+        // Read as a verifier read it before: whether the DID then resolved or not, its version is seen.
         bodies[urls.log] = input.previousLog;
-        if ((await resolver.resolve(input.did)) === null) {
-          return fail(`the previous log does not resolve: ${resolver.lastFailure(input.did)?.detail ?? ''}`);
-        }
+        await resolver.resolve(input.did);
       }
       if (input.log === undefined) delete bodies[urls.log];
       else bodies[urls.log] = input.log;

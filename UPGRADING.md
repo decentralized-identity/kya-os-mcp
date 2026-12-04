@@ -110,7 +110,7 @@ That package declares Node 22.12.0 or later; its own tests and this library's di
 
 ### Conformance suite 1.15.0
 
-The suite adds thirty-five did:webvh vectors in four files, for 246 vectors, and the category `did-webvh-resolution`, with the adapter method `resolveDidWebvh`.
+The suite adds thirty-six did:webvh vectors in four files, for 247 vectors, and the category `did-webvh-resolution`, with the adapter method `resolveDidWebvh`.
 An adapter written for suite 1.14.0 does not type-check against `conformance/types.ts` until it implements that method.
 The `delegation-chain` input may now carry `didLogs`, the log of each did:webvh DID, from which its issuer resolves.
 CONFORMANCE.md has the input of each vector and what each negative breaks.

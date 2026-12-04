@@ -8,6 +8,7 @@ import { beforeAll, describe, expect, it } from 'vitest';
 import { WebvhVersionsSeen } from '../../delegation/did-webvh-seen.js';
 import {
   createWebvhLog,
+  deactivateWebvhLog,
   updateWebvhLog,
   webvhKey,
   webvhLogText,
@@ -118,6 +119,17 @@ describe('resolveCard for a did:webvh DID', () => {
       /ends at version 1, before version 2, which this verifier has seen/,
     );
     expect((await resolveCard(log.did, { fetch: serving(home(log.did)).fetch })).id).toBe(log.did);
+  });
+
+  it('refuses the log from before a deactivation it has seen, given the same seen versions on each call', async () => {
+    const deactivated = await deactivateWebvhLog(log, updateKey, '2026-02-01T00:00:00Z');
+    const seen = new WebvhVersionsSeen();
+    await expect(resolveCard(log.did, { fetch: serving(home(log.did, webvhLogText(deactivated.log))).fetch, didWebvh: { seen } })).rejects.toThrow(
+      /it is deactivated/,
+    );
+    await expect(resolveCard(log.did, { fetch: serving(home(log.did)).fetch, didWebvh: { seen } })).rejects.toThrow(
+      /ends at version 1, before version 2, which this verifier has seen/,
+    );
   });
 
   it('refuses a SafeFetch that answers no text(), which the log is read as', async () => {

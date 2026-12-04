@@ -154,12 +154,13 @@ async function resolveDidWebvh(did: string, fetch: SafeFetch, webvh: ResolveCard
       `resolveCard: ${describeValue(did)} names no URL: a did:webvh DID is its SCID and a location written as a did:web DID writes one`,
     );
   }
-  const resolution = await resolveWebvhLog(did, (url) => readText(url, fetch), {
-    ...(webvh.requireWitnesses === undefined ? {} : { requireWitnesses: webvh.requireWitnesses }),
-  });
+  const resolution = await resolveWebvhLog(
+    did,
+    (url) => readText(url, fetch),
+    { ...(webvh.requireWitnesses === undefined ? {} : { requireWitnesses: webvh.requireWitnesses }) },
+    webvh.seen,
+  );
   if (!resolution.ok) throw webvhFailure(did, resolution.failure);
-  const older = webvh.seen?.admit(did, resolution.versionIds);
-  if (older !== undefined) throw new Error(`resolveCard: the did:webvh log of "${did}" ${older} (fail-closed)`);
   return fetchCard(cardEndpointFromDidDoc(resolution.document, did), fetch, did);
 }
 

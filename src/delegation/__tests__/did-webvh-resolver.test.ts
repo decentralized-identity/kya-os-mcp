@@ -345,6 +345,27 @@ describe('DidWebvhResolver', () => {
       expect(resolver.lastFailure(rotated.did)?.detail).toMatch(/another entry at version 2/);
     });
 
+    it('refuses the log from before a deactivation it has seen, so a rollback never undoes one', async () => {
+      const deactivated = await deactivateWebvhLog(rotated, updateKey, MARCH);
+      const files = logOf(deactivated);
+      const resolver = new DidWebvhResolver(serving(files), { cacheTtl: 0 });
+      expect(await resolver.resolve(rotated.did)).toBeNull();
+      expect(resolver.lastFailure(rotated.did)?.detail).toMatch(/it is deactivated/);
+      files[webvhLogUrl(rotated.did)] = webvhLogText(rotated.log);
+      expect(await resolver.resolve(rotated.did)).toBeNull();
+      expect(resolver.lastFailure(rotated.did)?.detail).toMatch(/ends at version 2, before version 3, which this verifier has seen/);
+    });
+
+    it('keeps the last version of a log it refuses for its policy, once the log itself verifies', async () => {
+      const files = logOf(rotated);
+      const strict = new DidWebvhResolver(serving(files), { cacheTtl: 0, requireWitnesses: true });
+      expect(await strict.resolve(rotated.did)).toBeNull();
+      expect(strict.lastFailure(rotated.did)?.detail).toMatch(/names no witnesses/);
+      files[webvhLogUrl(rotated.did)] = webvhLogText(rotated.log.slice(0, 1));
+      expect(await strict.resolve(rotated.did)).toBeNull();
+      expect(strict.lastFailure(rotated.did)?.detail).toMatch(/ends at version 1, before version 2/);
+    });
+
     it('takes a log that extends the version seen, and the cache keeps no version once cleared', async () => {
       const files = { [webvhLogUrl(rotated.did)]: webvhLogText(rotated.log.slice(0, 1)) };
       const resolver = new DidWebvhResolver(serving(files), { cacheTtl: 60_000 });

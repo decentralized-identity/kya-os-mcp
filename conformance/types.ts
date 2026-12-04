@@ -255,8 +255,9 @@ export interface DidWebvhResolutionInput {
   /** The verifier requires witnesses by policy: a DID whose entry in force names none is refused. */
   requireWitnesses?: boolean;
   /**
-   * A log the verifier resolved earlier, from the same URL, which must resolve. The DID is then
-   * refused if `log` ends before that log's last version, or holds another entry at it.
+   * A log the verifier read earlier, from the same URL, whose checks of the method hold, whether or
+   * not the DID then resolved: its last entry may deactivate the DID. The DID is then refused if
+   * `log` ends before that log's last version, or holds another entry at it.
    */
   previousLog?: string;
 }

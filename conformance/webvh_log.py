@@ -19,8 +19,10 @@ with the standard library alone and none of the reference implementation's code:
 A log that fails any check refuses the DID. The DID then resolves to the entry in force when the
 evidence was signed, where the verifier gives that time, or to the last; a deactivated entry
 resolves to nothing. A verifier that requires witnesses refuses a DID whose entry in force names
-none, and one that has seen the log before refuses a log that ends before that version or holds
-another entry at it.
+none, and one that has read the log before refuses a log that ends before the last version of
+the log it read, or holds another entry at it. The log read before need only pass the checks of
+the method: a log whose last entry deactivates the DID is a version seen, so the log from before
+it is refused, and a deactivation, once seen, is never rolled back.
 
 `resolve` gives the document, or the reason for none, as one word, so that a check can hold each
 negative vector to the reason it was made for, and no other.

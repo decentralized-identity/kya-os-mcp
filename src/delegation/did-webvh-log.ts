@@ -14,9 +14,14 @@
  * in force when it was made, and its version times, pre-rotation commitments, witness approvals and
  * deactivation. Its Ed25519 checks run through the library's own verifier, the one every other
  * proof of the library is checked with. A log that fails any check refuses the DID, even where an
- * earlier entry would have resolved. A DID whose entry in force is deactivated, or whose document
- * names another DID, is refused too; so is one whose entry in force names no witnesses, where the
- * policy requires them.
+ * earlier entry would have resolved.
+ *
+ * A log whose checks hold is then held to the last version the verifier has seen of the DID's log
+ * (`./did-webvh-seen`), and its own last version kept, before anything else is decided of the DID:
+ * so a log whose last entry deactivates the DID, or that the policy refuses, is a version seen, and
+ * the log from before it is refused as a rollback. A DID whose entry in force is deactivated, or
+ * whose document names another DID, is refused next; so is one whose entry in force names no
+ * witnesses, where the policy requires them.
  *
  * `didwebvh-ts` is imported the first time a did:webvh DID is resolved, so a process that never
  * meets one never loads it; where it cannot be loaded, every did:webvh DID is refused and the
@@ -32,6 +37,7 @@ import { loggedWords } from '../utils/thrown-words.js';
 import { admitParsedDidDocument } from './did-document-walk.js';
 import { DID_DOCUMENT_JSON } from './did-resource-policy.js';
 import { hasIdTypeAndController } from './verification-method-shape.js';
+import type { WebvhVersionsSeen } from './did-webvh-seen.js';
 
 type Didwebvh = typeof import('didwebvh-ts');
 
@@ -161,7 +167,7 @@ function versionNumberOf(versionId: unknown): number {
 
 /**
  * The number of the log's entry that deactivated the DID, the first entry whose parameters say
- * `deactivated: true`, or `undefined` when none does.
+ * `deactivated: true`, or `undefined` when none does. In a log whose checks hold it is the last.
  */
 function deactivationNumberOf(logText: string): number | undefined {
   const lines = logText.trim().split('\n');
@@ -188,13 +194,15 @@ function hasWellFormedMethods(document: DIDDocument): boolean {
 
 /**
  * Resolve `did`, a did:webvh DID, from its log, read through `read`, under `policy`: the document of
- * the log's last entry, or of the entry in force at `policy.signedAt`, once the whole log verifies.
+ * the log's last entry, or of the entry in force at `policy.signedAt`, once the whole log verifies
+ * and, where `seen` is given, reaches the last version of the log it has seen, which it then keeps.
  * Never throws: every failure is a {@link WebvhLogFailure}.
  */
 export async function resolveWebvhLog(
   did: string,
   read: WebvhRead,
   policy: DidWebvhPolicy = {},
+  seen?: WebvhVersionsSeen,
 ): Promise<WebvhLogResolution> {
   let method: Didwebvh;
   try {
@@ -252,11 +260,19 @@ export async function resolveWebvhLog(
     return refused('refused', logRefusal(message), logUrl);
   }
 
+  const versionIds = versionIdsOf(logText);
+  const deactivatedAt = deactivationNumberOf(logText);
+  // Kept before anything else is decided, so a deactivation or a refusal is a version seen.
+  const older = seen?.admit(did, { versionIds, deactivated: deactivatedAt !== undefined });
+  if (older !== undefined) {
+    logger.debug(`[did:webvh] The log of ${did} ${older}`);
+    return refused('refused', `its log ${older}`, logUrl);
+  }
+
   const document = result.didDocument;
   const metadata = result.didDocumentMetadata as Record<string, unknown>;
-  const deactivatedAt = metadata['deactivated'] === true ? deactivationNumberOf(logText) : undefined;
   const inForce = versionNumberOf(metadata['versionId']);
-  if (document === null || (deactivatedAt !== undefined && !(inForce < deactivatedAt))) {
+  if (document === null || (metadata['deactivated'] === true && deactivatedAt !== undefined && !(inForce < deactivatedAt))) {
     return refused('refused', policy.signedAt === undefined ? 'it is deactivated' : 'it was deactivated when the evidence was signed', logUrl);
   }
   if (policy.requireWitnesses === true && !namesWitnesses(metadata['witness'])) {
@@ -268,7 +284,7 @@ export async function resolveWebvhLog(
   if (!hasWellFormedMethods(measure.document)) {
     return refused('refused', 'its document has a verification method without an id, a type and a controller', logUrl);
   }
-  return { ok: true, document: measure.document, bytes: measure.bytes, versionIds: versionIdsOf(logText), logUrl };
+  return { ok: true, document: measure.document, bytes: measure.bytes, versionIds, logUrl };
 }
 
 /** A failure of `kind` for `reason`, at `url` when there is one. */

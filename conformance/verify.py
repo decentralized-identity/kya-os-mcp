@@ -533,6 +533,8 @@ def main() -> int:
                                   rotated_key_signed_after="key", signed_before_genesis="not-in-force")))
     results.append(("did:webvh log older than one seen, or rewritten at a version seen",
                     webvh_reasons(rollback="rollback", fork="fork", extends_seen="resolved")))
+    results.append(("did:webvh deactivation once seen is never rolled back",
+                    webvh_reasons(deactivated_rolled_back="rollback")))
     results.append(("did:webvh witness threshold met, and witnesses a verifier requires",
                     webvh_reasons(witnessed="resolved", witness_approval_missing="witness",
                                   witness_file_missing="unavailable", require_witnesses_unwitnessed="no-witnesses")))

@@ -436,6 +436,38 @@ describe('the versions seen a process shares', () => {
     expect(keysOf(await cached.resolve(shared.did))).toEqual([secondDocumentKey.multikey]);
     expect(provider.requests).toHaveLength(2);
   });
+
+  it('refuses the DID as unavailable when a store of the operator\'s fails, so no log is taken that it could not hold', async () => {
+    const failing = {
+      admit: async () => {
+        throw new Error('the store is down');
+      },
+      lastSeen: async () => undefined,
+    };
+    const resolver = new DidWebvhResolver(serving(logOf(shared)), { cacheTtl: 0, versionsSeen: failing });
+    expect(await resolver.resolve(shared.did)).toBeNull();
+    expect(resolver.lastFailure(shared.did)).toMatchObject({ cause: 'unavailable' });
+  });
+
+  it('reads the log again when a store of the operator\'s cannot say whether a cached document is current', async () => {
+    const versionsSeen = new WebvhVersionsSeen();
+    let lastSeenFails = false;
+    const store = {
+      admit: (did: string, log: Parameters<WebvhVersionsSeen['admit']>[1]) => versionsSeen.admit(did, log),
+      lastSeen: async (did: string) => {
+        if (lastSeenFails) throw new Error('the store is down');
+        return versionsSeen.lastSeen(did);
+      },
+    };
+    const provider = serving(logOf(shared));
+    const resolver = new DidWebvhResolver(provider, { cacheTtl: 60_000, versionsSeen: store });
+    expect(await resolver.resolve(shared.did)).not.toBeNull();
+    expect(await resolver.resolve(shared.did)).not.toBeNull();
+    expect(provider.requests).toHaveLength(1);
+    lastSeenFails = true;
+    expect(await resolver.resolve(shared.did)).not.toBeNull();
+    expect(provider.requests).toHaveLength(2);
+  });
 });
 
 describe('resolveWebvhLog', () => {

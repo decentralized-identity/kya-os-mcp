@@ -93,8 +93,19 @@ export function webvhVersionRefusal(seen: SeenWebvhVersion | undefined, log: Che
   return undefined;
 }
 
+/** What a verifier passes with each call it makes of a {@link WebvhVersionStore}. */
+export interface WebvhStoreCallOptions {
+  /**
+   * Aborted once no resolution waits for the answer any longer: a verifier makes one call for each
+   * DID, and for `admit` each version, however many of its resolutions wait on it, and gives up on
+   * it at the deadline of the last of them. A store that can cancel the work, such as a query, stops
+   * it then; one that cannot may ignore the signal, and its late answer is dropped.
+   */
+  readonly signal?: AbortSignal;
+}
+
 /** What a verifier tells a {@link WebvhVersionStore} of a DID as it admits a log of it. */
-export interface WebvhAdmitOptions {
+export interface WebvhAdmitOptions extends WebvhStoreCallOptions {
   /**
    * The DID is a root the verifier's operator pins: a store that bounds what it keeps never forgets
    * it, nor any version of it it keeps after, once one verifier has said so.
@@ -115,16 +126,18 @@ export interface WebvhVersionStore {
    * {@link webvhVersionRefusal}, and keep `lastVersionOf(log)` for `did` when the log is taken:
    * answer the refusal, or `undefined`. Both are one step for one DID, as a transaction or a
    * compare-and-set makes them, so that two logs of a DID admitted at once are each held to the
-   * version the other keeps. `options` says whether `did` is a pinned root; a store that keeps
-   * every DID may ignore it. A verifier waits for the answer no longer than its resolution's
-   * deadline, and refuses the DID as unavailable when it has none by then.
+   * version the other keeps. `options` says whether `did` is a pinned root, which a store that
+   * keeps every DID may ignore, and carries the call's `signal`. A verifier waits for the answer no
+   * longer than its resolution's deadline, and refuses the DID as unavailable when it has none by
+   * then.
    */
   admit(did: string, log: CheckedWebvhLog, options?: WebvhAdmitOptions): string | undefined | Promise<string | undefined>;
   /**
-   * The version kept for `did`, or `undefined` when none is. A verifier that asks it whether a
-   * cached document is current reads the log again when it has no answer within its deadline.
+   * The version kept for `did`, or `undefined` when none is. A verifier asks it whether a cached
+   * document is current, with the call's `signal` in `options`, and refuses the DID as unavailable
+   * when it has no answer within its resolution's deadline.
    */
-  lastSeen(did: string): SeenWebvhVersion | undefined | Promise<SeenWebvhVersion | undefined>;
+  lastSeen(did: string, options?: WebvhStoreCallOptions): SeenWebvhVersion | undefined | Promise<SeenWebvhVersion | undefined>;
 }
 
 /** Options of {@link WebvhVersionsSeen}. */

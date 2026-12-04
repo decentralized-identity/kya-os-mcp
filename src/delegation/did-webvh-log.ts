@@ -51,9 +51,10 @@ import { admitParsedDidDocument } from './did-document-walk.js';
 import { DID_DOCUMENT_JSON } from './did-resource-policy.js';
 import { hasIdTypeAndController } from './verification-method-shape.js';
 import { describeOptionValue } from '../utils/describe-value.js';
-import { answerWithinDeadline, DeadlineExceededError, describeTimeout } from '../utils/deadline.js';
+import { DeadlineExceededError, describeTimeout } from '../utils/deadline.js';
 import { isRecord } from '../utils/guards.js';
 import { sharedWebvhVersionsSeen, webvhVersionStoreOption, type WebvhVersionStore } from './did-webvh-seen.js';
+import { admitWithin } from './did-webvh-store-calls.js';
 
 type Didwebvh = typeof import('didwebvh-ts');
 
@@ -553,16 +554,13 @@ export async function resolveWebvhLog(did: string, read: WebvhRead, policy: Webv
   const deactivatedAt = deactivationNumberOf(logText);
   // Kept before anything else is decided, so a deactivation or a refusal is a version seen, within
   // what is left of the deadline: a store that does not answer by then refuses the DID.
+  const checked = { versionIds, deactivated: deactivatedAt !== undefined };
+  const pinned = policy.pinned === true;
   const left = deadline - performance.now();
   if (!(left > 0)) return refused('deadline', `its log was not read and verified within ${describeTimeout(policy.timeoutMs)}`, logUrl);
-  const checked = { versionIds, deactivated: deactivatedAt !== undefined };
   let older: string | undefined;
   try {
-    older = await answerWithinDeadline(
-      'the store of the did:webvh versions seen',
-      () => (policy.pinned === true ? policy.versionsSeen.admit(did, checked, { pinned: true }) : policy.versionsSeen.admit(did, checked)),
-      left,
-    );
+    older = await admitWithin(policy.versionsSeen, did, checked, pinned, left);
   } catch (error) {
     if (error instanceof DeadlineExceededError) {
       logger.warn(`[kya-os] The store of the did:webvh versions seen did not answer for ${did} within the resolution's deadline`);

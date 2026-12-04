@@ -316,6 +316,7 @@ export {
   DEFAULT_MAX_SEEN_DIDS,
   DEFAULT_MAX_DEACTIVATED_DIDS,
   type WebvhAdmitOptions,
+  type WebvhStoreCallOptions,
   type WebvhVersionStore,
   type WebvhVersionsSeenOptions,
   type SeenWebvhVersion,

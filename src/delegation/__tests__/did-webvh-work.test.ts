@@ -11,7 +11,7 @@ import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import type { DIDLogEntry } from 'didwebvh-ts';
 import type { FetchProvider } from '../../providers/base.js';
 import { DidWebvhResolver } from '../did-webvh-resolver.js';
-import { WebvhVersionsSeen, type CheckedWebvhLog } from '../did-webvh-seen.js';
+import { WebvhVersionsSeen, type CheckedWebvhLog, type WebvhAdmitOptions, type WebvhStoreCallOptions } from '../did-webvh-seen.js';
 import {
   createWebvhLog,
   resealed,
@@ -303,25 +303,30 @@ describe('a store of the operator\'s that never answers', () => {
     return settled;
   }
 
-  /** A store over `versionsSeen` whose `admit` and `lastSeen` never answer while `hang` says so. */
+  /** A store over `versionsSeen` whose `admit` and `lastSeen` never answer while `hang` says so, recording the options of each call. */
   function hanging(versionsSeen = new WebvhVersionsSeen()) {
     const hang = { admit: false, lastSeen: false };
+    const calls = { admit: [] as (WebvhAdmitOptions | undefined)[], lastSeen: [] as (WebvhStoreCallOptions | undefined)[] };
     let admitted!: () => void;
     const asked = new Promise<void>((resolve) => (admitted = resolve));
     const store = {
-      admit: (did: string, log: CheckedWebvhLog) => {
+      admit: (did: string, log: CheckedWebvhLog, options?: WebvhAdmitOptions) => {
+        calls.admit.push(options);
         if (!hang.admit) return versionsSeen.admit(did, log);
         admitted();
         return new Promise<undefined>(() => undefined);
       },
-      lastSeen: (did: string) => (hang.lastSeen ? new Promise<undefined>(() => undefined) : versionsSeen.lastSeen(did)),
+      lastSeen: (did: string, options?: WebvhStoreCallOptions) => {
+        calls.lastSeen.push(options);
+        return hang.lastSeen ? new Promise<undefined>(() => undefined) : versionsSeen.lastSeen(did);
+      },
     };
-    return { store, hang, asked };
+    return { store, hang, calls, asked };
   }
 
-  it('is refused as unavailable at the deadline when it is asked to keep a version', async () => {
+  it('is refused as unavailable at the deadline when it is asked to keep a version, and told so through its signal', async () => {
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'performance'] });
-    const { store, hang, asked } = hanging();
+    const { store, hang, calls, asked } = hanging();
     hang.admit = true;
     const resolver = new DidWebvhResolver(serving({ [webvhLogUrl(plain.did)]: webvhLogText(plain.log) }), {
       cacheTtl: 0,
@@ -332,10 +337,12 @@ describe('a store of the operator\'s that never answers', () => {
     await asked;
     await vi.advanceTimersByTimeAsync(299);
     expect(await isSettled(resolution)).toBe(false);
+    expect(calls.admit[0]?.signal?.aborted).toBe(false);
     await vi.advanceTimersByTimeAsync(1);
     expect(await isSettled(resolution)).toBe(true);
     expect(await resolution).toBeNull();
     expect(resolver.lastFailure(plain.did)?.cause).toBe('unavailable');
+    expect(calls.admit[0]?.signal?.aborted).toBe(true);
   });
 
   it('shares the deadline of the call between its answer for a cached document and the reads after it', async () => {
@@ -386,5 +393,20 @@ describe('a store of the operator\'s that never answers', () => {
     expect(resolver.lastFailure(plain.did)?.cause).toBe('unavailable');
     hang.lastSeen = false;
     expect(await resolver.resolve(plain.did)).not.toBeNull();
+  });
+
+  it('is asked once whether a cached document is current, however many resolutions wait, and told through its signal when none does', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'performance'] });
+    const { store, hang, calls } = hanging();
+    const provider = serving({ [webvhLogUrl(plain.did)]: webvhLogText(plain.log) });
+    const resolvers = [1, 2, 3].map(() => new DidWebvhResolver(provider, { cacheTtl: 60_000, versionsSeen: store, dependencyTimeoutMs: 300 }));
+    for (const resolver of resolvers) expect(await resolver.resolve(plain.did)).not.toBeNull();
+    hang.lastSeen = true;
+    calls.lastSeen.length = 0;
+    const resolutions = resolvers.map((resolver) => resolver.resolve(plain.did));
+    await vi.advanceTimersByTimeAsync(300);
+    expect(await Promise.all(resolutions)).toEqual([null, null, null]);
+    expect(calls.lastSeen).toHaveLength(1);
+    expect(calls.lastSeen[0]?.signal?.aborted).toBe(true);
   });
 });

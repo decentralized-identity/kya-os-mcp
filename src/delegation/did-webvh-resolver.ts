@@ -26,7 +26,7 @@ import type { DIDDocument, DIDResolver, DidResolutionFailure } from './vc-verifi
 import { logger } from '../logging/index.js';
 import { fetchBoundedText } from '../utils/bounded-read.js';
 import { cacheTtlOption } from '../utils/cache-options.js';
-import { answerWithinDeadline, DeadlineExceededError, dependencyTimeout, describeTimeout } from '../utils/deadline.js';
+import { DeadlineExceededError, dependencyTimeout, describeTimeout } from '../utils/deadline.js';
 import { developmentMode } from '../utils/development-mode.js';
 import { whyNotDid } from '../utils/did-syntax.js';
 import { operatorNamedRequests } from '../utils/operator-named.js';
@@ -53,6 +53,7 @@ import {
   type WebvhLogFailure,
   type WebvhRead,
 } from './did-webvh-log.js';
+import { lastSeenWithin } from './did-webvh-store-calls.js';
 import { assertTrustedRootIssuers } from './root-admission.js';
 
 export { isDidWebvh, parseDidWebvh, didWebvhLocationUrl, type ParsedDidWebvh } from './did-webvh-url.js';
@@ -67,6 +68,7 @@ export {
   type CheckedWebvhLog,
   type SeenWebvhVersion,
   type WebvhAdmitOptions,
+  type WebvhStoreCallOptions,
   type WebvhVersionsSeenOptions,
   type WebvhVersionStore,
 } from './did-webvh-seen.js';
@@ -221,7 +223,7 @@ export class DidWebvhResolver implements DIDResolver {
     if (version === undefined) return false;
     try {
       const left = startedAt + this.timeoutMs - performance.now();
-      const seen = await answerWithinDeadline('the store of the did:webvh versions seen', () => this.policy.versionsSeen.lastSeen(did), left);
+      const seen = await lastSeenWithin(this.policy.versionsSeen, did, left);
       return seen?.versionId === version;
     } catch (error) {
       if (error instanceof DeadlineExceededError) {

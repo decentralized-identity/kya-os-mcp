@@ -287,7 +287,7 @@ export async function buildOutboundDelegationHeaders(
   );
 
   // Build the delegation proof JWT
-  // Per KYA-OS §7, the JWT has:
+  // Per KYA-OS §8.2, the JWT has:
   // - iss: serverDid (the MCP server forwarding the request)
   // - sub: agentDid (the original agent)
   // - aud: targetHostname (the downstream service)

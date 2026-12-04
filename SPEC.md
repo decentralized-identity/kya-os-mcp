@@ -1912,7 +1912,7 @@ vulnerability: it is ignored by a conformant verifier.
 interface DelegationProofJWT {
   // Standard JWT claims
   iss: string;   // Server DID (JWT issuer)
-  sub: string;   // Responsible Party DID (the root issuer of the delegation chain)
+  sub: string;   // Agent DID: the DID whose call is forwarded, the value of KYA-OS-Agent-DID (§8.1)
   aud: string;   // Target service hostname
   iat: number;   // Issued at (Unix epoch)
   exp: number;   // Expires at (iat + 60 seconds)
@@ -1926,6 +1926,9 @@ interface DelegationProofJWT {
 ```
 
 The JWT is signed with EdDSA using the server's secret key.
+
+`sub` names the agent, as the `KYA-OS-Delegation-Proof` row of §8.1 requires, and not the Responsible Party: a verifier MUST NOT read the Responsible Party from `sub`.
+The verifier takes the Responsible Party from the credential, as the root issuer of its chain.
 
 ### 8.3 Chain String Format
 

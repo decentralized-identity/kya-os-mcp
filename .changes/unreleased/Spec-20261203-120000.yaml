@@ -1,0 +1,8 @@
+kind: Spec
+body: |-
+    **SPEC.md §8.2: the delegation proof JWT's `sub` is the agent's DID,
+    the value of `KYA-OS-Agent-DID`, as §8.1 already said.** §8.2 called it
+    the Responsible Party, so the two sections disagreed. The reference
+    implementation has always set the agent's DID, and a verifier MUST NOT
+    read the Responsible Party from `sub`: it takes it from the credential.
+time: 2026-12-03T12:00:00.000000-06:00

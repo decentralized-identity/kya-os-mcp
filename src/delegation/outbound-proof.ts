@@ -23,7 +23,13 @@ export interface Ed25519PrivateJWK {
 }
 
 export interface DelegationProofOptions {
+  /** The JWT's `iss`: the DID of the server that forwards the call. */
   agentDid: string;
+  /**
+   * The JWT's `sub`: the DID of the agent whose call is forwarded, the value
+   * of `KYA-OS-Agent-DID` (SPEC.md §8.1, §8.2). Despite the name, not a
+   * user's or a Responsible Party's DID.
+   */
   userDid: string;
   delegationId: string;
   delegationChain: string;

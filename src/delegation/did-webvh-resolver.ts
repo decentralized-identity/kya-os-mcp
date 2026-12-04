@@ -58,6 +58,7 @@ import { assertTrustedRootIssuers } from './root-admission.js';
 export { isDidWebvh, parseDidWebvh, didWebvhLocationUrl, type ParsedDidWebvh } from './did-webvh-url.js';
 export type { DidWebvhPolicy, DidWebvhResolveOptions } from './did-webvh-log.js';
 export {
+  DEFAULT_MAX_DEACTIVATED_DIDS,
   DEFAULT_MAX_SEEN_DIDS,
   lastVersionOf,
   sharedWebvhVersionsSeen,
@@ -65,6 +66,7 @@ export {
   WebvhVersionsSeen,
   type CheckedWebvhLog,
   type SeenWebvhVersion,
+  type WebvhAdmitOptions,
   type WebvhVersionsSeenOptions,
   type WebvhVersionStore,
 } from './did-webvh-seen.js';
@@ -98,7 +100,8 @@ export interface DidWebvhResolverOptions extends DidWebvhPolicy {
   /**
    * The DIDs the verifier pins as roots, as its `trustedRootIssuers` names them: their logs are read
    * wherever they are, a private or local host included, as `DidWebResolverOptions.trustedRootIssuers`
-   * says. Anything but an array of DIDs throws a `TypeError`.
+   * says, and the store of the versions seen is told they are pinned, so a bounded store never
+   * forgets them. Anything but an array of DIDs throws a `TypeError`.
    */
   trustedRootIssuers?: readonly string[];
 }
@@ -238,6 +241,7 @@ export class DidWebvhResolver implements DIDResolver {
       ...this.policy,
       timeoutMs: this.timeoutMs,
       startedAt,
+      ...(this.operatorDids.has(did) ? { pinned: true } : {}),
       ...(signedAt === undefined ? {} : { signedAt }),
     });
     if (!resolution.ok) {

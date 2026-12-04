@@ -55,6 +55,46 @@ describe('the bound of a WebvhVersionsSeen', () => {
     }
   });
 
+  it('keeps a deactivation apart, where no DID it holds at an ordinary version can push it out', () => {
+    const seen = new WebvhVersionsSeen({ maxDids: 2 });
+    const target = 'did:webvh:Qm:target.example';
+    seen.admit(target, { versionIds: ['1-t', '2-t'], deactivated: true });
+    for (let index = 0; index < 10; index++) seen.admit(`did:webvh:Qm:flood-${index}.example`, log(`1-${index}`, `2-${index}`));
+    expect(seen.lastSeen(target)).toMatchObject({ number: 2, deactivated: true });
+    expect(seen.admit(target, log('1-t'))).toMatch(/ends at version 1, before version 2/);
+    expect(seen.size).toBe(3);
+  });
+
+  it('bounds the deactivations it keeps apart, forgetting the least recently held of them first', () => {
+    const seen = new WebvhVersionsSeen({ maxDids: 1, maxDeactivatedDids: 2 });
+    for (const host of ['a', 'b', 'c']) seen.admit(`did:webvh:Qm:${host}.example`, { versionIds: [`1-${host}`, `2-${host}`], deactivated: true });
+    expect(seen.lastSeen('did:webvh:Qm:a.example')).toBeUndefined();
+    expect(seen.lastSeen('did:webvh:Qm:c.example')?.deactivated).toBe(true);
+    for (const maxDeactivatedDids of [0, 2.5, '3']) {
+      expect(() => new WebvhVersionsSeen({ maxDeactivatedDids: maxDeactivatedDids as number })).toThrow(/maxDeactivatedDids/);
+    }
+  });
+
+  it('keeps 65,536 deactivations by default', () => {
+    const seen = new WebvhVersionsSeen({ maxDids: 1 });
+    for (let index = 0; index < 65_537; index++) seen.admit(`did:webvh:Qm:gone-${index}.example`, { versionIds: ['1-a'], deactivated: true });
+    expect(seen.size).toBe(65_536);
+    expect(seen.lastSeen('did:webvh:Qm:gone-0.example')).toBeUndefined();
+  });
+
+  it('never forgets a root it was told is pinned, whatever is admitted after it', () => {
+    const seen = new WebvhVersionsSeen({ maxDids: 1, maxDeactivatedDids: 1 });
+    const root = 'did:webvh:Qm:root.example';
+    seen.admit(root, log('1-r', '2-r'), { pinned: true });
+    for (let index = 0; index < 5; index++) {
+      seen.admit(`did:webvh:Qm:other-${index}.example`, log(`1-${index}`, `2-${index}`));
+      seen.admit(`did:webvh:Qm:gone-${index}.example`, { versionIds: [`1-${index}`], deactivated: true });
+    }
+    seen.admit(root, log('1-r', '2-r', '3-r'));
+    for (let index = 5; index < 10; index++) seen.admit(`did:webvh:Qm:other-${index}.example`, log(`1-${index}`, `2-${index}`));
+    expect(seen.lastSeen(root)?.number).toBe(3);
+  });
+
   it('is one store a process shares unless a verifier is given its own', () => {
     expect(sharedWebvhVersionsSeen()).toBe(sharedWebvhVersionsSeen());
     expect(sharedWebvhVersionsSeen()).toBeInstanceOf(WebvhVersionsSeen);

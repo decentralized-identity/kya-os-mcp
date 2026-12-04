@@ -93,6 +93,8 @@ export {
   webvhVersionRefusal,
   lastVersionOf,
   DEFAULT_MAX_SEEN_DIDS,
+  DEFAULT_MAX_DEACTIVATED_DIDS,
+  type WebvhAdmitOptions,
   type WebvhVersionStore,
   type WebvhVersionsSeenOptions,
   type SeenWebvhVersion,

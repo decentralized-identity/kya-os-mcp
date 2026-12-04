@@ -123,6 +123,8 @@ export interface WebvhLogOptions extends DidWebvhResolveOptions {
   readonly timeoutMs: number;
   /** The `performance.now()` the resolution began at, where it began before this call. Default: now. */
   readonly startedAt?: number;
+  /** `did` is a root the verifier's operator pins, which the store is told as it keeps its version. */
+  readonly pinned?: boolean;
 }
 
 /** A verifier's {@link DidWebvhPolicy} once read: its witness policy, and its store, the shared one where it names none. */
@@ -558,7 +560,7 @@ export async function resolveWebvhLog(did: string, read: WebvhRead, policy: Webv
   try {
     older = await answerWithinDeadline(
       'the store of the did:webvh versions seen',
-      () => policy.versionsSeen.admit(did, checked),
+      () => (policy.pinned === true ? policy.versionsSeen.admit(did, checked, { pinned: true }) : policy.versionsSeen.admit(did, checked)),
       left,
     );
   } catch (error) {

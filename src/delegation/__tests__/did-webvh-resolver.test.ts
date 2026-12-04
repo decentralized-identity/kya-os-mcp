@@ -437,6 +437,13 @@ describe('the versions seen a process shares', () => {
     expect(provider.requests).toHaveLength(2);
   });
 
+  it('tells the store which DIDs are roots the operator pins, so a bounded store never forgets them', async () => {
+    const versionsSeen = new WebvhVersionsSeen({ maxDids: 1 });
+    await new DidWebvhResolver(serving(logOf(shared)), { cacheTtl: 0, versionsSeen, trustedRootIssuers: [shared.did] }).resolve(shared.did);
+    for (let index = 0; index < 3; index++) versionsSeen.admit(`did:webvh:Qm:other-${index}.example`, { versionIds: ['1-a', '2-b'], deactivated: false });
+    expect(versionsSeen.lastSeen(shared.did)?.number).toBe(2);
+  });
+
   it('refuses the DID as unavailable when a store of the operator\'s fails, so no log is taken that it could not hold', async () => {
     const failing = {
       admit: async () => {

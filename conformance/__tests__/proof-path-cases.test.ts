@@ -230,6 +230,15 @@ async function proofCases(bound: Input, bare: Input): Promise<Array<[string, Inp
     ['nonce empty', await signed(bound, { nonce: '' }), 'invalid'],
     ['audience empty', await signed(bound, { audience: '' }), 'invalid'],
     ['sessionId empty', await signed(bound, { sessionId: '' }), 'invalid'],
+    ['sessionId left out, of a proof that names no request proof', await signed(bound, { sessionId: LEFT_OUT }), 'invalid'],
+    [
+      'sessionId left out, of a proof that names the request proof it answers',
+      await signed(bound, { sessionId: LEFT_OUT, requestProofDigest: `sha256:${'0'.repeat(64)}` }),
+      'bound',
+    ],
+    ['requestProofDigest given, which is signed', await signed(bound, { requestProofDigest: `sha256:${'0'.repeat(64)}` }), 'bound'],
+    ['requestProofDigest with a capital', await signed(bound, { requestProofDigest: `sha256:${'0'.repeat(63)}A` }), 'invalid'],
+    ['requestProofDigest empty', await signed(bound, { requestProofDigest: '' }), 'invalid'],
     ['requestHash in capitals', await signed(bound, { requestHash: digestInCapitals }), 'invalid'],
     ['responseHash one digit short', await signed(bound, { responseHash: `sha256:${'0'.repeat(63)}` }), 'invalid'],
     [
@@ -303,7 +312,7 @@ describe('the cases conformance/proof_cases.py holds the Python verifier to', ()
       if (!hasVerdict(result, verdict)) missed.push(`${name}: ${result.outcome} (${result.detail ?? 'no detail'}), not ${verdict}`);
     }
     expect(missed).toEqual([]);
-    expect(cases).toHaveLength(86);
+    expect(cases).toHaveLength(91);
   });
 
   it('verify a proof that carries a member no signature covers, and hand back its meta without it', async () => {

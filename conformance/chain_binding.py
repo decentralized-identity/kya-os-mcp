@@ -1,11 +1,14 @@
-"""SPEC.md 7.8: how a response proof stands against the chain and the outcome its verifier holds.
+"""SPEC.md 7.8: how a response proof stands against the request proof, the chain and the outcome
+its verifier holds.
 
 The proof is held first as the TypeScript reference holds it (`response_proof.py`): its form,
-signer, time and signature, then the request and the response it binds. Then the outcome, the
-chain digest and the reference the proof signs, in the order 7.8 compares them.
+signer, time and signature, then the request it binds. Then the request proof it names, the
+outcome, the response it binds, the chain digest and the reference the proof signs, in the order
+7.8 compares them.
 """
 
 from delegation_ref import delegation_ref_of
+from request_proof import request_proof_digest
 from response_proof import binds_request, proof_verifies, response_binds, response_hash, signed_meta
 from signed_form import chain_digest
 
@@ -15,7 +18,10 @@ def chain_binding(vector: dict) -> str:
 
     `invalid`: the proof is not of its form, its signer, time or signature does not hold, or a
     part of it or of what it is held against does not read as base64url, UTF-8 or JSON.
-    `request`: it binds another request than the one held. `outcome`: it states another outcome
+    `request`: it binds another request than the one held. `request-proof-unbound`: a request
+    proof is held and the proof names none. `request-proof`: it names another request proof than
+    the one held, which is so of every proof held to a request proof with no signed form.
+    `outcome`: it states another outcome
     than the one asked for, which is `allowed` when a chain is supplied and no outcome is.
     `response`: it binds another response than the one held, or binds one where none is held,
     or none where one is. `no-chain`: no chain was supplied. `unbound`: the proof binds none.
@@ -53,6 +59,18 @@ def _chain_binding(vector: dict) -> str:
     held_response = response_hash(expected["response"], meta.get("prf")) if "response" in expected else None
     if not binds_request(meta, expected.get("request")):
         return "request"
+    # Which call the proof answers, before what it says of the call. A request proof given as
+    # null is none, as a chain given as null is.
+    held_request_proof = expected.get("requestProof")
+    if held_request_proof is not None:
+        named = meta.get("requestProofDigest")
+        if named is None:
+            return "request-proof-unbound"
+        try:
+            if named != request_proof_digest(held_request_proof):
+                return "request-proof"
+        except ValueError:
+            return "request-proof"
     chain = expected.get("delegationChain")
     required = _or(expected.get("outcome"), "allowed" if chain is not None else None)
     if required is not None and _or(meta.get("outcome"), "allowed") != required:

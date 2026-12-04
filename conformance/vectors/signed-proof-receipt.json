@@ -1,0 +1,1481 @@
+{
+  "version": "1.15.0",
+  "category": "signed-proof",
+  "vectors": [
+    {
+      "id": "signed-proof/receipt-own",
+      "category": "signed-proof",
+      "description": "A receipt that names the request proof its call carried, held to that request proof",
+      "expected": "pass",
+      "reason": "The receipt signs the digest of the request proof the caller sent, so it is the receipt for that call",
+      "input": {
+        "proof": {
+          "jws": "eyJhbGciOiJFZERTQSIsImtpZCI6ImRpZDprZXk6ejZNa200b3AyNXJMU2Jhc1RHU2t4MmFWakw1MWdSVXZGV2RQUnFTaHFqZ3RqNGo1I3o2TWttNG9wMjVyTFNiYXNUR1NreDJhVmpMNTFnUlV2RldkUFJxU2hxamd0ajRqNSJ9.eyJhdWQiOiJkaWQ6d2ViOnNlcnZlci5leGFtcGxlLmNvbSIsImlzcyI6ImRpZDprZXk6ejZNa200b3AyNXJMU2Jhc1RHU2t4MmFWakw1MWdSVXZGV2RQUnFTaHFqZ3RqNGo1Iiwibm9uY2UiOiJub25jZS1yZWNlaXB0LXNlcnZlci0wMDAxIiwicmVxdWVzdEhhc2giOiJzaGEyNTY6YTUyNDUxOWVmNTM5YjI0OTU2ZjczODgxZGRlNTNiODAzZjNiZGRlNGNjYmExZmNjM2Q4MmM4YjQzNGVkM2Y5NCIsInJlcXVlc3RQcm9vZkRpZ2VzdCI6InNoYTI1NjpmMzUzMjgxMTVjZTdlY2I3MGViNTRjODkwOTE5YTBkZGYwOWZlOTc3YWJkZDA0YWVjMDdhMTg1YTA3ZDA0YTg1IiwicmVzcG9uc2VIYXNoIjoic2hhMjU2OjU0M2UzOWYyMGJkN2FiOTk1ZmIyODFjNDk5YTAxNmJhNDJjNTE4ZmI2MTZmNWU5ZTE0ZTM5MWE3NGQ3N2E2YzYiLCJzZXNzaW9uSWQiOiJzZXNzX3JlY2VpcHQiLCJzdWIiOiJkaWQ6a2V5Ono2TWttNG9wMjVyTFNiYXNUR1NreDJhVmpMNTFnUlV2RldkUFJxU2hxamd0ajRqNSIsInRzIjoxNzUwMDAwMDAwfQ.Cmldh1Ze7mFp2JwruTbh8gshJzPaqfESGL-VmML-ubDd0kZstcLBJ1QmhWV5RqmmWU-83ThBhan74QPZ3pCjDQ",
+          "meta": {
+            "did": "did:key:z6Mkm4op25rLSbasTGSkx2aVjL51gRUvFWdPRqShqjgtj4j5",
+            "kid": "did:key:z6Mkm4op25rLSbasTGSkx2aVjL51gRUvFWdPRqShqjgtj4j5#z6Mkm4op25rLSbasTGSkx2aVjL51gRUvFWdPRqShqjgtj4j5",
+            "ts": 1750000000,
+            "nonce": "nonce-receipt-server-0001",
+            "audience": "did:web:server.example.com",
+            "sessionId": "sess_receipt",
+            "requestHash": "sha256:a524519ef539b24956f73881dde53b803f3bdde4ccba1fcc3d82c8b434ed3f94",
+            "responseHash": "sha256:543e39f20bd7ab995fb281c499a016ba42c518fb616f5e9e14e391a74d77a6c6",
+            "requestProofDigest": "sha256:f35328115ce7ecb70eb54c890919a0ddf09fe977abdd04aec07a185a07d04a85"
+          }
+        },
+        "publicKeyJwk": {
+          "kty": "OKP",
+          "crv": "Ed25519",
+          "x": "YkFeKN72tlCFNuLCgUDOyGMoiaSkfbasLDR_9RRv0ZQ",
+          "kid": "did:key:z6Mkm4op25rLSbasTGSkx2aVjL51gRUvFWdPRqShqjgtj4j5#z6Mkm4op25rLSbasTGSkx2aVjL51gRUvFWdPRqShqjgtj4j5"
+        },
+        "now": 1750000000,
+        "skewSeconds": 300,
+        "expected": {
+          "request": {
+            "method": "tools/call",
+            "params": {
+              "name": "records.read",
+              "arguments": {
+                "recordId": "r-1"
+              }
+            }
+          },
+          "response": {
+            "data": [
+              {
+                "type": "text",
+                "text": "released r-1"
+              }
+            ]
+          },
+          "requestProof": {
+            "jws": "eyJhbGciOiJFZERTQSIsImtpZCI6ImRpZDprZXk6ejZNa2l1aWFodnNUU1l4QWluaGJhSzd6U3F5ZUp4VXI0a0JUSjhrZHJrVVc5aGF5I3o2TWtpdWlhaHZzVFNZeEFpbmhiYUs3elNxeWVKeFVyNGtCVEo4a2Rya1VXOWhheSIsIm9yZy5reWEtb3MvZGVsZWdhdGlvbiI6Im5vbmUifQ.eyJhdWQiOiJkaWQ6d2ViOnNlcnZlci5leGFtcGxlLmNvbSIsImlzcyI6ImRpZDprZXk6ejZNa2l1aWFodnNUU1l4QWluaGJhSzd6U3F5ZUp4VXI0a0JUSjhrZHJrVVc5aGF5Iiwibm9uY2UiOiJub25jZS1yZWNlaXB0LTAwMDEiLCJyZXF1ZXN0SGFzaCI6InNoYTI1Njo1NzFiZmNlYTc3ZWFkZTdkYjI1ZjY0ZWU2ODNhMjZhYWJjOGEzN2I0OWVlYjNlOTA5ODQwNDhiN2JjNjI0ODcyIiwic2Vzc2lvbklkIjoic2Vzc19yZWNlaXB0Iiwic3ViIjoiZGlkOmtleTp6Nk1raXVpYWh2c1RTWXhBaW5oYmFLN3pTcXllSnhVcjRrQlRKOGtkcmtVVzloYXkiLCJ0cyI6MTc1MDAwMDAwMH0.alBcO-LJUr8wladkagXEkQiBjjalwZqPFKqtD58sj6cZiPlZLYC-hZq1ofbqsqRzbRcznKyt1WdMOD8uLN7VCA",
+            "meta": {
+              "did": "did:key:z6MkiuiahvsTSYxAinhbaK7zSqyeJxUr4kBTJ8kdrkUW9hay",
+              "kid": "did:key:z6MkiuiahvsTSYxAinhbaK7zSqyeJxUr4kBTJ8kdrkUW9hay#z6MkiuiahvsTSYxAinhbaK7zSqyeJxUr4kBTJ8kdrkUW9hay",
+              "ts": 1750000000,
+              "nonce": "nonce-receipt-0001",
+              "audience": "did:web:server.example.com",
+              "sessionId": "sess_receipt",
+              "requestHash": "sha256:571bfcea77eade7db25f64ee683a26aabc8a37b49eeb3e90984048b7bc624872"
+            }
+          }
+        }
+      }
+    },
+    {
+      "id": "signed-proof/receipt-identical-call",
+      "category": "signed-proof",
+      "description": "That receipt, held to the request proof of a second call of the same tool with the same arguments",
+      "expected": "fail",
+      "reason": "The two calls have one requestHash and two request proofs, so the receipt for one is no receipt for the other",
+      "input": {
+        "proof": {
+          "jws": "eyJhbGciOiJFZERTQSIsImtpZCI6ImRpZDprZXk6ejZNa200b3AyNXJMU2Jhc1RHU2t4MmFWakw1MWdSVXZGV2RQUnFTaHFqZ3RqNGo1I3o2TWttNG9wMjVyTFNiYXNUR1NreDJhVmpMNTFnUlV2RldkUFJxU2hxamd0ajRqNSJ9.eyJhdWQiOiJkaWQ6d2ViOnNlcnZlci5leGFtcGxlLmNvbSIsImlzcyI6ImRpZDprZXk6ejZNa200b3AyNXJMU2Jhc1RHU2t4MmFWakw1MWdSVXZGV2RQUnFTaHFqZ3RqNGo1Iiwibm9uY2UiOiJub25jZS1yZWNlaXB0LXNlcnZlci0wMDAxIiwicmVxdWVzdEhhc2giOiJzaGEyNTY6YTUyNDUxOWVmNTM5YjI0OTU2ZjczODgxZGRlNTNiODAzZjNiZGRlNGNjYmExZmNjM2Q4MmM4YjQzNGVkM2Y5NCIsInJlcXVlc3RQcm9vZkRpZ2VzdCI6InNoYTI1NjpmMzUzMjgxMTVjZTdlY2I3MGViNTRjODkwOTE5YTBkZGYwOWZlOTc3YWJkZDA0YWVjMDdhMTg1YTA3ZDA0YTg1IiwicmVzcG9uc2VIYXNoIjoic2hhMjU2OjU0M2UzOWYyMGJkN2FiOTk1ZmIyODFjNDk5YTAxNmJhNDJjNTE4ZmI2MTZmNWU5ZTE0ZTM5MWE3NGQ3N2E2YzYiLCJzZXNzaW9uSWQiOiJzZXNzX3JlY2VpcHQiLCJzdWIiOiJkaWQ6a2V5Ono2TWttNG9wMjVyTFNiYXNUR1NreDJhVmpMNTFnUlV2RldkUFJxU2hxamd0ajRqNSIsInRzIjoxNzUwMDAwMDAwfQ.Cmldh1Ze7mFp2JwruTbh8gshJzPaqfESGL-VmML-ubDd0kZstcLBJ1QmhWV5RqmmWU-83ThBhan74QPZ3pCjDQ",
+          "meta": {
+            "did": "did:key:z6Mkm4op25rLSbasTGSkx2aVjL51gRUvFWdPRqShqjgtj4j5",
+            "kid": "did:key:z6Mkm4op25rLSbasTGSkx2aVjL51gRUvFWdPRqShqjgtj4j5#z6Mkm4op25rLSbasTGSkx2aVjL51gRUvFWdPRqShqjgtj4j5",
+            "ts": 1750000000,
+            "nonce": "nonce-receipt-server-0001",
+            "audience": "did:web:server.example.com",
+            "sessionId": "sess_receipt",
+            "requestHash": "sha256:a524519ef539b24956f73881dde53b803f3bdde4ccba1fcc3d82c8b434ed3f94",
+            "responseHash": "sha256:543e39f20bd7ab995fb281c499a016ba42c518fb616f5e9e14e391a74d77a6c6",
+            "requestProofDigest": "sha256:f35328115ce7ecb70eb54c890919a0ddf09fe977abdd04aec07a185a07d04a85"
+          }
+        },
+        "publicKeyJwk": {
+          "kty": "OKP",
+          "crv": "Ed25519",
+          "x": "YkFeKN72tlCFNuLCgUDOyGMoiaSkfbasLDR_9RRv0ZQ",
+          "kid": "did:key:z6Mkm4op25rLSbasTGSkx2aVjL51gRUvFWdPRqShqjgtj4j5#z6Mkm4op25rLSbasTGSkx2aVjL51gRUvFWdPRqShqjgtj4j5"
+        },
+        "now": 1750000000,
+        "skewSeconds": 300,
+        "expected": {
+          "request": {
+            "method": "tools/call",
+            "params": {
+              "name": "records.read",
+              "arguments": {
+                "recordId": "r-1"
+              }
+            }
+          },
+          "response": {
+            "data": [
+              {
+                "type": "text",
+                "text": "released r-1"
+              }
+            ]
+          },
+          "requestProof": {
+            "jws": "eyJhbGciOiJFZERTQSIsImtpZCI6ImRpZDprZXk6ejZNa2l1aWFodnNUU1l4QWluaGJhSzd6U3F5ZUp4VXI0a0JUSjhrZHJrVVc5aGF5I3o2TWtpdWlhaHZzVFNZeEFpbmhiYUs3elNxeWVKeFVyNGtCVEo4a2Rya1VXOWhheSIsIm9yZy5reWEtb3MvZGVsZWdhdGlvbiI6Im5vbmUifQ.eyJhdWQiOiJkaWQ6d2ViOnNlcnZlci5leGFtcGxlLmNvbSIsImlzcyI6ImRpZDprZXk6ejZNa2l1aWFodnNUU1l4QWluaGJhSzd6U3F5ZUp4VXI0a0JUSjhrZHJrVVc5aGF5Iiwibm9uY2UiOiJub25jZS1yZWNlaXB0LTAwMDIiLCJyZXF1ZXN0SGFzaCI6InNoYTI1Njo1NzFiZmNlYTc3ZWFkZTdkYjI1ZjY0ZWU2ODNhMjZhYWJjOGEzN2I0OWVlYjNlOTA5ODQwNDhiN2JjNjI0ODcyIiwic2Vzc2lvbklkIjoic2Vzc19yZWNlaXB0Iiwic3ViIjoiZGlkOmtleTp6Nk1raXVpYWh2c1RTWXhBaW5oYmFLN3pTcXllSnhVcjRrQlRKOGtkcmtVVzloYXkiLCJ0cyI6MTc1MDAwMDAwMH0.m1ajr6ls8kn2l_yGJEj_ILyGVubAJR6Q5WbM64V8bTdf1z6tzEe3yQ9wKAGUtldgfEOnufmi_AbHc2EPDvFlBA",
+            "meta": {
+              "did": "did:key:z6MkiuiahvsTSYxAinhbaK7zSqyeJxUr4kBTJ8kdrkUW9hay",
+              "kid": "did:key:z6MkiuiahvsTSYxAinhbaK7zSqyeJxUr4kBTJ8kdrkUW9hay#z6MkiuiahvsTSYxAinhbaK7zSqyeJxUr4kBTJ8kdrkUW9hay",
+              "ts": 1750000000,
+              "nonce": "nonce-receipt-0002",
+              "audience": "did:web:server.example.com",
+              "sessionId": "sess_receipt",
+              "requestHash": "sha256:571bfcea77eade7db25f64ee683a26aabc8a37b49eeb3e90984048b7bc624872"
+            }
+          }
+        }
+      }
+    },
+    {
+      "id": "signed-proof/receipt-identical-call-own",
+      "category": "signed-proof",
+      "description": "The second call's receipt, held to the second call's request proof",
+      "expected": "pass",
+      "reason": "Each call has its own receipt",
+      "input": {
+        "proof": {
+          "jws": "eyJhbGciOiJFZERTQSIsImtpZCI6ImRpZDprZXk6ejZNa200b3AyNXJMU2Jhc1RHU2t4MmFWakw1MWdSVXZGV2RQUnFTaHFqZ3RqNGo1I3o2TWttNG9wMjVyTFNiYXNUR1NreDJhVmpMNTFnUlV2RldkUFJxU2hxamd0ajRqNSJ9.eyJhdWQiOiJkaWQ6d2ViOnNlcnZlci5leGFtcGxlLmNvbSIsImlzcyI6ImRpZDprZXk6ejZNa200b3AyNXJMU2Jhc1RHU2t4MmFWakw1MWdSVXZGV2RQUnFTaHFqZ3RqNGo1Iiwibm9uY2UiOiJub25jZS1yZWNlaXB0LXNlcnZlci0wMDAyIiwicmVxdWVzdEhhc2giOiJzaGEyNTY6YTUyNDUxOWVmNTM5YjI0OTU2ZjczODgxZGRlNTNiODAzZjNiZGRlNGNjYmExZmNjM2Q4MmM4YjQzNGVkM2Y5NCIsInJlcXVlc3RQcm9vZkRpZ2VzdCI6InNoYTI1NjowYzBkNDI5ZTc0ZWQ1MmIwZmI1MjM3ZWQ0YmFlMzJlYzZmOWU0Mzc0MmMxYTY3ZjEyOWUzY2U1NmM1YjFhMWYwIiwicmVzcG9uc2VIYXNoIjoic2hhMjU2OjU0M2UzOWYyMGJkN2FiOTk1ZmIyODFjNDk5YTAxNmJhNDJjNTE4ZmI2MTZmNWU5ZTE0ZTM5MWE3NGQ3N2E2YzYiLCJzZXNzaW9uSWQiOiJzZXNzX3JlY2VpcHQiLCJzdWIiOiJkaWQ6a2V5Ono2TWttNG9wMjVyTFNiYXNUR1NreDJhVmpMNTFnUlV2RldkUFJxU2hxamd0ajRqNSIsInRzIjoxNzUwMDAwMDAwfQ.pQcR0ERSJC6C4OlaTn6Bo0oddmX6RLcYXpPDsEMHBKSSUIDObY7UNYsYveP1_9VUH_9ZyNqnPC0QTrhkAnEcBw",
+          "meta": {
+            "did": "did:key:z6Mkm4op25rLSbasTGSkx2aVjL51gRUvFWdPRqShqjgtj4j5",
+            "kid": "did:key:z6Mkm4op25rLSbasTGSkx2aVjL51gRUvFWdPRqShqjgtj4j5#z6Mkm4op25rLSbasTGSkx2aVjL51gRUvFWdPRqShqjgtj4j5",
+            "ts": 1750000000,
+            "nonce": "nonce-receipt-server-0002",
+            "audience": "did:web:server.example.com",
+            "sessionId": "sess_receipt",
+            "requestHash": "sha256:a524519ef539b24956f73881dde53b803f3bdde4ccba1fcc3d82c8b434ed3f94",
+            "responseHash": "sha256:543e39f20bd7ab995fb281c499a016ba42c518fb616f5e9e14e391a74d77a6c6",
+            "requestProofDigest": "sha256:0c0d429e74ed52b0fb5237ed4bae32ec6f9e43742c1a67f129e3ce56c5b1a1f0"
+          }
+        },
+        "publicKeyJwk": {
+          "kty": "OKP",
+          "crv": "Ed25519",
+          "x": "YkFeKN72tlCFNuLCgUDOyGMoiaSkfbasLDR_9RRv0ZQ",
+          "kid": "did:key:z6Mkm4op25rLSbasTGSkx2aVjL51gRUvFWdPRqShqjgtj4j5#z6Mkm4op25rLSbasTGSkx2aVjL51gRUvFWdPRqShqjgtj4j5"
+        },
+        "now": 1750000000,
+        "skewSeconds": 300,
+        "expected": {
+          "request": {
+            "method": "tools/call",
+            "params": {
+              "name": "records.read",
+              "arguments": {
+                "recordId": "r-1"
+              }
+            }
+          },
+          "response": {
+            "data": [
+              {
+                "type": "text",
+                "text": "released r-1"
+              }
+            ]
+          },
+          "requestProof": {
+            "jws": "eyJhbGciOiJFZERTQSIsImtpZCI6ImRpZDprZXk6ejZNa2l1aWFodnNUU1l4QWluaGJhSzd6U3F5ZUp4VXI0a0JUSjhrZHJrVVc5aGF5I3o2TWtpdWlhaHZzVFNZeEFpbmhiYUs3elNxeWVKeFVyNGtCVEo4a2Rya1VXOWhheSIsIm9yZy5reWEtb3MvZGVsZWdhdGlvbiI6Im5vbmUifQ.eyJhdWQiOiJkaWQ6d2ViOnNlcnZlci5leGFtcGxlLmNvbSIsImlzcyI6ImRpZDprZXk6ejZNa2l1aWFodnNUU1l4QWluaGJhSzd6U3F5ZUp4VXI0a0JUSjhrZHJrVVc5aGF5Iiwibm9uY2UiOiJub25jZS1yZWNlaXB0LTAwMDIiLCJyZXF1ZXN0SGFzaCI6InNoYTI1Njo1NzFiZmNlYTc3ZWFkZTdkYjI1ZjY0ZWU2ODNhMjZhYWJjOGEzN2I0OWVlYjNlOTA5ODQwNDhiN2JjNjI0ODcyIiwic2Vzc2lvbklkIjoic2Vzc19yZWNlaXB0Iiwic3ViIjoiZGlkOmtleTp6Nk1raXVpYWh2c1RTWXhBaW5oYmFLN3pTcXllSnhVcjRrQlRKOGtkcmtVVzloYXkiLCJ0cyI6MTc1MDAwMDAwMH0.m1ajr6ls8kn2l_yGJEj_ILyGVubAJR6Q5WbM64V8bTdf1z6tzEe3yQ9wKAGUtldgfEOnufmi_AbHc2EPDvFlBA",
+            "meta": {
+              "did": "did:key:z6MkiuiahvsTSYxAinhbaK7zSqyeJxUr4kBTJ8kdrkUW9hay",
+              "kid": "did:key:z6MkiuiahvsTSYxAinhbaK7zSqyeJxUr4kBTJ8kdrkUW9hay#z6MkiuiahvsTSYxAinhbaK7zSqyeJxUr4kBTJ8kdrkUW9hay",
+              "ts": 1750000000,
+              "nonce": "nonce-receipt-0002",
+              "audience": "did:web:server.example.com",
+              "sessionId": "sess_receipt",
+              "requestHash": "sha256:571bfcea77eade7db25f64ee683a26aabc8a37b49eeb3e90984048b7bc624872"
+            }
+          }
+        }
+      }
+    },
+    {
+      "id": "signed-proof/receipt-identical-call-crossed",
+      "category": "signed-proof",
+      "description": "The second call's receipt, held to the first call's request proof",
+      "expected": "fail",
+      "reason": "Neither receipt verifies as the other call's, whichever way they are crossed",
+      "input": {
+        "proof": {
+          "jws": "eyJhbGciOiJFZERTQSIsImtpZCI6ImRpZDprZXk6ejZNa200b3AyNXJMU2Jhc1RHU2t4MmFWakw1MWdSVXZGV2RQUnFTaHFqZ3RqNGo1I3o2TWttNG9wMjVyTFNiYXNUR1NreDJhVmpMNTFnUlV2RldkUFJxU2hxamd0ajRqNSJ9.eyJhdWQiOiJkaWQ6d2ViOnNlcnZlci5leGFtcGxlLmNvbSIsImlzcyI6ImRpZDprZXk6ejZNa200b3AyNXJMU2Jhc1RHU2t4MmFWakw1MWdSVXZGV2RQUnFTaHFqZ3RqNGo1Iiwibm9uY2UiOiJub25jZS1yZWNlaXB0LXNlcnZlci0wMDAyIiwicmVxdWVzdEhhc2giOiJzaGEyNTY6YTUyNDUxOWVmNTM5YjI0OTU2ZjczODgxZGRlNTNiODAzZjNiZGRlNGNjYmExZmNjM2Q4MmM4YjQzNGVkM2Y5NCIsInJlcXVlc3RQcm9vZkRpZ2VzdCI6InNoYTI1NjowYzBkNDI5ZTc0ZWQ1MmIwZmI1MjM3ZWQ0YmFlMzJlYzZmOWU0Mzc0MmMxYTY3ZjEyOWUzY2U1NmM1YjFhMWYwIiwicmVzcG9uc2VIYXNoIjoic2hhMjU2OjU0M2UzOWYyMGJkN2FiOTk1ZmIyODFjNDk5YTAxNmJhNDJjNTE4ZmI2MTZmNWU5ZTE0ZTM5MWE3NGQ3N2E2YzYiLCJzZXNzaW9uSWQiOiJzZXNzX3JlY2VpcHQiLCJzdWIiOiJkaWQ6a2V5Ono2TWttNG9wMjVyTFNiYXNUR1NreDJhVmpMNTFnUlV2RldkUFJxU2hxamd0ajRqNSIsInRzIjoxNzUwMDAwMDAwfQ.pQcR0ERSJC6C4OlaTn6Bo0oddmX6RLcYXpPDsEMHBKSSUIDObY7UNYsYveP1_9VUH_9ZyNqnPC0QTrhkAnEcBw",
+          "meta": {
+            "did": "did:key:z6Mkm4op25rLSbasTGSkx2aVjL51gRUvFWdPRqShqjgtj4j5",
+            "kid": "did:key:z6Mkm4op25rLSbasTGSkx2aVjL51gRUvFWdPRqShqjgtj4j5#z6Mkm4op25rLSbasTGSkx2aVjL51gRUvFWdPRqShqjgtj4j5",
+            "ts": 1750000000,
+            "nonce": "nonce-receipt-server-0002",
+            "audience": "did:web:server.example.com",
+            "sessionId": "sess_receipt",
+            "requestHash": "sha256:a524519ef539b24956f73881dde53b803f3bdde4ccba1fcc3d82c8b434ed3f94",
+            "responseHash": "sha256:543e39f20bd7ab995fb281c499a016ba42c518fb616f5e9e14e391a74d77a6c6",
+            "requestProofDigest": "sha256:0c0d429e74ed52b0fb5237ed4bae32ec6f9e43742c1a67f129e3ce56c5b1a1f0"
+          }
+        },
+        "publicKeyJwk": {
+          "kty": "OKP",
+          "crv": "Ed25519",
+          "x": "YkFeKN72tlCFNuLCgUDOyGMoiaSkfbasLDR_9RRv0ZQ",
+          "kid": "did:key:z6Mkm4op25rLSbasTGSkx2aVjL51gRUvFWdPRqShqjgtj4j5#z6Mkm4op25rLSbasTGSkx2aVjL51gRUvFWdPRqShqjgtj4j5"
+        },
+        "now": 1750000000,
+        "skewSeconds": 300,
+        "expected": {
+          "request": {
+            "method": "tools/call",
+            "params": {
+              "name": "records.read",
+              "arguments": {
+                "recordId": "r-1"
+              }
+            }
+          },
+          "response": {
+            "data": [
+              {
+                "type": "text",
+                "text": "released r-1"
+              }
+            ]
+          },
+          "requestProof": {
+            "jws": "eyJhbGciOiJFZERTQSIsImtpZCI6ImRpZDprZXk6ejZNa2l1aWFodnNUU1l4QWluaGJhSzd6U3F5ZUp4VXI0a0JUSjhrZHJrVVc5aGF5I3o2TWtpdWlhaHZzVFNZeEFpbmhiYUs3elNxeWVKeFVyNGtCVEo4a2Rya1VXOWhheSIsIm9yZy5reWEtb3MvZGVsZWdhdGlvbiI6Im5vbmUifQ.eyJhdWQiOiJkaWQ6d2ViOnNlcnZlci5leGFtcGxlLmNvbSIsImlzcyI6ImRpZDprZXk6ejZNa2l1aWFodnNUU1l4QWluaGJhSzd6U3F5ZUp4VXI0a0JUSjhrZHJrVVc5aGF5Iiwibm9uY2UiOiJub25jZS1yZWNlaXB0LTAwMDEiLCJyZXF1ZXN0SGFzaCI6InNoYTI1Njo1NzFiZmNlYTc3ZWFkZTdkYjI1ZjY0ZWU2ODNhMjZhYWJjOGEzN2I0OWVlYjNlOTA5ODQwNDhiN2JjNjI0ODcyIiwic2Vzc2lvbklkIjoic2Vzc19yZWNlaXB0Iiwic3ViIjoiZGlkOmtleTp6Nk1raXVpYWh2c1RTWXhBaW5oYmFLN3pTcXllSnhVcjRrQlRKOGtkcmtVVzloYXkiLCJ0cyI6MTc1MDAwMDAwMH0.alBcO-LJUr8wladkagXEkQiBjjalwZqPFKqtD58sj6cZiPlZLYC-hZq1ofbqsqRzbRcznKyt1WdMOD8uLN7VCA",
+            "meta": {
+              "did": "did:key:z6MkiuiahvsTSYxAinhbaK7zSqyeJxUr4kBTJ8kdrkUW9hay",
+              "kid": "did:key:z6MkiuiahvsTSYxAinhbaK7zSqyeJxUr4kBTJ8kdrkUW9hay#z6MkiuiahvsTSYxAinhbaK7zSqyeJxUr4kBTJ8kdrkUW9hay",
+              "ts": 1750000000,
+              "nonce": "nonce-receipt-0001",
+              "audience": "did:web:server.example.com",
+              "sessionId": "sess_receipt",
+              "requestHash": "sha256:571bfcea77eade7db25f64ee683a26aabc8a37b49eeb3e90984048b7bc624872"
+            }
+          }
+        }
+      }
+    },
+    {
+      "id": "signed-proof/receipt-unbound",
+      "category": "signed-proof",
+      "description": "A receipt that names its session and no request proof, held to the request proof its call carried",
+      "expected": "fail",
+      "reason": "A caller that holds the request proof it sent rejects a receipt that names none: it does not say which call it answers",
+      "input": {
+        "proof": {
+          "jws": "eyJhbGciOiJFZERTQSIsImtpZCI6ImRpZDprZXk6ejZNa200b3AyNXJMU2Jhc1RHU2t4MmFWakw1MWdSVXZGV2RQUnFTaHFqZ3RqNGo1I3o2TWttNG9wMjVyTFNiYXNUR1NreDJhVmpMNTFnUlV2RldkUFJxU2hxamd0ajRqNSJ9.eyJhdWQiOiJkaWQ6d2ViOnNlcnZlci5leGFtcGxlLmNvbSIsImlzcyI6ImRpZDprZXk6ejZNa200b3AyNXJMU2Jhc1RHU2t4MmFWakw1MWdSVXZGV2RQUnFTaHFqZ3RqNGo1Iiwibm9uY2UiOiJub25jZS1yZWNlaXB0LXNlcnZlci0wMDAzIiwicmVxdWVzdEhhc2giOiJzaGEyNTY6YTUyNDUxOWVmNTM5YjI0OTU2ZjczODgxZGRlNTNiODAzZjNiZGRlNGNjYmExZmNjM2Q4MmM4YjQzNGVkM2Y5NCIsInJlc3BvbnNlSGFzaCI6InNoYTI1Njo1NDNlMzlmMjBiZDdhYjk5NWZiMjgxYzQ5OWEwMTZiYTQyYzUxOGZiNjE2ZjVlOWUxNGUzOTFhNzRkNzdhNmM2Iiwic2Vzc2lvbklkIjoic2Vzc19yZWNlaXB0Iiwic3ViIjoiZGlkOmtleTp6Nk1rbTRvcDI1ckxTYmFzVEdTa3gyYVZqTDUxZ1JVdkZXZFBScVNocWpndGo0ajUiLCJ0cyI6MTc1MDAwMDAwMH0.i9agHMv6GIFQ4KyBdXzXOQ3f7WWLHKkPtr1qEaW7CGXOmgr5MSOyw6xAszC_p6luNofjhYfXT4n3ecXIKWuYCQ",
+          "meta": {
+            "did": "did:key:z6Mkm4op25rLSbasTGSkx2aVjL51gRUvFWdPRqShqjgtj4j5",
+            "kid": "did:key:z6Mkm4op25rLSbasTGSkx2aVjL51gRUvFWdPRqShqjgtj4j5#z6Mkm4op25rLSbasTGSkx2aVjL51gRUvFWdPRqShqjgtj4j5",
+            "ts": 1750000000,
+            "nonce": "nonce-receipt-server-0003",
+            "audience": "did:web:server.example.com",
+            "sessionId": "sess_receipt",
+            "requestHash": "sha256:a524519ef539b24956f73881dde53b803f3bdde4ccba1fcc3d82c8b434ed3f94",
+            "responseHash": "sha256:543e39f20bd7ab995fb281c499a016ba42c518fb616f5e9e14e391a74d77a6c6"
+          }
+        },
+        "publicKeyJwk": {
+          "kty": "OKP",
+          "crv": "Ed25519",
+          "x": "YkFeKN72tlCFNuLCgUDOyGMoiaSkfbasLDR_9RRv0ZQ",
+          "kid": "did:key:z6Mkm4op25rLSbasTGSkx2aVjL51gRUvFWdPRqShqjgtj4j5#z6Mkm4op25rLSbasTGSkx2aVjL51gRUvFWdPRqShqjgtj4j5"
+        },
+        "now": 1750000000,
+        "skewSeconds": 300,
+        "expected": {
+          "request": {
+            "method": "tools/call",
+            "params": {
+              "name": "records.read",
+              "arguments": {
+                "recordId": "r-1"
+              }
+            }
+          },
+          "response": {
+            "data": [
+              {
+                "type": "text",
+                "text": "released r-1"
+              }
+            ]
+          },
+          "requestProof": {
+            "jws": "eyJhbGciOiJFZERTQSIsImtpZCI6ImRpZDprZXk6ejZNa2l1aWFodnNUU1l4QWluaGJhSzd6U3F5ZUp4VXI0a0JUSjhrZHJrVVc5aGF5I3o2TWtpdWlhaHZzVFNZeEFpbmhiYUs3elNxeWVKeFVyNGtCVEo4a2Rya1VXOWhheSIsIm9yZy5reWEtb3MvZGVsZWdhdGlvbiI6Im5vbmUifQ.eyJhdWQiOiJkaWQ6d2ViOnNlcnZlci5leGFtcGxlLmNvbSIsImlzcyI6ImRpZDprZXk6ejZNa2l1aWFodnNUU1l4QWluaGJhSzd6U3F5ZUp4VXI0a0JUSjhrZHJrVVc5aGF5Iiwibm9uY2UiOiJub25jZS1yZWNlaXB0LTAwMDEiLCJyZXF1ZXN0SGFzaCI6InNoYTI1Njo1NzFiZmNlYTc3ZWFkZTdkYjI1ZjY0ZWU2ODNhMjZhYWJjOGEzN2I0OWVlYjNlOTA5ODQwNDhiN2JjNjI0ODcyIiwic2Vzc2lvbklkIjoic2Vzc19yZWNlaXB0Iiwic3ViIjoiZGlkOmtleTp6Nk1raXVpYWh2c1RTWXhBaW5oYmFLN3pTcXllSnhVcjRrQlRKOGtkcmtVVzloYXkiLCJ0cyI6MTc1MDAwMDAwMH0.alBcO-LJUr8wladkagXEkQiBjjalwZqPFKqtD58sj6cZiPlZLYC-hZq1ofbqsqRzbRcznKyt1WdMOD8uLN7VCA",
+            "meta": {
+              "did": "did:key:z6MkiuiahvsTSYxAinhbaK7zSqyeJxUr4kBTJ8kdrkUW9hay",
+              "kid": "did:key:z6MkiuiahvsTSYxAinhbaK7zSqyeJxUr4kBTJ8kdrkUW9hay#z6MkiuiahvsTSYxAinhbaK7zSqyeJxUr4kBTJ8kdrkUW9hay",
+              "ts": 1750000000,
+              "nonce": "nonce-receipt-0001",
+              "audience": "did:web:server.example.com",
+              "sessionId": "sess_receipt",
+              "requestHash": "sha256:571bfcea77eade7db25f64ee683a26aabc8a37b49eeb3e90984048b7bc624872"
+            }
+          }
+        }
+      }
+    },
+    {
+      "id": "signed-proof/receipt-not-held",
+      "category": "signed-proof",
+      "description": "A receipt that names its request proof, verified by a caller that holds none",
+      "expected": "pass",
+      "reason": "The claim is covered by the signature and compared with nothing when no request proof is held",
+      "input": {
+        "proof": {
+          "jws": "eyJhbGciOiJFZERTQSIsImtpZCI6ImRpZDprZXk6ejZNa200b3AyNXJMU2Jhc1RHU2t4MmFWakw1MWdSVXZGV2RQUnFTaHFqZ3RqNGo1I3o2TWttNG9wMjVyTFNiYXNUR1NreDJhVmpMNTFnUlV2RldkUFJxU2hxamd0ajRqNSJ9.eyJhdWQiOiJkaWQ6d2ViOnNlcnZlci5leGFtcGxlLmNvbSIsImlzcyI6ImRpZDprZXk6ejZNa200b3AyNXJMU2Jhc1RHU2t4MmFWakw1MWdSVXZGV2RQUnFTaHFqZ3RqNGo1Iiwibm9uY2UiOiJub25jZS1yZWNlaXB0LXNlcnZlci0wMDAxIiwicmVxdWVzdEhhc2giOiJzaGEyNTY6YTUyNDUxOWVmNTM5YjI0OTU2ZjczODgxZGRlNTNiODAzZjNiZGRlNGNjYmExZmNjM2Q4MmM4YjQzNGVkM2Y5NCIsInJlcXVlc3RQcm9vZkRpZ2VzdCI6InNoYTI1NjpmMzUzMjgxMTVjZTdlY2I3MGViNTRjODkwOTE5YTBkZGYwOWZlOTc3YWJkZDA0YWVjMDdhMTg1YTA3ZDA0YTg1IiwicmVzcG9uc2VIYXNoIjoic2hhMjU2OjU0M2UzOWYyMGJkN2FiOTk1ZmIyODFjNDk5YTAxNmJhNDJjNTE4ZmI2MTZmNWU5ZTE0ZTM5MWE3NGQ3N2E2YzYiLCJzZXNzaW9uSWQiOiJzZXNzX3JlY2VpcHQiLCJzdWIiOiJkaWQ6a2V5Ono2TWttNG9wMjVyTFNiYXNUR1NreDJhVmpMNTFnUlV2RldkUFJxU2hxamd0ajRqNSIsInRzIjoxNzUwMDAwMDAwfQ.Cmldh1Ze7mFp2JwruTbh8gshJzPaqfESGL-VmML-ubDd0kZstcLBJ1QmhWV5RqmmWU-83ThBhan74QPZ3pCjDQ",
+          "meta": {
+            "did": "did:key:z6Mkm4op25rLSbasTGSkx2aVjL51gRUvFWdPRqShqjgtj4j5",
+            "kid": "did:key:z6Mkm4op25rLSbasTGSkx2aVjL51gRUvFWdPRqShqjgtj4j5#z6Mkm4op25rLSbasTGSkx2aVjL51gRUvFWdPRqShqjgtj4j5",
+            "ts": 1750000000,
+            "nonce": "nonce-receipt-server-0001",
+            "audience": "did:web:server.example.com",
+            "sessionId": "sess_receipt",
+            "requestHash": "sha256:a524519ef539b24956f73881dde53b803f3bdde4ccba1fcc3d82c8b434ed3f94",
+            "responseHash": "sha256:543e39f20bd7ab995fb281c499a016ba42c518fb616f5e9e14e391a74d77a6c6",
+            "requestProofDigest": "sha256:f35328115ce7ecb70eb54c890919a0ddf09fe977abdd04aec07a185a07d04a85"
+          }
+        },
+        "publicKeyJwk": {
+          "kty": "OKP",
+          "crv": "Ed25519",
+          "x": "YkFeKN72tlCFNuLCgUDOyGMoiaSkfbasLDR_9RRv0ZQ",
+          "kid": "did:key:z6Mkm4op25rLSbasTGSkx2aVjL51gRUvFWdPRqShqjgtj4j5#z6Mkm4op25rLSbasTGSkx2aVjL51gRUvFWdPRqShqjgtj4j5"
+        },
+        "now": 1750000000,
+        "skewSeconds": 300,
+        "expected": {
+          "request": {
+            "method": "tools/call",
+            "params": {
+              "name": "records.read",
+              "arguments": {
+                "recordId": "r-1"
+              }
+            }
+          },
+          "response": {
+            "data": [
+              {
+                "type": "text",
+                "text": "released r-1"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "id": "signed-proof/receipt-digest-swapped",
+      "category": "signed-proof",
+      "description": "The first call's receipt with its requestProofDigest replaced, after signing, by the second call's, held to the second call's request proof",
+      "expected": "fail",
+      "reason": "The claim is covered by the signature, so a receipt cannot be made to name another call without the server's key",
+      "input": {
+        "proof": {
+          "jws": "eyJhbGciOiJFZERTQSIsImtpZCI6ImRpZDprZXk6ejZNa200b3AyNXJMU2Jhc1RHU2t4MmFWakw1MWdSVXZGV2RQUnFTaHFqZ3RqNGo1I3o2TWttNG9wMjVyTFNiYXNUR1NreDJhVmpMNTFnUlV2RldkUFJxU2hxamd0ajRqNSJ9.eyJhdWQiOiJkaWQ6d2ViOnNlcnZlci5leGFtcGxlLmNvbSIsImlzcyI6ImRpZDprZXk6ejZNa200b3AyNXJMU2Jhc1RHU2t4MmFWakw1MWdSVXZGV2RQUnFTaHFqZ3RqNGo1Iiwibm9uY2UiOiJub25jZS1yZWNlaXB0LXNlcnZlci0wMDAxIiwicmVxdWVzdEhhc2giOiJzaGEyNTY6YTUyNDUxOWVmNTM5YjI0OTU2ZjczODgxZGRlNTNiODAzZjNiZGRlNGNjYmExZmNjM2Q4MmM4YjQzNGVkM2Y5NCIsInJlcXVlc3RQcm9vZkRpZ2VzdCI6InNoYTI1NjpmMzUzMjgxMTVjZTdlY2I3MGViNTRjODkwOTE5YTBkZGYwOWZlOTc3YWJkZDA0YWVjMDdhMTg1YTA3ZDA0YTg1IiwicmVzcG9uc2VIYXNoIjoic2hhMjU2OjU0M2UzOWYyMGJkN2FiOTk1ZmIyODFjNDk5YTAxNmJhNDJjNTE4ZmI2MTZmNWU5ZTE0ZTM5MWE3NGQ3N2E2YzYiLCJzZXNzaW9uSWQiOiJzZXNzX3JlY2VpcHQiLCJzdWIiOiJkaWQ6a2V5Ono2TWttNG9wMjVyTFNiYXNUR1NreDJhVmpMNTFnUlV2RldkUFJxU2hxamd0ajRqNSIsInRzIjoxNzUwMDAwMDAwfQ.Cmldh1Ze7mFp2JwruTbh8gshJzPaqfESGL-VmML-ubDd0kZstcLBJ1QmhWV5RqmmWU-83ThBhan74QPZ3pCjDQ",
+          "meta": {
+            "did": "did:key:z6Mkm4op25rLSbasTGSkx2aVjL51gRUvFWdPRqShqjgtj4j5",
+            "kid": "did:key:z6Mkm4op25rLSbasTGSkx2aVjL51gRUvFWdPRqShqjgtj4j5#z6Mkm4op25rLSbasTGSkx2aVjL51gRUvFWdPRqShqjgtj4j5",
+            "ts": 1750000000,
+            "nonce": "nonce-receipt-server-0001",
+            "audience": "did:web:server.example.com",
+            "sessionId": "sess_receipt",
+            "requestHash": "sha256:a524519ef539b24956f73881dde53b803f3bdde4ccba1fcc3d82c8b434ed3f94",
+            "responseHash": "sha256:543e39f20bd7ab995fb281c499a016ba42c518fb616f5e9e14e391a74d77a6c6",
+            "requestProofDigest": "sha256:0c0d429e74ed52b0fb5237ed4bae32ec6f9e43742c1a67f129e3ce56c5b1a1f0"
+          }
+        },
+        "publicKeyJwk": {
+          "kty": "OKP",
+          "crv": "Ed25519",
+          "x": "YkFeKN72tlCFNuLCgUDOyGMoiaSkfbasLDR_9RRv0ZQ",
+          "kid": "did:key:z6Mkm4op25rLSbasTGSkx2aVjL51gRUvFWdPRqShqjgtj4j5#z6Mkm4op25rLSbasTGSkx2aVjL51gRUvFWdPRqShqjgtj4j5"
+        },
+        "now": 1750000000,
+        "skewSeconds": 300,
+        "expected": {
+          "request": {
+            "method": "tools/call",
+            "params": {
+              "name": "records.read",
+              "arguments": {
+                "recordId": "r-1"
+              }
+            }
+          },
+          "response": {
+            "data": [
+              {
+                "type": "text",
+                "text": "released r-1"
+              }
+            ]
+          },
+          "requestProof": {
+            "jws": "eyJhbGciOiJFZERTQSIsImtpZCI6ImRpZDprZXk6ejZNa2l1aWFodnNUU1l4QWluaGJhSzd6U3F5ZUp4VXI0a0JUSjhrZHJrVVc5aGF5I3o2TWtpdWlhaHZzVFNZeEFpbmhiYUs3elNxeWVKeFVyNGtCVEo4a2Rya1VXOWhheSIsIm9yZy5reWEtb3MvZGVsZWdhdGlvbiI6Im5vbmUifQ.eyJhdWQiOiJkaWQ6d2ViOnNlcnZlci5leGFtcGxlLmNvbSIsImlzcyI6ImRpZDprZXk6ejZNa2l1aWFodnNUU1l4QWluaGJhSzd6U3F5ZUp4VXI0a0JUSjhrZHJrVVc5aGF5Iiwibm9uY2UiOiJub25jZS1yZWNlaXB0LTAwMDIiLCJyZXF1ZXN0SGFzaCI6InNoYTI1Njo1NzFiZmNlYTc3ZWFkZTdkYjI1ZjY0ZWU2ODNhMjZhYWJjOGEzN2I0OWVlYjNlOTA5ODQwNDhiN2JjNjI0ODcyIiwic2Vzc2lvbklkIjoic2Vzc19yZWNlaXB0Iiwic3ViIjoiZGlkOmtleTp6Nk1raXVpYWh2c1RTWXhBaW5oYmFLN3pTcXllSnhVcjRrQlRKOGtkcmtVVzloYXkiLCJ0cyI6MTc1MDAwMDAwMH0.m1ajr6ls8kn2l_yGJEj_ILyGVubAJR6Q5WbM64V8bTdf1z6tzEe3yQ9wKAGUtldgfEOnufmi_AbHc2EPDvFlBA",
+            "meta": {
+              "did": "did:key:z6MkiuiahvsTSYxAinhbaK7zSqyeJxUr4kBTJ8kdrkUW9hay",
+              "kid": "did:key:z6MkiuiahvsTSYxAinhbaK7zSqyeJxUr4kBTJ8kdrkUW9hay#z6MkiuiahvsTSYxAinhbaK7zSqyeJxUr4kBTJ8kdrkUW9hay",
+              "ts": 1750000000,
+              "nonce": "nonce-receipt-0002",
+              "audience": "did:web:server.example.com",
+              "sessionId": "sess_receipt",
+              "requestHash": "sha256:571bfcea77eade7db25f64ee683a26aabc8a37b49eeb3e90984048b7bc624872"
+            }
+          }
+        }
+      }
+    },
+    {
+      "id": "signed-proof/receipt-delegation-chain",
+      "category": "signed-proof",
+      "description": "A receipt that names the request proof of a delegated call and the chain that authorized it, held to both",
+      "expected": "pass",
+      "reason": "A receipt names the call and the chain together: the request proof, delegationRef and delegationChainDigest",
+      "input": {
+        "proof": {
+          "jws": "eyJhbGciOiJFZERTQSIsImtpZCI6ImRpZDprZXk6ejZNa200b3AyNXJMU2Jhc1RHU2t4MmFWakw1MWdSVXZGV2RQUnFTaHFqZ3RqNGo1I3o2TWttNG9wMjVyTFNiYXNUR1NreDJhVmpMNTFnUlV2RldkUFJxU2hxamd0ajRqNSJ9.eyJhdWQiOiJkaWQ6d2ViOnNlcnZlci5leGFtcGxlLmNvbSIsImRlbGVnYXRpb25DaGFpbkRpZ2VzdCI6InNoYTI1NjpmZTc5NzA1YzMyOGY4NjQ3MTJhYmE5NmNkMDMyODNiOTAzNzcwN2MwMmNlM2ViMDE2YjZhMWVhZDA4ODlmMDgxIiwiZGVsZWdhdGlvblJlZiI6InVybjp1dWlkOmRlbC1yZWNlaXB0LXJlYWQiLCJpc3MiOiJkaWQ6a2V5Ono2TWttNG9wMjVyTFNiYXNUR1NreDJhVmpMNTFnUlV2RldkUFJxU2hxamd0ajRqNSIsIm5vbmNlIjoibm9uY2UtcmVjZWlwdC1zZXJ2ZXItMDAwNCIsInJlcXVlc3RIYXNoIjoic2hhMjU2OmE1MjQ1MTllZjUzOWIyNDk1NmY3Mzg4MWRkZTUzYjgwM2YzYmRkZTRjY2JhMWZjYzNkODJjOGI0MzRlZDNmOTQiLCJyZXF1ZXN0UHJvb2ZEaWdlc3QiOiJzaGEyNTY6MzIxZmY2NjI1NmRkZjhmNDY3MjRmMzQ4ZjlhYTNjYzZmN2Y1NzBjNWNiYTE1ODJjNjk2N2U4NzhhZjliOTcyMSIsInJlc3BvbnNlSGFzaCI6InNoYTI1Njo1NDNlMzlmMjBiZDdhYjk5NWZiMjgxYzQ5OWEwMTZiYTQyYzUxOGZiNjE2ZjVlOWUxNGUzOTFhNzRkNzdhNmM2Iiwic2Vzc2lvbklkIjoic2Vzc19yZWNlaXB0Iiwic3ViIjoiZGlkOmtleTp6Nk1rbTRvcDI1ckxTYmFzVEdTa3gyYVZqTDUxZ1JVdkZXZFBScVNocWpndGo0ajUiLCJ0cyI6MTc1MDAwMDAwMH0.ejtxDqyChbmUrUiHQOKAwZBiqq66qIWeOXKnoZGu1OmRFlGnCEucszbY3xYcdguBOk1FhhKXQaCilzzhbJgcDQ",
+          "meta": {
+            "did": "did:key:z6Mkm4op25rLSbasTGSkx2aVjL51gRUvFWdPRqShqjgtj4j5",
+            "kid": "did:key:z6Mkm4op25rLSbasTGSkx2aVjL51gRUvFWdPRqShqjgtj4j5#z6Mkm4op25rLSbasTGSkx2aVjL51gRUvFWdPRqShqjgtj4j5",
+            "ts": 1750000000,
+            "nonce": "nonce-receipt-server-0004",
+            "audience": "did:web:server.example.com",
+            "sessionId": "sess_receipt",
+            "requestHash": "sha256:a524519ef539b24956f73881dde53b803f3bdde4ccba1fcc3d82c8b434ed3f94",
+            "responseHash": "sha256:543e39f20bd7ab995fb281c499a016ba42c518fb616f5e9e14e391a74d77a6c6",
+            "requestProofDigest": "sha256:321ff66256ddf8f46724f348f9aa3cc6f7f570c5cba1582c6967e878af9b9721",
+            "delegationRef": "urn:uuid:del-receipt-read",
+            "delegationChainDigest": "sha256:fe79705c328f864712aba96cd03283b9037707c02ce3eb016b6a1ead0889f081"
+          }
+        },
+        "publicKeyJwk": {
+          "kty": "OKP",
+          "crv": "Ed25519",
+          "x": "YkFeKN72tlCFNuLCgUDOyGMoiaSkfbasLDR_9RRv0ZQ",
+          "kid": "did:key:z6Mkm4op25rLSbasTGSkx2aVjL51gRUvFWdPRqShqjgtj4j5#z6Mkm4op25rLSbasTGSkx2aVjL51gRUvFWdPRqShqjgtj4j5"
+        },
+        "now": 1750000000,
+        "skewSeconds": 300,
+        "expected": {
+          "request": {
+            "method": "tools/call",
+            "params": {
+              "name": "records.read",
+              "arguments": {
+                "recordId": "r-1"
+              }
+            }
+          },
+          "response": {
+            "data": [
+              {
+                "type": "text",
+                "text": "released r-1"
+              }
+            ]
+          },
+          "requestProof": {
+            "jws": "eyJhbGciOiJFZERTQSIsImtpZCI6ImRpZDprZXk6ejZNa2l1aWFodnNUU1l4QWluaGJhSzd6U3F5ZUp4VXI0a0JUSjhrZHJrVVc5aGF5I3o2TWtpdWlhaHZzVFNZeEFpbmhiYUs3elNxeWVKeFVyNGtCVEo4a2Rya1VXOWhheSIsIm9yZy5reWEtb3MvZGVsZWdhdGlvbiI6InNoYTI1NjphYWUwMTExZWY4NGVmNmJhNzYxYzM5ZGQwYTRjMzk1N2I0ZDc0OGFmYmEyN2RjOTE1MGQxODVjYzBlODE4ODE4In0.eyJhdWQiOiJkaWQ6d2ViOnNlcnZlci5leGFtcGxlLmNvbSIsImlzcyI6ImRpZDprZXk6ejZNa2l1aWFodnNUU1l4QWluaGJhSzd6U3F5ZUp4VXI0a0JUSjhrZHJrVVc5aGF5Iiwibm9uY2UiOiJub25jZS1yZWNlaXB0LTAwMDMiLCJyZXF1ZXN0SGFzaCI6InNoYTI1Njo1NzFiZmNlYTc3ZWFkZTdkYjI1ZjY0ZWU2ODNhMjZhYWJjOGEzN2I0OWVlYjNlOTA5ODQwNDhiN2JjNjI0ODcyIiwic2Vzc2lvbklkIjoic2Vzc19yZWNlaXB0Iiwic3ViIjoiZGlkOmtleTp6Nk1raXVpYWh2c1RTWXhBaW5oYmFLN3pTcXllSnhVcjRrQlRKOGtkcmtVVzloYXkiLCJ0cyI6MTc1MDAwMDAwMH0.MovWIGvX3ZSAiCyZSAcDvJ9XX9VQarYsUL_NArhGTldWMgihB8xcZS03nFnVdnbdZfiggTGxJVx5U7ipiAC5Dg",
+            "meta": {
+              "did": "did:key:z6MkiuiahvsTSYxAinhbaK7zSqyeJxUr4kBTJ8kdrkUW9hay",
+              "kid": "did:key:z6MkiuiahvsTSYxAinhbaK7zSqyeJxUr4kBTJ8kdrkUW9hay#z6MkiuiahvsTSYxAinhbaK7zSqyeJxUr4kBTJ8kdrkUW9hay",
+              "ts": 1750000000,
+              "nonce": "nonce-receipt-0003",
+              "audience": "did:web:server.example.com",
+              "sessionId": "sess_receipt",
+              "requestHash": "sha256:571bfcea77eade7db25f64ee683a26aabc8a37b49eeb3e90984048b7bc624872"
+            }
+          },
+          "delegationChain": [
+            {
+              "@context": [
+                "https://www.w3.org/2018/credentials/v1",
+                "https://schema.kya-os.org/v1/protocol/delegation/context/v1.0.0"
+              ],
+              "id": "urn:uuid:del-receipt-read",
+              "type": [
+                "VerifiableCredential",
+                "DelegationCredential"
+              ],
+              "issuer": "did:key:z6Mkfu7G2oFdEcyVMpSJwnofdmqRC7sCX9EzUCNJwgQvDJ4s",
+              "issuanceDate": "2026-01-01T00:00:00.000Z",
+              "credentialSubject": {
+                "id": "did:key:z6MkiuiahvsTSYxAinhbaK7zSqyeJxUr4kBTJ8kdrkUW9hay",
+                "delegation": {
+                  "id": "del-receipt-read",
+                  "issuerDid": "did:key:z6Mkfu7G2oFdEcyVMpSJwnofdmqRC7sCX9EzUCNJwgQvDJ4s",
+                  "subjectDid": "did:key:z6MkiuiahvsTSYxAinhbaK7zSqyeJxUr4kBTJ8kdrkUW9hay",
+                  "scopes": [
+                    "records:read"
+                  ],
+                  "constraints": {
+                    "scopes": [
+                      "records:read"
+                    ],
+                    "audience": "did:web:server.example.com"
+                  },
+                  "status": "active",
+                  "createdAt": 1750000000000
+                }
+              },
+              "proof": {
+                "type": "Ed25519Signature2020",
+                "created": "2026-01-01T00:00:00.000Z",
+                "verificationMethod": "did:key:z6Mkfu7G2oFdEcyVMpSJwnofdmqRC7sCX9EzUCNJwgQvDJ4s#z6Mkfu7G2oFdEcyVMpSJwnofdmqRC7sCX9EzUCNJwgQvDJ4s",
+                "proofPurpose": "assertionMethod",
+                "proofValue": "uKynRWIqj0ueAbTcgiScKE8my7dMGcGH1u9COvIxWOihGD0DEK7RaKMjyLhmnVW32RqxuFA6jrSPQ8uY21A2Ag"
+              }
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "signed-proof/receipt-delegation-chain-other-call",
+      "category": "signed-proof",
+      "description": "That receipt, held to the chain it binds and the request proof of another call of the same tool with the same arguments",
+      "expected": "fail",
+      "reason": "The request proof is compared before the chain: a receipt for another call is that, whatever chain it binds",
+      "input": {
+        "proof": {
+          "jws": "eyJhbGciOiJFZERTQSIsImtpZCI6ImRpZDprZXk6ejZNa200b3AyNXJMU2Jhc1RHU2t4MmFWakw1MWdSVXZGV2RQUnFTaHFqZ3RqNGo1I3o2TWttNG9wMjVyTFNiYXNUR1NreDJhVmpMNTFnUlV2RldkUFJxU2hxamd0ajRqNSJ9.eyJhdWQiOiJkaWQ6d2ViOnNlcnZlci5leGFtcGxlLmNvbSIsImRlbGVnYXRpb25DaGFpbkRpZ2VzdCI6InNoYTI1NjpmZTc5NzA1YzMyOGY4NjQ3MTJhYmE5NmNkMDMyODNiOTAzNzcwN2MwMmNlM2ViMDE2YjZhMWVhZDA4ODlmMDgxIiwiZGVsZWdhdGlvblJlZiI6InVybjp1dWlkOmRlbC1yZWNlaXB0LXJlYWQiLCJpc3MiOiJkaWQ6a2V5Ono2TWttNG9wMjVyTFNiYXNUR1NreDJhVmpMNTFnUlV2RldkUFJxU2hxamd0ajRqNSIsIm5vbmNlIjoibm9uY2UtcmVjZWlwdC1zZXJ2ZXItMDAwNCIsInJlcXVlc3RIYXNoIjoic2hhMjU2OmE1MjQ1MTllZjUzOWIyNDk1NmY3Mzg4MWRkZTUzYjgwM2YzYmRkZTRjY2JhMWZjYzNkODJjOGI0MzRlZDNmOTQiLCJyZXF1ZXN0UHJvb2ZEaWdlc3QiOiJzaGEyNTY6MzIxZmY2NjI1NmRkZjhmNDY3MjRmMzQ4ZjlhYTNjYzZmN2Y1NzBjNWNiYTE1ODJjNjk2N2U4NzhhZjliOTcyMSIsInJlc3BvbnNlSGFzaCI6InNoYTI1Njo1NDNlMzlmMjBiZDdhYjk5NWZiMjgxYzQ5OWEwMTZiYTQyYzUxOGZiNjE2ZjVlOWUxNGUzOTFhNzRkNzdhNmM2Iiwic2Vzc2lvbklkIjoic2Vzc19yZWNlaXB0Iiwic3ViIjoiZGlkOmtleTp6Nk1rbTRvcDI1ckxTYmFzVEdTa3gyYVZqTDUxZ1JVdkZXZFBScVNocWpndGo0ajUiLCJ0cyI6MTc1MDAwMDAwMH0.ejtxDqyChbmUrUiHQOKAwZBiqq66qIWeOXKnoZGu1OmRFlGnCEucszbY3xYcdguBOk1FhhKXQaCilzzhbJgcDQ",
+          "meta": {
+            "did": "did:key:z6Mkm4op25rLSbasTGSkx2aVjL51gRUvFWdPRqShqjgtj4j5",
+            "kid": "did:key:z6Mkm4op25rLSbasTGSkx2aVjL51gRUvFWdPRqShqjgtj4j5#z6Mkm4op25rLSbasTGSkx2aVjL51gRUvFWdPRqShqjgtj4j5",
+            "ts": 1750000000,
+            "nonce": "nonce-receipt-server-0004",
+            "audience": "did:web:server.example.com",
+            "sessionId": "sess_receipt",
+            "requestHash": "sha256:a524519ef539b24956f73881dde53b803f3bdde4ccba1fcc3d82c8b434ed3f94",
+            "responseHash": "sha256:543e39f20bd7ab995fb281c499a016ba42c518fb616f5e9e14e391a74d77a6c6",
+            "requestProofDigest": "sha256:321ff66256ddf8f46724f348f9aa3cc6f7f570c5cba1582c6967e878af9b9721",
+            "delegationRef": "urn:uuid:del-receipt-read",
+            "delegationChainDigest": "sha256:fe79705c328f864712aba96cd03283b9037707c02ce3eb016b6a1ead0889f081"
+          }
+        },
+        "publicKeyJwk": {
+          "kty": "OKP",
+          "crv": "Ed25519",
+          "x": "YkFeKN72tlCFNuLCgUDOyGMoiaSkfbasLDR_9RRv0ZQ",
+          "kid": "did:key:z6Mkm4op25rLSbasTGSkx2aVjL51gRUvFWdPRqShqjgtj4j5#z6Mkm4op25rLSbasTGSkx2aVjL51gRUvFWdPRqShqjgtj4j5"
+        },
+        "now": 1750000000,
+        "skewSeconds": 300,
+        "expected": {
+          "request": {
+            "method": "tools/call",
+            "params": {
+              "name": "records.read",
+              "arguments": {
+                "recordId": "r-1"
+              }
+            }
+          },
+          "response": {
+            "data": [
+              {
+                "type": "text",
+                "text": "released r-1"
+              }
+            ]
+          },
+          "requestProof": {
+            "jws": "eyJhbGciOiJFZERTQSIsImtpZCI6ImRpZDprZXk6ejZNa2l1aWFodnNUU1l4QWluaGJhSzd6U3F5ZUp4VXI0a0JUSjhrZHJrVVc5aGF5I3o2TWtpdWlhaHZzVFNZeEFpbmhiYUs3elNxeWVKeFVyNGtCVEo4a2Rya1VXOWhheSIsIm9yZy5reWEtb3MvZGVsZWdhdGlvbiI6Im5vbmUifQ.eyJhdWQiOiJkaWQ6d2ViOnNlcnZlci5leGFtcGxlLmNvbSIsImlzcyI6ImRpZDprZXk6ejZNa2l1aWFodnNUU1l4QWluaGJhSzd6U3F5ZUp4VXI0a0JUSjhrZHJrVVc5aGF5Iiwibm9uY2UiOiJub25jZS1yZWNlaXB0LTAwMDEiLCJyZXF1ZXN0SGFzaCI6InNoYTI1Njo1NzFiZmNlYTc3ZWFkZTdkYjI1ZjY0ZWU2ODNhMjZhYWJjOGEzN2I0OWVlYjNlOTA5ODQwNDhiN2JjNjI0ODcyIiwic2Vzc2lvbklkIjoic2Vzc19yZWNlaXB0Iiwic3ViIjoiZGlkOmtleTp6Nk1raXVpYWh2c1RTWXhBaW5oYmFLN3pTcXllSnhVcjRrQlRKOGtkcmtVVzloYXkiLCJ0cyI6MTc1MDAwMDAwMH0.alBcO-LJUr8wladkagXEkQiBjjalwZqPFKqtD58sj6cZiPlZLYC-hZq1ofbqsqRzbRcznKyt1WdMOD8uLN7VCA",
+            "meta": {
+              "did": "did:key:z6MkiuiahvsTSYxAinhbaK7zSqyeJxUr4kBTJ8kdrkUW9hay",
+              "kid": "did:key:z6MkiuiahvsTSYxAinhbaK7zSqyeJxUr4kBTJ8kdrkUW9hay#z6MkiuiahvsTSYxAinhbaK7zSqyeJxUr4kBTJ8kdrkUW9hay",
+              "ts": 1750000000,
+              "nonce": "nonce-receipt-0001",
+              "audience": "did:web:server.example.com",
+              "sessionId": "sess_receipt",
+              "requestHash": "sha256:571bfcea77eade7db25f64ee683a26aabc8a37b49eeb3e90984048b7bc624872"
+            }
+          },
+          "delegationChain": [
+            {
+              "@context": [
+                "https://www.w3.org/2018/credentials/v1",
+                "https://schema.kya-os.org/v1/protocol/delegation/context/v1.0.0"
+              ],
+              "id": "urn:uuid:del-receipt-read",
+              "type": [
+                "VerifiableCredential",
+                "DelegationCredential"
+              ],
+              "issuer": "did:key:z6Mkfu7G2oFdEcyVMpSJwnofdmqRC7sCX9EzUCNJwgQvDJ4s",
+              "issuanceDate": "2026-01-01T00:00:00.000Z",
+              "credentialSubject": {
+                "id": "did:key:z6MkiuiahvsTSYxAinhbaK7zSqyeJxUr4kBTJ8kdrkUW9hay",
+                "delegation": {
+                  "id": "del-receipt-read",
+                  "issuerDid": "did:key:z6Mkfu7G2oFdEcyVMpSJwnofdmqRC7sCX9EzUCNJwgQvDJ4s",
+                  "subjectDid": "did:key:z6MkiuiahvsTSYxAinhbaK7zSqyeJxUr4kBTJ8kdrkUW9hay",
+                  "scopes": [
+                    "records:read"
+                  ],
+                  "constraints": {
+                    "scopes": [
+                      "records:read"
+                    ],
+                    "audience": "did:web:server.example.com"
+                  },
+                  "status": "active",
+                  "createdAt": 1750000000000
+                }
+              },
+              "proof": {
+                "type": "Ed25519Signature2020",
+                "created": "2026-01-01T00:00:00.000Z",
+                "verificationMethod": "did:key:z6Mkfu7G2oFdEcyVMpSJwnofdmqRC7sCX9EzUCNJwgQvDJ4s#z6Mkfu7G2oFdEcyVMpSJwnofdmqRC7sCX9EzUCNJwgQvDJ4s",
+                "proofPurpose": "assertionMethod",
+                "proofValue": "uKynRWIqj0ueAbTcgiScKE8my7dMGcGH1u9COvIxWOihGD0DEK7RaKMjyLhmnVW32RqxuFA6jrSPQ8uY21A2Ag"
+              }
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "signed-proof/receipt-refused",
+      "category": "signed-proof",
+      "description": "A refusal that names the request proof its call carried and the chain it was shown, held as a refusal to both",
+      "expected": "pass",
+      "reason": "A refusal names what the call carried and presented as evidence, and verifies against them",
+      "input": {
+        "proof": {
+          "jws": "eyJhbGciOiJFZERTQSIsImtpZCI6ImRpZDprZXk6ejZNa200b3AyNXJMU2Jhc1RHU2t4MmFWakw1MWdSVXZGV2RQUnFTaHFqZ3RqNGo1I3o2TWttNG9wMjVyTFNiYXNUR1NreDJhVmpMNTFnUlV2RldkUFJxU2hxamd0ajRqNSJ9.eyJhdWQiOiJkaWQ6d2ViOnNlcnZlci5leGFtcGxlLmNvbSIsImRlbGVnYXRpb25DaGFpbkRpZ2VzdCI6InNoYTI1NjpmZTc5NzA1YzMyOGY4NjQ3MTJhYmE5NmNkMDMyODNiOTAzNzcwN2MwMmNlM2ViMDE2YjZhMWVhZDA4ODlmMDgxIiwiZGVsZWdhdGlvblJlZiI6InVybjp1dWlkOmRlbC1yZWNlaXB0LXJlYWQiLCJpc3MiOiJkaWQ6a2V5Ono2TWttNG9wMjVyTFNiYXNUR1NreDJhVmpMNTFnUlV2RldkUFJxU2hxamd0ajRqNSIsIm5vbmNlIjoibm9uY2UtcmVjZWlwdC1zZXJ2ZXItMDAwNSIsIm91dGNvbWUiOiJkZW5pZWQiLCJyZWFzb24iOiJpbnN1ZmZpY2llbnRfc2NvcGUiLCJyZXF1ZXN0SGFzaCI6InNoYTI1NjphNTI0NTE5ZWY1MzliMjQ5NTZmNzM4ODFkZGU1M2I4MDNmM2JkZGU0Y2NiYTFmY2MzZDgyYzhiNDM0ZWQzZjk0IiwicmVxdWVzdFByb29mRGlnZXN0Ijoic2hhMjU2OmYwMzllNjI3YWUzYzcwMmY4N2Q1NjZjOTA4ZDgwZGM5MTViYmI2YzBiYjg5MmEyMGUyMWZiMmQ5MmZlMzIzOWQiLCJzZXNzaW9uSWQiOiJzZXNzX3JlY2VpcHQiLCJzdWIiOiJkaWQ6a2V5Ono2TWttNG9wMjVyTFNiYXNUR1NreDJhVmpMNTFnUlV2RldkUFJxU2hxamd0ajRqNSIsInRzIjoxNzUwMDAwMDAwfQ.d_EFbyFVxp_KV0yJEp7CsnleqmFVCXPWXBwtS7F7SyzDtn2SEHCQOQOpI0V2LQ-JmUUHWMkcixrtwMmb1oMJDg",
+          "meta": {
+            "did": "did:key:z6Mkm4op25rLSbasTGSkx2aVjL51gRUvFWdPRqShqjgtj4j5",
+            "kid": "did:key:z6Mkm4op25rLSbasTGSkx2aVjL51gRUvFWdPRqShqjgtj4j5#z6Mkm4op25rLSbasTGSkx2aVjL51gRUvFWdPRqShqjgtj4j5",
+            "ts": 1750000000,
+            "nonce": "nonce-receipt-server-0005",
+            "audience": "did:web:server.example.com",
+            "sessionId": "sess_receipt",
+            "requestHash": "sha256:a524519ef539b24956f73881dde53b803f3bdde4ccba1fcc3d82c8b434ed3f94",
+            "requestProofDigest": "sha256:f039e627ae3c702f87d566c908d80dc915bbb6c0bb892a20e21fb2d92fe3239d",
+            "delegationRef": "urn:uuid:del-receipt-read",
+            "delegationChainDigest": "sha256:fe79705c328f864712aba96cd03283b9037707c02ce3eb016b6a1ead0889f081",
+            "outcome": "denied",
+            "reason": "insufficient_scope"
+          }
+        },
+        "publicKeyJwk": {
+          "kty": "OKP",
+          "crv": "Ed25519",
+          "x": "YkFeKN72tlCFNuLCgUDOyGMoiaSkfbasLDR_9RRv0ZQ",
+          "kid": "did:key:z6Mkm4op25rLSbasTGSkx2aVjL51gRUvFWdPRqShqjgtj4j5#z6Mkm4op25rLSbasTGSkx2aVjL51gRUvFWdPRqShqjgtj4j5"
+        },
+        "now": 1750000000,
+        "skewSeconds": 300,
+        "expected": {
+          "request": {
+            "method": "tools/call",
+            "params": {
+              "name": "records.read",
+              "arguments": {
+                "recordId": "r-1"
+              }
+            }
+          },
+          "requestProof": {
+            "jws": "eyJhbGciOiJFZERTQSIsImtpZCI6ImRpZDprZXk6ejZNa2l1aWFodnNUU1l4QWluaGJhSzd6U3F5ZUp4VXI0a0JUSjhrZHJrVVc5aGF5I3o2TWtpdWlhaHZzVFNZeEFpbmhiYUs3elNxeWVKeFVyNGtCVEo4a2Rya1VXOWhheSIsIm9yZy5reWEtb3MvZGVsZWdhdGlvbiI6InNoYTI1NjphYWUwMTExZWY4NGVmNmJhNzYxYzM5ZGQwYTRjMzk1N2I0ZDc0OGFmYmEyN2RjOTE1MGQxODVjYzBlODE4ODE4In0.eyJhdWQiOiJkaWQ6d2ViOnNlcnZlci5leGFtcGxlLmNvbSIsImlzcyI6ImRpZDprZXk6ejZNa2l1aWFodnNUU1l4QWluaGJhSzd6U3F5ZUp4VXI0a0JUSjhrZHJrVVc5aGF5Iiwibm9uY2UiOiJub25jZS1yZWNlaXB0LTAwMDQiLCJyZXF1ZXN0SGFzaCI6InNoYTI1Njo1NzFiZmNlYTc3ZWFkZTdkYjI1ZjY0ZWU2ODNhMjZhYWJjOGEzN2I0OWVlYjNlOTA5ODQwNDhiN2JjNjI0ODcyIiwic2Vzc2lvbklkIjoic2Vzc19yZWNlaXB0Iiwic3ViIjoiZGlkOmtleTp6Nk1raXVpYWh2c1RTWXhBaW5oYmFLN3pTcXllSnhVcjRrQlRKOGtkcmtVVzloYXkiLCJ0cyI6MTc1MDAwMDAwMH0.ga174na4h1lWhoAq4Oz1KrNdXS3n4V1GUvFQ_9DnyObzxBWYFOqSbh1QUd0YwNblXAoCIqAz2_fMBPTHjU94AA",
+            "meta": {
+              "did": "did:key:z6MkiuiahvsTSYxAinhbaK7zSqyeJxUr4kBTJ8kdrkUW9hay",
+              "kid": "did:key:z6MkiuiahvsTSYxAinhbaK7zSqyeJxUr4kBTJ8kdrkUW9hay#z6MkiuiahvsTSYxAinhbaK7zSqyeJxUr4kBTJ8kdrkUW9hay",
+              "ts": 1750000000,
+              "nonce": "nonce-receipt-0004",
+              "audience": "did:web:server.example.com",
+              "sessionId": "sess_receipt",
+              "requestHash": "sha256:571bfcea77eade7db25f64ee683a26aabc8a37b49eeb3e90984048b7bc624872"
+            }
+          },
+          "delegationChain": [
+            {
+              "@context": [
+                "https://www.w3.org/2018/credentials/v1",
+                "https://schema.kya-os.org/v1/protocol/delegation/context/v1.0.0"
+              ],
+              "id": "urn:uuid:del-receipt-read",
+              "type": [
+                "VerifiableCredential",
+                "DelegationCredential"
+              ],
+              "issuer": "did:key:z6Mkfu7G2oFdEcyVMpSJwnofdmqRC7sCX9EzUCNJwgQvDJ4s",
+              "issuanceDate": "2026-01-01T00:00:00.000Z",
+              "credentialSubject": {
+                "id": "did:key:z6MkiuiahvsTSYxAinhbaK7zSqyeJxUr4kBTJ8kdrkUW9hay",
+                "delegation": {
+                  "id": "del-receipt-read",
+                  "issuerDid": "did:key:z6Mkfu7G2oFdEcyVMpSJwnofdmqRC7sCX9EzUCNJwgQvDJ4s",
+                  "subjectDid": "did:key:z6MkiuiahvsTSYxAinhbaK7zSqyeJxUr4kBTJ8kdrkUW9hay",
+                  "scopes": [
+                    "records:read"
+                  ],
+                  "constraints": {
+                    "scopes": [
+                      "records:read"
+                    ],
+                    "audience": "did:web:server.example.com"
+                  },
+                  "status": "active",
+                  "createdAt": 1750000000000
+                }
+              },
+              "proof": {
+                "type": "Ed25519Signature2020",
+                "created": "2026-01-01T00:00:00.000Z",
+                "verificationMethod": "did:key:z6Mkfu7G2oFdEcyVMpSJwnofdmqRC7sCX9EzUCNJwgQvDJ4s#z6Mkfu7G2oFdEcyVMpSJwnofdmqRC7sCX9EzUCNJwgQvDJ4s",
+                "proofPurpose": "assertionMethod",
+                "proofValue": "uKynRWIqj0ueAbTcgiScKE8my7dMGcGH1u9COvIxWOihGD0DEK7RaKMjyLhmnVW32RqxuFA6jrSPQ8uY21A2Ag"
+              }
+            }
+          ],
+          "outcome": "denied"
+        }
+      }
+    },
+    {
+      "id": "signed-proof/receipt-refused-other-call",
+      "category": "signed-proof",
+      "description": "That refusal, held as a refusal to the chain and the request proof of the allowed call",
+      "expected": "fail",
+      "reason": "A refusal names the request proof of the call it refused, and of no other",
+      "input": {
+        "proof": {
+          "jws": "eyJhbGciOiJFZERTQSIsImtpZCI6ImRpZDprZXk6ejZNa200b3AyNXJMU2Jhc1RHU2t4MmFWakw1MWdSVXZGV2RQUnFTaHFqZ3RqNGo1I3o2TWttNG9wMjVyTFNiYXNUR1NreDJhVmpMNTFnUlV2RldkUFJxU2hxamd0ajRqNSJ9.eyJhdWQiOiJkaWQ6d2ViOnNlcnZlci5leGFtcGxlLmNvbSIsImRlbGVnYXRpb25DaGFpbkRpZ2VzdCI6InNoYTI1NjpmZTc5NzA1YzMyOGY4NjQ3MTJhYmE5NmNkMDMyODNiOTAzNzcwN2MwMmNlM2ViMDE2YjZhMWVhZDA4ODlmMDgxIiwiZGVsZWdhdGlvblJlZiI6InVybjp1dWlkOmRlbC1yZWNlaXB0LXJlYWQiLCJpc3MiOiJkaWQ6a2V5Ono2TWttNG9wMjVyTFNiYXNUR1NreDJhVmpMNTFnUlV2RldkUFJxU2hxamd0ajRqNSIsIm5vbmNlIjoibm9uY2UtcmVjZWlwdC1zZXJ2ZXItMDAwNSIsIm91dGNvbWUiOiJkZW5pZWQiLCJyZWFzb24iOiJpbnN1ZmZpY2llbnRfc2NvcGUiLCJyZXF1ZXN0SGFzaCI6InNoYTI1NjphNTI0NTE5ZWY1MzliMjQ5NTZmNzM4ODFkZGU1M2I4MDNmM2JkZGU0Y2NiYTFmY2MzZDgyYzhiNDM0ZWQzZjk0IiwicmVxdWVzdFByb29mRGlnZXN0Ijoic2hhMjU2OmYwMzllNjI3YWUzYzcwMmY4N2Q1NjZjOTA4ZDgwZGM5MTViYmI2YzBiYjg5MmEyMGUyMWZiMmQ5MmZlMzIzOWQiLCJzZXNzaW9uSWQiOiJzZXNzX3JlY2VpcHQiLCJzdWIiOiJkaWQ6a2V5Ono2TWttNG9wMjVyTFNiYXNUR1NreDJhVmpMNTFnUlV2RldkUFJxU2hxamd0ajRqNSIsInRzIjoxNzUwMDAwMDAwfQ.d_EFbyFVxp_KV0yJEp7CsnleqmFVCXPWXBwtS7F7SyzDtn2SEHCQOQOpI0V2LQ-JmUUHWMkcixrtwMmb1oMJDg",
+          "meta": {
+            "did": "did:key:z6Mkm4op25rLSbasTGSkx2aVjL51gRUvFWdPRqShqjgtj4j5",
+            "kid": "did:key:z6Mkm4op25rLSbasTGSkx2aVjL51gRUvFWdPRqShqjgtj4j5#z6Mkm4op25rLSbasTGSkx2aVjL51gRUvFWdPRqShqjgtj4j5",
+            "ts": 1750000000,
+            "nonce": "nonce-receipt-server-0005",
+            "audience": "did:web:server.example.com",
+            "sessionId": "sess_receipt",
+            "requestHash": "sha256:a524519ef539b24956f73881dde53b803f3bdde4ccba1fcc3d82c8b434ed3f94",
+            "requestProofDigest": "sha256:f039e627ae3c702f87d566c908d80dc915bbb6c0bb892a20e21fb2d92fe3239d",
+            "delegationRef": "urn:uuid:del-receipt-read",
+            "delegationChainDigest": "sha256:fe79705c328f864712aba96cd03283b9037707c02ce3eb016b6a1ead0889f081",
+            "outcome": "denied",
+            "reason": "insufficient_scope"
+          }
+        },
+        "publicKeyJwk": {
+          "kty": "OKP",
+          "crv": "Ed25519",
+          "x": "YkFeKN72tlCFNuLCgUDOyGMoiaSkfbasLDR_9RRv0ZQ",
+          "kid": "did:key:z6Mkm4op25rLSbasTGSkx2aVjL51gRUvFWdPRqShqjgtj4j5#z6Mkm4op25rLSbasTGSkx2aVjL51gRUvFWdPRqShqjgtj4j5"
+        },
+        "now": 1750000000,
+        "skewSeconds": 300,
+        "expected": {
+          "request": {
+            "method": "tools/call",
+            "params": {
+              "name": "records.read",
+              "arguments": {
+                "recordId": "r-1"
+              }
+            }
+          },
+          "requestProof": {
+            "jws": "eyJhbGciOiJFZERTQSIsImtpZCI6ImRpZDprZXk6ejZNa2l1aWFodnNUU1l4QWluaGJhSzd6U3F5ZUp4VXI0a0JUSjhrZHJrVVc5aGF5I3o2TWtpdWlhaHZzVFNZeEFpbmhiYUs3elNxeWVKeFVyNGtCVEo4a2Rya1VXOWhheSIsIm9yZy5reWEtb3MvZGVsZWdhdGlvbiI6InNoYTI1NjphYWUwMTExZWY4NGVmNmJhNzYxYzM5ZGQwYTRjMzk1N2I0ZDc0OGFmYmEyN2RjOTE1MGQxODVjYzBlODE4ODE4In0.eyJhdWQiOiJkaWQ6d2ViOnNlcnZlci5leGFtcGxlLmNvbSIsImlzcyI6ImRpZDprZXk6ejZNa2l1aWFodnNUU1l4QWluaGJhSzd6U3F5ZUp4VXI0a0JUSjhrZHJrVVc5aGF5Iiwibm9uY2UiOiJub25jZS1yZWNlaXB0LTAwMDMiLCJyZXF1ZXN0SGFzaCI6InNoYTI1Njo1NzFiZmNlYTc3ZWFkZTdkYjI1ZjY0ZWU2ODNhMjZhYWJjOGEzN2I0OWVlYjNlOTA5ODQwNDhiN2JjNjI0ODcyIiwic2Vzc2lvbklkIjoic2Vzc19yZWNlaXB0Iiwic3ViIjoiZGlkOmtleTp6Nk1raXVpYWh2c1RTWXhBaW5oYmFLN3pTcXllSnhVcjRrQlRKOGtkcmtVVzloYXkiLCJ0cyI6MTc1MDAwMDAwMH0.MovWIGvX3ZSAiCyZSAcDvJ9XX9VQarYsUL_NArhGTldWMgihB8xcZS03nFnVdnbdZfiggTGxJVx5U7ipiAC5Dg",
+            "meta": {
+              "did": "did:key:z6MkiuiahvsTSYxAinhbaK7zSqyeJxUr4kBTJ8kdrkUW9hay",
+              "kid": "did:key:z6MkiuiahvsTSYxAinhbaK7zSqyeJxUr4kBTJ8kdrkUW9hay#z6MkiuiahvsTSYxAinhbaK7zSqyeJxUr4kBTJ8kdrkUW9hay",
+              "ts": 1750000000,
+              "nonce": "nonce-receipt-0003",
+              "audience": "did:web:server.example.com",
+              "sessionId": "sess_receipt",
+              "requestHash": "sha256:571bfcea77eade7db25f64ee683a26aabc8a37b49eeb3e90984048b7bc624872"
+            }
+          },
+          "delegationChain": [
+            {
+              "@context": [
+                "https://www.w3.org/2018/credentials/v1",
+                "https://schema.kya-os.org/v1/protocol/delegation/context/v1.0.0"
+              ],
+              "id": "urn:uuid:del-receipt-read",
+              "type": [
+                "VerifiableCredential",
+                "DelegationCredential"
+              ],
+              "issuer": "did:key:z6Mkfu7G2oFdEcyVMpSJwnofdmqRC7sCX9EzUCNJwgQvDJ4s",
+              "issuanceDate": "2026-01-01T00:00:00.000Z",
+              "credentialSubject": {
+                "id": "did:key:z6MkiuiahvsTSYxAinhbaK7zSqyeJxUr4kBTJ8kdrkUW9hay",
+                "delegation": {
+                  "id": "del-receipt-read",
+                  "issuerDid": "did:key:z6Mkfu7G2oFdEcyVMpSJwnofdmqRC7sCX9EzUCNJwgQvDJ4s",
+                  "subjectDid": "did:key:z6MkiuiahvsTSYxAinhbaK7zSqyeJxUr4kBTJ8kdrkUW9hay",
+                  "scopes": [
+                    "records:read"
+                  ],
+                  "constraints": {
+                    "scopes": [
+                      "records:read"
+                    ],
+                    "audience": "did:web:server.example.com"
+                  },
+                  "status": "active",
+                  "createdAt": 1750000000000
+                }
+              },
+              "proof": {
+                "type": "Ed25519Signature2020",
+                "created": "2026-01-01T00:00:00.000Z",
+                "verificationMethod": "did:key:z6Mkfu7G2oFdEcyVMpSJwnofdmqRC7sCX9EzUCNJwgQvDJ4s#z6Mkfu7G2oFdEcyVMpSJwnofdmqRC7sCX9EzUCNJwgQvDJ4s",
+                "proofPurpose": "assertionMethod",
+                "proofValue": "uKynRWIqj0ueAbTcgiScKE8my7dMGcGH1u9COvIxWOihGD0DEK7RaKMjyLhmnVW32RqxuFA6jrSPQ8uY21A2Ag"
+              }
+            }
+          ],
+          "outcome": "denied"
+        }
+      }
+    },
+    {
+      "id": "signed-proof/receipt-card",
+      "category": "signed-proof",
+      "description": "An Entity Card server's receipt, with no sessionId, that names the org.kya-os/proof.v1 its call carried, held to the call as sent and that proof",
+      "expected": "pass",
+      "reason": "A receipt that names the request proof it answers needs no session",
+      "input": {
+        "proof": {
+          "jws": "eyJhbGciOiJFZERTQSIsImtpZCI6ImRpZDprZXk6ejZNa200b3AyNXJMU2Jhc1RHU2t4MmFWakw1MWdSVXZGV2RQUnFTaHFqZ3RqNGo1I3o2TWttNG9wMjVyTFNiYXNUR1NreDJhVmpMNTFnUlV2RldkUFJxU2hxamd0ajRqNSJ9.eyJhdWQiOiJkaWQ6a2V5Ono2TWttNG9wMjVyTFNiYXNUR1NreDJhVmpMNTFnUlV2RldkUFJxU2hxamd0ajRqNSIsImlzcyI6ImRpZDprZXk6ejZNa200b3AyNXJMU2Jhc1RHU2t4MmFWakw1MWdSVXZGV2RQUnFTaHFqZ3RqNGo1Iiwibm9uY2UiOiJub25jZS1yZWNlaXB0LXNlcnZlci0wMDA2IiwicmVxdWVzdEhhc2giOiJzaGEyNTY6YTUyNDUxOWVmNTM5YjI0OTU2ZjczODgxZGRlNTNiODAzZjNiZGRlNGNjYmExZmNjM2Q4MmM4YjQzNGVkM2Y5NCIsInJlcXVlc3RQcm9vZkRpZ2VzdCI6InNoYTI1NjoxZDE1NmRkNTM4N2U2MzA0YmJmMGY2ZDliNzIzOGE3M2I3NjE0YmRiZmE1ZGQ4OWQ4MGRjYmVmMDY1ZmY2NGM2IiwicmVzcG9uc2VIYXNoIjoic2hhMjU2OjU0M2UzOWYyMGJkN2FiOTk1ZmIyODFjNDk5YTAxNmJhNDJjNTE4ZmI2MTZmNWU5ZTE0ZTM5MWE3NGQ3N2E2YzYiLCJzdWIiOiJkaWQ6a2V5Ono2TWttNG9wMjVyTFNiYXNUR1NreDJhVmpMNTFnUlV2RldkUFJxU2hxamd0ajRqNSIsInRzIjoxNzUwMDAwMDAwfQ.vE4kqVniVsVLvicfc_A8-rqJEu_SnmPCkd-iJftLglOTFsxo3f0njP1p-y2VkGED-ouiFAggNX0wQDOGWMb0Cg",
+          "meta": {
+            "did": "did:key:z6Mkm4op25rLSbasTGSkx2aVjL51gRUvFWdPRqShqjgtj4j5",
+            "kid": "did:key:z6Mkm4op25rLSbasTGSkx2aVjL51gRUvFWdPRqShqjgtj4j5#z6Mkm4op25rLSbasTGSkx2aVjL51gRUvFWdPRqShqjgtj4j5",
+            "ts": 1750000000,
+            "nonce": "nonce-receipt-server-0006",
+            "audience": "did:key:z6Mkm4op25rLSbasTGSkx2aVjL51gRUvFWdPRqShqjgtj4j5",
+            "requestHash": "sha256:a524519ef539b24956f73881dde53b803f3bdde4ccba1fcc3d82c8b434ed3f94",
+            "responseHash": "sha256:543e39f20bd7ab995fb281c499a016ba42c518fb616f5e9e14e391a74d77a6c6",
+            "requestProofDigest": "sha256:1d156dd5387e6304bbf0f6d9b7238a73b7614bdbfa5dd89d80dcbef065ff64c6"
+          }
+        },
+        "publicKeyJwk": {
+          "kty": "OKP",
+          "crv": "Ed25519",
+          "x": "YkFeKN72tlCFNuLCgUDOyGMoiaSkfbasLDR_9RRv0ZQ",
+          "kid": "did:key:z6Mkm4op25rLSbasTGSkx2aVjL51gRUvFWdPRqShqjgtj4j5#z6Mkm4op25rLSbasTGSkx2aVjL51gRUvFWdPRqShqjgtj4j5"
+        },
+        "now": 1750000000,
+        "skewSeconds": 300,
+        "expected": {
+          "request": {
+            "method": "tools/call",
+            "params": {
+              "name": "records.read",
+              "arguments": {
+                "recordId": "r-1"
+              },
+              "_meta": {
+                "org.kya-os/request-proof": {
+                  "prf": "org.kya-os/proof.v1",
+                  "alg": "EdDSA",
+                  "did": "did:web:example.com:agents:acme-pay",
+                  "kid": "did:web:example.com:agents:acme-pay#key-1",
+                  "audience": "did:key:z6Mkm4op25rLSbasTGSkx2aVjL51gRUvFWdPRqShqjgtj4j5",
+                  "nonce": "n-receipt-card-0001",
+                  "created": 1782820800,
+                  "expires": 1782820860,
+                  "requestHash": "sha-256=:pSRRnvU5sklW9ziB3eU7gD873eTMuh/MPYLItDTtP5Q=:",
+                  "cnf": {
+                    "jkt": "0Z9PGGnrUbAvSHRWxKkBxjgrUrvu6ETEhOl2StPyW7c"
+                  },
+                  "jws": "eyJhbGciOiJFZERTQSIsImtpZCI6ImRpZDp3ZWI6ZXhhbXBsZS5jb206YWdlbnRzOmFjbWUtcGF5I2tleS0xIiwib3JnLmt5YS1vcy9kZWxlZ2F0aW9uIjoibm9uZSJ9..nqgZAjj2Q2X8vQChHovekEBesg8fs1ZRi1TKbjc_vcEUIbEPQsIgfbV9ViUw2pmFlfO666FK09lZIlDFpNeOBg",
+                  "httpSig": "_k6dSGsSHYt-qFxuXiOH4hPNcWoLjBWfSei2JVvE-lbFgZbilQkzfGsoIN3pbweuJG4K1MuJQPVAEYQ5V1GzCw"
+                }
+              }
+            }
+          },
+          "response": {
+            "data": [
+              {
+                "type": "text",
+                "text": "released r-1"
+              }
+            ]
+          },
+          "requestProof": {
+            "prf": "org.kya-os/proof.v1",
+            "alg": "EdDSA",
+            "did": "did:web:example.com:agents:acme-pay",
+            "kid": "did:web:example.com:agents:acme-pay#key-1",
+            "audience": "did:key:z6Mkm4op25rLSbasTGSkx2aVjL51gRUvFWdPRqShqjgtj4j5",
+            "nonce": "n-receipt-card-0001",
+            "created": 1782820800,
+            "expires": 1782820860,
+            "requestHash": "sha-256=:pSRRnvU5sklW9ziB3eU7gD873eTMuh/MPYLItDTtP5Q=:",
+            "cnf": {
+              "jkt": "0Z9PGGnrUbAvSHRWxKkBxjgrUrvu6ETEhOl2StPyW7c"
+            },
+            "jws": "eyJhbGciOiJFZERTQSIsImtpZCI6ImRpZDp3ZWI6ZXhhbXBsZS5jb206YWdlbnRzOmFjbWUtcGF5I2tleS0xIiwib3JnLmt5YS1vcy9kZWxlZ2F0aW9uIjoibm9uZSJ9..nqgZAjj2Q2X8vQChHovekEBesg8fs1ZRi1TKbjc_vcEUIbEPQsIgfbV9ViUw2pmFlfO666FK09lZIlDFpNeOBg",
+            "httpSig": "_k6dSGsSHYt-qFxuXiOH4hPNcWoLjBWfSei2JVvE-lbFgZbilQkzfGsoIN3pbweuJG4K1MuJQPVAEYQ5V1GzCw"
+          }
+        }
+      }
+    },
+    {
+      "id": "signed-proof/receipt-card-identical-call",
+      "category": "signed-proof",
+      "description": "That receipt, held to the Card request proof of a second call of the same tool with the same arguments",
+      "expected": "fail",
+      "reason": "The second request proof has another nonce and another signature, so another digest",
+      "input": {
+        "proof": {
+          "jws": "eyJhbGciOiJFZERTQSIsImtpZCI6ImRpZDprZXk6ejZNa200b3AyNXJMU2Jhc1RHU2t4MmFWakw1MWdSVXZGV2RQUnFTaHFqZ3RqNGo1I3o2TWttNG9wMjVyTFNiYXNUR1NreDJhVmpMNTFnUlV2RldkUFJxU2hxamd0ajRqNSJ9.eyJhdWQiOiJkaWQ6a2V5Ono2TWttNG9wMjVyTFNiYXNUR1NreDJhVmpMNTFnUlV2RldkUFJxU2hxamd0ajRqNSIsImlzcyI6ImRpZDprZXk6ejZNa200b3AyNXJMU2Jhc1RHU2t4MmFWakw1MWdSVXZGV2RQUnFTaHFqZ3RqNGo1Iiwibm9uY2UiOiJub25jZS1yZWNlaXB0LXNlcnZlci0wMDA2IiwicmVxdWVzdEhhc2giOiJzaGEyNTY6YTUyNDUxOWVmNTM5YjI0OTU2ZjczODgxZGRlNTNiODAzZjNiZGRlNGNjYmExZmNjM2Q4MmM4YjQzNGVkM2Y5NCIsInJlcXVlc3RQcm9vZkRpZ2VzdCI6InNoYTI1NjoxZDE1NmRkNTM4N2U2MzA0YmJmMGY2ZDliNzIzOGE3M2I3NjE0YmRiZmE1ZGQ4OWQ4MGRjYmVmMDY1ZmY2NGM2IiwicmVzcG9uc2VIYXNoIjoic2hhMjU2OjU0M2UzOWYyMGJkN2FiOTk1ZmIyODFjNDk5YTAxNmJhNDJjNTE4ZmI2MTZmNWU5ZTE0ZTM5MWE3NGQ3N2E2YzYiLCJzdWIiOiJkaWQ6a2V5Ono2TWttNG9wMjVyTFNiYXNUR1NreDJhVmpMNTFnUlV2RldkUFJxU2hxamd0ajRqNSIsInRzIjoxNzUwMDAwMDAwfQ.vE4kqVniVsVLvicfc_A8-rqJEu_SnmPCkd-iJftLglOTFsxo3f0njP1p-y2VkGED-ouiFAggNX0wQDOGWMb0Cg",
+          "meta": {
+            "did": "did:key:z6Mkm4op25rLSbasTGSkx2aVjL51gRUvFWdPRqShqjgtj4j5",
+            "kid": "did:key:z6Mkm4op25rLSbasTGSkx2aVjL51gRUvFWdPRqShqjgtj4j5#z6Mkm4op25rLSbasTGSkx2aVjL51gRUvFWdPRqShqjgtj4j5",
+            "ts": 1750000000,
+            "nonce": "nonce-receipt-server-0006",
+            "audience": "did:key:z6Mkm4op25rLSbasTGSkx2aVjL51gRUvFWdPRqShqjgtj4j5",
+            "requestHash": "sha256:a524519ef539b24956f73881dde53b803f3bdde4ccba1fcc3d82c8b434ed3f94",
+            "responseHash": "sha256:543e39f20bd7ab995fb281c499a016ba42c518fb616f5e9e14e391a74d77a6c6",
+            "requestProofDigest": "sha256:1d156dd5387e6304bbf0f6d9b7238a73b7614bdbfa5dd89d80dcbef065ff64c6"
+          }
+        },
+        "publicKeyJwk": {
+          "kty": "OKP",
+          "crv": "Ed25519",
+          "x": "YkFeKN72tlCFNuLCgUDOyGMoiaSkfbasLDR_9RRv0ZQ",
+          "kid": "did:key:z6Mkm4op25rLSbasTGSkx2aVjL51gRUvFWdPRqShqjgtj4j5#z6Mkm4op25rLSbasTGSkx2aVjL51gRUvFWdPRqShqjgtj4j5"
+        },
+        "now": 1750000000,
+        "skewSeconds": 300,
+        "expected": {
+          "request": {
+            "method": "tools/call",
+            "params": {
+              "name": "records.read",
+              "arguments": {
+                "recordId": "r-1"
+              },
+              "_meta": {
+                "org.kya-os/request-proof": {
+                  "prf": "org.kya-os/proof.v1",
+                  "alg": "EdDSA",
+                  "did": "did:web:example.com:agents:acme-pay",
+                  "kid": "did:web:example.com:agents:acme-pay#key-1",
+                  "audience": "did:key:z6Mkm4op25rLSbasTGSkx2aVjL51gRUvFWdPRqShqjgtj4j5",
+                  "nonce": "n-receipt-card-0002",
+                  "created": 1782820800,
+                  "expires": 1782820860,
+                  "requestHash": "sha-256=:pSRRnvU5sklW9ziB3eU7gD873eTMuh/MPYLItDTtP5Q=:",
+                  "cnf": {
+                    "jkt": "0Z9PGGnrUbAvSHRWxKkBxjgrUrvu6ETEhOl2StPyW7c"
+                  },
+                  "jws": "eyJhbGciOiJFZERTQSIsImtpZCI6ImRpZDp3ZWI6ZXhhbXBsZS5jb206YWdlbnRzOmFjbWUtcGF5I2tleS0xIiwib3JnLmt5YS1vcy9kZWxlZ2F0aW9uIjoibm9uZSJ9..Z6SLHmXWS_q-4-fKBp0w4QbqhlZ98qr9I_OgcwoTQ0FW_o4pD7mHCLcHtKcPl59azEmYDWUAQYY0sg973JGxBQ",
+                  "httpSig": "LYzH5mipIgUv7ySWUVW_feIozV3UtGRPX1IBn2oVQD2T-5cSMPhEYcnDdiQ3RkSH6ujt2aZ6Q_mGM6g-HvaZBA"
+                }
+              }
+            }
+          },
+          "response": {
+            "data": [
+              {
+                "type": "text",
+                "text": "released r-1"
+              }
+            ]
+          },
+          "requestProof": {
+            "prf": "org.kya-os/proof.v1",
+            "alg": "EdDSA",
+            "did": "did:web:example.com:agents:acme-pay",
+            "kid": "did:web:example.com:agents:acme-pay#key-1",
+            "audience": "did:key:z6Mkm4op25rLSbasTGSkx2aVjL51gRUvFWdPRqShqjgtj4j5",
+            "nonce": "n-receipt-card-0002",
+            "created": 1782820800,
+            "expires": 1782820860,
+            "requestHash": "sha-256=:pSRRnvU5sklW9ziB3eU7gD873eTMuh/MPYLItDTtP5Q=:",
+            "cnf": {
+              "jkt": "0Z9PGGnrUbAvSHRWxKkBxjgrUrvu6ETEhOl2StPyW7c"
+            },
+            "jws": "eyJhbGciOiJFZERTQSIsImtpZCI6ImRpZDp3ZWI6ZXhhbXBsZS5jb206YWdlbnRzOmFjbWUtcGF5I2tleS0xIiwib3JnLmt5YS1vcy9kZWxlZ2F0aW9uIjoibm9uZSJ9..Z6SLHmXWS_q-4-fKBp0w4QbqhlZ98qr9I_OgcwoTQ0FW_o4pD7mHCLcHtKcPl59azEmYDWUAQYY0sg973JGxBQ",
+            "httpSig": "LYzH5mipIgUv7ySWUVW_feIozV3UtGRPX1IBn2oVQD2T-5cSMPhEYcnDdiQ3RkSH6ujt2aZ6Q_mGM6g-HvaZBA"
+          }
+        }
+      }
+    },
+    {
+      "id": "signed-proof/receipt-card-names-neither",
+      "category": "signed-proof",
+      "description": "An Entity Card receipt signed with neither a sessionId nor a requestProofDigest",
+      "expected": "fail",
+      "reason": "A proof names its session, the request proof it answers, or both; one that names neither is not of its form",
+      "input": {
+        "proof": {
+          "jws": "eyJhbGciOiJFZERTQSIsImtpZCI6ImRpZDprZXk6ejZNa200b3AyNXJMU2Jhc1RHU2t4MmFWakw1MWdSVXZGV2RQUnFTaHFqZ3RqNGo1I3o2TWttNG9wMjVyTFNiYXNUR1NreDJhVmpMNTFnUlV2RldkUFJxU2hxamd0ajRqNSJ9.eyJhdWQiOiJkaWQ6a2V5Ono2TWttNG9wMjVyTFNiYXNUR1NreDJhVmpMNTFnUlV2RldkUFJxU2hxamd0ajRqNSIsImlzcyI6ImRpZDprZXk6ejZNa200b3AyNXJMU2Jhc1RHU2t4MmFWakw1MWdSVXZGV2RQUnFTaHFqZ3RqNGo1Iiwibm9uY2UiOiJub25jZS1yZWNlaXB0LXNlcnZlci0wMDA2IiwicmVxdWVzdEhhc2giOiJzaGEyNTY6YTUyNDUxOWVmNTM5YjI0OTU2ZjczODgxZGRlNTNiODAzZjNiZGRlNGNjYmExZmNjM2Q4MmM4YjQzNGVkM2Y5NCIsInJlc3BvbnNlSGFzaCI6InNoYTI1Njo1NDNlMzlmMjBiZDdhYjk5NWZiMjgxYzQ5OWEwMTZiYTQyYzUxOGZiNjE2ZjVlOWUxNGUzOTFhNzRkNzdhNmM2Iiwic3ViIjoiZGlkOmtleTp6Nk1rbTRvcDI1ckxTYmFzVEdTa3gyYVZqTDUxZ1JVdkZXZFBScVNocWpndGo0ajUiLCJ0cyI6MTc1MDAwMDAwMH0.cQoai-DIVaOaxmIiRJpg3eMkIH4IfBMMWVflx_2X30JNgE5CqWg3iRNWEVXqjs7rxATkDpupvZcUb5pPEULbDg",
+          "meta": {
+            "did": "did:key:z6Mkm4op25rLSbasTGSkx2aVjL51gRUvFWdPRqShqjgtj4j5",
+            "kid": "did:key:z6Mkm4op25rLSbasTGSkx2aVjL51gRUvFWdPRqShqjgtj4j5#z6Mkm4op25rLSbasTGSkx2aVjL51gRUvFWdPRqShqjgtj4j5",
+            "ts": 1750000000,
+            "nonce": "nonce-receipt-server-0006",
+            "audience": "did:key:z6Mkm4op25rLSbasTGSkx2aVjL51gRUvFWdPRqShqjgtj4j5",
+            "requestHash": "sha256:a524519ef539b24956f73881dde53b803f3bdde4ccba1fcc3d82c8b434ed3f94",
+            "responseHash": "sha256:543e39f20bd7ab995fb281c499a016ba42c518fb616f5e9e14e391a74d77a6c6"
+          }
+        },
+        "publicKeyJwk": {
+          "kty": "OKP",
+          "crv": "Ed25519",
+          "x": "YkFeKN72tlCFNuLCgUDOyGMoiaSkfbasLDR_9RRv0ZQ",
+          "kid": "did:key:z6Mkm4op25rLSbasTGSkx2aVjL51gRUvFWdPRqShqjgtj4j5#z6Mkm4op25rLSbasTGSkx2aVjL51gRUvFWdPRqShqjgtj4j5"
+        },
+        "now": 1750000000,
+        "skewSeconds": 300,
+        "expected": {
+          "request": {
+            "method": "tools/call",
+            "params": {
+              "name": "records.read",
+              "arguments": {
+                "recordId": "r-1"
+              },
+              "_meta": {
+                "org.kya-os/request-proof": {
+                  "prf": "org.kya-os/proof.v1",
+                  "alg": "EdDSA",
+                  "did": "did:web:example.com:agents:acme-pay",
+                  "kid": "did:web:example.com:agents:acme-pay#key-1",
+                  "audience": "did:key:z6Mkm4op25rLSbasTGSkx2aVjL51gRUvFWdPRqShqjgtj4j5",
+                  "nonce": "n-receipt-card-0001",
+                  "created": 1782820800,
+                  "expires": 1782820860,
+                  "requestHash": "sha-256=:pSRRnvU5sklW9ziB3eU7gD873eTMuh/MPYLItDTtP5Q=:",
+                  "cnf": {
+                    "jkt": "0Z9PGGnrUbAvSHRWxKkBxjgrUrvu6ETEhOl2StPyW7c"
+                  },
+                  "jws": "eyJhbGciOiJFZERTQSIsImtpZCI6ImRpZDp3ZWI6ZXhhbXBsZS5jb206YWdlbnRzOmFjbWUtcGF5I2tleS0xIiwib3JnLmt5YS1vcy9kZWxlZ2F0aW9uIjoibm9uZSJ9..nqgZAjj2Q2X8vQChHovekEBesg8fs1ZRi1TKbjc_vcEUIbEPQsIgfbV9ViUw2pmFlfO666FK09lZIlDFpNeOBg",
+                  "httpSig": "_k6dSGsSHYt-qFxuXiOH4hPNcWoLjBWfSei2JVvE-lbFgZbilQkzfGsoIN3pbweuJG4K1MuJQPVAEYQ5V1GzCw"
+                }
+              }
+            }
+          },
+          "response": {
+            "data": [
+              {
+                "type": "text",
+                "text": "released r-1"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "id": "signed-proof/receipt-detached",
+      "category": "signed-proof",
+      "description": "The first receipt, held to its request proof sent detached, with an empty payload segment",
+      "expected": "pass",
+      "reason": "The payload of the signed form is the one rebuilt from the claims, so the attached and detached forms have one digest",
+      "input": {
+        "proof": {
+          "jws": "eyJhbGciOiJFZERTQSIsImtpZCI6ImRpZDprZXk6ejZNa200b3AyNXJMU2Jhc1RHU2t4MmFWakw1MWdSVXZGV2RQUnFTaHFqZ3RqNGo1I3o2TWttNG9wMjVyTFNiYXNUR1NreDJhVmpMNTFnUlV2RldkUFJxU2hxamd0ajRqNSJ9.eyJhdWQiOiJkaWQ6d2ViOnNlcnZlci5leGFtcGxlLmNvbSIsImlzcyI6ImRpZDprZXk6ejZNa200b3AyNXJMU2Jhc1RHU2t4MmFWakw1MWdSVXZGV2RQUnFTaHFqZ3RqNGo1Iiwibm9uY2UiOiJub25jZS1yZWNlaXB0LXNlcnZlci0wMDAxIiwicmVxdWVzdEhhc2giOiJzaGEyNTY6YTUyNDUxOWVmNTM5YjI0OTU2ZjczODgxZGRlNTNiODAzZjNiZGRlNGNjYmExZmNjM2Q4MmM4YjQzNGVkM2Y5NCIsInJlcXVlc3RQcm9vZkRpZ2VzdCI6InNoYTI1NjpmMzUzMjgxMTVjZTdlY2I3MGViNTRjODkwOTE5YTBkZGYwOWZlOTc3YWJkZDA0YWVjMDdhMTg1YTA3ZDA0YTg1IiwicmVzcG9uc2VIYXNoIjoic2hhMjU2OjU0M2UzOWYyMGJkN2FiOTk1ZmIyODFjNDk5YTAxNmJhNDJjNTE4ZmI2MTZmNWU5ZTE0ZTM5MWE3NGQ3N2E2YzYiLCJzZXNzaW9uSWQiOiJzZXNzX3JlY2VpcHQiLCJzdWIiOiJkaWQ6a2V5Ono2TWttNG9wMjVyTFNiYXNUR1NreDJhVmpMNTFnUlV2RldkUFJxU2hxamd0ajRqNSIsInRzIjoxNzUwMDAwMDAwfQ.Cmldh1Ze7mFp2JwruTbh8gshJzPaqfESGL-VmML-ubDd0kZstcLBJ1QmhWV5RqmmWU-83ThBhan74QPZ3pCjDQ",
+          "meta": {
+            "did": "did:key:z6Mkm4op25rLSbasTGSkx2aVjL51gRUvFWdPRqShqjgtj4j5",
+            "kid": "did:key:z6Mkm4op25rLSbasTGSkx2aVjL51gRUvFWdPRqShqjgtj4j5#z6Mkm4op25rLSbasTGSkx2aVjL51gRUvFWdPRqShqjgtj4j5",
+            "ts": 1750000000,
+            "nonce": "nonce-receipt-server-0001",
+            "audience": "did:web:server.example.com",
+            "sessionId": "sess_receipt",
+            "requestHash": "sha256:a524519ef539b24956f73881dde53b803f3bdde4ccba1fcc3d82c8b434ed3f94",
+            "responseHash": "sha256:543e39f20bd7ab995fb281c499a016ba42c518fb616f5e9e14e391a74d77a6c6",
+            "requestProofDigest": "sha256:f35328115ce7ecb70eb54c890919a0ddf09fe977abdd04aec07a185a07d04a85"
+          }
+        },
+        "publicKeyJwk": {
+          "kty": "OKP",
+          "crv": "Ed25519",
+          "x": "YkFeKN72tlCFNuLCgUDOyGMoiaSkfbasLDR_9RRv0ZQ",
+          "kid": "did:key:z6Mkm4op25rLSbasTGSkx2aVjL51gRUvFWdPRqShqjgtj4j5#z6Mkm4op25rLSbasTGSkx2aVjL51gRUvFWdPRqShqjgtj4j5"
+        },
+        "now": 1750000000,
+        "skewSeconds": 300,
+        "expected": {
+          "request": {
+            "method": "tools/call",
+            "params": {
+              "name": "records.read",
+              "arguments": {
+                "recordId": "r-1"
+              }
+            }
+          },
+          "response": {
+            "data": [
+              {
+                "type": "text",
+                "text": "released r-1"
+              }
+            ]
+          },
+          "requestProof": {
+            "jws": "eyJhbGciOiJFZERTQSIsImtpZCI6ImRpZDprZXk6ejZNa2l1aWFodnNUU1l4QWluaGJhSzd6U3F5ZUp4VXI0a0JUSjhrZHJrVVc5aGF5I3o2TWtpdWlhaHZzVFNZeEFpbmhiYUs3elNxeWVKeFVyNGtCVEo4a2Rya1VXOWhheSIsIm9yZy5reWEtb3MvZGVsZWdhdGlvbiI6Im5vbmUifQ..alBcO-LJUr8wladkagXEkQiBjjalwZqPFKqtD58sj6cZiPlZLYC-hZq1ofbqsqRzbRcznKyt1WdMOD8uLN7VCA",
+            "meta": {
+              "did": "did:key:z6MkiuiahvsTSYxAinhbaK7zSqyeJxUr4kBTJ8kdrkUW9hay",
+              "kid": "did:key:z6MkiuiahvsTSYxAinhbaK7zSqyeJxUr4kBTJ8kdrkUW9hay#z6MkiuiahvsTSYxAinhbaK7zSqyeJxUr4kBTJ8kdrkUW9hay",
+              "ts": 1750000000,
+              "nonce": "nonce-receipt-0001",
+              "audience": "did:web:server.example.com",
+              "sessionId": "sess_receipt",
+              "requestHash": "sha256:571bfcea77eade7db25f64ee683a26aabc8a37b49eeb3e90984048b7bc624872"
+            }
+          }
+        }
+      }
+    },
+    {
+      "id": "signed-proof/receipt-spare-bits",
+      "category": "signed-proof",
+      "description": "The first receipt, held to its request proof with the four spare bits of the signature's last character set",
+      "expected": "pass",
+      "reason": "The signature is read to its bytes, and the spare bits are dropped, so both strings give one digest",
+      "input": {
+        "proof": {
+          "jws": "eyJhbGciOiJFZERTQSIsImtpZCI6ImRpZDprZXk6ejZNa200b3AyNXJMU2Jhc1RHU2t4MmFWakw1MWdSVXZGV2RQUnFTaHFqZ3RqNGo1I3o2TWttNG9wMjVyTFNiYXNUR1NreDJhVmpMNTFnUlV2RldkUFJxU2hxamd0ajRqNSJ9.eyJhdWQiOiJkaWQ6d2ViOnNlcnZlci5leGFtcGxlLmNvbSIsImlzcyI6ImRpZDprZXk6ejZNa200b3AyNXJMU2Jhc1RHU2t4MmFWakw1MWdSVXZGV2RQUnFTaHFqZ3RqNGo1Iiwibm9uY2UiOiJub25jZS1yZWNlaXB0LXNlcnZlci0wMDAxIiwicmVxdWVzdEhhc2giOiJzaGEyNTY6YTUyNDUxOWVmNTM5YjI0OTU2ZjczODgxZGRlNTNiODAzZjNiZGRlNGNjYmExZmNjM2Q4MmM4YjQzNGVkM2Y5NCIsInJlcXVlc3RQcm9vZkRpZ2VzdCI6InNoYTI1NjpmMzUzMjgxMTVjZTdlY2I3MGViNTRjODkwOTE5YTBkZGYwOWZlOTc3YWJkZDA0YWVjMDdhMTg1YTA3ZDA0YTg1IiwicmVzcG9uc2VIYXNoIjoic2hhMjU2OjU0M2UzOWYyMGJkN2FiOTk1ZmIyODFjNDk5YTAxNmJhNDJjNTE4ZmI2MTZmNWU5ZTE0ZTM5MWE3NGQ3N2E2YzYiLCJzZXNzaW9uSWQiOiJzZXNzX3JlY2VpcHQiLCJzdWIiOiJkaWQ6a2V5Ono2TWttNG9wMjVyTFNiYXNUR1NreDJhVmpMNTFnUlV2RldkUFJxU2hxamd0ajRqNSIsInRzIjoxNzUwMDAwMDAwfQ.Cmldh1Ze7mFp2JwruTbh8gshJzPaqfESGL-VmML-ubDd0kZstcLBJ1QmhWV5RqmmWU-83ThBhan74QPZ3pCjDQ",
+          "meta": {
+            "did": "did:key:z6Mkm4op25rLSbasTGSkx2aVjL51gRUvFWdPRqShqjgtj4j5",
+            "kid": "did:key:z6Mkm4op25rLSbasTGSkx2aVjL51gRUvFWdPRqShqjgtj4j5#z6Mkm4op25rLSbasTGSkx2aVjL51gRUvFWdPRqShqjgtj4j5",
+            "ts": 1750000000,
+            "nonce": "nonce-receipt-server-0001",
+            "audience": "did:web:server.example.com",
+            "sessionId": "sess_receipt",
+            "requestHash": "sha256:a524519ef539b24956f73881dde53b803f3bdde4ccba1fcc3d82c8b434ed3f94",
+            "responseHash": "sha256:543e39f20bd7ab995fb281c499a016ba42c518fb616f5e9e14e391a74d77a6c6",
+            "requestProofDigest": "sha256:f35328115ce7ecb70eb54c890919a0ddf09fe977abdd04aec07a185a07d04a85"
+          }
+        },
+        "publicKeyJwk": {
+          "kty": "OKP",
+          "crv": "Ed25519",
+          "x": "YkFeKN72tlCFNuLCgUDOyGMoiaSkfbasLDR_9RRv0ZQ",
+          "kid": "did:key:z6Mkm4op25rLSbasTGSkx2aVjL51gRUvFWdPRqShqjgtj4j5#z6Mkm4op25rLSbasTGSkx2aVjL51gRUvFWdPRqShqjgtj4j5"
+        },
+        "now": 1750000000,
+        "skewSeconds": 300,
+        "expected": {
+          "request": {
+            "method": "tools/call",
+            "params": {
+              "name": "records.read",
+              "arguments": {
+                "recordId": "r-1"
+              }
+            }
+          },
+          "response": {
+            "data": [
+              {
+                "type": "text",
+                "text": "released r-1"
+              }
+            ]
+          },
+          "requestProof": {
+            "jws": "eyJhbGciOiJFZERTQSIsImtpZCI6ImRpZDprZXk6ejZNa2l1aWFodnNUU1l4QWluaGJhSzd6U3F5ZUp4VXI0a0JUSjhrZHJrVVc5aGF5I3o2TWtpdWlhaHZzVFNZeEFpbmhiYUs3elNxeWVKeFVyNGtCVEo4a2Rya1VXOWhheSIsIm9yZy5reWEtb3MvZGVsZWdhdGlvbiI6Im5vbmUifQ.eyJhdWQiOiJkaWQ6d2ViOnNlcnZlci5leGFtcGxlLmNvbSIsImlzcyI6ImRpZDprZXk6ejZNa2l1aWFodnNUU1l4QWluaGJhSzd6U3F5ZUp4VXI0a0JUSjhrZHJrVVc5aGF5Iiwibm9uY2UiOiJub25jZS1yZWNlaXB0LTAwMDEiLCJyZXF1ZXN0SGFzaCI6InNoYTI1Njo1NzFiZmNlYTc3ZWFkZTdkYjI1ZjY0ZWU2ODNhMjZhYWJjOGEzN2I0OWVlYjNlOTA5ODQwNDhiN2JjNjI0ODcyIiwic2Vzc2lvbklkIjoic2Vzc19yZWNlaXB0Iiwic3ViIjoiZGlkOmtleTp6Nk1raXVpYWh2c1RTWXhBaW5oYmFLN3pTcXllSnhVcjRrQlRKOGtkcmtVVzloYXkiLCJ0cyI6MTc1MDAwMDAwMH0.alBcO-LJUr8wladkagXEkQiBjjalwZqPFKqtD58sj6cZiPlZLYC-hZq1ofbqsqRzbRcznKyt1WdMOD8uLN7VCP",
+            "meta": {
+              "did": "did:key:z6MkiuiahvsTSYxAinhbaK7zSqyeJxUr4kBTJ8kdrkUW9hay",
+              "kid": "did:key:z6MkiuiahvsTSYxAinhbaK7zSqyeJxUr4kBTJ8kdrkUW9hay#z6MkiuiahvsTSYxAinhbaK7zSqyeJxUr4kBTJ8kdrkUW9hay",
+              "ts": 1750000000,
+              "nonce": "nonce-receipt-0001",
+              "audience": "did:web:server.example.com",
+              "sessionId": "sess_receipt",
+              "requestHash": "sha256:571bfcea77eade7db25f64ee683a26aabc8a37b49eeb3e90984048b7bc624872"
+            }
+          }
+        }
+      }
+    },
+    {
+      "id": "signed-proof/receipt-card-spare-bits",
+      "category": "signed-proof",
+      "description": "The Card receipt, held to its request proof with the four spare bits of the signature's last character set",
+      "expected": "pass",
+      "reason": "The same reading applies to an Entity Card request proof",
+      "input": {
+        "proof": {
+          "jws": "eyJhbGciOiJFZERTQSIsImtpZCI6ImRpZDprZXk6ejZNa200b3AyNXJMU2Jhc1RHU2t4MmFWakw1MWdSVXZGV2RQUnFTaHFqZ3RqNGo1I3o2TWttNG9wMjVyTFNiYXNUR1NreDJhVmpMNTFnUlV2RldkUFJxU2hxamd0ajRqNSJ9.eyJhdWQiOiJkaWQ6a2V5Ono2TWttNG9wMjVyTFNiYXNUR1NreDJhVmpMNTFnUlV2RldkUFJxU2hxamd0ajRqNSIsImlzcyI6ImRpZDprZXk6ejZNa200b3AyNXJMU2Jhc1RHU2t4MmFWakw1MWdSVXZGV2RQUnFTaHFqZ3RqNGo1Iiwibm9uY2UiOiJub25jZS1yZWNlaXB0LXNlcnZlci0wMDA2IiwicmVxdWVzdEhhc2giOiJzaGEyNTY6YTUyNDUxOWVmNTM5YjI0OTU2ZjczODgxZGRlNTNiODAzZjNiZGRlNGNjYmExZmNjM2Q4MmM4YjQzNGVkM2Y5NCIsInJlcXVlc3RQcm9vZkRpZ2VzdCI6InNoYTI1NjoxZDE1NmRkNTM4N2U2MzA0YmJmMGY2ZDliNzIzOGE3M2I3NjE0YmRiZmE1ZGQ4OWQ4MGRjYmVmMDY1ZmY2NGM2IiwicmVzcG9uc2VIYXNoIjoic2hhMjU2OjU0M2UzOWYyMGJkN2FiOTk1ZmIyODFjNDk5YTAxNmJhNDJjNTE4ZmI2MTZmNWU5ZTE0ZTM5MWE3NGQ3N2E2YzYiLCJzdWIiOiJkaWQ6a2V5Ono2TWttNG9wMjVyTFNiYXNUR1NreDJhVmpMNTFnUlV2RldkUFJxU2hxamd0ajRqNSIsInRzIjoxNzUwMDAwMDAwfQ.vE4kqVniVsVLvicfc_A8-rqJEu_SnmPCkd-iJftLglOTFsxo3f0njP1p-y2VkGED-ouiFAggNX0wQDOGWMb0Cg",
+          "meta": {
+            "did": "did:key:z6Mkm4op25rLSbasTGSkx2aVjL51gRUvFWdPRqShqjgtj4j5",
+            "kid": "did:key:z6Mkm4op25rLSbasTGSkx2aVjL51gRUvFWdPRqShqjgtj4j5#z6Mkm4op25rLSbasTGSkx2aVjL51gRUvFWdPRqShqjgtj4j5",
+            "ts": 1750000000,
+            "nonce": "nonce-receipt-server-0006",
+            "audience": "did:key:z6Mkm4op25rLSbasTGSkx2aVjL51gRUvFWdPRqShqjgtj4j5",
+            "requestHash": "sha256:a524519ef539b24956f73881dde53b803f3bdde4ccba1fcc3d82c8b434ed3f94",
+            "responseHash": "sha256:543e39f20bd7ab995fb281c499a016ba42c518fb616f5e9e14e391a74d77a6c6",
+            "requestProofDigest": "sha256:1d156dd5387e6304bbf0f6d9b7238a73b7614bdbfa5dd89d80dcbef065ff64c6"
+          }
+        },
+        "publicKeyJwk": {
+          "kty": "OKP",
+          "crv": "Ed25519",
+          "x": "YkFeKN72tlCFNuLCgUDOyGMoiaSkfbasLDR_9RRv0ZQ",
+          "kid": "did:key:z6Mkm4op25rLSbasTGSkx2aVjL51gRUvFWdPRqShqjgtj4j5#z6Mkm4op25rLSbasTGSkx2aVjL51gRUvFWdPRqShqjgtj4j5"
+        },
+        "now": 1750000000,
+        "skewSeconds": 300,
+        "expected": {
+          "request": {
+            "method": "tools/call",
+            "params": {
+              "name": "records.read",
+              "arguments": {
+                "recordId": "r-1"
+              },
+              "_meta": {
+                "org.kya-os/request-proof": {
+                  "prf": "org.kya-os/proof.v1",
+                  "alg": "EdDSA",
+                  "did": "did:web:example.com:agents:acme-pay",
+                  "kid": "did:web:example.com:agents:acme-pay#key-1",
+                  "audience": "did:key:z6Mkm4op25rLSbasTGSkx2aVjL51gRUvFWdPRqShqjgtj4j5",
+                  "nonce": "n-receipt-card-0001",
+                  "created": 1782820800,
+                  "expires": 1782820860,
+                  "requestHash": "sha-256=:pSRRnvU5sklW9ziB3eU7gD873eTMuh/MPYLItDTtP5Q=:",
+                  "cnf": {
+                    "jkt": "0Z9PGGnrUbAvSHRWxKkBxjgrUrvu6ETEhOl2StPyW7c"
+                  },
+                  "jws": "eyJhbGciOiJFZERTQSIsImtpZCI6ImRpZDp3ZWI6ZXhhbXBsZS5jb206YWdlbnRzOmFjbWUtcGF5I2tleS0xIiwib3JnLmt5YS1vcy9kZWxlZ2F0aW9uIjoibm9uZSJ9..nqgZAjj2Q2X8vQChHovekEBesg8fs1ZRi1TKbjc_vcEUIbEPQsIgfbV9ViUw2pmFlfO666FK09lZIlDFpNeOBg",
+                  "httpSig": "_k6dSGsSHYt-qFxuXiOH4hPNcWoLjBWfSei2JVvE-lbFgZbilQkzfGsoIN3pbweuJG4K1MuJQPVAEYQ5V1GzCw"
+                }
+              }
+            }
+          },
+          "response": {
+            "data": [
+              {
+                "type": "text",
+                "text": "released r-1"
+              }
+            ]
+          },
+          "requestProof": {
+            "prf": "org.kya-os/proof.v1",
+            "alg": "EdDSA",
+            "did": "did:web:example.com:agents:acme-pay",
+            "kid": "did:web:example.com:agents:acme-pay#key-1",
+            "audience": "did:key:z6Mkm4op25rLSbasTGSkx2aVjL51gRUvFWdPRqShqjgtj4j5",
+            "nonce": "n-receipt-card-0001",
+            "created": 1782820800,
+            "expires": 1782820860,
+            "requestHash": "sha-256=:pSRRnvU5sklW9ziB3eU7gD873eTMuh/MPYLItDTtP5Q=:",
+            "cnf": {
+              "jkt": "0Z9PGGnrUbAvSHRWxKkBxjgrUrvu6ETEhOl2StPyW7c"
+            },
+            "jws": "eyJhbGciOiJFZERTQSIsImtpZCI6ImRpZDp3ZWI6ZXhhbXBsZS5jb206YWdlbnRzOmFjbWUtcGF5I2tleS0xIiwib3JnLmt5YS1vcy9kZWxlZ2F0aW9uIjoibm9uZSJ9..nqgZAjj2Q2X8vQChHovekEBesg8fs1ZRi1TKbjc_vcEUIbEPQsIgfbV9ViUw2pmFlfO666FK09lZIlDFpNeOBv",
+            "httpSig": "_k6dSGsSHYt-qFxuXiOH4hPNcWoLjBWfSei2JVvE-lbFgZbilQkzfGsoIN3pbweuJG4K1MuJQPVAEYQ5V1GzCw"
+          }
+        }
+      }
+    },
+    {
+      "id": "signed-proof/receipt-padded",
+      "category": "signed-proof",
+      "description": "The first receipt, held to its request proof with == after the signature",
+      "expected": "fail",
+      "reason": "A padded segment is not read (SPEC.md §7.4), so the request proof has no signed form and no receipt names it",
+      "input": {
+        "proof": {
+          "jws": "eyJhbGciOiJFZERTQSIsImtpZCI6ImRpZDprZXk6ejZNa200b3AyNXJMU2Jhc1RHU2t4MmFWakw1MWdSVXZGV2RQUnFTaHFqZ3RqNGo1I3o2TWttNG9wMjVyTFNiYXNUR1NreDJhVmpMNTFnUlV2RldkUFJxU2hxamd0ajRqNSJ9.eyJhdWQiOiJkaWQ6d2ViOnNlcnZlci5leGFtcGxlLmNvbSIsImlzcyI6ImRpZDprZXk6ejZNa200b3AyNXJMU2Jhc1RHU2t4MmFWakw1MWdSVXZGV2RQUnFTaHFqZ3RqNGo1Iiwibm9uY2UiOiJub25jZS1yZWNlaXB0LXNlcnZlci0wMDAxIiwicmVxdWVzdEhhc2giOiJzaGEyNTY6YTUyNDUxOWVmNTM5YjI0OTU2ZjczODgxZGRlNTNiODAzZjNiZGRlNGNjYmExZmNjM2Q4MmM4YjQzNGVkM2Y5NCIsInJlcXVlc3RQcm9vZkRpZ2VzdCI6InNoYTI1NjpmMzUzMjgxMTVjZTdlY2I3MGViNTRjODkwOTE5YTBkZGYwOWZlOTc3YWJkZDA0YWVjMDdhMTg1YTA3ZDA0YTg1IiwicmVzcG9uc2VIYXNoIjoic2hhMjU2OjU0M2UzOWYyMGJkN2FiOTk1ZmIyODFjNDk5YTAxNmJhNDJjNTE4ZmI2MTZmNWU5ZTE0ZTM5MWE3NGQ3N2E2YzYiLCJzZXNzaW9uSWQiOiJzZXNzX3JlY2VpcHQiLCJzdWIiOiJkaWQ6a2V5Ono2TWttNG9wMjVyTFNiYXNUR1NreDJhVmpMNTFnUlV2RldkUFJxU2hxamd0ajRqNSIsInRzIjoxNzUwMDAwMDAwfQ.Cmldh1Ze7mFp2JwruTbh8gshJzPaqfESGL-VmML-ubDd0kZstcLBJ1QmhWV5RqmmWU-83ThBhan74QPZ3pCjDQ",
+          "meta": {
+            "did": "did:key:z6Mkm4op25rLSbasTGSkx2aVjL51gRUvFWdPRqShqjgtj4j5",
+            "kid": "did:key:z6Mkm4op25rLSbasTGSkx2aVjL51gRUvFWdPRqShqjgtj4j5#z6Mkm4op25rLSbasTGSkx2aVjL51gRUvFWdPRqShqjgtj4j5",
+            "ts": 1750000000,
+            "nonce": "nonce-receipt-server-0001",
+            "audience": "did:web:server.example.com",
+            "sessionId": "sess_receipt",
+            "requestHash": "sha256:a524519ef539b24956f73881dde53b803f3bdde4ccba1fcc3d82c8b434ed3f94",
+            "responseHash": "sha256:543e39f20bd7ab995fb281c499a016ba42c518fb616f5e9e14e391a74d77a6c6",
+            "requestProofDigest": "sha256:f35328115ce7ecb70eb54c890919a0ddf09fe977abdd04aec07a185a07d04a85"
+          }
+        },
+        "publicKeyJwk": {
+          "kty": "OKP",
+          "crv": "Ed25519",
+          "x": "YkFeKN72tlCFNuLCgUDOyGMoiaSkfbasLDR_9RRv0ZQ",
+          "kid": "did:key:z6Mkm4op25rLSbasTGSkx2aVjL51gRUvFWdPRqShqjgtj4j5#z6Mkm4op25rLSbasTGSkx2aVjL51gRUvFWdPRqShqjgtj4j5"
+        },
+        "now": 1750000000,
+        "skewSeconds": 300,
+        "expected": {
+          "request": {
+            "method": "tools/call",
+            "params": {
+              "name": "records.read",
+              "arguments": {
+                "recordId": "r-1"
+              }
+            }
+          },
+          "response": {
+            "data": [
+              {
+                "type": "text",
+                "text": "released r-1"
+              }
+            ]
+          },
+          "requestProof": {
+            "jws": "eyJhbGciOiJFZERTQSIsImtpZCI6ImRpZDprZXk6ejZNa2l1aWFodnNUU1l4QWluaGJhSzd6U3F5ZUp4VXI0a0JUSjhrZHJrVVc5aGF5I3o2TWtpdWlhaHZzVFNZeEFpbmhiYUs3elNxeWVKeFVyNGtCVEo4a2Rya1VXOWhheSIsIm9yZy5reWEtb3MvZGVsZWdhdGlvbiI6Im5vbmUifQ.eyJhdWQiOiJkaWQ6d2ViOnNlcnZlci5leGFtcGxlLmNvbSIsImlzcyI6ImRpZDprZXk6ejZNa2l1aWFodnNUU1l4QWluaGJhSzd6U3F5ZUp4VXI0a0JUSjhrZHJrVVc5aGF5Iiwibm9uY2UiOiJub25jZS1yZWNlaXB0LTAwMDEiLCJyZXF1ZXN0SGFzaCI6InNoYTI1Njo1NzFiZmNlYTc3ZWFkZTdkYjI1ZjY0ZWU2ODNhMjZhYWJjOGEzN2I0OWVlYjNlOTA5ODQwNDhiN2JjNjI0ODcyIiwic2Vzc2lvbklkIjoic2Vzc19yZWNlaXB0Iiwic3ViIjoiZGlkOmtleTp6Nk1raXVpYWh2c1RTWXhBaW5oYmFLN3pTcXllSnhVcjRrQlRKOGtkcmtVVzloYXkiLCJ0cyI6MTc1MDAwMDAwMH0.alBcO-LJUr8wladkagXEkQiBjjalwZqPFKqtD58sj6cZiPlZLYC-hZq1ofbqsqRzbRcznKyt1WdMOD8uLN7VCA==",
+            "meta": {
+              "did": "did:key:z6MkiuiahvsTSYxAinhbaK7zSqyeJxUr4kBTJ8kdrkUW9hay",
+              "kid": "did:key:z6MkiuiahvsTSYxAinhbaK7zSqyeJxUr4kBTJ8kdrkUW9hay#z6MkiuiahvsTSYxAinhbaK7zSqyeJxUr4kBTJ8kdrkUW9hay",
+              "ts": 1750000000,
+              "nonce": "nonce-receipt-0001",
+              "audience": "did:web:server.example.com",
+              "sessionId": "sess_receipt",
+              "requestHash": "sha256:571bfcea77eade7db25f64ee683a26aabc8a37b49eeb3e90984048b7bc624872"
+            }
+          }
+        }
+      }
+    },
+    {
+      "id": "signed-proof/receipt-white-space",
+      "category": "signed-proof",
+      "description": "The first receipt, held to its request proof with a space inside the signature",
+      "expected": "fail",
+      "reason": "A segment with white space is not read (SPEC.md §7.4), so the request proof has no signed form and no receipt names it",
+      "input": {
+        "proof": {
+          "jws": "eyJhbGciOiJFZERTQSIsImtpZCI6ImRpZDprZXk6ejZNa200b3AyNXJMU2Jhc1RHU2t4MmFWakw1MWdSVXZGV2RQUnFTaHFqZ3RqNGo1I3o2TWttNG9wMjVyTFNiYXNUR1NreDJhVmpMNTFnUlV2RldkUFJxU2hxamd0ajRqNSJ9.eyJhdWQiOiJkaWQ6d2ViOnNlcnZlci5leGFtcGxlLmNvbSIsImlzcyI6ImRpZDprZXk6ejZNa200b3AyNXJMU2Jhc1RHU2t4MmFWakw1MWdSVXZGV2RQUnFTaHFqZ3RqNGo1Iiwibm9uY2UiOiJub25jZS1yZWNlaXB0LXNlcnZlci0wMDAxIiwicmVxdWVzdEhhc2giOiJzaGEyNTY6YTUyNDUxOWVmNTM5YjI0OTU2ZjczODgxZGRlNTNiODAzZjNiZGRlNGNjYmExZmNjM2Q4MmM4YjQzNGVkM2Y5NCIsInJlcXVlc3RQcm9vZkRpZ2VzdCI6InNoYTI1NjpmMzUzMjgxMTVjZTdlY2I3MGViNTRjODkwOTE5YTBkZGYwOWZlOTc3YWJkZDA0YWVjMDdhMTg1YTA3ZDA0YTg1IiwicmVzcG9uc2VIYXNoIjoic2hhMjU2OjU0M2UzOWYyMGJkN2FiOTk1ZmIyODFjNDk5YTAxNmJhNDJjNTE4ZmI2MTZmNWU5ZTE0ZTM5MWE3NGQ3N2E2YzYiLCJzZXNzaW9uSWQiOiJzZXNzX3JlY2VpcHQiLCJzdWIiOiJkaWQ6a2V5Ono2TWttNG9wMjVyTFNiYXNUR1NreDJhVmpMNTFnUlV2RldkUFJxU2hxamd0ajRqNSIsInRzIjoxNzUwMDAwMDAwfQ.Cmldh1Ze7mFp2JwruTbh8gshJzPaqfESGL-VmML-ubDd0kZstcLBJ1QmhWV5RqmmWU-83ThBhan74QPZ3pCjDQ",
+          "meta": {
+            "did": "did:key:z6Mkm4op25rLSbasTGSkx2aVjL51gRUvFWdPRqShqjgtj4j5",
+            "kid": "did:key:z6Mkm4op25rLSbasTGSkx2aVjL51gRUvFWdPRqShqjgtj4j5#z6Mkm4op25rLSbasTGSkx2aVjL51gRUvFWdPRqShqjgtj4j5",
+            "ts": 1750000000,
+            "nonce": "nonce-receipt-server-0001",
+            "audience": "did:web:server.example.com",
+            "sessionId": "sess_receipt",
+            "requestHash": "sha256:a524519ef539b24956f73881dde53b803f3bdde4ccba1fcc3d82c8b434ed3f94",
+            "responseHash": "sha256:543e39f20bd7ab995fb281c499a016ba42c518fb616f5e9e14e391a74d77a6c6",
+            "requestProofDigest": "sha256:f35328115ce7ecb70eb54c890919a0ddf09fe977abdd04aec07a185a07d04a85"
+          }
+        },
+        "publicKeyJwk": {
+          "kty": "OKP",
+          "crv": "Ed25519",
+          "x": "YkFeKN72tlCFNuLCgUDOyGMoiaSkfbasLDR_9RRv0ZQ",
+          "kid": "did:key:z6Mkm4op25rLSbasTGSkx2aVjL51gRUvFWdPRqShqjgtj4j5#z6Mkm4op25rLSbasTGSkx2aVjL51gRUvFWdPRqShqjgtj4j5"
+        },
+        "now": 1750000000,
+        "skewSeconds": 300,
+        "expected": {
+          "request": {
+            "method": "tools/call",
+            "params": {
+              "name": "records.read",
+              "arguments": {
+                "recordId": "r-1"
+              }
+            }
+          },
+          "response": {
+            "data": [
+              {
+                "type": "text",
+                "text": "released r-1"
+              }
+            ]
+          },
+          "requestProof": {
+            "jws": "eyJhbGciOiJFZERTQSIsImtpZCI6ImRpZDprZXk6ejZNa2l1aWFodnNUU1l4QWluaGJhSzd6U3F5ZUp4VXI0a0JUSjhrZHJrVVc5aGF5I3o2TWtpdWlhaHZzVFNZeEFpbmhiYUs3elNxeWVKeFVyNGtCVEo4a2Rya1VXOWhheSIsIm9yZy5reWEtb3MvZGVsZWdhdGlvbiI6Im5vbmUifQ.eyJhdWQiOiJkaWQ6d2ViOnNlcnZlci5leGFtcGxlLmNvbSIsImlzcyI6ImRpZDprZXk6ejZNa2l1aWFodnNUU1l4QWluaGJhSzd6U3F5ZUp4VXI0a0JUSjhrZHJrVVc5aGF5Iiwibm9uY2UiOiJub25jZS1yZWNlaXB0LTAwMDEiLCJyZXF1ZXN0SGFzaCI6InNoYTI1Njo1NzFiZmNlYTc3ZWFkZTdkYjI1ZjY0ZWU2ODNhMjZhYWJjOGEzN2I0OWVlYjNlOTA5ODQwNDhiN2JjNjI0ODcyIiwic2Vzc2lvbklkIjoic2Vzc19yZWNlaXB0Iiwic3ViIjoiZGlkOmtleTp6Nk1raXVpYWh2c1RTWXhBaW5oYmFLN3pTcXllSnhVcjRrQlRKOGtkcmtVVzloYXkiLCJ0cyI6MTc1MDAwMDAwMH0.alBcO-LJUr8wladkagXEkQiBjjalwZqPFKqtD58s j6cZiPlZLYC-hZq1ofbqsqRzbRcznKyt1WdMOD8uLN7VCA",
+            "meta": {
+              "did": "did:key:z6MkiuiahvsTSYxAinhbaK7zSqyeJxUr4kBTJ8kdrkUW9hay",
+              "kid": "did:key:z6MkiuiahvsTSYxAinhbaK7zSqyeJxUr4kBTJ8kdrkUW9hay#z6MkiuiahvsTSYxAinhbaK7zSqyeJxUr4kBTJ8kdrkUW9hay",
+              "ts": 1750000000,
+              "nonce": "nonce-receipt-0001",
+              "audience": "did:web:server.example.com",
+              "sessionId": "sess_receipt",
+              "requestHash": "sha256:571bfcea77eade7db25f64ee683a26aabc8a37b49eeb3e90984048b7bc624872"
+            }
+          }
+        }
+      }
+    },
+    {
+      "id": "signed-proof/receipt-card-attached",
+      "category": "signed-proof",
+      "description": "The Card receipt, held to its request proof with a payload segment put in its detached JWS",
+      "expected": "fail",
+      "reason": "An Entity Card request proof's JWS is detached, and one that carries a payload segment has no signed form",
+      "input": {
+        "proof": {
+          "jws": "eyJhbGciOiJFZERTQSIsImtpZCI6ImRpZDprZXk6ejZNa200b3AyNXJMU2Jhc1RHU2t4MmFWakw1MWdSVXZGV2RQUnFTaHFqZ3RqNGo1I3o2TWttNG9wMjVyTFNiYXNUR1NreDJhVmpMNTFnUlV2RldkUFJxU2hxamd0ajRqNSJ9.eyJhdWQiOiJkaWQ6a2V5Ono2TWttNG9wMjVyTFNiYXNUR1NreDJhVmpMNTFnUlV2RldkUFJxU2hxamd0ajRqNSIsImlzcyI6ImRpZDprZXk6ejZNa200b3AyNXJMU2Jhc1RHU2t4MmFWakw1MWdSVXZGV2RQUnFTaHFqZ3RqNGo1Iiwibm9uY2UiOiJub25jZS1yZWNlaXB0LXNlcnZlci0wMDA2IiwicmVxdWVzdEhhc2giOiJzaGEyNTY6YTUyNDUxOWVmNTM5YjI0OTU2ZjczODgxZGRlNTNiODAzZjNiZGRlNGNjYmExZmNjM2Q4MmM4YjQzNGVkM2Y5NCIsInJlcXVlc3RQcm9vZkRpZ2VzdCI6InNoYTI1NjoxZDE1NmRkNTM4N2U2MzA0YmJmMGY2ZDliNzIzOGE3M2I3NjE0YmRiZmE1ZGQ4OWQ4MGRjYmVmMDY1ZmY2NGM2IiwicmVzcG9uc2VIYXNoIjoic2hhMjU2OjU0M2UzOWYyMGJkN2FiOTk1ZmIyODFjNDk5YTAxNmJhNDJjNTE4ZmI2MTZmNWU5ZTE0ZTM5MWE3NGQ3N2E2YzYiLCJzdWIiOiJkaWQ6a2V5Ono2TWttNG9wMjVyTFNiYXNUR1NreDJhVmpMNTFnUlV2RldkUFJxU2hxamd0ajRqNSIsInRzIjoxNzUwMDAwMDAwfQ.vE4kqVniVsVLvicfc_A8-rqJEu_SnmPCkd-iJftLglOTFsxo3f0njP1p-y2VkGED-ouiFAggNX0wQDOGWMb0Cg",
+          "meta": {
+            "did": "did:key:z6Mkm4op25rLSbasTGSkx2aVjL51gRUvFWdPRqShqjgtj4j5",
+            "kid": "did:key:z6Mkm4op25rLSbasTGSkx2aVjL51gRUvFWdPRqShqjgtj4j5#z6Mkm4op25rLSbasTGSkx2aVjL51gRUvFWdPRqShqjgtj4j5",
+            "ts": 1750000000,
+            "nonce": "nonce-receipt-server-0006",
+            "audience": "did:key:z6Mkm4op25rLSbasTGSkx2aVjL51gRUvFWdPRqShqjgtj4j5",
+            "requestHash": "sha256:a524519ef539b24956f73881dde53b803f3bdde4ccba1fcc3d82c8b434ed3f94",
+            "responseHash": "sha256:543e39f20bd7ab995fb281c499a016ba42c518fb616f5e9e14e391a74d77a6c6",
+            "requestProofDigest": "sha256:1d156dd5387e6304bbf0f6d9b7238a73b7614bdbfa5dd89d80dcbef065ff64c6"
+          }
+        },
+        "publicKeyJwk": {
+          "kty": "OKP",
+          "crv": "Ed25519",
+          "x": "YkFeKN72tlCFNuLCgUDOyGMoiaSkfbasLDR_9RRv0ZQ",
+          "kid": "did:key:z6Mkm4op25rLSbasTGSkx2aVjL51gRUvFWdPRqShqjgtj4j5#z6Mkm4op25rLSbasTGSkx2aVjL51gRUvFWdPRqShqjgtj4j5"
+        },
+        "now": 1750000000,
+        "skewSeconds": 300,
+        "expected": {
+          "request": {
+            "method": "tools/call",
+            "params": {
+              "name": "records.read",
+              "arguments": {
+                "recordId": "r-1"
+              },
+              "_meta": {
+                "org.kya-os/request-proof": {
+                  "prf": "org.kya-os/proof.v1",
+                  "alg": "EdDSA",
+                  "did": "did:web:example.com:agents:acme-pay",
+                  "kid": "did:web:example.com:agents:acme-pay#key-1",
+                  "audience": "did:key:z6Mkm4op25rLSbasTGSkx2aVjL51gRUvFWdPRqShqjgtj4j5",
+                  "nonce": "n-receipt-card-0001",
+                  "created": 1782820800,
+                  "expires": 1782820860,
+                  "requestHash": "sha-256=:pSRRnvU5sklW9ziB3eU7gD873eTMuh/MPYLItDTtP5Q=:",
+                  "cnf": {
+                    "jkt": "0Z9PGGnrUbAvSHRWxKkBxjgrUrvu6ETEhOl2StPyW7c"
+                  },
+                  "jws": "eyJhbGciOiJFZERTQSIsImtpZCI6ImRpZDp3ZWI6ZXhhbXBsZS5jb206YWdlbnRzOmFjbWUtcGF5I2tleS0xIiwib3JnLmt5YS1vcy9kZWxlZ2F0aW9uIjoibm9uZSJ9..nqgZAjj2Q2X8vQChHovekEBesg8fs1ZRi1TKbjc_vcEUIbEPQsIgfbV9ViUw2pmFlfO666FK09lZIlDFpNeOBg",
+                  "httpSig": "_k6dSGsSHYt-qFxuXiOH4hPNcWoLjBWfSei2JVvE-lbFgZbilQkzfGsoIN3pbweuJG4K1MuJQPVAEYQ5V1GzCw"
+                }
+              }
+            }
+          },
+          "response": {
+            "data": [
+              {
+                "type": "text",
+                "text": "released r-1"
+              }
+            ]
+          },
+          "requestProof": {
+            "prf": "org.kya-os/proof.v1",
+            "alg": "EdDSA",
+            "did": "did:web:example.com:agents:acme-pay",
+            "kid": "did:web:example.com:agents:acme-pay#key-1",
+            "audience": "did:key:z6Mkm4op25rLSbasTGSkx2aVjL51gRUvFWdPRqShqjgtj4j5",
+            "nonce": "n-receipt-card-0001",
+            "created": 1782820800,
+            "expires": 1782820860,
+            "requestHash": "sha-256=:pSRRnvU5sklW9ziB3eU7gD873eTMuh/MPYLItDTtP5Q=:",
+            "cnf": {
+              "jkt": "0Z9PGGnrUbAvSHRWxKkBxjgrUrvu6ETEhOl2StPyW7c"
+            },
+            "jws": "eyJhbGciOiJFZERTQSIsImtpZCI6ImRpZDp3ZWI6ZXhhbXBsZS5jb206YWdlbnRzOmFjbWUtcGF5I2tleS0xIiwib3JnLmt5YS1vcy9kZWxlZ2F0aW9uIjoibm9uZSJ9.e30.nqgZAjj2Q2X8vQChHovekEBesg8fs1ZRi1TKbjc_vcEUIbEPQsIgfbV9ViUw2pmFlfO666FK09lZIlDFpNeOBg",
+            "httpSig": "_k6dSGsSHYt-qFxuXiOH4hPNcWoLjBWfSei2JVvE-lbFgZbilQkzfGsoIN3pbweuJG4K1MuJQPVAEYQ5V1GzCw"
+          }
+        }
+      }
+    }
+  ]
+}

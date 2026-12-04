@@ -103,8 +103,10 @@ export interface DidWebvhResolverOptions extends DidWebvhPolicy {
 }
 
 /**
- * The longest a refusal is remembered (SPEC.md §4.4.2), when `cacheTtl` is longer: so the same
- * hostile log is not read and verified again at once, and a log put right is taken soon after.
+ * The longest a refusal of a log is remembered (SPEC.md §4.4.2), when `cacheTtl` is longer: so the
+ * same hostile log is not read and verified again at once, and a log put right is taken soon after.
+ * Only a verdict on the log is remembered, never a failed read, a missed deadline or a store that
+ * failed or did not answer, which may pass on the next call.
  */
 export const WEBVH_REFUSAL_TTL_MS = 30_000;
 
@@ -214,7 +216,12 @@ export class DidWebvhResolver implements DIDResolver {
       timeoutMs: this.timeoutMs,
       ...(signedAt === undefined ? {} : { signedAt }),
     });
-    if (!resolution.ok) return this.refused(did, key, this.failureOf(did, resolution.failure));
+    if (!resolution.ok) {
+      // Only a verdict on the log is remembered: a failed read, a missed deadline or a failed store
+      // may pass at once, and remembering one would let whoever causes it deny the DID.
+      const failure = this.failureOf(did, resolution.failure);
+      return resolution.failure.kind === 'refused' ? this.refused(did, key, failure) : this.failed(did, failure);
+    }
     this.failures.clear(did);
     return { document: resolution.document, bytes: resolution.bytes, version: resolution.versionIds[resolution.versionIds.length - 1] };
   }

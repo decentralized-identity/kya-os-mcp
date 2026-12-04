@@ -223,3 +223,59 @@ describe('the work of a did:webvh resolution', { timeout: 30_000 }, () => {
     expect(provider.requests).toHaveLength(4);
   });
 });
+
+describe('what a did:webvh resolver remembers of a failure', () => {
+  let plain: WebvhLog;
+  beforeAll(async () => {
+    plain = await longLog('transient.example.com', 2);
+  });
+
+  /** A provider that answers `trouble` for the log while `failing.now`, and the log after. */
+  function flaky(trouble: () => Promise<Response>) {
+    const failing = { now: true, requests: 0 };
+    const provider = {
+      fetch: async (url: string) => {
+        failing.requests += 1;
+        if (url !== webvhLogUrl(plain.did)) return new Response('not found', { status: 404 });
+        return failing.now ? trouble() : new Response(webvhLogText(plain.log), { status: 200 });
+      },
+    } as unknown as FetchProvider;
+    return { provider, failing };
+  }
+
+  it('remembers no failed read: the next call reads the log again', async () => {
+    const { provider, failing } = flaky(async () => new Response('busy', { status: 503 }));
+    const resolver = new DidWebvhResolver(provider, { cacheTtl: 60_000, versionsSeen: new WebvhVersionsSeen() });
+    expect(await resolver.resolve(plain.did)).toBeNull();
+    expect(resolver.lastFailure(plain.did)?.cause).toBe('unavailable');
+    failing.now = false;
+    expect(await resolver.resolve(plain.did)).not.toBeNull();
+  });
+
+  it('remembers no missed deadline', async () => {
+    const { provider, failing } = flaky(() => new Promise((resolve) => setTimeout(() => resolve(new Response('late', { status: 200 })), 400)));
+    const resolver = new DidWebvhResolver(provider, { cacheTtl: 60_000, versionsSeen: new WebvhVersionsSeen(), dependencyTimeoutMs: 100 });
+    expect(await resolver.resolve(plain.did)).toBeNull();
+    expect(resolver.lastFailure(plain.did)?.cause).toBe('deadline_exceeded');
+    failing.now = false;
+    expect(await resolver.resolve(plain.did)).not.toBeNull();
+  });
+
+  it('remembers no failed store', async () => {
+    const { provider } = flaky(async () => new Response(webvhLogText(plain.log), { status: 200 }));
+    const versionsSeen = new WebvhVersionsSeen();
+    const blip = { now: true };
+    const store = {
+      admit: (did: string, log: Parameters<WebvhVersionsSeen['admit']>[1]) => {
+        if (blip.now) throw new Error('the store is down');
+        return versionsSeen.admit(did, log);
+      },
+      lastSeen: (did: string) => versionsSeen.lastSeen(did),
+    };
+    const resolver = new DidWebvhResolver(provider, { cacheTtl: 60_000, versionsSeen: store });
+    expect(await resolver.resolve(plain.did)).toBeNull();
+    expect(resolver.lastFailure(plain.did)?.cause).toBe('unavailable');
+    blip.now = false;
+    expect(await resolver.resolve(plain.did)).not.toBeNull();
+  });
+});

@@ -337,10 +337,14 @@ The reference implementation refuses DID resolution and status-list inputs over 
 | JSON object members | 8,192 in all, counting duplicate names before parsing |
 | Entries of `verificationMethod` and the five verification relationships | 8,192 in all |
 | Status-list response | 1,048,576 decompressed UTF-8 bytes, under the same JSON nesting, member name and member limits as a DID document |
-| Fetch and body consumption | One deadline for each DID resolution and each status-list read: 5 seconds, unless the host sets another as `dependencyTimeoutMs` |
+| Fetch and body consumption | One deadline for each DID resolution and each status-list read: 5 seconds, unless the host sets another as `dependencyTimeoutMs`; for a did:webvh DID, over its reads and its signature checks together |
 | One check of a delegation chain | 30 seconds for the chain's resolution, every credential's verification and every status or revocation answer together, unless the host sets another as `totalTimeoutMs`; the number of credentials is not limited unless the host sets `maxChainLength` |
 | Redirects a did:web, did:webvh, status-list or cheqd resolver read follows | 3 |
-| did:webvh logs whose last version seen a resolver keeps (SPEC-ENTITY-CARD.md §5.5) | 4,096 DIDs, forgetting the least recently resolved first |
+| Entries of a did:webvh log | 1,000, counted before any entry is checked |
+| Signatures one did:webvh resolution checks, entry proofs and witness proofs together | 8,192 |
+| Witness proofs a did:webvh witness file holds | One of each witness the log names, at the latest version of the log it approves; proofs of versions the log does not hold, of DIDs it names no witness and repeats are dropped, and a file whose proofs kept would ask more than 8,192 witness proof checks, each counted once for each entry it can approve, is refused before any is checked |
+| did:webvh refusals a resolver remembers | 1,024, each for 30 seconds or the resolver's TTL, whichever is shorter |
+| did:webvh logs whose last version seen the in-memory record keeps (SPEC-ENTITY-CARD.md §5.5) | 16,384 DIDs, in the record every verifier of the process shares unless given another, unless the operator sets another bound; forgetting first the DIDs seen at version 1 alone, then the least recently held |
 | Each built-in network resolver's cache | 128 documents and 8 MiB of compact JSON, plus its TTL, evicting the least recently used |
 
 In a document, the identifier limits apply to its `id` and to each entry of `verificationMethod` and the five verification relationships: an embedded method's `id` and `controller`, and a reference to a method.
@@ -349,6 +353,7 @@ Every other identifier a document may carry, such as its top-level `controller`,
 DID syntax sets no length limit, and some valid DIDs are longer than 2,048 UTF-16 code units: a did:key for a post-quantum key, such as an ML-DSA-65 or ML-DSA-87 public key (about 2,680 and 3,550 characters), and a did:peer:2 that lists many keys or services.
 The reference implementation refuses such a DID before it asks any resolver, so it verifies no credential or proof that such a DID issued.
 `RuntimeFetchProvider.resolveDID` asks a resolver configured for the DID's method first, and falls back to its built-in did:web or did:key resolver only when the configured one finds no document: not after it returns a document these limits refuse, nor after it misses the deadline.
+It never falls back for a did:webvh DID: a did:webvh resolver the operator configures decides it, since the built-in one, under another witness policy and another record of the versions seen, would undo its refusal.
 One deadline covers the configured resolver and the fallback; a fallback read the deadline abandons ends by its own deadline.
 
 The built-in readers count the bytes they receive after content decoding, never trusting `Content-Length`, and check JSON nesting and members before `JSON.parse`.
@@ -374,7 +379,7 @@ It still accepts a DID Resolution Result, whose `didDocumentMetadata` lists ever
 It resolves the application's `headers` within the read's one deadline, so a headers function that never answers ends that resolution at the deadline.
 It follows a redirect from its endpoint as a did:web read does, below, so a redirect to another origin carries none of those `headers` but the CORS-safelisted ones; since the operator names the resolver, a private or local host is admitted for it and for each redirect.
 
-Every did:web read, by the delegation gate, `DidWebResolver`, `createDidWebResolver` or `RuntimeFetchProvider.resolveDID`, and every status-list read, by `CheqdStatusListResolver` or `RuntimeFetchProvider.fetchStatusList`, goes through one private-network rule, whatever `FetchProvider` it is given.
+Every did:web read, and every read of a did:webvh log or witness file, by the delegation gate, `DidWebResolver`, `createDidWebResolver`, `DidWebvhResolver`, `createDidWebvhResolver` or `RuntimeFetchProvider.resolveDID`, and every status-list read, by `CheqdStatusListResolver` or `RuntimeFetchProvider.fetchStatusList`, goes through one private-network rule, whatever `FetchProvider` it is given.
 Before any request, the rule refuses a URL that is not an absolute http or https URL.
 It refuses a URL that includes credentials, a user name or a password before its host, first or redirected, operator-named or not, as the runtime's `fetch` refuses one; `SafeFetch` refuses it too, and neither refusal echoes them.
 A status-list read also refuses an http URL, first or redirected, on a private host and under `allowPrivateNetworkHosts: true` too, since over http an on-path party can replay an older signed list from before a revocation (§6.6).
@@ -396,7 +401,7 @@ An application whose own dispatcher sends requests through a proxy passes `trans
 A lookup given to `RuntimeFetchProviderOptions` is still used, proxy or not.
 A name that resolves to a private address is learned from the network, so the refusal tells the presenter only that the DID or the list could not be read, with the code and the `transient` a name that does not resolve gets, `did_unavailable` for a DID and `status_unavailable` for a list, both transient: a code that told the two apart would tell whoever chose the name which names the verifier's DNS answers with a private address.
 The log says `host_refused` and names the host and the address.
-The hosts the operator names are its own, and are read wherever they are, through the provider's own `fetch`: the did:web documents of the DIDs given as `trustedRootIssuers` to `DidWebResolverOptions` or `RuntimeFetchProviderOptions`, which the middleware passes on from its own, and the status lists at the URLs and https origins `statusListIssuers` binds, given to `RuntimeFetchProviderOptions`.
+The hosts the operator names are its own, and are read wherever they are, through the provider's own `fetch`: the did:web documents of the DIDs given as `trustedRootIssuers` to `DidWebResolverOptions` or `RuntimeFetchProviderOptions`, which the middleware passes on from its own, and the did:webvh log and witness file of each such DID given to `DidWebvhResolverOptions` or `RuntimeFetchProviderOptions`, at the two URLs derived from the DID and no other, and the status lists at the URLs and https origins `statusListIssuers` binds, given to `RuntimeFetchProviderOptions`.
 A URL is the operator's only as the operator wrote it, byte for byte, as `statusListIssuers` binds a list's URL to its issuer (§6.6), so a presenter who writes a bound URL in another spelling that parses to the same URL, such as its host in upper case or a `/./` in its path, has that read held to the rule.
 A redirect is matched as the URL parser writes the URL it resolves to, so a binding written in another form, such as `https://lists.example:443/list`, binds a status entry that names it so but no redirect.
 A reader takes such a binding, as §6.6 does, and says once, when it is configured, which form a redirect reaches; it says once as well of a binding no read reaches, one that includes credentials or does not parse.

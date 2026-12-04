@@ -14,7 +14,7 @@ Check these, where they apply to you:
 - You verify Card request proofs for a call with no params, such as `tools/list`: [A Card request proof covers a call with no params by its method](#a-card-request-proof-covers-a-call-with-no-params-by-its-method).
 - You write a session-profile client, or call a wrapped handler yourself rather than through `toMcpToolCallback`: [A call carries its KYA-OS data in params._meta](#a-call-carries-its-kya-os-data-in-params_meta).
 - You read the handshake response, or send `clientProtocolVersion`: [The handshake states its protocol version](#the-handshake-states-its-protocol-version).
-- You load the Card schema by its `$id`, implement the conformance adapter, mount a did:webvh Card, or install with yarn 1 on Node 20: [A Card DID may be a did:webvh](#a-card-did-may-be-a-didwebvh).
+- You load the Card or detached proof schema by its `$id`, implement the conformance adapter, mount a did:webvh Card, run several processes that resolve did:webvh DIDs, or install with yarn 1 on Node 20: [A Card DID may be a did:webvh](#a-card-did-may-be-a-didwebvh).
 
 ### A Card request proof covers a call with no params by its method
 
@@ -79,9 +79,10 @@ The `_kyaos` tool declares `clientProtocolVersion`, so the MCP SDK no longer str
 | If you | Do this |
 | --- | --- |
 | Load `schemas/kya-os-card.schema.json` and look it up or `$ref` it by `$id` | Name `https://schema.kya-os.org/v1/protocol/identity/card/v1.3.0`. |
-| Implement `ConformanceAdapter` for your own verifier | Add `resolveDidWebvh`, which suite 1.15.0 requires: see CONFORMANCE.md. |
+| Load `schemas/detached-proof.json` and look it up or `$ref` it by `$id` | Name `https://schema.kya-os.org/v1/protocol/proof/detached/v1.3.0`. |
+| Implement `ConformanceAdapter` for your own verifier | Add `resolveDidWebvh`, which suite 1.15.0 requires of every adapter, an existing one too: see CONFORMANCE.md. |
 | Mount a did:webvh Card with `withKyaOsCard(card, { byRef: true })` | Pass `serviceEndpoint`, the Card URL your log's `KyaOsEntityCard` service names. |
-| Resolve did:webvh Cards with `resolveCard` over time | Pass the same `WebvhVersionsSeen` as `didWebvh.seen` to each call. |
+| Resolve did:webvh DIDs in more than one process, or in one that restarts | Pass `didWebvh.versionsSeen`, a `WebvhVersionStore` over storage the processes share. |
 | Install with yarn 1 on Node 20 | Use Node 22.12.0 or later, or install with `--ignore-engines`. |
 
 A Card's `id`, `responsibleParty`, `principal`, a proof's `kid`, and the issuer of a delegation credential or of a status list may now be a `did:webvh` DID (did:webvh v1.0), wherever they took a `did:web` (SPEC-ENTITY-CARD.md §5.1).
@@ -91,18 +92,28 @@ A did:web document at the same location is a different DID: it is never read in 
 Cards, chains and status lists that name only did:key and did:web DIDs verify as before.
 
 The DID resolver the library composes, in `withKyaOs`, the delegation verifier and the runtime fetch provider, now resolves did:webvh through `DidWebvhResolver`, a new export.
-A resolver of your own composition takes it from `createDidWebvhResolver(fetchProvider, options)`, which reads every log through the provider, under the private-network rule, as `createDidWebResolver` does.
-Its options are those of the did:web resolver, plus `signedAt`, for evidence verified after the fact, which resolves the DID to the entry in force when it was signed, and `requireWitnesses`, which refuses a DID whose entry in force names no witnesses.
+A resolver of your own composition takes it from `createDidWebvhResolver(fetchProvider, options)`, which reads every log through the provider, under the private-network rule, as `createDidWebResolver` does, and reads no URL but the DID's own log and witness file.
+Its options are those of the did:web resolver, plus `requireWitnesses`, which refuses a DID whose entry in force names no witnesses, and `versionsSeen`, below.
+`resolve(did, { signedAt })`, for evidence verified after the fact, resolves the DID to the entry in force when the evidence was signed; without `signedAt` it resolves to the log's last entry.
 `signedAt` must be a time you have from outside the evidence's own signature, such as when you recorded it, since whoever holds a rotated-out key can sign any time.
-Each resolver keeps the last version it has seen of each DID's log, up to 4,096 DIDs, and refuses a log that ends before it or holds another entry at it.
+
+Every did:webvh verifier of the process holds each log to the last version of it that any of them has seen, kept in one store, `sharedWebvhVersionsSeen()`.
+It refuses a log that ends before that version, holds another entry at it, or does not end in a deactivation seen, so a deactivated DID never resolves live again.
+`RuntimeFetchProvider`, `withKyaOs` (as `delegation.didWebvh`) and `resolveCard` take `didWebvh: { requireWitnesses, versionsSeen }`, and `DidWebvhResolver` takes both as options of its own, to set the policy and to name another store.
+The store in memory keeps 16,384 DIDs unless `new WebvhVersionsSeen({ maxDids })` sets another bound, forgets first the DIDs it has seen at version 1 alone, and forgets them all when the process ends.
+A verifier that forgets a DID's last version loses rollback protection for it, so a deployment of several processes, or one that restarts, passes a `WebvhVersionStore` of its own, whose `admit` and `lastSeen` read and write storage the processes share, `admit` as one transaction for each DID.
+
+A resolution is bounded: a log of more than 1,000 entries, a witness file that asks more than 8,192 witness proof checks, more than 8,192 signature checks in all, or a resolution still running at `dependencyTimeoutMs` refuses the DID, and the resolver remembers a refusal for 30 s, or `cacheTtl` when that is shorter.
+A did:webvh resolver you configure decides a did:webvh DID: the gate no longer asks its own did:webvh resolver after `delegation.didResolvers.webvh` finds no document, or after `delegation.didResolver` finds none and reports why, and `RuntimeFetchProvider` no longer asks its built-in one after its configured `didResolvers.webvh` finds none.
 
 `resolveCard` reads a did:webvh Card through the `KyaOsEntityCard` service of the document its log resolves to; a did:webvh has no derived card URL, so `didWebToCardUrl` throws for one.
-It takes `didWebvh: { requireWitnesses, seen }`: `resolveCard` holds no state between calls, so it refuses an older log only when you pass it the same `WebvhVersionsSeen` each time.
+It holds every log to the process store unless `didWebvh.versionsSeen` names another, so a call refuses a log older than one any verifier of the process has seen.
 Its `SafeFetch` must answer `text()`, since a log is read as text; a did:webvh resolution through one that does not is refused.
 `bindClientId` maps a did:webvh to its location's URL, one way: `didFromClientId` never yields a did:webvh, so a did:webvh client declares its DID in its CIMD document's `_meta["org.kya-os/did"]`.
 
 `schemas/kya-os-card.schema.json` moves to `https://schema.kya-os.org/v1/protocol/identity/card/v1.3.0`, since its five DID members accept did:webvh DIDs the schema published at `identity/card/v1.2.0` refuses.
 `v1.2.0` stays published as it is.
+`schemas/detached-proof.json` moves to `https://schema.kya-os.org/v1/protocol/proof/detached/v1.3.0` too, since its `meta.did` accepts a did:webvh DID the schema published at `proof/detached/v1.2.0` refuses; `v1.2.0` stays published.
 A refusal of a DID of another method now says `uses "did:ion", not did:key, did:web or did:webvh`.
 
 The library depends on `didwebvh-ts` 3.2.1, DIF's did:webvh implementation, which it loads only when it first resolves a did:webvh.

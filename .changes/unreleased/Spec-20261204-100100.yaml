@@ -5,9 +5,13 @@ body: |-
     Verifier checks the whole log, refuses the DID on any failed check,
     verifies a live request against the last entry and later evidence
     against the entry in force when it was signed, refuses a log older than
-    one it has seen, and never reads the did:web of the same location in
-    its place. Witnesses are optional unless a Verifier requires them. The
-    binding reads `client_id -> did:web or did:webvh -> mandate-VC`; a
+    one it has seen at any signing time, keeps a deactivation it has seen,
+    reads the DID's own log and witness file alone, and never reads the
+    did:web of the same location in its place. §12.8 states what a
+    Verifier that forgets a version loses. Witnesses are optional unless a
+    Verifier requires them. SPEC.md §4.4.2 bounds a log's entries and a
+    resolution's signature checks. The binding reads
+    `client_id -> did:web or did:webvh -> mandate-VC`; a
     did:webvh binds its `client_id` one way. SPEC.md §4.1 lists did:webvh.
     Conformance suite 1.15.0 adds thirty-eight vectors, for 249.
 time: 2026-12-04T10:01:00.000000-06:00

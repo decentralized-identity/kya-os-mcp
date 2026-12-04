@@ -1,8 +1,12 @@
 kind: Upgrading
 body: |-
-    **The Card schema moves to `identity/card/v1.3.0`, and a conformance
-    adapter implements `resolveDidWebvh`.** The schema's DID members take
-    did:webvh; `v1.2.0` stays published. A `withKyaOsCard` mount of a
+    **The Card schema moves to `identity/card/v1.3.0`, the detached proof
+    schema to `proof/detached/v1.3.0`, and every conformance adapter
+    implements `resolveDidWebvh`.** The schemas' DID members take
+    did:webvh; each `v1.2.0` stays published. A deployment of several
+    processes passes `didWebvh.versionsSeen`, a store they share, so a
+    restart or another process does not forget the versions seen. A
+    `withKyaOsCard` mount of a
     did:webvh Card by reference passes `serviceEndpoint`. The new
     dependency `didwebvh-ts` declares Node 22.12.0 or later: it runs on
     Node 20, but yarn 1 refuses to install it there without

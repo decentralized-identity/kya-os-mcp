@@ -5,11 +5,16 @@ body: |-
     `DidWebvhResolver` reads the DID's log through the provider's
     SafeFetch, verifies it whole with DIF's `didwebvh-ts` 3.2.1 (its SCID,
     hash chain, each entry's proof under the update keys then in force, and
-    any witness threshold), and refuses the DID if any check fails. It
-    refuses a log older than the last version it has seen, takes
-    `signedAt` to verify evidence against the entry in force when it was
-    signed, and takes `requireWitnesses`. `resolveCard`, `withKyaOs`, the
-    delegation verifier and the runtime fetch provider resolve did:webvh
-    through it. A did:web at the same location is another DID, never read
-    in its place. See UPGRADING.md, "A Card DID may be a did:webvh".
+    any witness threshold), and refuses the DID if any check fails.
+    `resolve(did, { signedAt })` verifies evidence against the entry in
+    force when it was signed. Every verifier of the process holds each log
+    to the last version any of them has seen, deactivations included, in
+    one store, which `didWebvh.versionsSeen` replaces with an operator's
+    `WebvhVersionStore`; `didWebvh.requireWitnesses` requires witnesses.
+    `resolveCard`, `withKyaOs`, the delegation verifier and the runtime
+    fetch provider resolve did:webvh through it, and a did:webvh resolver
+    the host configures decides the DID. A resolution reads the DID's own
+    log and witness file alone and bounds its entries, signature checks
+    and time. A did:web at the same location is another DID, never read in
+    its place. See UPGRADING.md, "A Card DID may be a did:webvh".
 time: 2026-12-04T10:00:00.000000-06:00

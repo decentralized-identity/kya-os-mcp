@@ -674,13 +674,15 @@ Because fresh keys change the committed bytes, regenerated output MUST NOT be co
 ### Suite versioning and immutability
 
 Suite 1.15.0 adds the did:webvh vectors, thirty-eight in four files, for 249 vectors total (SPEC-ENTITY-CARD.md §5.1, §5.5).
-`did-webvh-resolution.json` is a new category, `did-webvh-resolution`, with an adapter method of its own, `resolveDidWebvh`: an adapter written for suite 1.14.0 or earlier does not type-check against `conformance/types.ts` until it implements it.
+`did-webvh-resolution.json` is a new category, `did-webvh-resolution`, with an adapter method of its own, `resolveDidWebvh`.
+Every adapter MUST implement it, an existing one written for suite 1.14.0 or earlier too: such an adapter does not type-check against `conformance/types.ts` until it does, and fails the suite's did:webvh vectors.
 Its input gives the DID, the log served at its `did.jsonl` (absent, the log answers 404), the witness file and the did:web document of the same location where a vector serves them, the key the resolved document must list under `assertionMethod`, and, where a vector asks for them, the time the evidence was signed, a policy that requires witnesses, and a log the verifier read before, whose checks of the method hold whether or not the DID then resolved, so that a log whose last entry deactivates the DID is a version seen.
-Its thirty vectors hold each check of SPEC-ENTITY-CARD.md §5.5 one at a time: every negative breaks one check and keeps the others, the entries after the one changed given the hash and proof they would have had.
+An adapter resolves each vector with a store of the versions seen of its own, so that no vector's previous log is a version another vector's resolution has seen, and holds the log to the version it has seen at a signing time too.
+Its thirty vectors hold each check of SPEC-ENTITY-CARD.md §5.5 one at a time, and the bound on a log's entries of SPEC.md §4.4.2: every negative breaks one check and keeps the others, the entries after the one changed given the hash and proof they would have had.
 `delegation-chain-webvh.json` adds an optional `didLogs` member to the `delegation-chain` input, the log of each did:webvh DID keyed by DID, from which a did:webvh issuer resolves, and never from `didDocuments`.
 `card-proof-webvh.json` and `entity-card-webvh.json` hold a did:webvh `kid` and a did:webvh Card `id` as their did:web counterparts are held.
 The four files are generated deterministically, from test-only keys whose seeds are the SHA-256 of their labels, at fixed times in 2026, by `pnpm run conformance:generate:webvh`, which writes no other file; the other vector files change only their `version`.
-The Python cross-language check reads every `did-webvh-resolution` vector with `webvh_log.py`, holds each negative to the reason it was made for, resolves the did:webvh issuers of `delegation-chain-webvh.json` from their logs and checks each delegation's signature under the key its issuer lists, and checks both `card-proof-webvh.json` proofs.
+The Python cross-language check reads every `did-webvh-resolution` vector with `webvh_log.py`, holds each negative to the reason it was made for, holds a vector that serves the did:web document of the DID's location, which lists the key, to failing without that document being read, resolves the did:webvh issuers of `delegation-chain-webvh.json` from their logs and checks each delegation's signature under the key its issuer lists, and checks both `card-proof-webvh.json` proofs.
 
 Suite 1.14.0 adds three `card-proof` vectors, for 211 vectors total (SPEC-ENTITY-CARD.md §8.3).
 Each holds a `tools/list` call as it travels, its `params` holding only the `_meta` that carries the proof.

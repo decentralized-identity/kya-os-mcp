@@ -45,7 +45,7 @@ describe('emit — discovery projections (golden file)', () => {
     expect(toA2AExtension(card)).toEqual(golden.a2aExtension);
   });
 
-  it('toAgentFacts → a NANDA AgentFacts projection (owner ← responsibleParty)', () => {
+  it('toAgentFacts -> a NANDA AgentFacts projection', () => {
     expect(toAgentFacts(card)).toEqual(golden.agentFacts);
   });
 });
@@ -60,11 +60,12 @@ describe('emit — invariants', () => {
     expect(() => toA2AExtension(mcp)).toThrow(/scoped to entityType "agent"/);
   });
 
-  it('toAgentFacts omits owner when there is no responsibleParty', () => {
-    const bare: EntityCard = { id: 'did:web:example.com:agents:solo', entityType: 'agent', name: 'Solo' };
-    const facts = toAgentFacts(bare);
-    expect(facts.owner).toBeUndefined();
-    expect(facts['kya:entityType']).toBe('agent');
+  it('toAgentFacts never copies the asserted responsibleParty into NANDA owner', () => {
+    expect(card.responsibleParty).toBeDefined();
+    const facts: Record<string, unknown> = { ...toAgentFacts(card) };
+    expect(facts).not.toHaveProperty('owner');
+    expect(Object.values(facts)).not.toContain(card.responsibleParty);
+    expect(facts['kya:delegationRef']).toBe(card.delegationRef);
   });
 
   it('every did:web-anchored surface references the SAME card.json endpoint', () => {

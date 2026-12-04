@@ -27,8 +27,8 @@ entities**: nothing in A2A, NANDA, CIMD, MCP `server.json`, or the AIP capabilit
 types the principal (`mcp | agent | client | verifier | human`). Second, **per-request proven
 accountability**: other card and document schemes prove card- or document-integrity, not that the
 live caller currently holds the key bound to a typed entity that is accountable up a verifiable
-delegation chain. KYA-OS does not re-claim NANDA's `owner` edge (it populates it) and does not
-claim novelty for using DIDs or VCs (it profiles them).
+delegation chain. KYA-OS does not re-claim NANDA's `owner` edge and does not claim novelty for
+using DIDs or VCs (it profiles them).
 
 ---
 
@@ -108,8 +108,8 @@ KYC/KYB adjudication (§10.4 points at the credential shape that carries its *re
 
 KYA-OS claims exactly two uniquely-filled seams: **typed entities** (§3) and **per-request proven
 accountability** (§8–§11). For comparison: A2A signs the card (card-integrity); NANDA names an
-`owner` and signs `AgentFacts` (document-integrity plus a static accountability claim KYA-OS
-populates); CIMD proves key possession once, at the token endpoint (session-integrity). None of
+`owner` and signs `AgentFacts` (document-integrity plus a static accountability claim); CIMD
+proves key possession once, at the token endpoint (session-integrity). None of
 them type the principal, and none prove the live caller per request. The `cnf.jkt` fusion (§8.6)
 connects the two claims, from the L1 token to the L3 per-request proof, through one DID key.
 
@@ -164,8 +164,8 @@ For the accountability edge, the ONLY normative terms are **Responsible Party** 
 **Principal** (immediate delegator). An implementation MUST NOT introduce `owner`, `operator`, or
 `controller` as accountability-role synonyms on the Card. (Note: ZCAP-LD's
 `credentialSubject.controller` - SPEC.md §6.10 - names the *delegate* of a capability, a distinct concept
-that is retained under its ZCAP meaning; and NANDA's `owner` slot is *populated from*
-`responsibleParty` in the AgentFacts projection - §6.3 - not adopted as a Card field.)
+that is retained under its ZCAP meaning; and NANDA's `owner` slot is neither a Card field nor
+filled by the AgentFacts projection, §6.3.)
 
 ---
 
@@ -359,13 +359,12 @@ AgentCard. The extension is activated by the `A2A-Extensions` request/response h
 
 ### 6.3 NANDA `AgentFacts`
 
-KYA-OS POPULATES NANDA's shipped `owner` slot from `responsibleParty` (it does not re-claim it);
-the uniquely-KYA-OS axes live under a `kya:` JSON-LD `@context`:
+The uniquely-KYA-OS axes live under a `kya:` JSON-LD `@context`:
 
 ```json
 { "@context": { "kya": "https://kya-os.org/ns/agentfacts/v1#" },
   "id": "did:web:…", "agent_name": "…", "kya:entityType": "agent",
-  "owner": "did:web:…", "capabilities": ["…"],
+  "capabilities": ["…"],
   "kya:conformanceLevel": "L2", "kya:proofProfile": "org.kya-os/proof.v1",
   "kya:delegationRef": "vc_root>del_123" }
 ```
@@ -373,6 +372,12 @@ the uniquely-KYA-OS axes live under a `kya:` JSON-LD `@context`:
 Optional fields are omitted when absent (claim-minimalism; deterministic output). Unknown JSON-LD
 keys MUST be preserved by conforming NANDA consumers, which is the graceful-degradation contract on
 this rail.
+
+A projection MUST NOT set NANDA's `owner` from `responsibleParty`.
+The Card's `responsibleParty` is an assertion until a Verifier checks the delegation chain that
+`kya:delegationRef` names (§10, §11), and an AgentFacts document carries no such check, so a NANDA
+consumer would read `owner` as an accountability claim nobody verified.
+A consumer that needs the Responsible Party resolves the Card and verifies its chain.
 
 ### 6.4 MCP `catalog.json` index entry
 
@@ -1193,8 +1198,8 @@ scoped to `entityType: "agent"`.
 
 NANDA AgentFacts (MIT, arXiv:2507.14263, v1.2 schema; VC + ZK selective disclosure slated v1.3)
 already ships an `owner: did:org` accountability slot and positions AgentFacts as a superset of the
-A2A card. KYA-OS **populates** `owner` from `responsibleParty` rather than re-claiming it, and adds
-its unique axes under the `kya:` context (§6.3).
+A2A card. KYA-OS neither re-claims `owner` nor fills it from an unverified `responsibleParty`
+(§6.3), and adds its unique axes under the `kya:` context.
 
 ### 15.4 AIP - distinguished
 

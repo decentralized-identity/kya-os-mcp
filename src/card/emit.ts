@@ -13,8 +13,9 @@
  *   - `toCatalogEntry`     — a `/.well-known/mcp/catalog.json` INDEX row (always by-ref);
  *   - `toA2AExtension`     — an A2A `AgentCard.capabilities.extensions[]` entry (agents only,
  *     `required:false` IS the graceful-degradation contract);
- *   - `toAgentFacts`       — a NANDA AgentFacts JSON-LD projection (we POPULATE `owner` from
- *     `responsibleParty`, never re-claim it; our axes live under the `kya:` context).
+ *   - `toAgentFacts`       - a NANDA AgentFacts JSON-LD projection (our axes live under the
+ *     `kya:` context; NANDA's `owner` is left unset, since the Card's `responsibleParty` is
+ *     asserted, and the chain `kya:delegationRef` names is what proves it).
  *
  * The per-request holder-of-key proof is NEVER projected here — it rides per-request `_meta`.
  * A stripped `_meta` degrades to a fetch, never a failure.
@@ -117,7 +118,6 @@ export interface AgentFacts {
   id: string;
   agent_name: string;
   'kya:entityType': EntityType;
-  owner?: string;
   capabilities?: string[];
   'kya:conformanceLevel'?: string;
   'kya:proofProfile'?: string;
@@ -186,9 +186,11 @@ export function toA2AExtension(
 }
 
 /**
- * A NANDA AgentFacts JSON-LD projection. We POPULATE NANDA's shipped `owner` slot from
- * `responsibleParty` (we do not re-claim it); the uniquely-ours axes live under the `kya:`
- * context. Optional fields are omitted when absent (claim-minimalism, deterministic output).
+ * A NANDA AgentFacts JSON-LD projection; the uniquely-ours axes live under the `kya:` context.
+ * NANDA's `owner` slot is left unset: the Card's `responsibleParty` is an assertion until a
+ * Verifier checks the chain `kya:delegationRef` names (SPEC-ENTITY-CARD §6.3), and copying it
+ * into `owner` would hand a NANDA consumer an accountability claim nobody has verified.
+ * Optional fields are omitted when absent (claim-minimalism, deterministic output).
  */
 export function toAgentFacts(card: EntityCard): AgentFacts {
   const facts: AgentFacts = {
@@ -197,7 +199,6 @@ export function toAgentFacts(card: EntityCard): AgentFacts {
     agent_name: card.name,
     'kya:entityType': card.entityType,
   };
-  if (card.responsibleParty !== undefined) facts.owner = card.responsibleParty;
   if (card.capabilities !== undefined) facts.capabilities = capabilityNames(card.capabilities);
   if (card.conformanceLevel !== undefined) facts['kya:conformanceLevel'] = card.conformanceLevel;
   if (card.proofProfile !== undefined) facts['kya:proofProfile'] = card.proofProfile;

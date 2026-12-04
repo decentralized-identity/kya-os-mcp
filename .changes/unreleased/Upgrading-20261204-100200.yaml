@@ -1,0 +1,10 @@
+kind: Upgrading
+body: |-
+    **The Card schema moves to `identity/card/v1.3.0`, and a conformance
+    adapter implements `resolveDidWebvh`.** The schema's DID members take
+    did:webvh; `v1.2.0` stays published. A `withKyaOsCard` mount of a
+    did:webvh Card by reference passes `serviceEndpoint`. The new
+    dependency `didwebvh-ts` declares Node 22.12.0 or later: it runs on
+    Node 20, but yarn 1 refuses to install it there without
+    `--ignore-engines`. See UPGRADING.md, "A Card DID may be a did:webvh".
+time: 2026-12-04T10:02:00.000000-06:00

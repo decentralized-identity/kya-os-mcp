@@ -256,9 +256,9 @@ function checkShape(text: string, isLog: boolean): void {
   for (const line of isLog ? text.split('\n') : [text]) checkJsonTokens(line, DID_DOCUMENT_JSON);
 }
 
-/** How many entries `logText` holds: its lines that are not blank. */
-function entryCountOf(logText: string): number {
-  return logText.split('\n').filter((line) => line.trim() !== '').length;
+/** The lines of `logText` as `didwebvh-ts` reads them, one entry each: the text trimmed, split at each line feed. */
+function linesOf(logText: string): string[] {
+  return logText.trim().split('\n');
 }
 
 /** The DID part of a DID URL, or of a DID: what comes before its `#`. */
@@ -270,7 +270,7 @@ function didPart(id: string): string {
 /** The DIDs `logText` names as witnesses in any entry's `witness` parameter. */
 function witnessesNamedIn(logText: string): Set<string> {
   const named = new Set<string>();
-  for (const line of logText.trim().split('\n')) {
+  for (const line of linesOf(logText)) {
     const parameters = (JSON.parse(line) as { parameters?: { witness?: { witnesses?: unknown } } }).parameters;
     const witnesses = parameters?.witness?.witnesses;
     if (!Array.isArray(witnesses)) continue;
@@ -421,9 +421,11 @@ export async function resolveWebvhLog(did: string, read: WebvhRead, policy: Webv
       return stop({ kind: 'refused', reason: `its ${isLog ? 'log' : 'witness file'} is refused: ${(error as Error).message}`, url });
     }
     if (isLog) {
-      if (entryCountOf(text) > MAX_WEBVH_LOG_ENTRIES) {
+      const lines = linesOf(text);
+      if (lines.length > MAX_WEBVH_LOG_ENTRIES) {
         stop({ kind: 'refused', reason: `its log holds more than ${MAX_WEBVH_LOG_ENTRIES.toLocaleString('en-US')} entries`, url });
       }
+      if (lines.some((line) => line.trim() === '')) stop({ kind: 'refused', reason: 'its log holds a blank line, which is no entry', url });
       logText = text;
     } else {
       const bounded = logText === undefined ? { refusal: 'its witness file would be read before its log' } : boundedWitnessFile(text, logText);

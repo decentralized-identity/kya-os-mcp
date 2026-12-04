@@ -136,7 +136,8 @@ MAX_ENTRIES = 1000
 
 
 def _entries(text: str) -> list:
-    lines = [line for line in text.strip().split("\n") if line.strip()]
+    """The entries of the log `text`, one to each line, as didwebvh-ts reads them: a blank line is no JSON, and refuses the log."""
+    lines = text.strip().split("\n")
     if len(lines) > MAX_ENTRIES:
         raise Refused("too-long")
     try:

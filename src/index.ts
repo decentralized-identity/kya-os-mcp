@@ -197,6 +197,7 @@ export {
   buildDelegationProofJWT,
   buildChainString,
   type DelegationProofOptions,
+  type DelegationProofParties,
   type Ed25519PrivateJWK,
 } from './delegation/outbound-proof.js';
 

@@ -1354,10 +1354,12 @@ Each verdict also reports `fresh` - `true` only when read live from a status lis
 The chain walk is **cascading**: root→leaf, short-circuiting on the first revoked/unresolvable hop (a revoked ancestor invalidates the subtree), with `fresh` the AND of every checked hop.
 L2 accepts a non-revoked chain (cached / offline acceptable); L3 additionally requires `fresh` (a live check).
 
-**KYC/KYB.** KYC/KYB rides the same rail as an `IdentityVerificationCredential` whose `credentialSubject` is the
-`responsibleParty` and which asserts the verification **fact + level** (`verificationLevel ∈
-{ basic, enhanced, loa3 }`), never raw PII. It is verified via the same trusted-issuer + signature +
-expiry path as an L2 capability attestation and surfaced through the Card's `attestations[]`.
+**KYC/KYB.** KYC and KYB ride the Card's `attestations[]` (SPEC-ENTITY-CARD.md §4.1.2), each labelled with the type its credential states for itself.
+A `KYCCredential` is about a person: its `credentialSubject` is `{ id, verificationLevel, provider? }`, and `verificationLevel` is the identity assurance level of the check, one of `IAL1`, `IAL2` and `IAL3` (NIST SP 800-63A-4).
+A `KYBCredential` is about an organisation: its `credentialSubject` is `{ id, provider? }`.
+Each asserts the **fact** of the check, and for KYC its **level**, never raw PII.
+Its subject is the Entity or the Card's `responsibleParty` once the accountability check has verified it, never the `principal`.
+It is verified on the same trusted-issuer, signature, validity window and status path as an L2 capability credential, and its verdict, either way, is reported beside the Card's and refuses the Card only where the relying party requires its kind (SPEC-ENTITY-CARD §4.1.2).
 
 ---
 

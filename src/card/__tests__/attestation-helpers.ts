@@ -1,0 +1,105 @@
+/**
+ * Test helpers: credentials a Card carries, a person's KYC credential, an organisation's KYB
+ * credential and a capability's credential, issued by a real Ed25519 did:key identity and signed
+ * with `eddsa-jcs-2022` or as an EdDSA VC-JWT. The signing is written out independently of the
+ * module under test, as in `./signed-chain-helpers`, so a verifier bug cannot hide behind a
+ * matching signer bug. Times are set from the real clock, which `verifyCard` reads.
+ */
+
+import { sign } from 'node:crypto';
+import { identity, signEddsaJcs2022, type TestIdentity } from './signed-chain-helpers.js';
+
+export const DAY_MS = 86_400_000;
+
+/** The instant `offsetMs` from now, as an RFC 3339 date-time in UTC. */
+export function iso(offsetMs: number): string {
+  return new Date(Date.now() + offsetMs).toISOString();
+}
+
+/** The VC 2.0 base context. */
+export const VC_V2 = 'https://www.w3.org/ns/credentials/v2';
+
+/** What a credential states: its type after `VerifiableCredential`, its subject, and any members to add or replace. */
+export interface CredentialOptions {
+  type: string;
+  subject: string;
+  /** Members of the subject beside its `id`. */
+  claims?: Record<string, unknown>;
+  /** Top-level members to add or replace, `validUntil` and `credentialStatus` among them. */
+  members?: Record<string, unknown>;
+}
+
+/** The unsigned credential `options` describes, issued by `issuer`, valid from a day ago to thirty days on. */
+export function unsignedCredential(issuer: TestIdentity, options: CredentialOptions): Record<string, unknown> {
+  return {
+    '@context': [VC_V2],
+    type: ['VerifiableCredential', options.type],
+    issuer: issuer.did,
+    validFrom: iso(-DAY_MS),
+    validUntil: iso(30 * DAY_MS),
+    credentialSubject: { id: options.subject, ...options.claims },
+    ...options.members,
+  };
+}
+
+/** The credential `options` describes, signed by `signer` (by default its issuer) with eddsa-jcs-2022. */
+export function signedCredential(issuer: TestIdentity, options: CredentialOptions, signer: TestIdentity = issuer): Record<string, unknown> {
+  return signEddsaJcs2022(unsignedCredential(issuer, options), signer);
+}
+
+/** A person's KYC credential about `subject`, at `level`. */
+export function kycCredential(issuer: TestIdentity, subject: string, level: unknown = 'IAL2', members?: Record<string, unknown>): Record<string, unknown> {
+  return signedCredential(issuer, { type: 'KYCCredential', subject, claims: { verificationLevel: level, provider: 'kyc.example' }, members });
+}
+
+/** An organisation's KYB credential about `subject`. */
+export function kybCredential(issuer: TestIdentity, subject: string, members?: Record<string, unknown>): Record<string, unknown> {
+  return signedCredential(issuer, { type: 'KYBCredential', subject, claims: { provider: 'kyb.example' }, members });
+}
+
+/** A credential that `subject` may exercise `capability`. */
+export function capabilityCredential(
+  issuer: TestIdentity,
+  subject: string,
+  capability: string,
+  members?: Record<string, unknown>,
+): Record<string, unknown> {
+  return signedCredential(issuer, { type: 'CapabilityAttestationCredential', subject, claims: { capability }, members });
+}
+
+const base64url = (value: unknown): string => Buffer.from(JSON.stringify(value)).toString('base64url');
+
+/**
+ * `credential` as an EdDSA VC-JWT signed by `signer` (by default the identity `issuer`): with the
+ * credential in its `vc` claim and `iss`, `sub` and `exp` beside it (VC Data Model 1.1 §6.3.1), or,
+ * with `form: 'payload'`, as the payload itself (VC-JOSE-COSE). `header` and `claims` add or replace
+ * header members and payload claims.
+ */
+export function jwtCredential(
+  issuer: TestIdentity,
+  credential: Record<string, unknown>,
+  options: { form?: 'vc-claim' | 'payload'; header?: Record<string, unknown>; claims?: Record<string, unknown>; signer?: TestIdentity } = {},
+): string {
+  const header = { alg: 'EdDSA', typ: 'JWT', kid: issuer.method, ...options.header };
+  const subject = (credential.credentialSubject as { id?: string } | undefined)?.id;
+  const validUntil = typeof credential.validUntil === 'string' ? Math.floor(Date.parse(credential.validUntil) / 1000) : undefined;
+  const payload =
+    options.form === 'payload'
+      ? { ...credential, ...options.claims }
+      : {
+          iss: issuer.did,
+          ...(subject === undefined ? {} : { sub: subject }),
+          ...(validUntil === undefined ? {} : { exp: validUntil }),
+          vc: credential,
+          ...options.claims,
+        };
+  const signingInput = `${base64url(header)}.${base64url(payload)}`;
+  const signature = sign(null, Buffer.from(signingInput), (options.signer ?? issuer).privateKey).toString('base64url');
+  return `${signingInput}.${signature}`;
+}
+
+/** A fresh did:key issuer, and a KYB credential it issued about `subject`. */
+export function issuedKyb(subject: string): { issuer: TestIdentity; vc: Record<string, unknown> } {
+  const issuer = identity();
+  return { issuer, vc: kybCredential(issuer, subject) };
+}

@@ -1,0 +1,512 @@
+/**
+ * The library's verifiers of the credentials a Card carries, `createAttestationVerifier` and
+ * `createCapabilityVerifier` (SPEC-ENTITY-CARD §4.1.2, §9.2, §10.4), checked against credentials a
+ * real did:key issuer signed, with eddsa-jcs-2022 and as EdDSA VC-JWTs, and a real Bitstring Status
+ * List: each answers verified only for a credential of the expected type, about the expected
+ * subject, inside its window, from a trusted issuer, whose proof verifies and whose status is read
+ * and clear, and otherwise names the first rule the credential broke.
+ */
+import { describe, expect, it, vi } from 'vitest';
+import { createDidKeyResolver } from '../../delegation/did-key-resolver.js';
+import type { DIDDocument, DIDResolver } from '../../delegation/vc-verifier.types.js';
+import {
+  createAttestationVerifier,
+  createCapabilityVerifier,
+  signCardCredential,
+  type CardCredentialVerifierOptions,
+} from '../credential-verifier.js';
+import { createRevocationChecker, type BitstringRevocationChecker } from '../revocation.js';
+import { createStatusListProofVerifier } from '../status-list-proof.js';
+import type { Attestation, Capability } from '../schema.js';
+import type { AttestationVerdict } from '../verify.js';
+import { codedAs } from '../../__tests__/utils/refusal-coding.js';
+import {
+  DAY_MS,
+  capabilityCredential,
+  iso,
+  jwtCredential,
+  kybCredential,
+  kycCredential,
+  signedCredential,
+  unsignedCredential,
+} from './attestation-helpers.js';
+import { STATUS_URL, identity, serve, signEddsaJcs2022, statusList, type TestIdentity } from './signed-chain-helpers.js';
+
+const didResolver = createDidKeyResolver();
+const issuer = identity();
+const ORG = 'did:web:example.com';
+const PERSON = 'did:web:example.com:people:dana';
+const ENTITY = 'did:web:example.com:agents:pay';
+const ENTRY = { type: 'BitstringStatusListEntry', statusPurpose: 'revocation', statusListIndex: '7', statusListCredential: STATUS_URL };
+
+/** A status list checker that reads `issuer`'s list, with `revoked` bits set, verifying its proof. */
+const checkerOf = (revoked: number[] = [], signer: TestIdentity = issuer): BitstringRevocationChecker =>
+  createRevocationChecker({ fetch: serve(statusList(signer, revoked)), verifyStatusList: createStatusListProofVerifier({ didResolver }) });
+
+const never = <T>(): Promise<T> => new Promise<T>(() => undefined);
+
+/** What the attestation verifier built with `options` answers for `attestation` about `subjectDid`. */
+async function verdictOf(
+  attestation: Attestation,
+  subjectDid: string,
+  options: Partial<CardCredentialVerifierOptions> = {},
+  trustedIssuers: readonly string[] = [issuer.did],
+): Promise<AttestationVerdict> {
+  const answer = await createAttestationVerifier({ didResolver, ...options })(attestation, { subjectDid, trustedIssuers });
+  if (typeof answer === 'boolean') throw new Error('the library verifier answers a verdict, never a bare boolean');
+  return answer;
+}
+
+/** A did:key resolver whose documents list each key under `authentication` alone, not `assertionMethod`. */
+const authenticationOnly: DIDResolver = {
+  resolve: async (did) => {
+    const document = await didResolver.resolve(did);
+    return document && { ...document, assertionMethod: [] };
+  },
+};
+
+/** A refusal with `code`, whatever its reason. */
+const refusedAs = (code: Parameters<typeof codedAs>[0]) => ({ verified: false, code, reason: expect.any(String) as string });
+
+describe('createAttestationVerifier', () => {
+  it('verifies a KYB credential about the subject, signed with eddsa-jcs-2022 by a trusted issuer', async () => {
+    expect(await verdictOf({ type: 'KYBCredential', vc: kybCredential(issuer, ORG) }, ORG)).toEqual({ verified: true });
+  });
+
+  it.each(['IAL1', 'IAL2', 'IAL3'])('verifies a KYC credential at %s', async (level) => {
+    expect(await verdictOf({ type: 'KYCCredential', vc: kycCredential(issuer, PERSON, level) }, PERSON)).toEqual({ verified: true });
+  });
+
+  it('verifies one issued as a VC-JWT, with the credential in its vc claim or as its payload', async () => {
+    const unsigned = unsignedCredential(issuer, { type: 'KYCCredential', subject: PERSON, claims: { verificationLevel: 'IAL2' } });
+    for (const form of ['vc-claim', 'payload'] as const) {
+      expect(await verdictOf({ type: 'KYCCredential', vc: jwtCredential(issuer, unsigned, { form }) }, PERSON)).toEqual({ verified: true });
+    }
+  });
+
+  it('verifies one the issuer signed with signCardCredential', async () => {
+    const vc = await signCardCredential(unsignedCredential(issuer, { type: 'KYBCredential', subject: ORG }), {
+      kid: issuer.method,
+      alg: 'EdDSA',
+      signRaw: async (data: Uint8Array) => (await import('node:crypto')).sign(null, data, issuer.privateKey).toString('base64url'),
+    } as never);
+    expect(vc.proof).toMatchObject({ cryptosuite: 'eddsa-jcs-2022', proofPurpose: 'assertionMethod', verificationMethod: issuer.method });
+    expect(await verdictOf({ type: 'KYBCredential', vc }, ORG)).toEqual({ verified: true });
+  });
+
+  it('refuses a kind it does not check as claim_unverified', async () => {
+    expect(await verdictOf({ type: 'AgentDeploymentCredential', vc: kybCredential(issuer, ORG) }, ORG)).toEqual({
+      verified: false,
+      code: 'claim_unverified',
+      reason: '"AgentDeploymentCredential" is not an attestation kind this verifier checks',
+    });
+  });
+
+  it('refuses a credential whose type is not the attestation label as attestation_malformed', async () => {
+    expect(await verdictOf({ type: 'KYCCredential', vc: kybCredential(issuer, PERSON) }, PERSON)).toEqual(refusedAs('attestation_malformed'));
+  });
+
+  it('refuses a KYC credential at a level outside IAL1 to IAL3 as attestation_malformed', async () => {
+    expect(await verdictOf({ type: 'KYCCredential', vc: kycCredential(issuer, PERSON, 'basic') }, PERSON)).toEqual(refusedAs('attestation_malformed'));
+  });
+
+  it('refuses a credential about another subject, such as one copied from another Card, as attestation_subject_mismatch', async () => {
+    const copied = kybCredential(issuer, 'did:web:other.example');
+    expect(await verdictOf({ type: 'KYBCredential', vc: copied }, ORG)).toEqual({
+      verified: false,
+      code: 'attestation_subject_mismatch',
+      reason: 'the credential is about "did:web:other.example", which is not a party the Card is bound to',
+    });
+  });
+
+  it('refuses an expired credential as attestation_expired, and one not yet valid as attestation_not_yet_valid', async () => {
+    const expired = kybCredential(issuer, ORG, { validUntil: iso(-DAY_MS) });
+    const early = kybCredential(issuer, ORG, { validFrom: iso(DAY_MS) });
+    expect(await verdictOf({ type: 'KYBCredential', vc: expired }, ORG)).toEqual(refusedAs('attestation_expired'));
+    expect(await verdictOf({ type: 'KYBCredential', vc: early }, ORG)).toEqual(refusedAs('attestation_not_yet_valid'));
+  });
+
+  it('reads the window at the clock it is given', async () => {
+    const vc = kybCredential(issuer, ORG);
+    expect(await verdictOf({ type: 'KYBCredential', vc }, ORG, { now: () => Date.now() + 60 * DAY_MS })).toEqual(refusedAs('attestation_expired'));
+  });
+
+  it('refuses a clock that throws or gives no time as configuration_error', async () => {
+    const vc = kybCredential(issuer, ORG);
+    const throwing = () => {
+      throw new Error('no clock');
+    };
+    expect(await verdictOf({ type: 'KYBCredential', vc }, ORG, { now: throwing })).toEqual({
+      verified: false, code: 'configuration_error', reason: 'the clock (now) threw',
+    });
+    expect(await verdictOf({ type: 'KYBCredential', vc }, ORG, { now: () => Number.NaN })).toEqual(refusedAs('configuration_error'));
+  });
+
+  it('refuses a credential from an issuer trustedIssuers does not list as untrusted_issuer, before reading its proof', async () => {
+    const resolve = vi.fn(didResolver.resolve);
+    expect(await verdictOf({ type: 'KYBCredential', vc: kybCredential(issuer, ORG) }, ORG, { didResolver: { resolve } }, [identity().did])).toEqual({
+      verified: false,
+      code: 'untrusted_issuer',
+      reason: `the credential's issuer "${issuer.did}" is not one trustedIssuers lists`,
+    });
+    expect(await verdictOf({ type: 'KYBCredential', vc: kybCredential(issuer, ORG) }, ORG, {}, [])).toEqual(refusedAs('untrusted_issuer'));
+    expect(resolve).not.toHaveBeenCalled();
+  });
+
+  it('refuses a credential signed by a key its issuer does not hold: key_not_authorized naming the forger key, invalid_proof naming the issuer one', async () => {
+    const forger = identity();
+    const forged = signedCredential(issuer, { type: 'KYBCredential', subject: ORG }, forger);
+    expect(await verdictOf({ type: 'KYBCredential', vc: forged }, ORG)).toEqual(refusedAs('key_not_authorized'));
+    const claimed = signEddsaJcs2022(unsignedCredential(issuer, { type: 'KYBCredential', subject: ORG }), forger, { verificationMethod: issuer.method });
+    expect(await verdictOf({ type: 'KYBCredential', vc: claimed }, ORG)).toEqual({
+      verified: false,
+      code: 'invalid_proof',
+      reason: "the credential's proof does not verify: The proof's signature does not verify",
+    });
+    const unsigned = unsignedCredential(issuer, { type: 'KYBCredential', subject: ORG });
+    const forgedJwt = jwtCredential(issuer, unsigned, { signer: forger });
+    expect(await verdictOf({ type: 'KYBCredential', vc: forgedJwt }, ORG)).toEqual(refusedAs('invalid_proof'));
+  });
+
+  it('refuses a credential changed after it was signed as invalid_proof', async () => {
+    const vc = kycCredential(issuer, PERSON, 'IAL1');
+    const raised = { ...vc, credentialSubject: { ...(vc.credentialSubject as object), verificationLevel: 'IAL3' } };
+    expect(await verdictOf({ type: 'KYCCredential', vc: raised }, PERSON)).toEqual(refusedAs('invalid_proof'));
+  });
+
+  it('refuses a credential signed by a key its issuer does not list under assertionMethod as key_not_authorized, in either form', async () => {
+    const vc = kybCredential(issuer, ORG);
+    const jwt = jwtCredential(issuer, unsignedCredential(issuer, { type: 'KYBCredential', subject: ORG }));
+    for (const credential of [vc, jwt]) {
+      expect(await verdictOf({ type: 'KYBCredential', vc: credential }, ORG, { didResolver: authenticationOnly })).toEqual({
+        verified: false,
+        code: 'key_not_authorized',
+        reason: expect.stringContaining('not found under assertionMethod') as string,
+      });
+    }
+  });
+
+  it('refuses a proof made for another purpose than assertionMethod as key_not_authorized', async () => {
+    const vc = signEddsaJcs2022(unsignedCredential(issuer, { type: 'KYBCredential', subject: ORG }), issuer, { proofPurpose: 'authentication' });
+    expect(await verdictOf({ type: 'KYBCredential', vc }, ORG)).toEqual({
+      verified: false,
+      code: 'key_not_authorized',
+      reason: `the credential's proof does not verify: Proof purpose "authentication" is not assertionMethod`,
+    });
+  });
+
+  it('refuses a JWT whose kid names a key of another DID as key_not_authorized', async () => {
+    const other = identity();
+    const jwt = jwtCredential(issuer, unsignedCredential(issuer, { type: 'KYBCredential', subject: ORG }), { header: { kid: other.method } });
+    expect(await verdictOf({ type: 'KYBCredential', vc: jwt }, ORG)).toEqual(refusedAs('key_not_authorized'));
+  });
+
+  it('refuses a proof that is not one eddsa-jcs-2022 proof as invalid_proof', async () => {
+    const vc = kybCredential(issuer, ORG);
+    const proof = vc.proof as Record<string, unknown>;
+    for (const odd of [{ ...proof, cryptosuite: 'ecdsa-rdfc-2019' }, [proof], { ...proof, proofValue: 'not-multibase' }]) {
+      expect(await verdictOf({ type: 'KYBCredential', vc: { ...vc, proof: odd } }, ORG)).toEqual(refusedAs('invalid_proof'));
+    }
+  });
+
+  it('refuses a credential that names a trusted issuer but carries another issuer signature, whichever it names', async () => {
+    const trusted = identity();
+    const impostor = signedCredential(trusted, { type: 'KYBCredential', subject: ORG }, issuer);
+    expect(await verdictOf({ type: 'KYBCredential', vc: impostor }, ORG, {}, [trusted.did])).toEqual(refusedAs('key_not_authorized'));
+  });
+
+  it('refuses with the code of why the issuer DID document could not be read', async () => {
+    const vc = kybCredential(issuer, ORG);
+    const down: DIDResolver = { resolve: async () => { throw new Error('ECONNRESET'); } };
+    expect(await verdictOf({ type: 'KYBCredential', vc }, ORG, { didResolver: down })).toEqual(refusedAs('did_unavailable'));
+    expect(await verdictOf({ type: 'KYBCredential', vc }, ORG, { didResolver: { resolve: never }, dependencyTimeoutMs: 20 })).toMatchObject({
+      verified: false,
+      code: 'deadline_exceeded',
+    });
+  });
+
+  describe('a credential that states a status', () => {
+    const withStatus = kybCredential(issuer, ORG, { credentialStatus: ENTRY });
+
+    it('is verified when the status list its issuer signed has its bit clear', async () => {
+      expect(await verdictOf({ type: 'KYBCredential', vc: withStatus }, ORG, { statusListChecker: checkerOf() })).toEqual({ verified: true });
+    });
+
+    it('is refused as attestation_revoked when its bit is set', async () => {
+      expect(await verdictOf({ type: 'KYBCredential', vc: withStatus }, ORG, { statusListChecker: checkerOf([7]) })).toEqual({
+        verified: false,
+        code: 'attestation_revoked',
+        reason: expect.stringMatching(/revoked/),
+      });
+    });
+
+    it('is refused as status_signer_untrusted when the list is signed by another issuer than the credential', async () => {
+      const verdict = await verdictOf({ type: 'KYBCredential', vc: withStatus }, ORG, { statusListChecker: checkerOf([], identity()) });
+      expect(verdict).toEqual(refusedAs('status_signer_untrusted'));
+    });
+
+    it('does not say a status bit is set when the checker revokes with no code or reason', async () => {
+      const bare: BitstringRevocationChecker = async () => ({ revoked: true, fresh: false });
+      expect(await verdictOf({ type: 'KYBCredential', vc: withStatus }, ORG, { statusListChecker: bare })).toEqual({
+        verified: false,
+        code: 'attestation_revoked',
+        reason: 'the status list checker reports the credential revoked',
+      });
+    });
+
+    it('is refused as configuration_error with no checker to read it', async () => {
+      expect(await verdictOf({ type: 'KYBCredential', vc: withStatus }, ORG)).toEqual({
+        verified: false,
+        code: 'configuration_error',
+        reason: 'the credential states a status and no statusListChecker was supplied to read it',
+      });
+    });
+
+    it('is refused as status_unavailable when the checker throws, and deadline_exceeded when it never answers', async () => {
+      const throwing: BitstringRevocationChecker = async () => { throw new Error('boom'); };
+      expect(await verdictOf({ type: 'KYBCredential', vc: withStatus }, ORG, { statusListChecker: throwing })).toEqual(refusedAs('status_unavailable'));
+      expect(await verdictOf({ type: 'KYBCredential', vc: withStatus }, ORG, { statusListChecker: never, dependencyTimeoutMs: 20 })).toEqual(
+        refusedAs('deadline_exceeded'),
+      );
+    });
+
+    it('is refused as attestation_malformed when the checker cannot read the entry', async () => {
+      const odd = kybCredential(issuer, ORG, { credentialStatus: { ...ENTRY, statusListIndex: 'seven' } });
+      expect(await verdictOf({ type: 'KYBCredential', vc: odd }, ORG, { statusListChecker: checkerOf() })).toEqual(refusedAs('attestation_malformed'));
+    });
+
+    it('is refused as status_unavailable when the checker answers what is not a status', async () => {
+      const odd: BitstringRevocationChecker = async () => 'clear' as never;
+      expect(await verdictOf({ type: 'KYBCredential', vc: withStatus }, ORG, { statusListChecker: odd })).toEqual(refusedAs('status_unavailable'));
+    });
+
+    it('asks the checker only once the proof verifies, naming the credential issuer', async () => {
+      const checker = vi.fn(checkerOf());
+      const forged = signedCredential(issuer, { type: 'KYBCredential', subject: ORG, members: { credentialStatus: ENTRY } }, identity());
+      await verdictOf({ type: 'KYBCredential', vc: forged }, ORG, { statusListChecker: checker });
+      expect(checker).not.toHaveBeenCalled();
+      await verdictOf({ type: 'KYBCredential', vc: withStatus }, ORG, { statusListChecker: checker });
+      expect(checker).toHaveBeenCalledWith(ENTRY, { credentialIssuer: issuer.did });
+    });
+
+    it('reads each entry of an array of entries', async () => {
+      const second = { ...ENTRY, statusListIndex: '9' };
+      const vc = kybCredential(issuer, ORG, { credentialStatus: [ENTRY, second] });
+      expect(await verdictOf({ type: 'KYBCredential', vc }, ORG, { statusListChecker: checkerOf([9]) })).toEqual(refusedAs('attestation_revoked'));
+    });
+  });
+
+  it.each<[string, unknown, string]>([
+    ['options that are not an object', null, 'createAttestationVerifier: options (a value of type null) is not an object'],
+    ['no didResolver', {}, 'createAttestationVerifier: didResolver (a value of type undefined) is not a DIDResolver, an object with a resolve method'],
+    ['a statusListChecker that is not a function', { didResolver, statusListChecker: {} }, 'createAttestationVerifier: statusListChecker (a value of type object) is not a function'],
+    ['a now that is not a function', { didResolver, now: 5 }, 'createAttestationVerifier: now (5) is not a function'],
+  ])('throws a TypeError for %s', (_name, options, message) => {
+    expect(() => createAttestationVerifier(options as CardCredentialVerifierOptions)).toThrow(new TypeError(`[kya-os] ${message}`));
+  });
+
+  it('refuses as configuration_error, and does not throw, when asked with no subject DID', async () => {
+    const verifier = createAttestationVerifier({ didResolver });
+    const attestation: Attestation = { type: 'KYBCredential', vc: kybCredential(issuer, ORG) };
+    for (const ctx of [undefined, {}, { subjectDid: 7, trustedIssuers: [issuer.did] }]) {
+      expect(await verifier(attestation, ctx as never)).toEqual(refusedAs('configuration_error'));
+    }
+  });
+
+  it('refuses as untrusted_issuer when asked with trustedIssuers that is not an array', async () => {
+    const verifier = createAttestationVerifier({ didResolver });
+    const answer = await verifier({ type: 'KYBCredential', vc: kybCredential(issuer, ORG) }, { subjectDid: ORG, trustedIssuers: issuer.did as never });
+    expect(answer).toEqual(refusedAs('untrusted_issuer'));
+  });
+});
+
+describe('createCapabilityVerifier', () => {
+  const verify = (capabilities: Capability[], options: Partial<CardCredentialVerifierOptions> = {}, trustedIssuers = [issuer.did]) =>
+    createCapabilityVerifier({ didResolver, ...options })(capabilities, { subjectDid: ENTITY, trustedIssuers });
+
+  it('leaves a bare capability name unverified', async () => {
+    expect(await verify(['handshake'])).toEqual({ verified: [], unverified: ['handshake'] });
+  });
+
+  it('verifies a capability attested by a trusted credential about the Entity that names it', async () => {
+    const capabilities: Capability[] = [
+      'handshake',
+      { name: 'payments.transfer', attestations: [{ vc: capabilityCredential(issuer, ENTITY, 'payments.transfer') }] },
+    ];
+    expect(await verify(capabilities)).toEqual({ verified: ['payments.transfer'], unverified: ['handshake'] });
+  });
+
+  it('verifies one issued as a VC-JWT', async () => {
+    const unsigned = unsignedCredential(issuer, { type: 'CapabilityAttestationCredential', subject: ENTITY, claims: { capability: 'plan' } });
+    expect(await verify([{ name: 'plan', attestations: [{ vc: jwtCredential(issuer, unsigned) }] }])).toEqual({ verified: ['plan'], unverified: [] });
+  });
+
+  it.each<[string, () => Record<string, unknown>, string[]?]>([
+    ['names another capability', () => capabilityCredential(issuer, ENTITY, 'payments.refund')],
+    ['is about another Entity', () => capabilityCredential(issuer, 'did:web:example.com:agents:other', 'payments.transfer')],
+    ['is of another type', () => kybCredential(issuer, ENTITY)],
+    ['has expired', () => capabilityCredential(issuer, ENTITY, 'payments.transfer', { validUntil: iso(-DAY_MS) })],
+    ['is from an untrusted issuer', () => capabilityCredential(identity(), ENTITY, 'payments.transfer')],
+    ['is forged', () => signedCredential(issuer, { type: 'CapabilityAttestationCredential', subject: ENTITY, claims: { capability: 'payments.transfer' } }, identity())],
+  ])('leaves a capability unverified when its one credential %s', async (_name, vc) => {
+    expect(await verify([{ name: 'payments.transfer', attestations: [{ vc: vc() }] }])).toEqual({ verified: [], unverified: ['payments.transfer'] });
+  });
+
+  it('verifies a capability when any one of its credentials verifies', async () => {
+    const attestations = [
+      { vc: capabilityCredential(issuer, ENTITY, 'payments.refund') },
+      { vc: capabilityCredential(issuer, ENTITY, 'payments.transfer') },
+    ];
+    expect(await verify([{ name: 'payments.transfer', attestations }])).toEqual({ verified: ['payments.transfer'], unverified: [] });
+  });
+
+  it('reports fresh when the status of a verified capability was read live, and omits it when none states one', async () => {
+    const live = capabilityCredential(issuer, ENTITY, 'plan', { credentialStatus: ENTRY });
+    expect(await verify([{ name: 'plan', attestations: [{ vc: live }] }], { statusListChecker: checkerOf() })).toEqual({
+      verified: ['plan'], unverified: [], fresh: true,
+    });
+    const timeless = capabilityCredential(issuer, ENTITY, 'plan');
+    expect(await verify([{ name: 'plan', attestations: [{ vc: timeless }] }])).not.toHaveProperty('fresh');
+  });
+
+  it('reports fresh false when a verified capability status was not read live', async () => {
+    const cached: BitstringRevocationChecker = async () => ({ revoked: false, fresh: false });
+    const vc = capabilityCredential(issuer, ENTITY, 'plan', { credentialStatus: ENTRY });
+    const live = capabilityCredential(issuer, ENTITY, 'audit', { credentialStatus: { ...ENTRY, statusListIndex: '8' } });
+    const mixed: BitstringRevocationChecker = async (entry) => ({ revoked: false, fresh: entry.statusListIndex === '8' });
+    expect(await verify([{ name: 'plan', attestations: [{ vc }] }], { statusListChecker: cached })).toEqual({ verified: ['plan'], unverified: [], fresh: false });
+    expect(await verify([{ name: 'plan', attestations: [{ vc }] }, { name: 'audit', attestations: [{ vc: live }] }], { statusListChecker: mixed })).toMatchObject({
+      verified: ['plan', 'audit'],
+      fresh: false,
+    });
+  });
+
+  it('counts a capability fresh when one credential that attests it was read live', async () => {
+    const stale = capabilityCredential(issuer, ENTITY, 'plan', { credentialStatus: ENTRY });
+    const fresh = capabilityCredential(issuer, ENTITY, 'plan', { credentialStatus: { ...ENTRY, statusListIndex: '8' } });
+    const checker: BitstringRevocationChecker = async (entry) => ({ revoked: false, fresh: entry.statusListIndex === '8' });
+    expect(await verify([{ name: 'plan', attestations: [{ vc: stale }, { vc: fresh }] }], { statusListChecker: checker })).toEqual({
+      verified: ['plan'], unverified: [], fresh: true,
+    });
+  });
+
+  it('leaves a capability whose credential is revoked unverified', async () => {
+    const vc = capabilityCredential(issuer, ENTITY, 'plan', { credentialStatus: ENTRY });
+    expect(await verify([{ name: 'plan', attestations: [{ vc }] }], { statusListChecker: checkerOf([7]) })).toEqual({ verified: [], unverified: ['plan'] });
+  });
+
+  it('leaves a capability whose attestations are not an array of objects unverified', async () => {
+    const odd = [{ name: 'plan', attestations: 'jwt' }, { name: 'pay', attestations: [null] }] as unknown as Capability[];
+    expect(await verify(odd)).toEqual({ verified: [], unverified: ['plan', 'pay'] });
+  });
+
+  it.each<[string, unknown, unknown, string]>([
+    ['capabilities that are not an array', 'plan', { subjectDid: ENTITY, trustedIssuers: [] }, 'with capabilities "plan", which are not an array'],
+    ['no subject DID', [], {}, 'with no subject DID: ctx.subjectDid is of type undefined'],
+    ['a capability with no name', [{ attestations: [] }], { subjectDid: ENTITY, trustedIssuers: [] }, 'with capability 0 of type object, which is neither a name nor an object with a string name'],
+    ['a capability that is null', [null], { subjectDid: ENTITY, trustedIssuers: [] }, 'with capability 0 of type null, which is neither a name nor an object with a string name'],
+  ])('rejects with a TypeError when asked with %s', async (_name, capabilities, ctx, words) => {
+    const verifier = createCapabilityVerifier({ didResolver });
+    await expect(verifier(capabilities as never, ctx as never)).rejects.toThrow(
+      new TypeError(`[kya-os] createCapabilityVerifier: the verifier was asked ${words}`),
+    );
+  });
+
+  it('throws a TypeError, naming itself, for options it cannot use', () => {
+    expect(() => createCapabilityVerifier({} as CardCredentialVerifierOptions)).toThrow(
+      new TypeError('[kya-os] createCapabilityVerifier: didResolver (a value of type undefined) is not a DIDResolver, an object with a resolve method'),
+    );
+  });
+});
+
+describe('issuer lookups that run at once', () => {
+  /** A did:key resolver that counts the resolutions it is asked for, and shares none. */
+  const counting = () => {
+    const resolver = { asked: 0, resolve: async (did: string) => { resolver.asked += 1; return didResolver.resolve(did); } };
+    return resolver;
+  };
+  const kyb = { type: 'KYBCredential', vc: kybCredential(issuer, ORG) };
+  const context = { subjectDid: ORG, trustedIssuers: [issuer.did] };
+
+  it('share one resolution of an issuer, however many credentials a Card carries from it', async () => {
+    const resolver = counting();
+    const forged = (name: string) =>
+      signedCredential(issuer, { type: 'CapabilityAttestationCredential', subject: ENTITY, claims: { capability: name } }, identity());
+    const capabilities: Capability[] = Array.from({ length: 50 }, (_, index) => ({
+      name: `tool.${index}`,
+      attestations: [{ vc: forged(`tool.${index}`) }, ...(index % 2 === 0 ? [{ vc: capabilityCredential(issuer, ENTITY, `tool.${index}`) }] : [])],
+    }));
+    const result = await createCapabilityVerifier({ didResolver: resolver })(capabilities, { subjectDid: ENTITY, trustedIssuers: [issuer.did] });
+    expect(result.verified).toHaveLength(25);
+    expect(result.unverified).toHaveLength(25);
+    expect(resolver.asked).toBe(1);
+  });
+
+  it('share one resolution across calls of one verifier that run at once, and keep nothing once it settles', async () => {
+    const resolver = counting();
+    const verify = createAttestationVerifier({ didResolver: resolver });
+    expect(await Promise.all([verify(kyb, context), verify(kyb, context), verify(kyb, context)])).toEqual(Array(3).fill({ verified: true }));
+    expect(resolver.asked).toBe(1);
+    expect(await verify(kyb, context)).toEqual({ verified: true });
+    expect(resolver.asked).toBe(2);
+  });
+
+  it('read why a resolution failed from the resolver given', async () => {
+    const refusing: DIDResolver = { resolve: async () => null, lastFailure: () => ({ cause: 'host_refused', detail: 'a private address' }) };
+    expect(await verdictOf(kyb, ORG, { didResolver: refusing })).toEqual(refusedAs('host_refused'));
+  });
+
+  it('refuse, and keep nothing, when the resolver throws before it answers', async () => {
+    let asked = 0;
+    const throwing: DIDResolver = {
+      resolve: () => {
+        asked += 1;
+        throw new Error('ECONNRESET');
+      },
+    };
+    const verify = createAttestationVerifier({ didResolver: throwing });
+    expect(await verify(kyb, context)).toEqual(refusedAs('did_unavailable'));
+    expect(await verify(kyb, context)).toEqual(refusedAs('did_unavailable'));
+    expect(asked).toBe(2);
+  });
+
+  it('drop a resolution that outlives the deadline, so a later one asks anew and a late answer displaces nothing', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    try {
+      const held: Array<() => Promise<void>> = [];
+      let calls = 0;
+      let signal = (): void => undefined;
+      const asked = (): Promise<void> => new Promise((resolve) => (signal = resolve));
+      // The first two resolutions wait to be answered; any later one answers at once.
+      const resolver: DIDResolver = {
+        resolve: (did) =>
+          new Promise<DIDDocument | null>((settle) => {
+            calls += 1;
+            if (held.length < 2) held.push(() => didResolver.resolve(did).then(settle));
+            else void didResolver.resolve(did).then(settle);
+            signal();
+          }),
+      };
+      const verify = createAttestationVerifier({ didResolver: resolver, dependencyTimeoutMs: 20 });
+
+      let waiting = asked();
+      const first = verify(kyb, context);
+      await waiting;
+      await vi.advanceTimersByTimeAsync(20);
+      expect(await first).toMatchObject({ verified: false, code: 'deadline_exceeded' });
+
+      waiting = asked();
+      const second = verify(kyb, context);
+      await waiting;
+      expect(held).toHaveLength(2);
+
+      await held[0]?.();
+      const third = verify(kyb, context);
+      await held[1]?.();
+      expect(await Promise.all([second, third])).toEqual([{ verified: true }, { verified: true }]);
+      expect(calls).toBe(2);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+});

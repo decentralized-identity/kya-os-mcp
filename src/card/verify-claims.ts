@@ -8,12 +8,23 @@
  * revocation claim is read in `./verify-revocation`.
  */
 
-import { capabilityNames, type EntityCard } from './schema.js';
-import type { CapabilityCheckResult, VerifyCardDeps, VerifyCardResult } from './verify.js';
+import { capabilityNames, isKnownAttestationType, type EntityCard } from './schema.js';
+import type { CapabilityCheckResult, CardAttestationResult, VerifyCardDeps, VerifyCardResult } from './verify.js';
+import {
+  ATTESTATION_KIND_RULES,
+  attestationParties,
+  expectationRefusal,
+  expiresAtOf,
+  readCredential,
+} from './attestation-credential.js';
 import type { ProofAssurance, ProofVerifyResult } from './proof/index.js';
 import { describeValue } from '../utils/describe-value.js';
 import { answerWithinDeadline, DeadlineExceededError } from '../utils/deadline.js';
-import { coded, type Coded } from '../utils/refusal.js';
+import { coded, refusalCodeOf, type Coded } from '../utils/refusal.js';
+import { thrownReason } from '../utils/thrown-words.js';
+import { isRefusalCode } from '../refusal-codes.js';
+import { sanitizeForMessage } from '../utils/message-text.js';
+import { WRAPPED_REASON_LENGTH } from '../utils/revocation-answer.js';
 
 /** Run the capability seam (or floor everything to unverified when no seam is injected). */
 export async function checkCapabilities(
@@ -59,7 +70,8 @@ function readCapabilityCheck(answer: unknown): CapabilityCheckResult | undefined
 
 /**
  * What a seam the host supplies answers, asked under a deadline of `timeoutMs`, or `unanswered`, the verdict of a claim that did not verify, when it has not answered by
- * then: `verifyCard` does not wait on, and does not throw for it. A seam that throws still throws.
+ * then: `verifyCard` does not wait on, and does not throw for it. A seam that throws still throws, for its
+ * caller to report or to throw.
  */
 async function unlessUnanswered<T>(who: string, unanswered: T, ask: () => T | Promise<T>, timeoutMs: number): Promise<T> {
   try {
@@ -149,31 +161,113 @@ function readAccountability(answer: unknown): AccountabilityRead {
   }
 }
 
+/** Why an attestation is unverified when no verifier was supplied to check it. */
+const NO_ATTESTATION_VERIFIER = 'no attestationVerifier was supplied to check the credential';
+
 /**
- * Recompute each attestation VC via the injected seam (unverified when no seam is injected). One that
- * did not verify is refused with `configuration_error` when no verifier is supplied,
- * `deadline_exceeded` when it has not answered in time, and `claim_unverified` otherwise.
+ * Hold each attestation to the Card and recompute it via the injected seam (SPEC-ENTITY-CARD
+ * §4.1.2). One of a kind this version does not define is neither read nor passed to the seam, and is
+ * reported with `recognized: false`. One of a kind it defines has its credential read
+ * (`./attestation-credential`) and held to the Card first: the credential must list the
+ * attestation's `type` as its own, and keep the rule of that kind, be about a party the Card is bound
+ * to, the Entity or the `responsibleParty` while `responsiblePartyBound`, and be inside its window
+ * at the verifier's now. Only one that keeps these rules is passed to the seam, which decides its
+ * issuer, its proof and its status. Each is reported with what its credential states and, when it
+ * did not verify, the code of why: the rule it broke, `configuration_error` when no verifier is
+ * supplied, `deadline_exceeded` when the verifier has not answered in time, the code its verdict
+ * gives, `claim_unverified` when that gives none, and `runtime_error` when its answer could not be
+ * read or it threw, or the code a thrown refusal carries. None refuses the Card, so a verifier that
+ * throws costs only the attestation it was asked about.
  */
 export async function checkAttestations(
   card: EntityCard,
   deps: VerifyCardDeps,
   trustedIssuers: readonly string[],
+  responsiblePartyBound: boolean,
   timeoutMs: number,
-): Promise<CheckedClaim<VerifyCardResult['attestations'][number]>[]> {
+): Promise<CardAttestationResult[]> {
   const verifier = deps.attestationVerifier;
+  const nowMs = Date.now();
   return Promise.all(
-    (card.attestations ?? []).map(async (a) => {
-      const answer = verifier
-        ? await unlessUnanswered<unknown>('the attestation verifier', UNANSWERED, () =>
-            verifier(a, { subjectDid: a.subject ?? card.id, trustedIssuers }),
-          timeoutMs)
-        : undefined;
-      // Only the literal `true` verifies: a truthy answer such as "false" does not.
-      const verified = answer === true;
-      const code = !verifier ? 'configuration_error' : answer === UNANSWERED ? 'deadline_exceeded' : 'claim_unverified';
-      return { reported: { type: a.type, subject: a.subject, verified }, ...(verified ? {} : { refusal: coded(code) }) };
+    (card.attestations ?? []).map(async (attestation): Promise<CardAttestationResult> => {
+      const { type } = attestation;
+      if (!isKnownAttestationType(type)) return { type, verified: false, recognized: false };
+      const reading = readCredential(attestation.vc);
+      if ('refused' in reading) return unverifiedAttestation(type, {}, reading.refused);
+      const { stated } = reading;
+      const expiresAt = expiresAtOf(stated);
+      const stating: StatedParties = { issuer: stated.issuer, subject: stated.subject, ...(expiresAt === undefined ? {} : { expiresAt }) };
+      const broken = expectationRefusal(stated, {
+        type,
+        parties: attestationParties(type, card, responsiblePartyBound),
+        claimsRefusal: ATTESTATION_KIND_RULES[type].claimsRefusal,
+        nowMs,
+      });
+      if (broken) return unverifiedAttestation(type, stating, broken);
+      if (!verifier) return unverifiedAttestation(type, stating, { reason: NO_ATTESTATION_VERIFIER, ...coded('configuration_error') });
+      let answer: unknown;
+      try {
+        answer = await unlessUnanswered<unknown>('the attestation verifier', UNANSWERED, () =>
+          verifier(attestation, { subjectDid: stated.subject, trustedIssuers }),
+        timeoutMs);
+      } catch (error) {
+        const reason = thrownReason(error, {
+          withheld: 'the attestation verifier threw',
+          shown: (words) => `the attestation verifier threw: ${words}`,
+          tag: '[kya-os]',
+          maxLength: WRAPPED_REASON_LENGTH,
+        });
+        return unverifiedAttestation(type, stating, { reason, ...coded(refusalCodeOf(error, 'runtime_error')) });
+      }
+      const verdict = readAttestationAnswer(answer);
+      return verdict.verified
+        ? { type, verified: true, ...stating, claims: stated.claims }
+        : unverifiedAttestation(type, stating, verdict);
     }),
   );
+}
+
+/** What an attestation's credential states that the result reports: its issuer, subject and end. */
+type StatedParties = Pick<CardAttestationResult, 'issuer' | 'subject' | 'expiresAt'>;
+
+/** An attestation of kind `type` reported unverified, with what its credential states and why. */
+function unverifiedAttestation(type: string, stating: StatedParties, why: Coded & { reason?: string }): CardAttestationResult {
+  const { code, transient, reason } = why;
+  return { type, verified: false, ...stating, code, transient, ...(reason === undefined ? {} : { reason }) };
+}
+
+const ATTESTATION_ANSWER = "the attestation verifier's answer";
+
+/** What an attestation verdict comes to: verified, or not, with the code of why. */
+type AttestationRead = { verified: true } | ({ verified: false; reason?: string } & Coded);
+
+/**
+ * What the attestation verifier's `answer` comes to. It verifies only as the literal `true` (the
+ * DEPRECATED bare boolean) or an object whose `verified` is `true`. One whose `verified` is `false`
+ * does not, with its `code` when that is a code of the catalog, else `claim_unverified`, and its
+ * `reason` when that is a non-empty string, carried as a refusal's reason is, bounded and free of
+ * control characters. An answer that is neither a boolean nor an object, a `verified` that is not a
+ * boolean, and an answer that throws when looked at do not verify, with `runtime_error` and a reason.
+ * Each member is read once, inside the `try`, so nothing throws.
+ */
+function readAttestationAnswer(answer: unknown): AttestationRead {
+  if (answer === UNANSWERED) return { verified: false, ...coded('deadline_exceeded') };
+  if (typeof answer === 'boolean') return answer ? { verified: true } : { verified: false, ...coded('claim_unverified') };
+  const unreadable = (reason: string): AttestationRead => ({ verified: false, reason, ...coded('runtime_error') });
+  try {
+    if (typeof answer !== 'object' || answer === null) {
+      return unreadable(`${ATTESTATION_ANSWER} (${describeValue(answer)}) is neither a boolean nor an object`);
+    }
+    const { verified, code, reason } = answer as Record<string, unknown>;
+    if (verified === true) return { verified };
+    if (verified !== false) {
+      return unreadable(`the verified member of ${ATTESTATION_ANSWER} (${describeValue(verified)}) is neither true nor false`);
+    }
+    const given = typeof reason === 'string' && reason.length > 0 ? { reason: sanitizeForMessage(reason, WRAPPED_REASON_LENGTH) } : {};
+    return { verified, ...given, ...coded(isRefusalCode(code) ? code : 'claim_unverified') };
+  } catch {
+    return unreadable(`${ATTESTATION_ANSWER} threw when it was read`);
+  }
 }
 
 /**

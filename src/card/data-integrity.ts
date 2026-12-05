@@ -12,7 +12,8 @@
  * 1.25.0 issued ({@link verifiesAsLegacyProof}). The key is the issuer's verification method
  * `proof.verificationMethod` names, and that method must belong to the document's `issuer`, whose
  * DID document must list it under the verification relationship the proof purpose names
- * (../delegation/verification-relationship). A proof that does not verify returns `false`; an
+ * (../delegation/verification-relationship). A proof that does not verify returns `false`, or, from
+ * {@link checkEddsaJcs2022Proof}, a refusal coded as the delegation verifier codes the same step; an
  * issuer DID document that cannot be read throws a coded refusal instead, as the delegation
  * verifier codes it, since that says nothing about the proof.
  */
@@ -20,7 +21,9 @@
 import { resolveExplained, unresolvedIssuer, type ExplainedResolution } from '../delegation/did-resolution-failure.js';
 import { logger } from '../logging/index.js';
 import { DeadlineExceededError } from '../utils/deadline.js';
-import { RefusalError, refusalCodeOf } from '../utils/refusal.js';
+import { refusal, RefusalError, refusalCodeOf, type Checked } from '../utils/refusal.js';
+import { describeValue } from '../utils/describe-value.js';
+import { isSmallOrderEd25519Key } from '../utils/ed25519-public-key.js';
 import { loggedWords, WITHHELD_SUFFIX } from '../utils/thrown-words.js';
 import { canonicalizeJson, canonicalizeJsonBytes } from '../utils/canonical-json.js';
 import { isRecord, issuerOf } from '../utils/guards.js';
@@ -29,6 +32,7 @@ import { base64urlDecodeToBytes } from '../utils/base64.js';
 import { verificationMethodJwk } from '../delegation/verification-method-key.js';
 import type { DIDDocument, DIDResolver } from '../delegation/vc-verifier.types.js';
 import {
+  proofPurposeMismatch,
   retrieveVerificationMethod,
   type VerificationRelationship,
 } from '../delegation/verification-relationship.js';
@@ -54,28 +58,79 @@ export async function verifyEddsaJcs2022(
   proofPurpose: VerificationRelationship,
   timeoutMs?: number,
 ): Promise<boolean> {
+  return (await checkEddsaJcs2022Proof(document, didResolver, proofPurpose, timeoutMs)).valid;
+}
+
+/**
+ * {@link verifyEddsaJcs2022}, with why a proof does not verify, coded as the delegation verifier
+ * codes the same step: `invalid_proof` for a proof that is not one `eddsa-jcs-2022` proof or whose
+ * signature does not verify; `key_not_authorized` for a proof made for another purpose than
+ * `proofPurpose`, or by a key that is not one the issuer's DID document lists under it; and
+ * `did_invalid` for a listed key that is not a usable Ed25519 key, a small-order one included. An
+ * issuer DID document that cannot be read throws, as {@link verifyEddsaJcs2022} does.
+ */
+export async function checkEddsaJcs2022Proof(
+  document: Record<string, unknown>,
+  didResolver: DIDResolver,
+  proofPurpose: VerificationRelationship,
+  timeoutMs?: number,
+): Promise<Checked> {
   const proof = document.proof;
   // One proof object: a proof set or chain is not a shape this check reads.
-  if (!isRecord(proof)) return false;
-  if (proof.type !== 'DataIntegrityProof' || proof.cryptosuite !== 'eddsa-jcs-2022') return false;
-  if (proof.proofPurpose !== proofPurpose) return false;
+  if (!isRecord(proof) || proof.type !== 'DataIntegrityProof' || proof.cryptosuite !== 'eddsa-jcs-2022') {
+    return refusal('invalid_proof', 'The proof is not one DataIntegrityProof of the eddsa-jcs-2022 cryptosuite');
+  }
+  if (proof.proofPurpose !== proofPurpose) {
+    return refusal('key_not_authorized', proofPurposeMismatch(proof, proofPurpose) ?? `Proof purpose is absent, not ${proofPurpose}`);
+  }
   const { proofValue, verificationMethod } = proof;
-  if (typeof proofValue !== 'string' || !proofValue.startsWith('z')) return false;
-  if (typeof verificationMethod !== 'string') return false;
-
+  if (typeof verificationMethod !== 'string') {
+    return refusal('key_not_authorized', `Proof verificationMethod ${describeValue(verificationMethod)} is not a DID URL`);
+  }
   const issuer = issuerOf(document.issuer);
   const did = verificationMethod.split('#')[0];
-  if (!issuer || did !== issuer) return false;
-
-  const signature = base58Decode(proofValue.slice(1), MAX_PROOF_VALUE_BASE58);
-  if (signature.length !== ED25519_SIGNATURE_LENGTH) return false;
+  if (!issuer || did !== issuer) {
+    return refusal('key_not_authorized', `Proof verificationMethod ${describeValue(verificationMethod)} is not a key of the issuer ${describeValue(issuer)}`);
+  }
+  const signature = proofSignature(proofValue);
+  if (signature === undefined) {
+    return refusal('invalid_proof', 'Proof proofValue is not a base58btc multibase Ed25519 signature');
+  }
 
   const didDocument = await issuerDocument(didResolver, did, verificationMethod, timeoutMs);
   const method = retrieveVerificationMethod(didDocument, did, verificationMethod, proofPurpose);
-  const jwk = method ? verificationMethodJwk(method) : undefined;
-  if (!jwk || jwk.kty !== 'OKP' || jwk.crv !== 'Ed25519') return false;
+  if (method === undefined) {
+    return refusal('key_not_authorized', `Verification method ${describeValue(verificationMethod)} not found under ${proofPurpose} of ${describeValue(did)}`);
+  }
+  const jwk = verificationMethodJwk(method);
+  if (!jwk || jwk.kty !== 'OKP' || jwk.crv !== 'Ed25519' || !usableEd25519Key(jwk.x)) {
+    return refusal('did_invalid', `Verification method ${describeValue(verificationMethod)} has no usable Ed25519 public key`);
+  }
+  return (await eddsaJcs2022Verifies(document, proof, signature, jwk))
+    ? { valid: true }
+    : refusal('invalid_proof', 'The proof\'s signature does not verify');
+}
 
-  return eddsaJcs2022Verifies(document, proof, signature, jwk);
+/** The Ed25519 signature `proofValue` holds as base58btc multibase, or `undefined` when it holds none. */
+function proofSignature(proofValue: unknown): Uint8Array | undefined {
+  if (typeof proofValue !== 'string' || !proofValue.startsWith('z')) return undefined;
+  try {
+    const signature = base58Decode(proofValue.slice(1), MAX_PROOF_VALUE_BASE58);
+    return signature.length === ED25519_SIGNATURE_LENGTH ? signature : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/** Whether the base64url `x` of an Ed25519 JWK is 32 bytes that encode a point not of small order. */
+function usableEd25519Key(x: unknown): boolean {
+  if (typeof x !== 'string') return false;
+  try {
+    const key = base64urlDecodeToBytes(x);
+    return key.length === 32 && !isSmallOrderEd25519Key(key);
+  } catch {
+    return false;
+  }
 }
 
 /**

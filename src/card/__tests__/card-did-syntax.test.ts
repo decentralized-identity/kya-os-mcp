@@ -1,6 +1,6 @@
 /**
- * The Card's DID members, `id`, `responsibleParty`, `principal` and an attestation's `subject` and
- * `issuer`, each held to the DID rule (`utils/did-syntax.ts`) for the methods a Card takes, alike
+ * The Card's DID members, `id`, `responsibleParty`, `principal` and an attestation's deprecated
+ * `subject` and `issuer`, each held to the DID rule (`utils/did-syntax.ts`) for the methods a Card takes, alike
  * through `Did`, `EntityCardSchema` and the published JSON Schema, and refused by the Zod schemas
  * with the rule's own reason. A value too long for the rule is refused for its length alone, there
  * and where a request proof and a carried delegation credential read a DID. `resolveCard` refuses a
@@ -81,12 +81,12 @@ const MEMBERS = [
   { member: 'principal', card: (did: string) => ({ ...CARD, principal: did }), path: ['principal'] },
   {
     member: 'attestations[0].subject',
-    card: (did: string) => ({ ...CARD, attestations: [{ type: 'IdentityVerification', vc: VC, subject: did }] }),
+    card: (did: string) => ({ ...CARD, attestations: [{ type: 'KYBCredential', vc: VC, subject: did }] }),
     path: ['attestations', 0, 'subject'],
   },
   {
     member: 'attestations[0].issuer',
-    card: (did: string) => ({ ...CARD, attestations: [{ type: 'IdentityVerification', vc: VC, issuer: did }] }),
+    card: (did: string) => ({ ...CARD, attestations: [{ type: 'KYBCredential', vc: VC, issuer: did }] }),
     path: ['attestations', 0, 'issuer'],
   },
 ] as const;
@@ -129,8 +129,8 @@ describe.each(MEMBERS)('the Card member $member', ({ card, path }) => {
 });
 
 describe('the published Card schema', () => {
-  it('is published at identity/card/v1.2.0', () => {
-    expect(PUBLISHED.$id).toBe('https://schema.kya-os.org/v1/protocol/identity/card/v1.2.0');
+  it('is published at identity/card/v1.3.0', () => {
+    expect(PUBLISHED.$id).toBe('https://schema.kya-os.org/v1/protocol/identity/card/v1.3.0');
   });
 
   it('publishes for each DID member the pattern of Did', () => {

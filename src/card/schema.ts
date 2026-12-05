@@ -87,11 +87,45 @@ export const Level2CapabilitySchema = z
 /** L1 bare-string name, or an L2 object carrying attestations. */
 export const CapabilitySchema = z.union([z.string().min(1), Level2CapabilitySchema]);
 
+/**
+ * The attestation kinds this version defines (SPEC-ENTITY-CARD §4.1.2): a person's KYC credential
+ * and an organisation's KYB credential (§10.4). An attestation's `type` is the type its credential
+ * states for itself, so each kind is named by its credential type. A Card may carry a kind a later
+ * version or a profile adds: the schema admits it, so the Card is not refused whole, and
+ * `verifyCard` neither verifies nor counts it, reporting it with `recognized: false`.
+ */
+export const KNOWN_ATTESTATION_TYPES = ['KYCCredential', 'KYBCredential'] as const;
+export type KnownAttestationType = (typeof KNOWN_ATTESTATION_TYPES)[number];
+
+/** Whether `type` is an attestation kind this version defines ({@link KNOWN_ATTESTATION_TYPES}). */
+export function isKnownAttestationType(type: string): type is KnownAttestationType {
+  return (KNOWN_ATTESTATION_TYPES as readonly string[]).includes(type);
+}
+
+/**
+ * The identity assurance levels of NIST SP 800-63-4 a `KYCCredential` states as its
+ * `verificationLevel` (SPEC.md §6.10). A `KYBCredential` states none.
+ */
+export const IDENTITY_ASSURANCE_LEVELS = ['IAL1', 'IAL2', 'IAL3'] as const;
+export type IdentityAssuranceLevel = (typeof IDENTITY_ASSURANCE_LEVELS)[number];
+
+/**
+ * An attestation: a signed credential `vc`, and its `type`, the type that credential states for
+ * itself (SPEC-ENTITY-CARD §4.1.2). Who issued the credential and whom it is about are read from
+ * the credential, never from the Card.
+ *
+ * `subject` and `issuer` are DEPRECATED. Schema `identity/card/v1.2.0` had them as labels the Card
+ * stated beside the credential, which nothing signed. The library and `identity/card/v1.3.0`
+ * still admit a Card that carries them, each held to DID syntax, so every Card valid under v1.2.0
+ * is valid under v1.3.0, but no check reads them. Removed at 2.0.0 (DEPRECATIONS.md).
+ */
 export const AttestationSchema = z
   .object({
-    type: z.enum(['IdentityVerification', 'CapabilityAttestation']),
+    type: z.string().min(1),
     vc: VcValue,
+    /** @deprecated Not read: the credential names its own subject. Removed at 2.0.0. */
     subject: Did.optional(),
+    /** @deprecated Not read: the credential names its own issuer. Removed at 2.0.0. */
     issuer: Did.optional(),
   })
   .strict();

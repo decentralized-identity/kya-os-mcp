@@ -1,0 +1,29 @@
+kind: Spec
+body: |-
+    **SPEC-ENTITY-CARD §4.1.2: an attestation is checked against what its
+    own credential states, and refuses the Card only where the relying
+    party requires its kind.** An attestation is
+    `{ type, vc }`, `type` being one of the types the credential states for
+    itself; this version defines `KYCCredential`, at identity assurance
+    level `IAL1`, `IAL2` or `IAL3`, and `KYBCredential`. The issuer and the
+    subject are read from the credential, and the subject must be the
+    Entity, or its `responsibleParty` while that is verified and the Card
+    is not revoked, never the `principal`. A
+    verifier checks a credential's label, kind, subject, window, issuer,
+    proof and status in that order, reports each attestation with its code,
+    and changes the level for none. A relying party may require a kind,
+    and for a `KYCCredential` a lowest level; a Card that does not meet a
+    requirement is refused, with the code of an attestation of that kind
+    that did not verify, a transient one first, or `attestation_required`,
+    and no other attestation refuses the Card. A display shows as
+    verified only an attestation reported verified, and a system that
+    scores Entities counts no transient code against one. A kind a verifier
+    does not recognise is not checked. The Card schema moves to
+    `identity/card/v1.3.0`, which admits any non-empty `type` and keeps
+    `subject` and `issuer`, deprecated. §12.12 has a verifier share one
+    resolution of an issuer among the credentials of a Card, so a Card
+    costs at most one resolution per trusted issuer, and sets no maximum
+    count of credentials. See UPGRADING.md, "Attestations are checked
+    against their own credential, and refuse the Card only where
+    required".
+time: 2026-12-04T00:40:00.000000-06:00

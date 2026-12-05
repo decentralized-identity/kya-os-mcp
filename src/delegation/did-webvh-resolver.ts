@@ -15,6 +15,13 @@
  * served only while that version is still the last the store has seen of the DID's log, so the
  * cache never serves a document older than a version seen since.
  *
+ * The verified log is cached for `cacheTtl` too, under the DID alone, and held to the store the
+ * same way: a resolution at a signing time no document is cached for is answered from it, with no
+ * read and no signature checked again, so evidence signed at many times costs one verification of
+ * the log. Resolutions of one DID that run at once share one verification of its log, whatever
+ * signing times they ask for: the first reads and checks it, and the others wait for it, within
+ * their own deadlines, and are answered from what it verified.
+ *
  * Like every DID-method resolver of the library, it never throws: a DID it cannot resolve is `null`,
  * with the cause in `lastFailure` and the words of the failure in the log at debug level.
  *
@@ -34,6 +41,7 @@ import { underPrivateNetworkRead } from '../utils/private-network-read.js';
 import { admittingPrivateHosts, type PrivateNetworkTransport } from '../utils/private-network-rule.js';
 import { loggedWords } from '../utils/thrown-words.js';
 import { boundedDid, DidDocumentCache, MAX_DID_DOCUMENT_BYTES, type LoadedDidDocument } from './did-resource-limits.js';
+import { MAX_CACHED_BYTES, MAX_CACHED_DOCUMENTS } from './did-resource-policy.js';
 import {
   DidResolutionFailures,
   invalidDid,
@@ -50,6 +58,7 @@ import {
   type DidWebvhPolicy,
   type DidWebvhResolveOptions,
   type ReadDidWebvhPolicy,
+  type VerifiedWebvhLog,
   type WebvhLogFailure,
   type WebvhRead,
 } from './did-webvh-log.js';
@@ -119,6 +128,67 @@ export const WEBVH_REFUSAL_TTL_MS = 30_000;
 /** The most refusals a resolver remembers; the least recent is forgotten first. */
 const MAX_REMEMBERED_REFUSALS = 1_024;
 
+/**
+ * The verified logs a resolver keeps, by DID, each for its TTL: at most as many, and as many bytes,
+ * as its document cache keeps, the least recently used forgotten first.
+ */
+class VerifiedLogs {
+  /** In order of use, least recent first. */
+  private readonly entries = new Map<string, { readonly log: VerifiedWebvhLog; readonly expires: number }>();
+  private bytes = 0;
+
+  /** The unexpired log kept for `did`, now the most recently used. */
+  get(did: string): VerifiedWebvhLog | undefined {
+    const entry = this.entries.get(did);
+    if (entry === undefined) return undefined;
+    this.delete(did);
+    if (!(Date.now() < entry.expires)) return undefined;
+    this.entries.set(did, entry);
+    this.bytes += entry.log.bytes;
+    return entry.log;
+  }
+
+  /** The version of the log kept for `did`, expired or not, leaving the order of use as it is. */
+  versionOf(did: string): string | undefined {
+    return this.entries.get(did)?.log.version;
+  }
+
+  /** Keep `log` for `did` for `ttl` ms, forgetting the least recently used until it fits; nothing for a TTL of 0. */
+  set(did: string, log: VerifiedWebvhLog, ttl: number): void {
+    this.delete(did);
+    if (!(ttl > 0) || log.bytes > MAX_CACHED_BYTES) return;
+    while (this.entries.size >= MAX_CACHED_DOCUMENTS || this.bytes + log.bytes > MAX_CACHED_BYTES) {
+      const leastRecent = this.entries.keys().next();
+      if (leastRecent.done) return;
+      this.delete(leastRecent.value);
+    }
+    this.entries.set(did, { log, expires: Date.now() + ttl });
+    this.bytes += log.bytes;
+  }
+
+  delete(did: string): void {
+    const entry = this.entries.get(did);
+    if (entry === undefined) return;
+    this.bytes -= entry.log.bytes;
+    this.entries.delete(did);
+  }
+
+  clear(): void {
+    this.entries.clear();
+    this.bytes = 0;
+  }
+}
+
+/**
+ * What one verification of a DID's log gives the resolutions that waited for it: the log, where it
+ * verified, or the refusal of the log itself, which holds at every signing time. A failed read, a
+ * missed deadline or a store that failed gives neither, and each waiting resolution tries itself.
+ */
+interface Verification {
+  readonly log?: VerifiedWebvhLog;
+  readonly refusal?: WebvhLogFailure;
+}
+
 /** The key a document resolved for `did` at `signedAt`, or live, is cached under: a space never appears in a DID. */
 function cacheKeyOf(did: string, signedAt: Date | undefined): string {
   return signedAt === undefined ? did : `${did} ${signedAt.toISOString()}`;
@@ -139,6 +209,10 @@ export class DidWebvhResolver implements DIDResolver {
   private readonly failures = new DidResolutionFailures();
   /** The refusals remembered, by cache key, each with when it is forgotten. */
   private readonly refusals = new Map<string, { readonly failure: DidResolutionFailure; readonly expires: number }>();
+  /** The verified logs kept, by DID. */
+  private readonly logs = new VerifiedLogs();
+  /** The verification of each DID's log under way, which other resolutions of the DID wait for. */
+  private readonly verifying = new Map<string, Promise<Verification>>();
 
   constructor(fetchProvider: Pick<FetchProvider, 'fetch' | 'allowPrivateNetworkHosts'>, options?: DidWebvhResolverOptions) {
     const development = developmentMode(options?.development, 'DidWebvhResolverOptions.development');
@@ -185,6 +259,8 @@ export class DidWebvhResolver implements DIDResolver {
         return cached.document;
       }
       this.cache.delete(key);
+      // The log the document came from is no longer the last version either.
+      if (this.logs.versionOf(did) === cached.version) this.logs.delete(did);
     }
     return this.cache.resolve(key, this.cacheTtl, () => this.load(did, signedAt, key, startedAt));
   }
@@ -197,19 +273,21 @@ export class DidWebvhResolver implements DIDResolver {
     return this.failures.get(did);
   }
 
-  /** Clear the resolved documents and the refusals remembered. The last version seen of each log is kept. */
+  /** Clear the resolved documents, the verified logs and the refusals remembered. The last version seen of each log is kept. */
   clearCache(): void {
     this.cache.clear();
+    this.logs.clear();
     this.refusals.clear();
   }
 
   /**
-   * Clear one DID's resolved document, and its refusal, live or at the signing time given. Its last
-   * version seen is kept.
+   * Clear one DID's resolved document, and its refusal, live or at the signing time given, and its
+   * verified log. Its last version seen is kept.
    */
   clearCacheEntry(did: string, options?: DidWebvhResolveOptions): void {
     const key = cacheKeyOf(did, signedAtOption(options?.signedAt));
     this.cache.delete(key);
+    this.logs.delete(did);
     this.refusals.delete(key);
   }
 
@@ -236,18 +314,87 @@ export class DidWebvhResolver implements DIDResolver {
   }
 
   /**
+   * `did`'s verified log, as this resolver keeps it, while its version is still the last the store
+   * keeps, as the store answers within the deadline of the call that began at `startedAt`:
+   * `undefined` when it keeps none, or none current, and the failure to answer when the store gives
+   * no answer by the deadline.
+   */
+  private async keptLog(did: string, startedAt: number): Promise<VerifiedWebvhLog | DidResolutionFailure | undefined> {
+    const kept = this.logs.get(did);
+    if (kept === undefined) return undefined;
+    const current = await this.isLastSeen(did, kept.version, startedAt);
+    if (current === 'unanswered') {
+      return loggedFailure({
+        cause: 'unavailable',
+        detail: `The store of the versions of did:webvh logs this verifier has seen did not answer within the ${describeTimeout(this.timeoutMs)} of the resolution`,
+      });
+    }
+    if (current) return kept;
+    this.logs.delete(did);
+    return undefined;
+  }
+
+  /** What the verification `underWay` gives, or `'late'` once the deadline of the call that began at `startedAt` passes first. */
+  private async waitFor(underWay: Promise<Verification>, startedAt: number): Promise<Verification | 'late'> {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const late = new Promise<'late'>((resolve) => {
+      timer = setTimeout(() => resolve('late'), Math.max(0, startedAt + this.timeoutMs - performance.now()));
+    });
+    try {
+      return await Promise.race([underWay, late]);
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
+  /**
    * Read and verify `did`'s log, hold it to the last version seen, and return its document at
    * `signedAt`, or `null`, within the deadline of the call that began at `startedAt`, remembering a
-   * refusal of the log under `key` for a while.
+   * refusal of the log under `key` for a while. A log this resolver keeps, or one a resolution of the
+   * DID under way verifies, is not read or checked again; otherwise this resolution verifies it, and
+   * the others of the DID that start meanwhile wait for it.
    */
   private async load(did: string, signedAt: Date | undefined, key: string, startedAt: number): Promise<LoadedDidDocument | null> {
-    const resolution = await resolveWebvhLog(did, this.reader(did), {
-      ...this.policy,
-      timeoutMs: this.timeoutMs,
-      startedAt,
-      ...(this.operatorDids.has(did) ? { pinned: true } : {}),
-      ...(signedAt === undefined ? {} : { signedAt }),
-    });
+    const kept = await this.keptLog(did, startedAt);
+    if (kept !== undefined && !('verifiedChecks' in kept)) return this.failed(did, kept);
+    let known = kept;
+    while (known === undefined) {
+      const underWay = this.verifying.get(did);
+      if (underWay === undefined) break;
+      const verified = await this.waitFor(underWay, startedAt);
+      if (verified === 'late') return this.failed(did, resolutionDeadlineFailure(`The DID's log was not read and verified within ${describeTimeout(this.timeoutMs)}`));
+      if (verified.refusal !== undefined) return this.refused(did, key, this.failureOf(did, verified.refusal));
+      known = verified.log;
+    }
+    // No await since the last look at the verifications under way: this one is registered before another can look.
+    let settle: ((verification: Verification) => void) | undefined;
+    let verification: Promise<Verification> | undefined;
+    if (known === undefined) {
+      verification = new Promise((resolve) => (settle = resolve));
+      this.verifying.set(did, verification);
+    }
+    let resolution: Awaited<ReturnType<typeof resolveWebvhLog>> | undefined;
+    try {
+      resolution = await resolveWebvhLog(did, this.reader(did), {
+        ...this.policy,
+        timeoutMs: this.timeoutMs,
+        startedAt,
+        ...(this.operatorDids.has(did) ? { pinned: true } : {}),
+        ...(signedAt === undefined ? {} : { signedAt }),
+        ...(known === undefined ? {} : { verifiedLog: known }),
+      });
+      if (known === undefined && resolution.verifiedLog !== undefined) this.logs.set(did, resolution.verifiedLog, this.cacheTtl);
+    } finally {
+      if (verification !== undefined && this.verifying.get(did) === verification) this.verifying.delete(did);
+      const failure = resolution !== undefined && !resolution.ok ? resolution.failure : undefined;
+      settle?.(
+        resolution?.verifiedLog !== undefined
+          ? { log: resolution.verifiedLog }
+          : failure?.kind === 'refused'
+            ? { refusal: failure }
+            : {},
+      );
+    }
     if (!resolution.ok) {
       // Only a verdict on the log is remembered: a failed read, a missed deadline or a failed store
       // may pass at once, and remembering one would let whoever causes it deny the DID.

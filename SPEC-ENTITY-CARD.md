@@ -365,6 +365,8 @@ An approval of an entry approves every entry before it, so a Verifier needs, of 
 
 **Caching and rollback.** A Verifier MAY cache a resolved document as it caches a `did:web` document, by the DID and the signing time it was resolved at, none for a live request, with the version of the log it came from.
 It MUST NOT serve a cached document of a version older than the last version of the DID's log it has seen since.
+It MAY cache a log it has verified the same way, by the DID alone, and resolve the DID at another signing time from it without reading or checking the log again, under the same rule: a cached log older than the last version seen is not used.
+Evidence signed at many times then costs one verification of each DID's log, not one for each signing time.
 It MUST keep the last version it has seen of each DID's log, its number, its `versionId` and whether it deactivates the DID, once the log passes checks 1 to 6 above, whatever it then decides of the DID, so that a log whose last entry deactivates the DID, whose document check 7 refuses, or that its policy refuses, is still a version seen.
 It MUST refuse a log that ends before that version, holds another entry at it, or does not end in a deactivation it has seen, for a live request and at any signing time alike.
 A server that serves an older copy of the log, from before a key was rotated out or the DID deactivated, or a rewritten one, then gets the DID refused, never resolved to that older entry, and a DID once seen deactivated never resolves for a live request again.

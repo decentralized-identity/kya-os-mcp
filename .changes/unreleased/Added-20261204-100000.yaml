@@ -7,7 +7,8 @@ body: |-
     hash chain, each entry's proof under the update keys then in force, and
     any witness threshold), and refuses the DID if any check fails.
     `resolve(did, { signedAt })` verifies evidence against the entry in
-    force when it was signed. Every verifier of the process holds each log
+    force when it was signed, answering every signing time from one
+    verification of the log, which it keeps for its TTL. Every verifier of the process holds each log
     to the last version any of them has seen, deactivations included, in
     one store, which `didWebvh.versionsSeen` replaces with an operator's
     `WebvhVersionStore`; `didWebvh.requireWitnesses` requires witnesses.

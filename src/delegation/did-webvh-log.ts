@@ -37,6 +37,13 @@
  * whose document names another DID, is refused next; so is one whose entry in force names no
  * witnesses, where the policy requires them.
  *
+ * A log whose checks hold is given back as a {@link VerifiedWebvhLog}: its text, its witness file as
+ * the method was given it, and each signature check that verified. A caller that keeps it hands it to
+ * a later resolution of the same DID, at another signing time, which then reads nothing and checks
+ * no signature it holds again: the method walks the same bytes to the entry in force then, and each
+ * check it asks is answered from those that verified, so a batch of evidence signed at many times
+ * costs one verification of the log.
+ *
  * `didwebvh-ts` is imported the first time a did:webvh DID is resolved, so a process that never
  * meets one never loads it. Where it cannot be loaded, as where an install or a bundle left it out,
  * every did:webvh DID is refused as unavailable, and the reason says what it needs.
@@ -44,7 +51,7 @@
 
 import type { DIDDocument } from './vc-verifier.types.js';
 import { logger } from '../logging/index.js';
-import { ed25519VerifyRaw } from '../card/proof/canonical.js';
+import { ed25519VerifyRaw, sha256 } from '../card/proof/canonical.js';
 import { base64urlEncodeFromBytes } from '../utils/base64.js';
 import { checkJsonTokens } from '../utils/json-preflight.js';
 import { loggedWords } from '../utils/thrown-words.js';
@@ -155,6 +162,32 @@ export interface WebvhLogOptions extends DidWebvhResolveOptions {
   readonly startedAt?: number;
   /** `did` is a root the verifier's operator pins, which the store is told as it keeps its version. */
   readonly pinned?: boolean;
+  /**
+   * `did`'s log as an earlier resolution verified it, which the caller has held to the last version
+   * of the log the store keeps: it is read from here, not again, its version is not kept again, and
+   * each signature check it records as verified is not made again.
+   */
+  readonly verifiedLog?: VerifiedWebvhLog;
+}
+
+/**
+ * A did:webvh log `didwebvh-ts` verified, and that reached the last version of it the store keeps:
+ * what a later resolution of its DID, at another signing time, is answered from without reading or
+ * checking it again.
+ */
+export interface VerifiedWebvhLog {
+  /** The URL it was read from. */
+  readonly logUrl: string;
+  /** The log as it was read. */
+  readonly logText: string;
+  /** The witness file as the method was given it, the proofs kept, where the method asked for it. */
+  readonly witnessText?: string;
+  /** Each signature check that verified, by the digest of its key, signature and signed bytes. */
+  readonly verifiedChecks: ReadonlySet<string>;
+  /** The `versionId` of the log's last entry. */
+  readonly version: string;
+  /** About how much memory it holds, in bytes, for a cache to bound. */
+  readonly bytes: number;
 }
 
 /**
@@ -235,8 +268,19 @@ export type WebvhLogResolution =
       readonly versionIds: readonly string[];
       /** The URL the log was read from. */
       readonly logUrl: string;
+      /** The log verified, for a later resolution of the DID at another signing time. */
+      readonly verifiedLog: VerifiedWebvhLog;
     }
-  | { readonly ok: false; readonly failure: WebvhLogFailure };
+  | {
+      readonly ok: false;
+      readonly failure: WebvhLogFailure;
+      /**
+       * The log, where it verified and reached the last version seen and the DID was refused after:
+       * deactivated, without the witnesses the policy requires, or for its document, at this signing
+       * time, which another may not be.
+       */
+      readonly verifiedLog?: VerifiedWebvhLog;
+    };
 
 let loading: Promise<Didwebvh> | undefined;
 
@@ -455,6 +499,23 @@ function versionIdsOf(logText: string): string[] {
     .map((line) => String((JSON.parse(line) as { versionId?: unknown }).versionId));
 }
 
+/** Roughly what a recorded signature check holds in memory: its digest, written out, and its place in a set. */
+const BYTES_PER_RECORDED_CHECK = 96;
+
+/** The digest a signature check is recorded under: of its key, its signature and the bytes signed, each after its length. */
+async function checkDigest(signature: Uint8Array, message: Uint8Array, publicKey: Uint8Array): Promise<string> {
+  const parts = [publicKey, signature, message];
+  const input = new Uint8Array(parts.reduce((length, part) => length + 4 + part.length, 0));
+  const view = new DataView(input.buffer);
+  let offset = 0;
+  for (const part of parts) {
+    view.setUint32(offset, part.length);
+    input.set(part, offset + 4);
+    offset += 4 + part.length;
+  }
+  return base64urlEncodeFromBytes(await sha256(input));
+}
+
 /** The 1-based number of `versionId`, as `n-hash` writes it, or `NaN`. */
 function versionNumberOf(versionId: unknown): number {
   return typeof versionId === 'string' ? Number(versionId.slice(0, versionId.indexOf('-'))) : Number.NaN;
@@ -509,9 +570,14 @@ export async function resolveWebvhLog(did: string, read: WebvhRead, policy: Webv
     return refused('refused', 'it names no location its log can be read from');
   }
 
+  const known = policy.verifiedLog;
   let logUrl: string | undefined;
   let logText: string | undefined;
+  /** The witness file as the method is given it, once it has asked for it. */
+  let witnessGiven: string | undefined;
   let failure: WebvhLogFailure | undefined;
+  /** Each signature check that verified, the known log's included. */
+  const verifiedChecks = new Set<string>(known?.verifiedChecks ?? []);
   // One deadline over every read, check and store call, and one count of the signatures checked.
   const deadline = (policy.startedAt ?? performance.now()) + policy.timeoutMs;
   const maxLogEntries = policy.maxLogEntries ?? MAX_WEBVH_LOG_ENTRIES;
@@ -533,10 +599,13 @@ export async function resolveWebvhLog(did: string, read: WebvhRead, policy: Webv
 
   /**
    * Every signature the resolution checks, the method's and the witness filter's: counted, and
-   * checked only while the resolution may go on.
+   * checked only while the resolution may go on. A check the known log records as verified is
+   * answered from it, neither counted nor made again; every other is recorded once it verifies.
    */
-  const verify: Ed25519Verify = (signature, message, publicKey) => {
+  const verify: Ed25519Verify = async (signature, message, publicKey) => {
     timeLeft();
+    const digest = await checkDigest(signature, message, publicKey);
+    if (known?.verifiedChecks.has(digest) === true) return true;
     if (++signatureChecks > maxSignatureChecks) {
       stop({
         kind: 'refused',
@@ -544,7 +613,9 @@ export async function resolveWebvhLog(did: string, read: WebvhRead, policy: Webv
         ...(logUrl ? { url: logUrl } : {}),
       });
     }
-    return LIBRARY_ED25519.verify(signature, message, publicKey);
+    const verified = await LIBRARY_ED25519.verify(signature, message, publicKey);
+    if (verified) verifiedChecks.add(digest);
+    return verified;
   };
 
   const fetch = async (input: string): Promise<Response> => {
@@ -555,6 +626,13 @@ export async function resolveWebvhLog(did: string, read: WebvhRead, policy: Webv
       stop({ kind: 'refused', reason: 'it would have a URL read that is neither its own log nor its own witness file', url });
     }
     const left = timeLeft();
+    // The known log, and the witness file the method was given with it, are given again, not read.
+    const given = known === undefined ? undefined : isLog ? known.logText : known.witnessText;
+    if (given !== undefined) {
+      if (isLog) logText = given;
+      else witnessGiven = given;
+      return new Response(given, { status: 200 });
+    }
     let text: string;
     try {
       text = await read(url, Math.ceil(left));
@@ -578,6 +656,7 @@ export async function resolveWebvhLog(did: string, read: WebvhRead, policy: Webv
       const kept = logText === undefined ? { refusal: 'its witness file would be read before its log' } : await keptWitnessFile(text, logText, method, verify, maxWitnessProofChecks);
       if ('refusal' in kept) return stop({ kind: 'refused', reason: kept.refusal, url });
       text = kept.text;
+      witnessGiven = text;
     }
     return new Response(text, { status: 200 });
   };
@@ -596,8 +675,11 @@ export async function resolveWebvhLog(did: string, read: WebvhRead, policy: Webv
   if (failure !== undefined) return { ok: false, failure };
 
   const words = result.didResolutionMetadata.error;
-  if (words !== undefined || logText === undefined || logUrl === undefined) {
-    const message = String(result.didResolutionMetadata.message ?? words ?? 'no log was read');
+  const message = String(result.didResolutionMetadata.message ?? words ?? 'no log was read');
+  // The method walks and checks the whole log before it says no entry was in force at `signedAt`:
+  // the log verified, and only this signing time is refused.
+  const noneInForce = words !== undefined && NONE_IN_FORCE.test(message);
+  if ((words !== undefined && !noneInForce) || logText === undefined || logUrl === undefined) {
     logger.debug(`[did:webvh] The log of ${did} is refused: ${message}`);
     return refused('refused', logRefusal(message), logUrl);
   }
@@ -611,41 +693,56 @@ export async function resolveWebvhLog(did: string, read: WebvhRead, policy: Webv
   const pinned = policy.pinned === true;
   const left = deadline - performance.now();
   if (!(left > 0)) {
-    keepVersion(policy.versionsSeen, did, checked, pinned);
+    if (known === undefined) keepVersion(policy.versionsSeen, did, checked, pinned);
     return refused('deadline', `its log was not read and verified within ${describeTimeout(policy.timeoutMs)}`, logUrl);
   }
-  let older: string | undefined;
-  try {
-    older = await admitWithin(policy.versionsSeen, did, checked, pinned, left);
-  } catch (error) {
-    if (error instanceof DeadlineExceededError) {
-      logger.warn(`[kya-os] The store of the did:webvh versions seen did not answer for ${did} within the resolution's deadline`);
-      return refused('unavailable', `the store of the versions of did:webvh logs this verifier has seen did not answer within the ${describeTimeout(policy.timeoutMs)} of the resolution`, logUrl);
+  // A known log was held to the store's last version by the caller, and its version kept before.
+  if (known === undefined) {
+    let older: string | undefined;
+    try {
+      older = await admitWithin(policy.versionsSeen, did, checked, pinned, left);
+    } catch (error) {
+      if (error instanceof DeadlineExceededError) {
+        logger.warn(`[kya-os] The store of the did:webvh versions seen did not answer for ${did} within the resolution's deadline`);
+        return refused('unavailable', `the store of the versions of did:webvh logs this verifier has seen did not answer within the ${describeTimeout(policy.timeoutMs)} of the resolution`, logUrl);
+      }
+      logger.warn(`[kya-os] The store of the did:webvh versions seen failed for ${did}: ${loggedWords(error)}`);
+      return refused('unavailable', 'the store of the versions of did:webvh logs this verifier has seen failed; its error is logged', logUrl);
     }
-    logger.warn(`[kya-os] The store of the did:webvh versions seen failed for ${did}: ${loggedWords(error)}`);
-    return refused('unavailable', 'the store of the versions of did:webvh logs this verifier has seen failed; its error is logged', logUrl);
+    if (older !== undefined) {
+      logger.debug(`[did:webvh] The log of ${did} ${older}`);
+      return refused('refused', `its log ${older}`, logUrl);
+    }
   }
-  if (older !== undefined) {
-    logger.debug(`[did:webvh] The log of ${did} ${older}`);
-    return refused('refused', `its log ${older}`, logUrl);
-  }
+
+  const verifiedLog: VerifiedWebvhLog = known ?? {
+    logUrl,
+    logText,
+    ...(witnessGiven === undefined ? {} : { witnessText: witnessGiven }),
+    verifiedChecks,
+    version: versionIds[versionIds.length - 1]!,
+    bytes: logText.length + (witnessGiven?.length ?? 0) + verifiedChecks.size * BYTES_PER_RECORDED_CHECK,
+  };
+  /** The DID refused after its log verified, at this signing time: the log is still given back. */
+  const refusedAfter = (reason: string): WebvhLogResolution => ({ ok: false, failure: { kind: 'refused', reason, url: logUrl }, verifiedLog });
+  if (noneInForce) return refusedAfter(logRefusal(message));
 
   const document = result.didDocument;
   const metadata = result.didDocumentMetadata as Record<string, unknown>;
   const inForce = versionNumberOf(metadata['versionId']);
   if (document === null || (metadata['deactivated'] === true && deactivatedAt !== undefined && !(inForce < deactivatedAt))) {
-    return refused('refused', policy.signedAt === undefined ? 'it is deactivated' : 'it was deactivated when the evidence was signed', logUrl);
+    return refusedAfter(policy.signedAt === undefined ? 'it is deactivated' : 'it was deactivated when the evidence was signed');
   }
   if (policy.requireWitnesses === true && !namesWitnesses(metadata['witness'])) {
-    return refused('refused', 'its entry in force names no witnesses, and the verifier requires them', logUrl);
+    return refusedAfter('its entry in force names no witnesses, and the verifier requires them');
   }
   const measure = admitParsedDidDocument(document);
-  if (!measure.ok) return refused('refused', `its document is refused: ${measure.reason}`, logUrl);
-  if (measure.document.id !== did) return refused('refused', 'its document names another DID as its id', logUrl);
+  if (!measure.ok) return refusedAfter(`its document is refused: ${measure.reason}`);
+  if (measure.document.id !== did) return refusedAfter('its document names another DID as its id');
   if (!hasWellFormedMethods(measure.document)) {
-    return refused('refused', 'its document has a verification method without an id, a type and a controller', logUrl);
+    return refusedAfter('its document has a verification method without an id, a type and a controller');
   }
-  return { ok: true, document: measure.document, bytes: measure.bytes, versionIds, logUrl };
+  return { ok: true, document: measure.document, bytes: measure.bytes, versionIds, logUrl, verifiedLog };
 }
 
 /** A failure of `kind` for `reason`, at `url` when there is one. */

@@ -269,6 +269,88 @@ describe('the bounds an operator sets on a did:webvh resolution', { timeout: 30_
   });
 });
 
+describe('evidence signed at many times, against one log', { timeout: 30_000 }, () => {
+  let log: WebvhLog;
+  beforeAll(async () => {
+    log = await longLog('batch.example.com', 6);
+  });
+
+  /** The instant `seconds` after the log's first entry. */
+  const at = (seconds: number): Date => new Date(GENESIS + seconds * 1000);
+
+  it('reads and verifies the log once, however many signing times it answers', async () => {
+    const provider = serving({ [webvhLogUrl(log.did)]: webvhLogText(log.log) });
+    const resolver = new DidWebvhResolver(provider, { versionsSeen: new WebvhVersionsSeen(), ...UNHURRIED });
+    checked.count = 0;
+    for (const seconds of [0.5, 1.5, 2.5, 3.5, 4.5, 5.5]) {
+      expect((await resolver.resolve(log.did, { signedAt: at(seconds) }))?.id).toBe(log.did);
+    }
+    expect(await resolver.resolve(log.did)).not.toBeNull();
+    expect(await resolver.resolve(log.did, { signedAt: at(-1) })).toBeNull();
+    expect(resolver.lastFailure(log.did)?.detail).toMatch(/no entry of its log was in force when the evidence was signed/);
+    expect(provider.requests).toHaveLength(1);
+    expect(checked.count).toBe(6);
+  });
+
+  it('shares one verification between resolutions of the DID at different signing times that run at once', async () => {
+    const provider = serving({ [webvhLogUrl(log.did)]: webvhLogText(log.log) });
+    const resolver = new DidWebvhResolver(provider, { versionsSeen: new WebvhVersionsSeen(), ...UNHURRIED });
+    checked.count = 0;
+    const documents = await Promise.all([0.5, 1.5, 2.5, 3.5, 4.5, 5.5].map((seconds) => resolver.resolve(log.did, { signedAt: at(seconds) })));
+    expect(documents.every((document) => document?.id === log.did)).toBe(true);
+    expect(provider.requests).toHaveLength(1);
+    expect(checked.count).toBe(6);
+  });
+
+  it('keeps a log it verified for a signing time before any of its entries', async () => {
+    const provider = serving({ [webvhLogUrl(log.did)]: webvhLogText(log.log) });
+    const resolver = new DidWebvhResolver(provider, { versionsSeen: new WebvhVersionsSeen(), ...UNHURRIED });
+    checked.count = 0;
+    expect(await resolver.resolve(log.did, { signedAt: at(-1) })).toBeNull();
+    expect(resolver.lastFailure(log.did)?.detail).toMatch(/no entry of its log was in force when the evidence was signed/);
+    expect(await resolver.resolve(log.did, { signedAt: at(2.5) })).not.toBeNull();
+    expect(provider.requests).toHaveLength(1);
+    expect(checked.count).toBe(6);
+  });
+
+  it('gives every resolution waiting on one verification its refusal of the log', async () => {
+    const broken = { did: log.did, log: [log.log[0]!, { ...log.log[1]!, proof: log.log[2]!.proof }, ...log.log.slice(2)] };
+    const provider = serving({ [webvhLogUrl(log.did)]: webvhLogText(broken.log) });
+    const resolver = new DidWebvhResolver(provider, { versionsSeen: new WebvhVersionsSeen(), ...UNHURRIED });
+    const documents = await Promise.all([0.5, 1.5, 2.5, 3.5].map((seconds) => resolver.resolve(log.did, { signedAt: at(seconds) })));
+    expect(documents).toEqual([null, null, null, null]);
+    expect(resolver.lastFailure(log.did)?.cause).toBe('invalid_document');
+    expect(provider.requests).toHaveLength(1);
+  });
+
+  it('reads the log again, at a new signing time, once a later version of it has been seen', async () => {
+    const versionsSeen = new WebvhVersionsSeen();
+    const shorter = { did: log.did, log: log.log.slice(0, 5) };
+    const provider = serving({ [webvhLogUrl(log.did)]: webvhLogText(shorter.log) });
+    const resolver = new DidWebvhResolver(provider, { versionsSeen, ...UNHURRIED });
+    expect(await resolver.resolve(log.did, { signedAt: at(0.5) })).not.toBeNull();
+    await new DidWebvhResolver(serving({ [webvhLogUrl(log.did)]: webvhLogText(log.log) }), { versionsSeen, ...UNHURRIED }).resolve(log.did);
+    expect(await resolver.resolve(log.did, { signedAt: at(1.5) })).toBeNull();
+    expect(resolver.lastFailure(log.did)?.detail).toMatch(/ends at version 5, before version 6/);
+    expect(provider.requests).toHaveLength(2);
+  });
+
+  it('verifies the log again once its cache entry is cleared, or when it caches nothing', async () => {
+    const provider = serving({ [webvhLogUrl(log.did)]: webvhLogText(log.log) });
+    const resolver = new DidWebvhResolver(provider, { versionsSeen: new WebvhVersionsSeen(), ...UNHURRIED });
+    await resolver.resolve(log.did, { signedAt: at(0.5) });
+    resolver.clearCacheEntry(log.did);
+    await resolver.resolve(log.did, { signedAt: at(1.5) });
+    expect(provider.requests).toHaveLength(2);
+    const uncached = new DidWebvhResolver(provider, { cacheTtl: 0, versionsSeen: new WebvhVersionsSeen(), ...UNHURRIED });
+    checked.count = 0;
+    await uncached.resolve(log.did, { signedAt: at(0.5) });
+    await uncached.resolve(log.did, { signedAt: at(1.5) });
+    expect(provider.requests).toHaveLength(4);
+    expect(checked.count).toBe(12);
+  });
+});
+
 describe('what a did:webvh resolver remembers of a failure', () => {
   let plain: WebvhLog;
   beforeAll(async () => {

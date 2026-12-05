@@ -395,14 +395,14 @@ describe('DidWebvhResolver', () => {
     await expect(resolver.resolve(rotated.did, { signedAt: '2026-01-01' as unknown as Date })).rejects.toThrow(/signedAt/);
   });
 
-  it('resolves each call at the signing time that call gives, and caches each apart', async () => {
+  it('resolves each call at the signing time that call gives, from one read of the log, and caches each apart', async () => {
     const provider = serving(logOf(rotated));
     const resolver = new DidWebvhResolver(provider, { cacheTtl: 60_000, ...fresh() });
     expect(keysOf(await resolver.resolve(rotated.did))).toEqual([secondDocumentKey.multikey]);
     expect(keysOf(await resolver.resolve(rotated.did, { signedAt: new Date('2026-01-15T00:00:00Z') }))).toEqual([firstDocumentKey.multikey]);
     expect(keysOf(await resolver.resolve(rotated.did, { signedAt: new Date('2026-01-15T00:00:00Z') }))).toEqual([firstDocumentKey.multikey]);
     expect(keysOf(await resolver.resolve(rotated.did))).toEqual([secondDocumentKey.multikey]);
-    expect(provider.requests).toHaveLength(2);
+    expect(provider.requests).toHaveLength(1);
   });
 });
 

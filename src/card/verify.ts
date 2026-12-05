@@ -30,6 +30,7 @@ import type { BitstringRevocationChecker } from './revocation.js';
 import { dependencyTimeout } from '../utils/deadline.js';
 import { coded, decidingRefusal } from '../utils/refusal.js';
 import type { RefusalCoding } from '../delegation/vc-verifier.types.js';
+import type { RefusalCode } from '../refusal-codes.js';
 import {
   checkCardRevocation,
   demoteOnRevocation,
@@ -63,19 +64,68 @@ export interface CapabilityCheckResult {
 
 /**
  * Verifies capability attestations. Deliberately NOT named for a level — the level is DERIVED
- * downstream (see `deriveConformanceLevel`). A runtime supplies an implementation (e.g. an adapter
- * over mcp-i-core's `validateLevel2`); `@kya-os/mcp` ships only the interface.
+ * downstream (see `deriveConformanceLevel`). `createCapabilityVerifier` builds the library's, which
+ * checks each capability's `CapabilityAttestationCredential` (SPEC-ENTITY-CARD §9.2); a runtime may
+ * supply its own.
  */
 export type CapabilityVerifier = (
   capabilities: Capability[],
   ctx: { subjectDid: string; trustedIssuers: readonly string[] },
 ) => Promise<CapabilityCheckResult>;
 
-/** Verifies a single attestation VC (trusted issuer + signature + expiry). Only the literal `true` verifies it. */
+/**
+ * An attestation verifier's verdict on one attestation. `verified` is `true` only when its
+ * credential's issuer is on `trustedIssuers`, its proof verifies under that issuer's key and its
+ * status, when it states one, is read and not revoked. One that did not verify may say why: `code`,
+ * a code of `REFUSAL_CODES` (`claim_unverified` when it gives none, or gives a value that is not
+ * one), and `reason`, text for people, carried bounded and stripped of control characters.
+ */
+export interface AttestationVerdict {
+  verified: boolean;
+  code?: RefusalCode;
+  reason?: string;
+}
+
+/**
+ * Verifies a single attestation's credential: its issuer is on `trustedIssuers`, its proof verifies
+ * under that issuer's key, and its status, when it states one, is not revoked. `verifyCard` asks it
+ * only about an attestation of a kind this version defines whose credential it has read and held to
+ * the Card (SPEC-ENTITY-CARD §4.1.2): its own type is the attestation's `type`, it is about
+ * `ctx.subjectDid`, a party the Card is bound to, and it is inside its window. It answers an
+ * {@link AttestationVerdict}, or a bare boolean, the DEPRECATED form, read as `{ verified }`; only a
+ * literal `true` or `{ verified: true }` verifies. One that throws does not verify that attestation,
+ * which is reported with `runtime_error`, or the code a thrown refusal carries, and `verifyCard`
+ * still resolves. `createAttestationVerifier` builds one.
+ */
 export type AttestationVerifier = (
   attestation: Attestation,
   ctx: { subjectDid: string; trustedIssuers: readonly string[] },
-) => Promise<boolean>;
+) => Promise<boolean | AttestationVerdict>;
+
+/**
+ * One attestation on the Card as {@link verifyCard} reports it (SPEC-ENTITY-CARD §4.1.2). `type` is
+ * the attestation's. `recognized: false` marks one of a kind this version does not define: it was
+ * not checked, and is reported with nothing else. For one of a kind it defines, `issuer`, `subject`
+ * and `expiresAt` are what its credential states, when it could be read, and are the issuer's word
+ * only when `verified` is `true`; `claims`, the members of the credential's subject, is reported
+ * only then. One that did not verify carries the `code` of why, whether it is `transient`, and a
+ * `reason`. A display shows as verified only an entry whose `verified` is `true`.
+ */
+export interface CardAttestationResult extends RefusalCoding {
+  type: string;
+  verified: boolean;
+  recognized?: false;
+  /** The DID of the credential's issuer. */
+  issuer?: string;
+  /** The DID of the party the credential is about. */
+  subject?: string;
+  /** When the credential's window ends, as an ISO 8601 date-time in UTC: the earliest end it states. */
+  expiresAt?: string;
+  /** The members of the credential's subject, its `id` among them; only on a verified entry. */
+  claims?: Readonly<Record<string, unknown>>;
+  /** Why it did not verify. */
+  reason?: string;
+}
 
 /**
  * The accountability seam's verdict. `fresh` is the freshness channel a bare boolean cannot express
@@ -134,9 +184,15 @@ export type CardProofVerifier = (
 ) => Promise<ProofVerifyResult>;
 
 export interface VerifyCardDeps {
-  /** Verifies capability attestations (option C seam). If omitted, capabilities are L1. */
+  /** Verifies capability attestations, e.g. `createCapabilityVerifier`. If omitted, capabilities are L1. */
   capabilityVerifier?: CapabilityVerifier;
-  /** Verifies an attestation VC (e.g. KYC/KYB). If omitted, attestations are unverified. */
+  /**
+   * Verifies an attestation's credential (a KYC or KYB credential), e.g. `createAttestationVerifier`.
+   * If omitted, each attestation of a kind this version defines is reported unverified with the code
+   * `configuration_error`. It is asked only about one of such a kind ({@link KNOWN_ATTESTATION_TYPES})
+   * whose credential `verifyCard` has read and held to the Card. An attestation that does not verify
+   * is reported with its code and never refuses the Card (SPEC-ENTITY-CARD §4.1.2).
+   */
   attestationVerifier?: AttestationVerifier;
   /** Verifies the accountability edge (delegationRef → responsibleParty, leaf-invoker join). */
   accountabilityVerifier?: AccountabilityVerifier;
@@ -189,8 +245,9 @@ export interface VerifyCardDeps {
 
 /**
  * What {@link verifyCard} finds. A Card that is not `ok` carries the `code` of why, and whether it is
- * `transient`: with several claims refused, the code of the first that is not transient, else of the
- * first, in the order accountability, attestations, revocation. An `ok` Card carries neither.
+ * `transient`: with both refused, the code of the first that is not transient, else of the first,
+ * in the order accountability, revocation. An `ok` Card carries neither. An attestation that does
+ * not verify carries its own code in `attestations` and leaves `ok` as it is.
  */
 export interface VerifyCardResult extends RefusalCoding {
   /** True iff every trust-bearing claim *present* on the card verified (proof is per-request, not a card claim). */
@@ -209,7 +266,11 @@ export interface VerifyCardResult extends RefusalCoding {
     /** The list URL a verified verdict reported the root credential names ({@link AccountabilityResult.rootStatusList}). */
     rootStatusList?: string;
   };
-  attestations: Array<{ type: string; subject?: string; verified: boolean }>;
+  /**
+   * One entry per attestation on the Card, in the Card's order ({@link CardAttestationResult}). None
+   * affects `ok` or the level (SPEC-ENTITY-CARD §4.1.2).
+   */
+  attestations: CardAttestationResult[];
   /** Present when a proof was recomputed: the live holder-of-key verdict. */
   proof?: { verified: boolean; did?: string; level?: ProofAssurance; reasons: string[] };
   /**
@@ -230,10 +291,12 @@ export interface VerifyCardResult extends RefusalCoding {
 /**
  * Verify a resolved card: recompute capabilities + accountability + attestations + the live proof
  * + revocation via the injected seams, and RECOMPUTE the conformance level. The card's
- * self-declared `conformanceLevel` is ignored. `ok` is true iff every claim that is *present*
- * verified (a card with only self-declared capabilities is still `ok` — it is just L1); a per-request
- * proof affects the LEVEL, not `ok`, but a revoked card credential fails closed (`ok:false`, L1), and
- * so does a card that declares `revocation` when no `statusListChecker` is supplied to check it.
+ * self-declared `conformanceLevel` is ignored. `ok` is true iff the Card's accountability, when it
+ * names a `responsibleParty`, verified and its credential is not revoked (a card with only
+ * self-declared capabilities is still `ok`, just L1). A per-request proof affects the LEVEL, not `ok`;
+ * a revoked card credential fails closed (`ok:false`, L1), and so does a card that declares
+ * `revocation` when no `statusListChecker` is supplied to check it. An attestation affects neither:
+ * each is reported with its verdict and, when it did not verify, its code (SPEC-ENTITY-CARD §4.1.2).
  */
 export async function verifyCard(card: EntityCard, deps: VerifyCardDeps): Promise<VerifyCardResult> {
   const trustedIssuers = deps.trustedIssuers ?? DEFAULT_TRUSTED_ISSUERS;
@@ -248,14 +311,16 @@ export async function verifyCard(card: EntityCard, deps: VerifyCardDeps): Promis
 
   const party = await checkAccountability(card, deps, trustedIssuers, proofDid, timeoutMs);
   const accountability = party?.reported;
-  const attested = await checkAttestations(card, deps, trustedIssuers, timeoutMs);
-  const attestations = attested.map((claim) => claim.reported);
   const revocation = await checkCardRevocation(card, deps.statusListChecker, verifiedRoot(accountability, deps.trustedRootIssuers), timeoutMs);
+  // An attestation may be about the responsible party only while the Card binds it: once the
+  // accountability check verified it, and only while the Card's credential is not revoked.
+  const responsiblePartyBound = accountability?.verified === true && !revocation.revoked;
+  const attestations = await checkAttestations(card, deps, trustedIssuers, responsiblePartyBound, timeoutMs);
 
-  // The Card is ok exactly when no claim it makes was refused, and each refusal carries its code.
+  // The Card is ok exactly when neither its accountability nor its revocation was refused, and each
+  // refusal carries its code. An attestation that did not verify reports its own code and refuses nothing.
   const refused = decidingRefusal([
     ...(party?.refusal ? [party.refusal] : []),
-    ...attested.flatMap((claim) => (claim.refusal ? [claim.refusal] : [])),
     ...(revocation.revoked ? [revocation] : []),
   ]);
 

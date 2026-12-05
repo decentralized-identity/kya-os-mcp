@@ -10,6 +10,8 @@
  *   - resolveCard (./resolve): DISCOVER another entity's card (multi-surface, via SafeFetch).
  *   - verifyCard  (./verify):  VERIFY the card's claims — RECOMPUTING the conformance
  *                              level rather than trusting whatever the card declares.
+ *   - createAttestationVerifier / createCapabilityVerifier (./credential-verifier): the
+ *                              library's verifiers of the credentials a Card carries.
  *   - cimd        (./cimd):    BIND the L1 CIMD on-ramp — `client_id` ⇄ `did:web`, DID-keyed
  *                              JWKS, and the fail-closed origin/`alsoKnownAs` substitution graft.
  *   - proof       (./proof):   MINT + VERIFY the stateless per-request holder-of-key proof
@@ -34,6 +36,8 @@ export * from './build.js';
 export * from './emit.js';
 export * from './resolve.js';
 export * from './verify.js';
+export * from './credential-verifier.js';
+export { CAPABILITY_ATTESTATION_CREDENTIAL_TYPE } from './attestation-credential.js';
 export * from './cimd.js';
 export * from './proof/index.js';
 export * from './delegation.js';

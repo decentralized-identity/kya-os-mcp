@@ -1,0 +1,20 @@
+kind: Changed
+body: |-
+    **`verifyCard` checks each attestation against its own credential, and
+    no attestation changes `ok` or the level.** It reads the credential,
+    holds it to its label, its kind, a party the Card is bound to and its
+    window, and only then asks the `attestationVerifier`, with the
+    credential's own subject as `subjectDid`. Each entry of `attestations`
+    is a `CardAttestationResult`, with the credential's `issuer`, `subject`
+    and `expiresAt`, its `claims` once verified, and the `code`, `transient`
+    and `reason` of why it did not verify. An attestation of a kind this
+    version does not define is reported with `recognized: false` and not
+    checked, and `Attestation['type']` is now a `string`. An
+    `attestationVerifier` that throws costs only its entry, reported with
+    `runtime_error`, where `verifyCard` used to reject. The new refusal
+    codes are `attestation_malformed`, `attestation_subject_mismatch`,
+    `attestation_expired`, `attestation_not_yet_valid`,
+    `attestation_revoked` and `untrusted_issuer`. See UPGRADING.md,
+    "Attestations are checked against their own credential and never
+    refuse the Card".
+time: 2026-12-04T00:40:01.000000-06:00

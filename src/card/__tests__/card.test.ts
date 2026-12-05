@@ -18,6 +18,8 @@ import {
   type AccountabilityVerifier,
   type RevocationChecker,
 } from '../index.js';
+import { kybCredential, kycCredential } from './attestation-helpers.js';
+import { identity } from './signed-chain-helpers.js';
 
 describe('buildCard', () => {
   it('builds a card from identity + facts and omits conformanceLevel (it is derived, not asserted)', () => {
@@ -115,44 +117,50 @@ describe('verifyCard', () => {
   });
 
   describe('attestations', () => {
+    const issuer = identity();
     const attested: EntityCard = {
       id: 'did:web:example.com:agents:kyc',
       entityType: 'agent',
       name: 'KYC Agent',
+      responsibleParty: 'did:web:example.com',
       attestations: [
-        { type: 'IdentityVerification', vc: 'kyc-jwt', issuer: 'did:web:kyc.example' },
-        { type: 'CapabilityAttestation', vc: { proof: {} }, subject: 'did:web:example.com:agents:other' },
+        { type: 'KYCCredential', vc: kycCredential(issuer, 'did:web:example.com:agents:kyc') },
+        { type: 'KYBCredential', vc: kybCredential(issuer, 'did:web:example.com') },
       ],
     };
+    const accountable = { accountabilityVerifier: async () => true };
 
-    it('reports every attestation unverified, and the card not ok, without an attestationVerifier', async () => {
-      const res = await verifyCard(attested, {});
+    it('reports every attestation unverified, coded configuration_error, and the card ok, without an attestationVerifier', async () => {
+      const res = await verifyCard(attested, accountable);
       expect(res.attestations).toEqual([
-        { type: 'IdentityVerification', subject: undefined, verified: false },
-        { type: 'CapabilityAttestation', subject: 'did:web:example.com:agents:other', verified: false },
+        expect.objectContaining({ type: 'KYCCredential', issuer: issuer.did, subject: attested.id, verified: false, code: 'configuration_error' }),
+        expect.objectContaining({ type: 'KYBCredential', issuer: issuer.did, subject: 'did:web:example.com', verified: false, code: 'configuration_error' }),
       ]);
-      expect(res.ok).toBe(false);
-    });
-
-    it('verifies each attestation against its subject, defaulting to the card DID', async () => {
-      const seen: string[] = [];
-      const res = await verifyCard(attested, {
-        attestationVerifier: async (_attestation, ctx) => {
-          seen.push(ctx.subjectDid);
-          return true;
-        },
-      });
-      expect(seen).toEqual([attested.id, 'did:web:example.com:agents:other']);
-      expect(res.attestations.every((a) => a.verified)).toBe(true);
       expect(res.ok).toBe(true);
     });
 
-    it('is not ok when any one attestation fails', async () => {
+    it('asks about each attestation with the subject its credential states, and reports its claims once verified', async () => {
+      const seen: string[] = [];
       const res = await verifyCard(attested, {
-        attestationVerifier: async (attestation) => attestation.type === 'IdentityVerification',
+        ...accountable,
+        attestationVerifier: async (_attestation, ctx) => {
+          seen.push(ctx.subjectDid);
+          return { verified: true };
+        },
       });
-      expect(res.attestations.map((a) => a.verified)).toEqual([true, false]);
-      expect(res.ok).toBe(false);
+      expect(seen).toEqual([attested.id, 'did:web:example.com']);
+      expect(res.attestations.every((a) => a.verified)).toBe(true);
+      expect(res.attestations[0]?.claims).toEqual({ id: attested.id, verificationLevel: 'IAL2', provider: 'kyc.example' });
+      expect(res.ok).toBe(true);
+    });
+
+    it('stays ok when an attestation fails, reporting that one alone unverified', async () => {
+      const res = await verifyCard(attested, {
+        ...accountable,
+        attestationVerifier: async (attestation) => attestation.type === 'KYCCredential',
+      });
+      expect(res.attestations.map((a) => [a.verified, a.code])).toEqual([[true, undefined], [false, 'claim_unverified']]);
+      expect(res.ok).toBe(true);
     });
   });
 });

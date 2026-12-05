@@ -20,6 +20,7 @@
     "https://schema.kya-os.org/v1/protocol/handshake/response/v1.0.0": "7720379d3234cc6366f2f4e2bdb833f570938d2edbeb9e947f98f4030b53f733",
     "https://schema.kya-os.org/v1/protocol/identity/card/v1.1.0": "c572bc3409686dbfd1fcf71c536e9c7d6e7e45d340331f27fc952e3f73b34e2b",
     "https://schema.kya-os.org/v1/protocol/identity/card/v1.2.0": "1f64f65f669dc905851d8f4ede0d41c55e892de8ba303352f6bf8620b22fd3c5",
+    "https://schema.kya-os.org/v1/protocol/identity/card/v1.3.0": "a462e69e4c5b55f264a872277362a3c13ff320172bf34e37d552a0d130623df4",
     "https://schema.kya-os.org/v1/protocol/mcp-extension/settings/v1.0.0": "5b0eb3389a9b8e79512111b6ba113c62e84da2bd753830526ade289c1fb7d249",
     "https://schema.kya-os.org/v1/protocol/proof/detached/v1.0.0": "64bc751519999f25162c72921b7615c5f2c80d5a75d40e08b0687bc4ac0f2b90",
     "https://schema.kya-os.org/v1/protocol/proof/detached/v1.1.0": "9a9b97cef44b11a2677e8cc6b116f1ffe9fa9546da76dbeec22dd72800dab827",

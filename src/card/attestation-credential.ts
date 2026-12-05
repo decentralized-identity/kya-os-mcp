@@ -1,0 +1,329 @@
+/**
+ * KYA-OS Entity Card: what a credential on a Card states, an attestation's or a capability's, read
+ * before anything verifies it, and the rules that hold it to the Card (SPEC-ENTITY-CARD §4.1.2,
+ * §9.2). Reading touches no network and checks no signature: it decodes a compact JWT's payload or
+ * reads an object's members. What it reads is the issuer's word only once the credential's proof
+ * verifies, so `verifyCard` uses it to refuse early, to hold the credential to the Card and to
+ * report, and a verifier then checks the proof of the very credential it was read from.
+ *
+ * A credential is a W3C Verifiable Credential in one of two forms. As an object it is secured by an
+ * embedded `proof`. As a compact JWT it is a VC-JWT, with the credential in its `vc` claim (VC Data
+ * Model 1.1 §6.3.1), or a credential secured with JOSE, the credential being the payload
+ * (VC-JOSE-COSE §3.1.1); the JWS signature is its proof. Either way it names one issuer DID and
+ * exactly one subject, whose `id` is a DID.
+ *
+ * Every time it states is a date as `../utils/rfc3339.ts` reads one, or, in a JWT's `exp` and
+ * `nbf`, a NumericDate, and one that is not makes the credential malformed. Its window is every
+ * start and every end it states, the latest start and the earliest end deciding, as a delegation
+ * hop's is (`./hop-window.ts`), each held with the default clock tolerance of 120 seconds
+ * (`../utils/validity-window.ts`).
+ */
+
+import { isDid } from '../utils/did-syntax.js';
+import { describeValue } from '../utils/describe-value.js';
+import { isRecord, issuerOf } from '../utils/guards.js';
+import { DATE_TIME_FORM, parseDateTime } from '../utils/rfc3339.js';
+import { refusal, type Refusal } from '../utils/refusal.js';
+import { DEFAULT_MAX_CLOCK_SKEW_MS, windowBreach } from '../utils/validity-window.js';
+import { parseVCJWT } from '../delegation/utils.js';
+import { sameDid } from './same-did.js';
+import { IDENTITY_ASSURANCE_LEVELS, type KnownAttestationType } from './schema.js';
+
+/** The type of the credential that attests a capability (SPEC-ENTITY-CARD §9.2). */
+export const CAPABILITY_ATTESTATION_CREDENTIAL_TYPE = 'CapabilityAttestationCredential';
+
+/** How a credential is secured, and what its proof is checked over. */
+export type SecuredCredential =
+  | { readonly form: 'data-integrity'; readonly document: Record<string, unknown> }
+  | { readonly form: 'jwt'; readonly jwt: string; readonly kid?: string };
+
+/** One bound of a credential's window: the member that states it, what it states, and the instant. */
+export interface WindowBound {
+  readonly member: string;
+  readonly stated: unknown;
+  readonly ms: number;
+}
+
+/** What a credential states, as {@link readCredential} reads it. None of it is verified. */
+export interface StatedCredential {
+  /** The types it lists for itself. */
+  readonly types: readonly string[];
+  /** The DID of its issuer. */
+  readonly issuer: string;
+  /** The DID its one subject has as its `id`. */
+  readonly subject: string;
+  /** The members of its one subject, `id` among them. */
+  readonly claims: Readonly<Record<string, unknown>>;
+  /** The latest start it states, when it states one. */
+  readonly start?: WindowBound;
+  /** The earliest end it states, when it states one. */
+  readonly end?: WindowBound;
+  /** Its status entries, each an object: none, the one it states, or each of an array it states. */
+  readonly statusEntries: readonly Record<string, unknown>[];
+  /** How it is secured. */
+  readonly secured: SecuredCredential;
+}
+
+/** What reading a credential comes to: what it states, or why it is malformed. */
+export type CredentialReading = { readonly stated: StatedCredential } | { readonly refused: MalformedCredential };
+
+/** A credential refused as malformed, with the reason. */
+export type MalformedCredential = Refusal & { readonly reason: string };
+
+const malformed = (reason: string): { refused: MalformedCredential } => ({ refused: refusal('attestation_malformed', reason) });
+
+/** A start or an end a credential states: the member, and what it states there. */
+interface StatedTime {
+  member: string;
+  stated: unknown;
+  /** How `stated` is read: as an RFC 3339 date-time, or as a JWT NumericDate, in seconds. */
+  read: 'date-time' | 'numeric-date';
+}
+
+/**
+ * Read `vc`, a credential as a Card carries it: a compact JWT, or an object. What it states, or,
+ * when it is not a credential of either form that names one issuer DID and one subject DID and
+ * states each time as a date, why it is malformed (`attestation_malformed`).
+ */
+export function readCredential(vc: unknown): CredentialReading {
+  if (typeof vc === 'string') return readJwtCredential(vc);
+  if (!isRecord(vc)) return malformed(`the credential (${describeValue(vc)}) is neither an object nor a compact JWT`);
+  if (vc.proof === undefined) return malformed('the credential carries no proof');
+  const proof: unknown = vc.proof;
+  const ends: StatedTime[] = isRecord(proof) && proof.expires !== undefined
+    ? [{ member: 'proof.expires', stated: proof.expires, read: 'date-time' }]
+    : [];
+  return readCredentialMembers(vc, { form: 'data-integrity', document: vc }, { ends });
+}
+
+/** A compact JWT's credential, read from its `vc` claim or, when it has none, from its payload. */
+function readJwtCredential(jwt: string): CredentialReading {
+  const parsed = parseVCJWT(jwt);
+  if (!parsed || !isRecord(parsed.header) || !isRecord(parsed.payload)) {
+    return malformed('the credential is a string that is not a compact JWT with a JSON object as its header and payload');
+  }
+  const { header, payload } = parsed;
+  if (header.kid !== undefined && typeof header.kid !== 'string') return malformed(`the JWT kid ${describeValue(header.kid)} is not a string`);
+  const credential: unknown = isRecord(payload.vc) ? payload.vc : payload.vc === undefined ? payload : undefined;
+  if (!isRecord(credential)) return malformed(`the JWT vc claim (${describeValue(payload.vc)}) is not an object`);
+  for (const claim of ['iss', 'sub'] as const) {
+    if (payload[claim] !== undefined && typeof payload[claim] !== 'string') {
+      return malformed(`the JWT ${claim} ${describeValue(payload[claim])} is not a string`);
+    }
+  }
+  const secured: SecuredCredential = { form: 'jwt', jwt, ...(header.kid === undefined ? {} : { kid: header.kid as string }) };
+  const timeOf = (claim: 'exp' | 'nbf'): StatedTime[] =>
+    payload[claim] === undefined ? [] : [{ member: `JWT ${claim}`, stated: payload[claim], read: 'numeric-date' }];
+  return readCredentialMembers(credential, secured, {
+    iss: payload.iss as string | undefined,
+    sub: payload.sub as string | undefined,
+    ends: timeOf('exp'),
+    starts: timeOf('nbf'),
+  });
+}
+
+/** What a JWT states beside its credential, which the credential must agree with. */
+interface Envelope {
+  iss?: string;
+  sub?: string;
+  ends?: StatedTime[];
+  starts?: StatedTime[];
+}
+
+/** The members of `credential` read as {@link readCredential} says, with what its `envelope` states. */
+function readCredentialMembers(credential: Record<string, unknown>, secured: SecuredCredential, envelope: Envelope): CredentialReading {
+  const types = typesOf(credential.type);
+  if (types === undefined) return malformed(`the credential's type ${describeValue(credential.type)} is neither a string nor an array of strings`);
+
+  const named = issuerOf(credential.issuer);
+  if (credential.issuer !== undefined && named === undefined) {
+    return malformed(`the credential's issuer (${describeValue(credential.issuer)}) is neither a string nor an object with a string id`);
+  }
+  if (named !== undefined && envelope.iss !== undefined && named !== envelope.iss) {
+    return malformed(`the credential's issuer ${describeValue(named)} is not the JWT iss ${describeValue(envelope.iss)}`);
+  }
+  const issuer = envelope.iss ?? named;
+  if (!isDid(issuer)) return malformed(`the credential names no issuer DID (${describeValue(issuer)})`);
+
+  const claims = subjectOf(credential.credentialSubject);
+  if (claims === undefined) return malformed('the credential does not have exactly one credentialSubject, an object');
+  const id: unknown = claims.id;
+  if (id !== undefined && envelope.sub !== undefined && id !== envelope.sub) {
+    return malformed(`the credential's subject ${describeValue(id)} is not the JWT sub ${describeValue(envelope.sub)}`);
+  }
+  const subject = id ?? envelope.sub;
+  if (!isDid(subject)) return malformed(`the credential's subject has no DID as its id (${describeValue(subject)})`);
+
+  const statusEntries = statusEntriesOf(credential.credentialStatus);
+  if (statusEntries === undefined) return malformed('the credential\'s credentialStatus is neither an object nor an array of objects');
+
+  const ends = [
+    ...statedTimes(credential, ['validUntil', 'expirationDate']),
+    ...(envelope.ends ?? []),
+  ];
+  const starts = [
+    ...statedTimes(credential, ['validFrom', 'issuanceDate']),
+    ...(envelope.starts ?? []),
+  ];
+  const bounds = { ends: [] as WindowBound[], starts: [] as WindowBound[] };
+  for (const [side, times] of [['ends', ends], ['starts', starts]] as const) {
+    for (const time of times) {
+      const ms = time.read === 'date-time' ? parseDateTime(time.stated) : numericDate(time.stated);
+      if (ms === undefined) {
+        const form = time.read === 'date-time' ? DATE_TIME_FORM : 'a finite NumericDate';
+        return malformed(`the credential's ${time.member} ${describeValue(time.stated)} is not ${form}`);
+      }
+      bounds[side].push({ member: time.member, stated: time.stated, ms });
+    }
+  }
+  const end = bounds.ends.reduce<WindowBound | undefined>((soonest, bound) => (soonest === undefined || bound.ms < soonest.ms ? bound : soonest), undefined);
+  const start = bounds.starts.reduce<WindowBound | undefined>((latest, bound) => (latest === undefined || bound.ms > latest.ms ? bound : latest), undefined);
+
+  return {
+    stated: {
+      types,
+      issuer,
+      subject,
+      claims: { ...claims, id: subject },
+      ...(start === undefined ? {} : { start }),
+      ...(end === undefined ? {} : { end }),
+      statusEntries,
+      secured,
+    },
+  };
+}
+
+/** The types `type` lists: a string is one, an array of strings is each; anything else, an empty array included, is none. */
+function typesOf(type: unknown): string[] | undefined {
+  if (typeof type === 'string') return [type];
+  if (Array.isArray(type) && type.length > 0 && type.every((entry) => typeof entry === 'string')) return type as string[];
+  return undefined;
+}
+
+/** The one subject `credentialSubject` names: an object, or the object an array of one holds. */
+function subjectOf(credentialSubject: unknown): Record<string, unknown> | undefined {
+  if (isRecord(credentialSubject)) return credentialSubject;
+  if (Array.isArray(credentialSubject) && credentialSubject.length === 1 && isRecord(credentialSubject[0])) return credentialSubject[0];
+  return undefined;
+}
+
+/** The status entries `credentialStatus` states: none, the object it is, or each object of an array. */
+function statusEntriesOf(credentialStatus: unknown): Record<string, unknown>[] | undefined {
+  if (credentialStatus === undefined) return [];
+  if (isRecord(credentialStatus)) return [credentialStatus];
+  if (Array.isArray(credentialStatus) && credentialStatus.every(isRecord)) return credentialStatus;
+  return undefined;
+}
+
+/** Each of `members` that `credential` states, as a date-time it states. */
+function statedTimes(credential: Record<string, unknown>, members: readonly string[]): StatedTime[] {
+  return members
+    .filter((member) => credential[member] !== undefined)
+    .map((member) => ({ member, stated: credential[member], read: 'date-time' }));
+}
+
+/** The instant, in epoch milliseconds, of a JWT NumericDate: a finite number of seconds. */
+function numericDate(value: unknown): number | undefined {
+  return typeof value === 'number' && Number.isFinite(value) ? value * 1000 : undefined;
+}
+
+/** The instant a credential's window ends, as an ISO 8601 date-time in UTC, when it states an end. */
+export function expiresAtOf(stated: StatedCredential): string | undefined {
+  if (stated.end === undefined) return undefined;
+  const at = new Date(stated.end.ms);
+  return Number.isNaN(at.getTime()) ? undefined : at.toISOString();
+}
+
+/** What a credential on a Card is held to, beyond being well formed. */
+export interface CredentialExpectation {
+  /** The type the credential must list for itself: the attestation's `type`, or the capability credential's. */
+  readonly type: string;
+  /** The parties the credential may be about, as DIDs. */
+  readonly parties: readonly string[];
+  /** Why the members of its subject break the rule of its kind, or `undefined` when they keep it. */
+  readonly claimsRefusal?: (claims: Readonly<Record<string, unknown>>) => string | undefined;
+  /** The verifier's now, in epoch milliseconds. */
+  readonly nowMs: number;
+}
+
+/**
+ * Why `stated` is not a credential the Card may carry as `expectation` says, or `undefined` when it
+ * is, asked in this order: it does not list the type (`attestation_malformed`), the members of its
+ * subject break its kind's rule (`attestation_malformed`), it is about none of the parties
+ * (`attestation_subject_mismatch`), or `nowMs` is past its end or before its start
+ * (`attestation_expired`, `attestation_not_yet_valid`).
+ */
+export function expectationRefusal(stated: StatedCredential, expectation: CredentialExpectation): (Refusal & { readonly reason: string }) | undefined {
+  if (!stated.types.includes(expectation.type)) {
+    return refusal('attestation_malformed', `the credential's type ${describeValue(stated.types)} does not list ${describeValue(expectation.type)}`);
+  }
+  const broken = expectation.claimsRefusal?.(stated.claims);
+  if (broken !== undefined) return refusal('attestation_malformed', broken);
+  if (!expectation.parties.some((party) => sameDid(party, stated.subject))) {
+    return refusal('attestation_subject_mismatch', `the credential is about ${describeValue(stated.subject)}, which is not a party the Card is bound to`);
+  }
+  const breach = windowBreach(stated.start?.ms, stated.end?.ms, expectation.nowMs, DEFAULT_MAX_CLOCK_SKEW_MS);
+  if (breach === 'expired' && stated.end) {
+    return refusal('attestation_expired', `the credential expired: its ${stated.end.member} ${describeValue(stated.end.stated)} is in the past`);
+  }
+  if (breach === 'not_yet_valid' && stated.start) {
+    return refusal('attestation_not_yet_valid', `the credential is not yet valid: its ${stated.start.member} ${describeValue(stated.start.stated)} is in the future`);
+  }
+  return undefined;
+}
+
+/**
+ * The rule of each attestation kind this version defines (SPEC-ENTITY-CARD §4.1.2, SPEC.md §6.10):
+ * whether its credential may be about the Card's verified responsible party as well as the Entity
+ * itself, and what the members of its subject must hold: a KYC credential's `verificationLevel` is
+ * one of {@link IDENTITY_ASSURANCE_LEVELS}, and either kind's `provider`, when stated, a non-empty
+ * string. Its subject may state other members.
+ */
+export interface AttestationKindRule {
+  /** Whether the credential may be about the Card's `responsibleParty`, once the accountability check verified it. */
+  readonly aboutResponsibleParty: boolean;
+  /** Why the members of the credential's subject break the kind's rule, or `undefined`. */
+  readonly claimsRefusal?: (claims: Readonly<Record<string, unknown>>) => string | undefined;
+}
+
+export const ATTESTATION_KIND_RULES: Readonly<Record<KnownAttestationType, AttestationKindRule>> = Object.freeze({
+  KYCCredential: {
+    aboutResponsibleParty: true,
+    claimsRefusal: (claims) =>
+      (IDENTITY_ASSURANCE_LEVELS as readonly unknown[]).includes(claims.verificationLevel)
+        ? providerRefusal('KYCCredential', claims)
+        : `a KYCCredential states its verificationLevel as one of ${IDENTITY_ASSURANCE_LEVELS.join(', ')}, not ${describeValue(claims.verificationLevel)}`,
+  },
+  KYBCredential: { aboutResponsibleParty: true, claimsRefusal: (claims) => providerRefusal('KYBCredential', claims) },
+});
+
+/** Why a KYC or KYB credential's `provider`, which it may leave out, is not a non-empty string. */
+function providerRefusal(kind: KnownAttestationType, claims: Readonly<Record<string, unknown>>): string | undefined {
+  const { provider } = claims;
+  return provider === undefined || (typeof provider === 'string' && provider.length > 0)
+    ? undefined
+    : `a ${kind} states its provider, when it states one, as a non-empty string, not ${describeValue(provider)}`;
+}
+
+/**
+ * The parties a credential of attestation kind `kind` may be about on `card`: the Entity, and, when
+ * the kind allows it, the Card's `responsibleParty` while the Card binds it (`responsiblePartyBound`:
+ * the accountability check verified it and the Card's credential is not revoked). The Card's
+ * `principal` is never one: nothing binds it to the Card.
+ */
+export function attestationParties(
+  kind: KnownAttestationType,
+  card: { readonly id: string; readonly responsibleParty?: string },
+  responsiblePartyBound: boolean,
+): string[] {
+  const bound = ATTESTATION_KIND_RULES[kind].aboutResponsibleParty && responsiblePartyBound && card.responsibleParty !== undefined;
+  return bound ? [card.id, card.responsibleParty as string] : [card.id];
+}
+
+/** Why the members of a capability credential's subject break its rule: it must name `name` as its `capability`. */
+export function capabilityClaimsRefusal(name: string): (claims: Readonly<Record<string, unknown>>) => string | undefined {
+  return (claims) =>
+    claims.capability === name
+      ? undefined
+      : `the credential attests the capability ${describeValue(claims.capability)}, not ${describeValue(name)}`;
+}

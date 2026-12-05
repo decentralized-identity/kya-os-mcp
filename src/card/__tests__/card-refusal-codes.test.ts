@@ -28,6 +28,7 @@ import {
   type VerifyRequestDelegationDeps,
 } from '../index.js';
 import { NOW_MS, RESOURCE, hop, now, parties, serve, statusList, twoHopChain, type ChainParties } from './signed-chain-helpers.js';
+import { issuedKyb } from './attestation-helpers.js';
 import { WITHHELD_SUFFIX } from '../../utils/thrown-words.js';
 
 const didResolver = createDidKeyResolver();
@@ -181,12 +182,13 @@ describe('verifyRequestDelegation and requireDelegation', () => {
 });
 
 describe('verifyCard', () => {
+  const kyb = issuedKyb(p.agent.did);
   const card: EntityCard = {
     id: p.acme.did,
     entityType: 'agent',
     name: 'Acme',
     responsibleParty: p.agent.did,
-    attestations: [{ type: 'IdentityVerification', vc: 'jwt' }],
+    attestations: [{ type: 'KYBCredential', vc: kyb.vc }],
     revocation: { statusListCredential: 'https://acme.example/status/delegations', statusListIndex: '7' },
   };
   const passing: VerifyCardDeps = {
@@ -201,9 +203,6 @@ describe('verifyCard', () => {
     ['a Card whose accountability verifier answers false', { accountabilityVerifier: async () => false }, 'claim_unverified'],
     ['a Card whose accountability verifier answers what is not a verdict', { accountabilityVerifier: async () => 'yes' as never }, 'runtime_error'],
     ['a Card whose accountability verifier never answers', { accountabilityVerifier: never, dependencyTimeoutMs: 20 }, 'deadline_exceeded'],
-    ['a Card whose attestations no verifier checks', { attestationVerifier: undefined }, 'configuration_error'],
-    ['a Card whose attestation verifier answers no', { attestationVerifier: async () => false }, 'claim_unverified'],
-    ['a Card whose attestation verifier never answers', { attestationVerifier: never, dependencyTimeoutMs: 20 }, 'deadline_exceeded'],
     ['a Card whose revocation entry no checker checks', { statusListChecker: undefined }, 'configuration_error'],
     ['a revoked Card', { statusListChecker: checkerOf([7]) }, 'delegation_revoked'],
     ['a Card whose status list is not served', { statusListChecker: createRevocationChecker({ fetch: serve(undefined) }) }, 'status_unavailable'],
@@ -213,6 +212,18 @@ describe('verifyCard', () => {
   ])('codes %s', async (_name, overrides, code) => {
     const result = await verifyCard(card, { ...passing, ...overrides });
     expect({ ok: result.ok, ...pick(result) }).toEqual({ ok: false, ...coded(code) });
+  });
+
+  it.each<[string, Partial<VerifyCardDeps>, RefusalCode]>([
+    ['no verifier checks', { attestationVerifier: undefined }, 'configuration_error'],
+    ['its verifier answers no', { attestationVerifier: async () => false }, 'claim_unverified'],
+    ['its verifier answers no, with a code', { attestationVerifier: async () => ({ verified: false, code: 'attestation_revoked' }) }, 'attestation_revoked'],
+    ['its verifier never answers', { attestationVerifier: never, dependencyTimeoutMs: 20 }, 'deadline_exceeded'],
+  ])('codes an attestation %s, and leaves the Card ok (SPEC-ENTITY-CARD §4.1.2)', async (_name, overrides, code) => {
+    const result = await verifyCard(card, { ...passing, ...overrides });
+    expect(result.ok).toBe(true);
+    expect(result).not.toHaveProperty('code');
+    expect(result.attestations).toEqual([expect.objectContaining({ type: 'KYBCredential', verified: false, ...coded(code) })]);
   });
 
   it('codes the revocation it reports as the checker coded it', async () => {
@@ -246,8 +257,8 @@ describe('verifyCard', () => {
   });
 
   it('codes a Card refused for several claims by the first that is not transient, else by the first', async () => {
-    const late = await verifyCard(card, { ...passing, accountabilityVerifier: never, attestationVerifier: async () => false, dependencyTimeoutMs: 20 });
-    expect(pick(late)).toEqual(coded('claim_unverified'));
+    const late = await verifyCard(card, { ...passing, accountabilityVerifier: never, statusListChecker: checkerOf([7]), dependencyTimeoutMs: 20 });
+    expect(pick(late)).toEqual(coded('delegation_revoked'));
     const both = await verifyCard(card, { ...passing, accountabilityVerifier: never, statusListChecker: never, dependencyTimeoutMs: 20 });
     expect(pick(both)).toEqual(coded('deadline_exceeded'));
     const first = await verifyCard(card, { ...passing, accountabilityVerifier: async () => false, statusListChecker: checkerOf([7]) });

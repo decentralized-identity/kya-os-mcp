@@ -16,6 +16,7 @@ Check these, where they apply to you:
 - You read the handshake response, or send `clientProtocolVersion`: [The handshake states its protocol version](#the-handshake-states-its-protocol-version).
 - You keep response proofs as evidence of your calls, or run an Entity Card server: [A response proof can name the call it answers](#a-response-proof-can-name-the-call-it-answers).
 - You read `ProofMeta.sessionId`, or call `ProofGenerator.generateProof` with a session of your own: [ProofMeta.sessionId is optional](#proofmetasessionid-is-optional).
+- You issue KYC or KYB credentials, verify Card attestations, gate anything on a Card's attestations, or show them: [Attestations are checked against their own credential and never refuse the Card](#attestations-are-checked-against-their-own-credential-and-never-refuse-the-card).
 
 ### A Card request proof covers a call with no params by its method
 
@@ -135,6 +136,64 @@ Code that reads `meta.sessionId` as a string handles `undefined`, which a respon
 `ProofGenerator.generateProof` takes a `ProofSession`: a `SessionContext`, as before, or the audience alone with an optional session id. It throws a `TypeError` for a proof that would name neither a session nor a request proof.
 `validateDetachedProof` and the verifier accept a proof with no `sessionId` that carries a `requestProofDigest`, and refuse one that carries neither.
 `schemas/detached-proof.json` moves to `https://schema.kya-os.org/v1/protocol/proof/detached/v1.3.0` to say so; v1.2.0 is unchanged.
+
+### Attestations are checked against their own credential and never refuse the Card
+
+A Card's `attestations` admitted two kinds, `IdentityVerification` and `CapabilityAttestation`, and the schema refused any other, so a Card carrying a kind that a later version or a profile adds was refused whole.
+An attestation's `subject` and `issuer` were labels the Card stated: `verifyCard` handed the `attestationVerifier` the label `subject` as the party to check the credential against, so a genuine credential about any party passed when the Card labelled that party its subject, the unverified `principal` included.
+And an attestation that did not verify refused the whole Card.
+
+SPEC-ENTITY-CARD §4.1.2 now has an attestation checked against what its credential states, and it never refuses the Card:
+
+- An attestation is `{ type, vc }`, and `type` is one of the types the credential states for itself.
+  This version defines `KYCCredential`, about a person, with `verificationLevel` one of `IAL1`, `IAL2` and `IAL3`, and `KYBCredential`, about an organisation.
+- The issuer and the subject are read from the credential.
+  The subject must be the Entity, or the Card's `responsibleParty` once the accountability check has verified it and while the Card is not revoked, and is never the `principal`.
+- `verifyCard` reads each credential, holds it to its label, its kind, the Card and its validity window, and only then asks the `attestationVerifier`, with the credential's own subject as `subjectDid`.
+- No attestation changes `ok` or the level.
+  Each is reported with whether it verified and, when it did not, the code of why.
+- An attestation of a kind the verifier does not recognise is not checked, and is reported as `{ type, verified: false, recognized: false }`.
+
+The library now ships the verifiers to pass: `createAttestationVerifier` checks a KYC or KYB credential, and `createCapabilityVerifier` each capability's `CapabilityAttestationCredential`, each from a trusted issuer, under a key its DID document lists for `assertionMethod`, and against its status list when it states one.
+`signCardCredential` signs such a credential as its issuer.
+
+The Card schema moves to `identity/card/v1.3.0`.
+It admits any non-empty `type`, and keeps an attestation's `subject` and `issuer`, deprecated and not read, so every Card valid under `identity/card/v1.2.0` is valid under it.
+
+| | Before | Now |
+| --- | --- | --- |
+| An attestation of a known kind that does not verify | `ok: false` | `ok` unchanged; the entry is `verified: false`, with `code`, `transient` and `reason` |
+| An attestation of another kind | Refused by the schema | Parses; reported `recognized: false`, and not passed to the `attestationVerifier` |
+| An `IdentityVerification` or `CapabilityAttestation` attestation | One of the two kinds | A kind this version does not recognise, so it counts for nothing |
+| An attestation's `subject` and `issuer` | Labels; `subject` was the verifier's `ctx.subjectDid`, the Card's `id` when absent | Deprecated and not read; `ctx.subjectDid` is the subject the credential states, already held to the Card |
+| A credential about the `principal`, or about a party the Card is not bound to | Verified when the `attestationVerifier` said so | `attestation_subject_mismatch`, and the `attestationVerifier` is not asked |
+| An expired credential, or one not yet valid | As the `attestationVerifier` decided | `attestation_expired` or `attestation_not_yet_valid`, and the `attestationVerifier` is not asked |
+| What the `attestationVerifier` answers | `boolean` | `{ verified, code?, reason? }`; a bare `boolean` is still read, and deprecated |
+| An `attestationVerifier` that throws | `verifyCard` rejects | That entry is `verified: false`, with `runtime_error` or the code the thrown refusal carries |
+| An entry of `VerifyCardResult.attestations` | `{ type, subject?, verified }` | `CardAttestationResult`: `{ type, verified, recognized?, issuer?, subject?, expiresAt?, claims?, code?, transient?, reason? }` |
+| `Attestation['type']` | `'IdentityVerification' \| 'CapabilityAttestation'` | `string`; `KNOWN_ATTESTATION_TYPES` and `isKnownAttestationType` name the kinds this version defines |
+
+The new refusal codes are `attestation_malformed`, `attestation_subject_mismatch`, `attestation_expired`, `attestation_not_yet_valid`, `attestation_revoked` and `untrusted_issuer`; none is transient.
+
+What to do, where it applies to you:
+
+- **You issue KYC or KYB credentials.**
+  Issue a `KYCCredential` whose `credentialSubject` is `{ id, verificationLevel, provider? }`, stating the identity assurance level the check met, or a `KYBCredential` whose `credentialSubject` is `{ id, provider? }`.
+  Make `id` the Entity's DID or its responsible party's, never the principal's, and put it on the Card as `{ type: 'KYCCredential', vc }` or `{ type: 'KYBCredential', vc }`, without `subject` or `issuer`.
+  A verifier on an earlier release refuses a Card that carries either kind, since its schema admits only the two old ones, so carry them only for verifiers that have upgraded.
+- **You verify Cards.**
+  Pass `attestationVerifier: createAttestationVerifier({ didResolver, statusListChecker })` and `capabilityVerifier: createCapabilityVerifier({ didResolver, statusListChecker })`, with the issuers you trust as `trustedIssuers`.
+  A credential that states a status needs the `statusListChecker`, and is reported `configuration_error` without one.
+  One `trustedIssuers` list serves capabilities and attestations alike; to trust other issuers for KYC and KYB, wrap the verifier: `(attestation, ctx) => verifier(attestation, { ...ctx, trustedIssuers: KYC_ISSUERS })`.
+- **You relied on `ok: false` for a Card whose KYC or KYB did not verify.**
+  `ok` no longer says so: require `ok` and the entry, as `result.ok && result.attestations.some((a) => a.type === 'KYBCredential' && a.verified)`.
+- **You wrote an `attestationVerifier`.**
+  It keeps working, and is now asked only about a credential `verifyCard` has read and held to the Card.
+  Answer `{ verified: false, code, reason }` to say why one did not verify.
+  If it throws, `verifyCard` no longer rejects: that one entry is reported unverified, with `runtime_error` or the code the thrown refusal carries.
+- **You show a Card's attestations.**
+  Show as verified only an entry whose `verified` is `true`, and never one with `recognized: false`.
+  Count no transient code, nor `configuration_error`, against the Entity: each says the verifier could not decide.
 
 ## From 1.25.0
 

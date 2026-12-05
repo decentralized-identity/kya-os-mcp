@@ -114,9 +114,35 @@ export const REFUSAL_CODES = Object.freeze({
   status_signer_untrusted: 'status_signer_untrusted',
   /**
    * An Entity Card's accountability, or one of its attestations, did not verify: the verifier the
-   * host supplies for it answered no.
+   * host supplies for it answered no, and gave no other code.
    */
   claim_unverified: 'claim_unverified',
+  /**
+   * An Entity Card attestation's credential is not one of the kind its `type` names: it is not a
+   * credential the verifier reads, as an object or a compact JWT, its own `type` does not list the
+   * attestation's, it names no issuer DID or not exactly one subject with an `id`, it carries no
+   * proof, a time it states is not a date, a member its kind requires is missing or not one the
+   * kind allows, or a status entry it states is not one a checker reads.
+   */
+  attestation_malformed: 'attestation_malformed',
+  /**
+   * An Entity Card attestation's credential is about a party the Card is not bound to: neither the
+   * Entity itself, the Card's `id`, nor, for a kind that may be about it, the Card's
+   * `responsibleParty` once the accountability check has verified it. A credential copied from
+   * another Card is refused with this code.
+   */
+  attestation_subject_mismatch: 'attestation_subject_mismatch',
+  /** An Entity Card attestation's credential, or a capability's, is past an end it states. */
+  attestation_expired: 'attestation_expired',
+  /** An Entity Card attestation's credential, or a capability's, is before a start it states. */
+  attestation_not_yet_valid: 'attestation_not_yet_valid',
+  /** An Entity Card attestation's credential, or a capability's, is revoked: its status bit is set. */
+  attestation_revoked: 'attestation_revoked',
+  /**
+   * An Entity Card attestation's credential, or a capability's, is issued by a DID the verifier's
+   * `trustedIssuers` does not list.
+   */
+  untrusted_issuer: 'untrusted_issuer',
   /**
    * The verifier is not set up to decide: it has no DID resolver or signature verifier, no status list
    * resolver for a credential that has a status, no `resolveDelegationChain` for a re-delegated

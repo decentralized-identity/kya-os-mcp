@@ -28,6 +28,8 @@ import { buildCardProof, requireProof, verifyCard, verifyCardProof, type EntityC
 import { AUD, NONCE, PROOF_KEY, REQ, clock, deps as proofDeps, keypair } from './proof-helpers.js';
 import { issuerOf } from '../../utils/guards.js';
 import { NOW_MS, RESOURCE, STATUS_URL, parties, serve, statusList, twoHopChain, type ChainParties } from './signed-chain-helpers.js';
+import { issuedKyb } from './attestation-helpers.js';
+import { createAttestationVerifier, createCapabilityVerifier } from '../credential-verifier.js';
 import { codedAs } from '../../__tests__/utils/refusal-coding.js';
 import { anyRootUnlessPinned } from './root-issuers.js';
 
@@ -125,7 +127,7 @@ describe.each(DEADLINES)('%s', (_label, option, ms, stated) => {
       name: 'Acme',
       capabilities: ['handshake'],
       responsibleParty: 'did:web:acme.example',
-      attestations: [{ type: 'IdentityVerification', vc: 'jwt', issuer: 'did:web:kyb.example' }],
+      attestations: [{ type: 'KYBCredential', vc: issuedKyb('did:web:acme.example').vc }],
       revocation: { statusListIndex: '7', statusListCredential: 'https://acme.example/status/cards' },
     };
     /** Seams that verify every claim of {@link card}, so each test hangs one of them alone. */
@@ -158,7 +160,7 @@ describe.each(DEADLINES)('%s', (_label, option, ms, stated) => {
 
     it('finds an attestation unverified when the attestation verifier has not answered by the deadline', async () => {
       const result = await settledAt(ms, (never) => verifyCard(card, { ...answering, attestationVerifier: never }));
-      expect(result).toMatchObject({ ok: false, attestations: [{ type: 'IdentityVerification', verified: false }] });
+      expect(result).toMatchObject({ ok: true, attestations: [{ type: 'KYBCredential', verified: false, ...LATE }] });
     });
 
     it('finds the proof unverified, saying who did not answer, when the proof verifier has not answered by the deadline', async () => {
@@ -176,7 +178,7 @@ describe.each(DEADLINES)('%s', (_label, option, ms, stated) => {
       expect(result.revocation).toEqual({ revoked: true, fresh: false, reason: `the revocation checker did not answer within ${stated}`, ...LATE });
     });
 
-    it.each(['capabilityVerifier', 'accountabilityVerifier', 'attestationVerifier'] as const)(
+    it.each(['capabilityVerifier', 'accountabilityVerifier'] as const)(
       'still throws what the %s throws, as it did',
       async (seam) => {
         const thrown = new Error(`${seam} offline`);
@@ -186,6 +188,14 @@ describe.each(DEADLINES)('%s', (_label, option, ms, stated) => {
         await expect(verifyCard(card, { ...answering, [seam]: throwing })).rejects.toBe(thrown);
       },
     );
+
+    it('reports an attestation whose verifier throws as runtime_error, since no attestation refuses the Card', async () => {
+      const throwing = async (): Promise<never> => {
+        throw new Error('attestationVerifier offline');
+      };
+      const result = await verifyCard(card, { ...answering, attestationVerifier: throwing });
+      expect(result).toMatchObject({ ok: true, attestations: [{ type: 'KYBCredential', verified: false, ...codedAs('runtime_error') }] });
+    });
 
     it('reads an answer that is the text of a missed deadline as an answer it cannot read, not as a missed deadline', async () => {
       const text = `the revocation checker did not answer within ${stated}`;
@@ -298,6 +308,8 @@ describe('a dependencyTimeoutMs that is not a number of milliseconds a timer can
     expect(() => createRevocationChecker(set(value, { fetch: serve(undefined) }))).toThrow(error);
     expect(() => createDelegationProofVerifier(set(value, { didResolver: createDidKeyResolver() }))).toThrow(error);
     expect(() => createStatusListProofVerifier(set(value, { didResolver: createDidKeyResolver() }))).toThrow(error);
+    expect(() => createAttestationVerifier(set(value, { didResolver: createDidKeyResolver() }))).toThrow(error);
+    expect(() => createCapabilityVerifier(set(value, { didResolver: createDidKeyResolver() }))).toThrow(error);
   });
 
   it.each(REFUSED_TIMEOUTS)('rejects with a TypeError, before any dependency is asked, for %s', async (_label, value, got) => {
@@ -306,7 +318,7 @@ describe('a dependencyTimeoutMs that is not a number of milliseconds a timer can
     await expect(verifyRequestDelegation({ ...input, meta: toDelegationChainMeta(twoHopChain(p)) }, { ...delegationDeps(value), verifyHopProof: asked })).rejects.toThrow(error);
     await expect(evaluateRevocationChain([ENTRY], asked as never, set(value))).rejects.toThrow(error);
     await expect(evaluateDelegationChain(twoHopChain(p), asked as never, set(value, { resource: RESOURCE, now: () => NOW_MS }))).rejects.toThrow(error);
-    await expect(verifyCard({ ...card, attestations: [{ type: 'IdentityVerification', vc: 'jwt' }] }, set(value, { attestationVerifier: asked }))).rejects.toThrow(error);
+    await expect(verifyCard({ ...card, attestations: [{ type: 'KYBCredential', vc: issuedKyb(card.id).vc }] }, set(value, { attestationVerifier: asked }))).rejects.toThrow(error);
     await expect(verifyCardProof({}, REQ, set(value, proofDeps({ kty: 'OKP', crv: 'Ed25519', x: '' }, { resolveKey: asked as never })))).rejects.toThrow(error);
     expect(asked).not.toHaveBeenCalled();
   });

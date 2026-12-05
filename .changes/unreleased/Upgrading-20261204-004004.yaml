@@ -1,0 +1,9 @@
+kind: Upgrading
+body: |-
+    **Issue KYC and KYB as a `KYCCredential` or a `KYBCredential` about the
+    Entity or its responsible party, and require a verified attestation
+    from both `ok` and its entry.** A verifier on an earlier
+    release refuses a Card that carries either kind, so carry them only
+    for verifiers that have upgraded. See UPGRADING.md, "Attestations are
+    checked against their own credential and never refuse the Card".
+time: 2026-12-04T00:40:04.000000-06:00

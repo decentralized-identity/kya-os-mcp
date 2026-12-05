@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://schema.kya-os.org/v1/protocol/identity/card/v1.2.0",
+  "$id": "https://schema.kya-os.org/v1/protocol/identity/card/v1.3.0",
   "title": "KYA-OS Entity Card",
   "description": "A typed, DID-anchored identity card for a KYA-OS entity (mcp | agent | client | verifier | human). One canonical card is anchored by a `KyaOsEntityCard` service entry on the entity's did:web DID document and projected onto the four discovery surfaces the ecosystem already indexes (MCP server.json / catalog.json `_meta['org.kya-os/card']`, A2A AgentExtension, NANDA AgentFacts, and the MCP catalog entry). The card asserts identity + type + declared capabilities; everything trust-bearing (accountability, attested capabilities, KYC/KYB) is proven by referenced credentials, not self-claimed (claim-minimalism). The sender-constrained holder-of-key proof (`org.kya-os/proof.v1`) is NEVER on the static card — it rides per-request `_meta` on top (see detached-proof); `proofProfile` only names the profile a verifier should expect.",
   "type": "object",
@@ -61,7 +61,7 @@
     "attestations": {
       "type": "array",
       "items": { "$ref": "#/$defs/Attestation" },
-      "description": "Resolvable, signed credentials about the entity or its responsibleParty (e.g. IdentityVerification = KYC/KYB). Referenced, not inlined; verified via the trusted-issuer + signature + expiry path. Assert the verification fact + level, not raw PII."
+      "description": "Signed credentials about the entity or its verified responsibleParty, each with the type it states for itself: KYCCredential (a person's KYC) and KYBCredential (an organisation's KYB) in this version. Each is verified on the trusted-issuer + signature + validity + status path; one that does not verify is reported with its code and never refuses the Card (SPEC-ENTITY-CARD section 4.1.2). A KYC or KYB credential asserts the fact of the check, and for KYC its level, never raw PII."
     },
     "didDocument": {
       "type": "string",
@@ -129,22 +129,25 @@
       "properties": {
         "type": {
           "type": "string",
-          "enum": ["IdentityVerification", "CapabilityAttestation"],
-          "description": "Attestation kind. IdentityVerification is the registry-issued KYC (individual) / KYB (organization) credential."
+          "minLength": 1,
+          "examples": ["KYCCredential", "KYBCredential"],
+          "description": "The attestation's kind: the type its credential states for itself, one of the credential's own `type` values. This version defines KYCCredential and KYBCredential. A verifier holds the credential to this type, and neither counts nor refuses the Card for a kind it does not recognise (SPEC-ENTITY-CARD section 4.1.2)."
         },
         "vc": {
           "type": ["string", "object"],
-          "description": "The signed Verifiable Credential (compact VC-JWT string or object), resolved + verified via the trusted-issuer path. For IdentityVerification: credentialSubject = { id: <subject DID>, subjectType: 'individual'|'organization', verificationLevel: 'basic'|'enhanced'|'loa3', provider }."
+          "description": "The signed credential: an object secured by an embedded proof, or a compact JWT. It names its own issuer and its one subject, which a verifier reads from it. A KYCCredential's credentialSubject is { id: <the person's DID>, verificationLevel: 'IAL1'|'IAL2'|'IAL3', provider }, and a KYBCredential's { id: <the organisation's DID>, provider }; each subject is the Entity or its responsibleParty (SPEC.md section 6.10)."
         },
         "subject": {
           "type": "string",
           "pattern": "^did:(?:key|web):(?:(?:[A-Za-z0-9._-]|%[0-9A-Fa-f]{2})*:)*(?:[A-Za-z0-9._-]|%[0-9A-Fa-f]{2})+$",
-          "description": "DID the attestation is about. For KYC/KYB this is the responsibleParty, not the agent."
+          "deprecated": true,
+          "description": "Deprecated: not read. Schema identity/card/v1.2.0 had it as a label of the DID the attestation is about; a verifier reads the subject from the credential itself. Removed at 2.0.0."
         },
         "issuer": {
           "type": "string",
           "pattern": "^did:(?:key|web):(?:(?:[A-Za-z0-9._-]|%[0-9A-Fa-f]{2})*:)*(?:[A-Za-z0-9._-]|%[0-9A-Fa-f]{2})+$",
-          "description": "Issuer DID. MUST be in the trusted-issuer allowlist (default did:web:example.com)."
+          "deprecated": true,
+          "description": "Deprecated: not read. Schema identity/card/v1.2.0 had it as a label of the issuer DID; a verifier reads the issuer from the credential itself. Removed at 2.0.0."
         }
       },
       "additionalProperties": false
@@ -237,10 +240,8 @@
       "delegationRef": "vc_root>del_123",
       "attestations": [
         {
-          "type": "IdentityVerification",
-          "vc": "eyJhbGciOiJFZERTQSJ9.eyJ2YyI6e319.sig",
-          "subject": "did:web:example.com:org:acme",
-          "issuer": "did:web:example.com"
+          "type": "KYBCredential",
+          "vc": "eyJhbGciOiJFZERTQSJ9.eyJ2YyI6e319.sig"
         }
       ],
       "didDocument": "https://example.com/agents/acme-pay/did.json"

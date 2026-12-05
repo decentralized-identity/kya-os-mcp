@@ -59,8 +59,10 @@ export interface KyaOsCardMount {
   /** Serve this at the entity's `card.json` endpoint (the canonical source of truth). */
   cardJson: EntityCard;
   /**
-   * Add this to the entity's `did:web` DID-document `service[]` (the card's canonical home).
-   * `undefined` for a `did:key` card, which has no HTTPS card endpoint — publish `serverMeta` instead.
+   * Add this to the entity's `did:web` DID-document `service[]` (the card's canonical home), or, for
+   * a `did:webvh` card, to the document of the next entry of its log.
+   * `undefined` for a `did:key` card, which has no HTTPS card endpoint: publish `serverMeta` instead,
+   * and for a `did:webvh` card given no `serviceEndpoint`.
    */
   didServiceEntry?: DidServiceEntry;
   /** Merge this into an MCP `server.json` / catalog `_meta`. */
@@ -71,25 +73,41 @@ export interface KyaOsCardMount {
   mountDidDocument<T extends DidDocumentLike>(didDoc: T): T & { service: unknown[] };
 }
 
+/** Options of {@link withKyaOsCard}. */
+export interface WithKyaOsCardOptions {
+  /** Project the `_meta` as a lazy-fetch `cardRef` instead of an inline summary. */
+  byRef?: boolean;
+  /**
+   * The HTTPS URL the card is served at, for the service entry and a by-ref `_meta`. A `did:web`
+   * card defaults to its conventional URL (`didWebToCardUrl`); a `did:webvh` card has none, so it
+   * names this to get a service entry or a by-ref `_meta`.
+   */
+  serviceEndpoint?: string;
+}
+
 /**
  * Bundle a card into its three discovery artifacts and hand back immutable mounters. `opts.byRef`
  * projects the `_meta` as a lazy-fetch `cardRef` instead of an inline summary. NOTE: the DID
- * service entry (and a by-ref `_meta`) require a path-form `did:web` — a `did:key` dev card has no
- * HTTPS card endpoint and this fails closed (see `didWebToCardUrl`).
+ * service entry (and a by-ref `_meta`) require an HTTPS card URL: a `did:web` card's own, or the
+ * `serviceEndpoint` a `did:webvh` card names. A `did:key` dev card has no HTTPS card endpoint and
+ * a by-ref `_meta` fails closed (see `didWebToCardUrl`).
  */
-export function withKyaOsCard(card: EntityCard, opts: { byRef?: boolean } = {}): KyaOsCardMount {
+export function withKyaOsCard(card: EntityCard, opts: WithKyaOsCardOptions = {}): KyaOsCardMount {
   const isDidWeb = card.id.startsWith('did:web:');
-  if (opts.byRef && !isDidWeb) {
+  const hasCardUrl = isDidWeb || (card.id.startsWith('did:webvh:') && opts.serviceEndpoint !== undefined);
+  if (opts.byRef && !hasCardUrl) {
     throw new Error(
-      `withKyaOsCard: { byRef } needs an HTTPS card URL that only a did:web card has (got "${card.id}"); ` +
+      `withKyaOsCard: { byRef } needs an HTTPS card URL that a did:web card has, or a did:webvh card names as serviceEndpoint (got "${card.id}"); ` +
         'use the default inline summary for a did:key card',
     );
   }
-  // The DID-document service entry anchors the card at an HTTPS endpoint — only a did:web card has
-  // one. A did:key dev card still projects an inline `serverMeta`; it just has no web service entry,
-  // so building one is skipped rather than thrown (the caller may only want `mountServerJson`).
-  const didServiceEntry = isDidWeb ? toDidServiceEntry(card) : undefined;
-  const serverMeta = toServerCardMeta(card, opts);
+  // The DID-document service entry anchors the card at an HTTPS endpoint: a did:web card's own, or
+  // the one a did:webvh card names. A did:key dev card still projects an inline `serverMeta`; it just
+  // has no web service entry, so building one is skipped rather than thrown (the caller may only
+  // want `mountServerJson`).
+  const urlOverride = opts.serviceEndpoint === undefined ? {} : { serviceEndpoint: opts.serviceEndpoint };
+  const didServiceEntry = hasCardUrl ? toDidServiceEntry(card, urlOverride) : undefined;
+  const serverMeta = toServerCardMeta(card, { ...urlOverride, ...(opts.byRef === undefined ? {} : { byRef: opts.byRef }) });
   return {
     cardJson: card,
     didServiceEntry,
@@ -98,7 +116,7 @@ export function withKyaOsCard(card: EntityCard, opts: { byRef?: boolean } = {}):
     mountDidDocument: (didDoc) => {
       if (!didServiceEntry) {
         throw new Error(
-          `withKyaOsCard: card "${card.id}" is not a did:web card, so it has no DID-document service ` +
+          `withKyaOsCard: card "${card.id}" has no HTTPS card URL (a did:web card, or a did:webvh card given serviceEndpoint), so it has no DID-document service ` +
             'entry to mount — publish its inline serverMeta with mountServerJson instead',
         );
       }

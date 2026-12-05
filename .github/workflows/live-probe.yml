@@ -30,8 +30,10 @@ jobs:
           node-version: '20.x'
           cache: 'pnpm'
 
+      # --force installs didwebvh-ts, an optional dependency that declares
+      # Node 22.12.0 or later and that pnpm skips on Node 20; the build needs it.
       - name: Install dependencies
-        run: pnpm install
+        run: pnpm install --force
 
       - name: Build
         run: pnpm build

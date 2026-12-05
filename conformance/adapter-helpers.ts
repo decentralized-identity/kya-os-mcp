@@ -10,9 +10,13 @@
 import {
   createDidKeyResolver,
   createDidWebResolver,
+  createDidWebvhResolver,
+  WebvhVersionsSeen,
+  parseDidWebvh,
   type DIDDocument,
 } from '../src/index.js';
 import { verificationMethodJwk } from '../src/delegation/index.js';
+import { methodsUnder } from '../src/delegation/verification-relationship.js';
 import type { FetchProvider } from '../src/providers/base.js';
 import {
   evaluateDelegationChain as evaluateCardDelegationChain,
@@ -30,7 +34,9 @@ import type {
 /**
  * Resolve a DID against the vector's supplied documents, falling back to the
  * offline method resolvers (did:key derives from the DID itself; did:web reads
- * the static fetch map). Keeps signature verification self-contained.
+ * the static fetch map). Keeps signature verification self-contained. A did:webvh
+ * DID resolves from its log in the static fetch map alone, never from a supplied
+ * document (SPEC-ENTITY-CARD.md §5.5).
  */
 export function makeMultiResolver(
   didDocuments: Record<string, unknown>,
@@ -38,8 +44,13 @@ export function makeMultiResolver(
 ): { resolve(did: string): Promise<DIDDocument | null> } {
   const didKey = createDidKeyResolver();
   const didWeb = createDidWebResolver(fetchProvider);
+  // A store of its own, so that each vector meets a verifier that has seen no log but its own.
+  const didWebvh = createDidWebvhResolver(fetchProvider, { cacheTtl: 0, versionsSeen: new WebvhVersionsSeen() });
   return {
     resolve: async (did: string): Promise<DIDDocument | null> => {
+      if (did.startsWith('did:webvh:')) {
+        return didWebvh.resolve(did);
+      }
       const supplied = didDocuments[did];
       if (supplied) {
         return supplied as DIDDocument;
@@ -72,6 +83,35 @@ export function didWebUrl(did: string): string | null {
   return path.length === 0
     ? `https://${domain}/.well-known/did.json`
     : `https://${domain}/${path.join('/')}/did.json`;
+}
+
+/**
+ * The URLs did:webvh v1.0 maps `did` to: its log, its witness file beside it, and the did:web
+ * document of the same location, which a verifier never reads for it; `null` for a DID that names
+ * no location.
+ */
+export function didWebvhUrls(did: string): { log: string; witness: string; didWeb: string } | null {
+  const parsed = parseDidWebvh(did);
+  if (parsed === null) return null;
+  const base = parsed.path.length > 0 ? `https://${parsed.domain}/${parsed.path.join('/')}` : `https://${parsed.domain}/.well-known`;
+  return { log: `${base}/did.jsonl`, witness: `${base}/did-witness.json`, didWeb: `${base}/did.json` };
+}
+
+/** The bodies a vector's `didLogs` serve: each DID's log, at the URL its DID maps to. */
+export function didLogBodies(didLogs: Record<string, string> | undefined): Record<string, unknown> {
+  const bodies: Record<string, unknown> = {};
+  for (const [did, log] of Object.entries(didLogs ?? {})) {
+    const urls = didWebvhUrls(did);
+    if (urls !== null) bodies[urls.log] = log;
+  }
+  return bodies;
+}
+
+/** Whether `doc`, the document of `did`, lists the Multikey `key` under `assertionMethod`. */
+export function listsAssertionKey(doc: DIDDocument, did: string, key: string): boolean {
+  return methodsUnder(doc, did, 'assertionMethod').some(
+    (method) => (method as unknown as Record<string, unknown>).publicKeyMultibase === key,
+  );
 }
 
 /** Project a vector's loosely-typed JWK into the card layer's `Ed25519PublicJwk`. */

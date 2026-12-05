@@ -3,7 +3,7 @@
  *
  * Network-capable `FetchProvider` for any runtime that exposes a global
  * `fetch` (Node 18+, Deno, Bun, Cloudflare Workers, browsers). It resolves
- * DIDs (did:key locally, did:web over HTTPS), fetches StatusList2021 credentials,
+ * DIDs (did:key locally, did:web and did:webvh over HTTPS), fetches StatusList2021 credentials,
  * and exposes the raw `fetch` escape hatch the delegation resolvers build on.
  *
  * Security (SSRF): `resolveDID` (did:web) and `fetchStatusList` issue outbound
@@ -62,6 +62,8 @@ import {
   createDidWebResolver,
   isDidWeb,
 } from "../delegation/did-web-resolver.js";
+import { createDidWebvhResolver, isDidWebvh } from "../delegation/did-webvh-resolver.js";
+import { readDidWebvhPolicy, type DidWebvhPolicy, type ReadDidWebvhPolicy } from "../delegation/did-webvh-log.js";
 import {
   buildDidResolverRegistry,
   type DIDResolverRegistry,
@@ -155,11 +157,20 @@ export interface RuntimeFetchProviderOptions {
    * reader's to decide. A value the verifier would refuse throws a `TypeError`.
    */
   statusListIssuers?: StatusListIssuers;
+  /**
+   * How `resolveDID` holds a did:webvh DID beyond its log's own checks
+   * (SPEC-ENTITY-CARD.md §5.5): `requireWitnesses`, and `versionsSeen`, where
+   * the last version of each log seen is kept, by default the store every
+   * verifier of the process shares. A member it cannot read throws a
+   * `TypeError` naming it.
+   */
+  didWebvh?: DidWebvhPolicy;
 }
 
 export class RuntimeFetchProvider extends FetchProvider {
   private readonly didKeyResolver = createDidKeyResolver();
   private didWebResolver: ReturnType<typeof createDidWebResolver> | undefined;
+  private didWebvhResolver: ReturnType<typeof createDidWebvhResolver> | undefined;
   private readonly didResolvers: Record<string, { resolve(did: string): Promise<DIDDocument | null> }>;
   /**
    * The private-network rule's opt-out, read by every did:web and status-list
@@ -173,6 +184,7 @@ export class RuntimeFetchProvider extends FetchProvider {
   private readonly pinning: (url: string) => Promise<AddressPinning | undefined>;
   private readonly trustedRootIssuers: readonly string[] | undefined;
   private readonly statusListIssuers: StatusListIssuers | undefined;
+  private readonly didWebvh: ReadDidWebvhPolicy;
 
   constructor(options?: RuntimeFetchProviderOptions) {
     super();
@@ -184,6 +196,7 @@ export class RuntimeFetchProvider extends FetchProvider {
     sayBindingsNoRedirectReaches(options?.statusListIssuers);
     this.trustedRootIssuers = options?.trustedRootIssuers;
     this.statusListIssuers = options?.statusListIssuers;
+    this.didWebvh = readDidWebvhPolicy(options?.didWebvh, "RuntimeFetchProviderOptions.didWebvh.");
     this.pinning = addressPinning({ lookup: options?.lookup, transport: options?.transport });
     this.didResolvers = buildDidResolverRegistry(options?.didResolvers, this, { dependencyTimeoutMs: this.timeoutMs });
   }
@@ -202,10 +215,14 @@ export class RuntimeFetchProvider extends FetchProvider {
 
   /**
    * Resolve a DID to its DID Document. did:key is decoded locally (no network);
-   * did:web is fetched from its HTTPS `/.well-known/did.json`. A configured
+   * did:web is fetched from its HTTPS `/.well-known/did.json`; did:webvh from
+   * its log, `did.jsonl`, verified whole before the document of its last entry
+   * is returned (SPEC-ENTITY-CARD.md §5.5). A configured
    * resolver for the DID's method is asked first, and the built-in one only
    * when it finds no document: a document of its that the limits refuse ends
-   * the resolution. Both share one deadline, `dependencyTimeoutMs`, and a miss ends the
+   * the resolution, and so does any answer of a configured did:webvh
+   * resolver, whose refusal the built-in one, under another policy, would
+   * undo. Both share one deadline, `dependencyTimeoutMs`, and a miss ends the
    * resolution too. Returns null for unsupported methods, a blocked
    * (private-network) did:web host, a refused document, a missed deadline or
    * any resolution failure (never throws).
@@ -230,6 +247,9 @@ export class RuntimeFetchProvider extends FetchProvider {
       const resolution = await resolveWithinLimits(configuredResolver, did, undefined, deadline);
       if (resolution.status === "found") return resolution.document;
       if (resolution.status === "refused") return null;
+      // A did:webvh resolver the operator configures decides the DID: asking the built-in one,
+      // under another policy and another store of the versions seen, would undo its refusal.
+      if (isDidWebvh(did)) return null;
     }
 
     if (did.startsWith("did:key:")) {
@@ -246,6 +266,17 @@ export class RuntimeFetchProvider extends FetchProvider {
         });
       }
       return deadline.within(this.didWebResolver.resolve(did));
+    }
+    if (isDidWebvh(did)) {
+      // As for did:web: it reads only through this.fetch(), under the private-network rule.
+      if (!this.didWebvhResolver) {
+        this.didWebvhResolver = createDidWebvhResolver(this, {
+          dependencyTimeoutMs: this.timeoutMs,
+          ...this.didWebvh,
+          ...(this.trustedRootIssuers === undefined ? {} : { trustedRootIssuers: this.trustedRootIssuers }),
+        });
+      }
+      return deadline.within(this.didWebvhResolver.resolve(did));
     }
     return null;
   }

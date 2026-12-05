@@ -9,7 +9,7 @@ import { typeErrors } from '../../__tests__/utils/type-errors.js';
 import { DID_MAX_LENGTH, didPattern, isDid, whyNotDid } from '../did-syntax.js';
 import { OUTBOUND_READ_MAX_BYTES } from '../outbound-read-limits.js';
 
-/** The methods a Card takes, and the same with did:webvh beside them. */
+/** did:key and did:web, and the methods a Card takes: those and did:webvh. */
 const KEY_WEB = ['key', 'web'] as const;
 const KEY_WEB_WEBVH = ['key', 'web', 'webvh'] as const;
 

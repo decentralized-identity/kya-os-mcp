@@ -15,6 +15,8 @@ import {
   DelegationCredentialVerifier,
   createDidKeyResolver,
   createDidWebResolver,
+  DidWebvhResolver,
+  WebvhVersionsSeen,
   generateDidKeyFromBase64,
   MemoryNonceCacheProvider,
   parseExtensionSettings,
@@ -61,6 +63,7 @@ import type {
   ConformanceAdapter,
   DelegationChainInput,
   DidResolutionInput,
+  DidWebvhResolutionInput,
   EntityCardInput,
   NegotiationInput,
   SignedProofInput,
@@ -82,9 +85,12 @@ import { assertStatusListConfiguration } from './loader.js';
 import { statusListGzipCodec } from '../src/utils/statuslist-gzip.js';
 import {
   asMessage,
+  didLogBodies,
   didOfKid,
   didWebUrl,
+  didWebvhUrls,
   isUsableEd25519Document,
+  listsAssertionKey,
   makeAccountabilityVerifier,
   makeMultiResolver,
   resolveJwksKey,
@@ -124,7 +130,9 @@ class PinnedClock extends ClockProvider {
 /**
  * Offline `FetchProvider` serving DID documents and status lists from in-memory
  * maps the vector supplies — the harness does no network I/O, so vectors stay
- * hermetic and reproducible.
+ * hermetic and reproducible. A body given as a string, such as a did:webvh log,
+ * is served as that text; any other as its JSON. The map is read at each request,
+ * so a vector may serve another body at a URL between two resolutions.
  */
 class StaticFetchProvider extends FetchProvider {
   constructor(
@@ -146,6 +154,9 @@ class StaticFetchProvider extends FetchProvider {
     const body = this.urlBodies[url];
     if (body === undefined) {
       return new Response('not found', { status: 404 });
+    }
+    if (typeof body === 'string') {
+      return new Response(body, { status: 200 });
     }
     return new Response(JSON.stringify(body), {
       status: 200,
@@ -218,7 +229,7 @@ export class ReferenceConformanceAdapter implements ConformanceAdapter {
 
   async verifyDelegationChain(input: DelegationChainInput): Promise<AdapterResult> {
     try {
-      const fetchProvider = new StaticFetchProvider(input.didDocuments);
+      const fetchProvider = new StaticFetchProvider(input.didDocuments, didLogBodies(input.didLogs));
       const didResolver = makeMultiResolver(input.didDocuments, fetchProvider);
 
       const credentialVerifier = new DelegationCredentialVerifier({
@@ -369,6 +380,42 @@ export class ReferenceConformanceAdapter implements ConformanceAdapter {
         : fail(`did:web resolution produced no usable verification method for ${input.did}`);
     } catch (error) {
       return fail(`resolveDidWeb threw: ${asMessage(error)}`);
+    }
+  }
+
+  /**
+   * A did:webvh DID resolved from the log the vector serves, through the package's resolver, at
+   * the vector's signing time and witness policy, after the vector's previous log where it gives
+   * one, read as a live request reads it, so that the resolver has seen that log's last version,
+   * whether the DID then resolved or not.
+   */
+  async resolveDidWebvh(input: DidWebvhResolutionInput): Promise<AdapterResult> {
+    try {
+      const urls = didWebvhUrls(input.did);
+      if (urls === null) return fail(`${input.did} names no did:webvh location`);
+      const bodies: Record<string, unknown> = {};
+      if (input.witness !== undefined) bodies[urls.witness] = input.witness;
+      if (input.didWebDocument !== undefined) bodies[urls.didWeb] = input.didWebDocument;
+      // A store of its own, so that each vector meets a verifier that has seen no log but the one it gives.
+      const resolver = new DidWebvhResolver(new StaticFetchProvider({}, bodies), {
+        cacheTtl: 0,
+        versionsSeen: new WebvhVersionsSeen(),
+        ...(input.requireWitnesses !== undefined ? { requireWitnesses: input.requireWitnesses } : {}),
+      });
+      if (input.previousLog !== undefined) {
+        // Read as a verifier read it before: whether the DID then resolved or not, its version is seen.
+        bodies[urls.log] = input.previousLog;
+        await resolver.resolve(input.did);
+      }
+      if (input.log === undefined) delete bodies[urls.log];
+      else bodies[urls.log] = input.log;
+      const doc = await resolver.resolve(input.did, input.signedAt === undefined ? undefined : { signedAt: new Date(input.signedAt) });
+      if (doc === null) return fail(resolver.lastFailure(input.did)?.detail ?? `${input.did} does not resolve`);
+      return listsAssertionKey(doc, input.did, input.key)
+        ? PASS
+        : fail(`the document ${input.did} resolves to does not list ${input.key} under assertionMethod`);
+    } catch (error) {
+      return fail(`resolveDidWebvh threw: ${asMessage(error)}`);
     }
   }
 

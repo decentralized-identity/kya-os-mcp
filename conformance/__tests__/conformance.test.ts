@@ -19,6 +19,7 @@ const REQUIRED_CATEGORIES: VectorCategory[] = [
   'status-list',
   'did-key-resolution',
   'did-web-resolution',
+  'did-webvh-resolution',
   'card-proof',
   'entity-card',
   'audit-integrity',

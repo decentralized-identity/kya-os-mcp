@@ -1,0 +1,23 @@
+kind: Upgrading
+body: |-
+    **The Card schema moves to `identity/card/v1.3.0`, the detached proof
+    schema to `proof/detached/v1.4.0`, and every conformance adapter
+    implements `resolveDidWebvh`.** The schemas' DID members take
+    did:webvh; the Card's `v1.2.0` and the detached proof's `v1.3.0` stay
+    published. A deployment of several
+    processes passes `didWebvh.versionsSeen`, a store they share, so a
+    restart or another process does not forget the versions seen; a store
+    that bounds what it keeps never forgets a DID `admit` names `pinned`.
+    A host resolver that resolves did:webvh in the gate declares
+    `methods: ['webvh']`, or the gate never asks it; declaring it beside
+    `didResolvers.webvh` throws a `TypeError`. A store that can cancel its
+    work stops it when the `signal` passed with `admit` or `lastSeen` is
+    aborted. A `withKyaOsCard` mount of a did:webvh Card by reference
+    passes `serviceEndpoint`. The new optional dependency `didwebvh-ts`
+    declares Node 22.12.0 or later, where npm, pnpm and yarn 1 install it.
+    On Node 20, past its end of life since April 2026, each of them
+    installs the library without it, and every did:webvh DID is refused
+    as unavailable, with a reason that names it, unless the project adds
+    `didwebvh-ts` to its own dependencies. See UPGRADING.md, "A Card DID
+    may be a did:webvh".
+time: 2026-12-04T10:02:00.000000-06:00

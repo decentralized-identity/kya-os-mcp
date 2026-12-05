@@ -16,7 +16,7 @@ Check these, where they apply to you:
 - You read the handshake response, or send `clientProtocolVersion`: [The handshake states its protocol version](#the-handshake-states-its-protocol-version).
 - You keep response proofs as evidence of your calls, or run an Entity Card server: [A response proof can name the call it answers](#a-response-proof-can-name-the-call-it-answers).
 - You read `ProofMeta.sessionId`, or call `ProofGenerator.generateProof` with a session of your own: [ProofMeta.sessionId is optional](#proofmetasessionid-is-optional).
-- You load the Card or detached proof schema by its `$id`, implement the conformance adapter, mount a did:webvh Card, run several processes that resolve did:webvh DIDs, or install with yarn 1 on Node 20: [A Card DID may be a did:webvh](#a-card-did-may-be-a-didwebvh).
+- You load the Card or detached proof schema by its `$id`, implement the conformance adapter, mount a did:webvh Card, run several processes that resolve did:webvh DIDs, or resolve did:webvh on Node 20: [A Card DID may be a did:webvh](#a-card-did-may-be-a-didwebvh).
 
 ### A Card request proof covers a call with no params by its method
 
@@ -150,7 +150,7 @@ Code that reads `meta.sessionId` as a string handles `undefined`, which a respon
 | Write a `WebvhVersionStore` that bounds the DIDs it keeps | Never forget a DID `admit` is told is `pinned`, and keep deactivated DIDs apart, where other DIDs cannot push them out. |
 | Resolve did:webvh DIDs in the gate with your own `delegation.didResolver` | Give it `methods: ['webvh']`, which a `DidWebvhResolver` has, or configure it as `delegation.didResolvers.webvh`, not both: the gate asks an undeclared one for no did:webvh DID, and warns once that it passed it over. |
 | Write a `WebvhVersionStore` over storage that can cancel a query | Stop the work when the `signal` in `admit`'s options, or in `lastSeen`'s new second argument, is aborted. |
-| Install with yarn 1 on Node 20 | Use Node 22.12.0 or later, since Node 20 is past its end of life, or install with `--ignore-engines`. |
+| Resolve did:webvh DIDs on Node 20 | Use Node 22.12.0 or later, since Node 20 is past its end of life. On Node 20, npm, pnpm and yarn 1 install the library without `didwebvh-ts`, and every did:webvh DID is refused as unavailable; to resolve did:webvh there anyway, add `didwebvh-ts@3.2.1` to your own dependencies, which yarn 1 installs only with `--ignore-engines`. |
 
 A Card's `id`, `responsibleParty`, `principal`, a proof's `kid`, and the issuer of a delegation credential or of a status list may now be a `did:webvh` DID (did:webvh v1.0), wherever they took a `did:web` (SPEC-ENTITY-CARD.md §5.1).
 A did:webvh is resolved from its log, `did.jsonl`, which is verified whole before any entry is used: its SCID, its hash chain, each entry's proof under the update keys then in force, its version times and its witness approvals (§5.5).
@@ -198,9 +198,10 @@ Its `SafeFetch` must answer `text()`, since a log is read as text; a did:webvh r
 `schemas/detached-proof.json` moves on to `https://schema.kya-os.org/v1/protocol/proof/detached/v1.4.0` too, since its `meta.did` accepts a did:webvh DID the schema published at `proof/detached/v1.3.0` refuses; `v1.3.0` stays published.
 A refusal of a DID of another method now says `uses "did:ion", not did:key, did:web or did:webvh`.
 
-The library depends on `didwebvh-ts` 3.2.1, DIF's did:webvh implementation, which it loads only when it first resolves a did:webvh.
-That package declares Node 22.12.0 or later, where the library runs with it as with any other dependency.
-On Node 20, which has been past its end of life since April 2026, npm installs it with an `EBADENGINE` warning and pnpm without a word, and its own tests and this library's did:webvh tests pass, but yarn 1 refuses to install it unless given `--ignore-engines`.
+The library takes `didwebvh-ts` 3.2.1, DIF's did:webvh implementation, as an optional dependency, which it loads only when it first resolves a did:webvh, and none of its published types names it.
+That package declares Node 22.12.0 or later, where npm, pnpm and yarn 1 install it with the library.
+On Node 20, which has been past its end of life since April 2026, each of them installs the library without it, yarn 1 included, which refused the whole install while the package was a dependency like any other.
+A project on Node 20 that needs did:webvh adds `didwebvh-ts@3.2.1` to its own dependencies: npm installs it with an `EBADENGINE` warning and pnpm without a word, and its own tests and this library's did:webvh tests pass there, while yarn 1 needs `--ignore-engines`.
 Where the package cannot be loaded, every did:webvh DID fails closed: it is refused as unavailable before anything is read, with a reason that names `didwebvh-ts` and the Node it declares, and no other DID method is affected.
 
 ### Conformance suite 1.16.0

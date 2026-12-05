@@ -28,6 +28,13 @@ jobs:
       - name: Install dependencies
         run: pnpm install
 
+      # didwebvh-ts is an optional dependency that declares Node 22.12.0 or
+      # later, so pnpm skips it on Node 20; the type check, the build and the
+      # tests need it on every Node they run on, and --force installs it.
+      - name: Install the optional didwebvh-ts on Node 20
+        if: startsWith(matrix.node-version, '20')
+        run: pnpm install --force
+
       - name: Type check
         run: pnpm exec tsc --noEmit
 
@@ -183,6 +190,13 @@ jobs:
 
       - name: Install dependencies
         run: pnpm install
+
+      # As in the build job: the library's build needs didwebvh-ts, which
+      # pnpm skips on Node 20. The adopter project installs the packed library
+      # with npm, which skips it there as an adopter's install would.
+      - name: Install the optional didwebvh-ts on Node 20
+        if: startsWith(matrix.node-version, '20')
+        run: pnpm install --force
 
       - name: Run the adopter apps against the packed library
         run: pnpm test:adopters

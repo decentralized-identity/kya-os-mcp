@@ -13,10 +13,11 @@ body: |-
     `didResolvers.webvh` throws a `TypeError`. A store that can cancel its
     work stops it when the `signal` passed with `admit` or `lastSeen` is
     aborted. A `withKyaOsCard` mount of a did:webvh Card by reference
-    passes `serviceEndpoint`. The new dependency `didwebvh-ts` declares
-    Node 22.12.0 or later. On Node 20, past its end of life since April
-    2026, it runs, npm warns and pnpm installs it silently, but yarn 1
-    refuses to install it without `--ignore-engines`. Where it cannot be
-    loaded, every did:webvh DID is refused as unavailable, with a reason
-    that names it. See UPGRADING.md, "A Card DID may be a did:webvh".
+    passes `serviceEndpoint`. The new optional dependency `didwebvh-ts`
+    declares Node 22.12.0 or later, where npm, pnpm and yarn 1 install it.
+    On Node 20, past its end of life since April 2026, each of them
+    installs the library without it, and every did:webvh DID is refused
+    as unavailable, with a reason that names it, unless the project adds
+    `didwebvh-ts` to its own dependencies. See UPGRADING.md, "A Card DID
+    may be a did:webvh".
 time: 2026-12-04T10:02:00.000000-06:00

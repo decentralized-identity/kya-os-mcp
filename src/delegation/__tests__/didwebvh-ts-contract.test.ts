@@ -104,14 +104,16 @@ beforeAll(async () => {
 });
 
 describe('the didwebvh-ts the wrapper is built against', () => {
-  it('is 3.2.1, installed and declared exactly', () => {
+  it('is 3.2.1, installed and declared exactly, as an optional dependency', () => {
     const require = createRequire(import.meta.url);
     let directory = dirname(require.resolve('didwebvh-ts'));
     while (!directory.endsWith('didwebvh-ts')) directory = dirname(directory);
     const installed = JSON.parse(readFileSync(join(directory, 'package.json'), 'utf8')) as { version: string };
     const own = JSON.parse(readFileSync(new URL('../../../package.json', import.meta.url), 'utf8')) as Record<string, Record<string, string> | undefined>;
     expect(installed.version).toBe('3.2.1');
-    expect({ ...own['dependencies'], ...own['optionalDependencies'] }['didwebvh-ts']).toBe('3.2.1');
+    // Optional, so yarn 1 on a Node it does not support skips it rather than refusing the install.
+    expect(own['optionalDependencies']?.['didwebvh-ts']).toBe('3.2.1');
+    expect(own['dependencies']?.['didwebvh-ts']).toBeUndefined();
   });
 });
 

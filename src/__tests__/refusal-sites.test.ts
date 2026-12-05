@@ -46,8 +46,8 @@ const NOT_CODED: Record<string, { literals: number; why: string }> = {
     why: 'the measure of a DID document; the resolver reports a document it refuses with the cause invalid_document, coded did_invalid',
   },
   'src/delegation/did-webvh-log.ts': {
-    literals: 3,
-    why: 'the reading of a did:webvh log; the resolver reports a log it refuses with the cause invalid_document, coded did_invalid, and resolveCard throws it',
+    literals: 4,
+    why: 'the reading of a did:webvh log, a refusal after the log verified, which gives the log back, among them; the resolver reports a log it refuses with the cause invalid_document, coded did_invalid, and resolveCard throws it',
   },
   'src/delegation/cascading-revocation.ts': {
     literals: 2,

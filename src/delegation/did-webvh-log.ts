@@ -37,6 +37,14 @@
  * whose document names another DID, is refused next; so is one whose entry in force names no
  * witnesses, where the policy requires them.
  *
+ * The process checks at most {@link MAX_CONCURRENT_WEBVH_VERIFICATIONS} logs at once, each from the
+ * read of its log to the end of the method's checks, but for the read of its witness file: no slot is
+ * held while a file is read, so a slow server holds none. At most
+ * {@link MAX_WAITING_WEBVH_VERIFICATIONS} more resolutions wait for a slot, each within its own
+ * deadline; one beyond them, or one whose deadline passes while it waits, is refused as unavailable
+ * before it checks a signature, so a flood of DIDs minted for it waits or is refused rather than
+ * spending the verifier's CPU without limit.
+ *
  * A log whose checks hold is given back as a {@link VerifiedWebvhLog}: its text, its witness file as
  * the method was given it, and each signature check that verified. A caller that keeps it hands it to
  * a later resolution of the same DID, at another signing time, which then reads nothing and checks
@@ -71,6 +79,55 @@ type Didwebvh = typeof import('didwebvh-ts');
  * the resolution has left of its deadline; throws why it could not.
  */
 export type WebvhRead = (url: string, timeoutMs: number) => Promise<string>;
+
+/** The most did:webvh logs the process checks at once (SPEC.md §4.4.2), all its verifiers together. */
+export const MAX_CONCURRENT_WEBVH_VERIFICATIONS = 8;
+
+/**
+ * The most did:webvh resolutions that wait for a check of a log to end (SPEC.md §4.4.2): one more is
+ * refused as unavailable at once.
+ */
+export const MAX_WAITING_WEBVH_VERIFICATIONS = 256;
+
+/** The checks of logs under way in the process, and the resolutions waiting for one to end, first come first. */
+const verificationSlots: { running: number; readonly waiting: Array<() => void> } = { running: 0, waiting: [] };
+
+/** A function that frees the slot it was given with, once. */
+function slotFreer(): () => void {
+  let freed = false;
+  return () => {
+    if (freed) return;
+    freed = true;
+    const next = verificationSlots.waiting.shift();
+    if (next !== undefined) next();
+    else verificationSlots.running -= 1;
+  };
+}
+
+/**
+ * A slot to check a log in, within `ms`: the function that frees it, `'busy'` when as many
+ * resolutions wait as may, or `'late'` when none was free by then.
+ */
+function verificationSlot(ms: number): Promise<(() => void) | 'busy' | 'late'> {
+  if (verificationSlots.running < MAX_CONCURRENT_WEBVH_VERIFICATIONS) {
+    verificationSlots.running += 1;
+    return Promise.resolve(slotFreer());
+  }
+  if (verificationSlots.waiting.length >= MAX_WAITING_WEBVH_VERIFICATIONS) return Promise.resolve('busy');
+  return new Promise((resolve) => {
+    // A slot freed is handed to the first waiting, without the count of those running changing.
+    const grant = (): void => {
+      clearTimeout(timer);
+      resolve(slotFreer());
+    };
+    const timer = setTimeout(() => {
+      const index = verificationSlots.waiting.indexOf(grant);
+      if (index >= 0) verificationSlots.waiting.splice(index, 1);
+      resolve('late');
+    }, ms);
+    verificationSlots.waiting.push(grant);
+  });
+}
 
 /**
  * The most entries a did:webvh log may hold unless the verifier's operator sets another as
@@ -584,6 +641,22 @@ export async function resolveWebvhLog(did: string, read: WebvhRead, policy: Webv
   const maxSignatureChecks = policy.maxSignatureChecks ?? MAX_WEBVH_SIGNATURE_CHECKS;
   const maxWitnessProofChecks = Math.min(MAX_WEBVH_WITNESS_PROOF_CHECKS, maxSignatureChecks);
   let signatureChecks = 0;
+  /** Frees the slot the resolution checks its log in, once it has one. */
+  let freeSlot: (() => void) | undefined;
+  /** Take a slot to check the log in, within what is left of the deadline, or refuse the DID as unavailable. */
+  const takeSlot = async (url: string): Promise<void> => {
+    if (freeSlot !== undefined) return;
+    const slot = await verificationSlot(timeLeft());
+    if (slot === 'busy') {
+      stop({ kind: 'unavailable', reason: 'the verifier is checking as many did:webvh logs as it checks at once, and as many wait', url });
+    } else if (slot === 'late') {
+      stop({ kind: 'unavailable', reason: `no check of a did:webvh log ended within ${describeTimeout(policy.timeoutMs)} for this one to begin`, url });
+    } else {
+      freeSlot = slot;
+      // A resolution refused or past its deadline as it gets the slot frees it at once.
+      timeLeft();
+    }
+  };
   /** Record `refusal` as the failure, unless one is recorded already, and throw it, to stop `didwebvh-ts`. */
   const stop = (refusal: WebvhLogFailure): never => {
     failure ??= refusal;
@@ -629,10 +702,15 @@ export async function resolveWebvhLog(did: string, read: WebvhRead, policy: Webv
     // The known log, and the witness file the method was given with it, are given again, not read.
     const given = known === undefined ? undefined : isLog ? known.logText : known.witnessText;
     if (given !== undefined) {
-      if (isLog) logText = given;
-      else witnessGiven = given;
+      if (isLog) {
+        logText = given;
+        await takeSlot(url);
+      } else witnessGiven = given;
       return new Response(given, { status: 200 });
     }
+    // No slot is held while a file is read, so a slow server holds none.
+    freeSlot?.();
+    freeSlot = undefined;
     let text: string;
     try {
       text = await read(url, Math.ceil(left));
@@ -652,8 +730,11 @@ export async function resolveWebvhLog(did: string, read: WebvhRead, policy: Webv
       }
       if (lines.some((line) => line.trim() === '')) stop({ kind: 'refused', reason: 'its log holds a blank line, which is no entry', url });
       logText = text;
+      await takeSlot(url);
     } else {
-      const kept = logText === undefined ? { refusal: 'its witness file would be read before its log' } : await keptWitnessFile(text, logText, method, verify, maxWitnessProofChecks);
+      if (logText === undefined) return stop({ kind: 'refused', reason: 'its witness file would be read before its log', url });
+      await takeSlot(url);
+      const kept = await keptWitnessFile(text, logText, method, verify, maxWitnessProofChecks);
       if ('refusal' in kept) return stop({ kind: 'refused', reason: kept.refusal, url });
       text = kept.text;
       witnessGiven = text;
@@ -671,6 +752,8 @@ export async function resolveWebvhLog(did: string, read: WebvhRead, policy: Webv
   } catch (error) {
     logger.debug(`[did:webvh] Resolving ${did} threw: ${loggedWords(error)}`);
     return { ok: false, failure: failure ?? { kind: 'refused', reason: logRefusal(''), ...(logUrl ? { url: logUrl } : {}) } };
+  } finally {
+    freeSlot?.();
   }
   if (failure !== undefined) return { ok: false, failure };
 

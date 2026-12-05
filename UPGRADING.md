@@ -178,6 +178,7 @@ A resolution is bounded: a log of more than 1,000 entries, a witness file that a
 A did:webvh DID costs nothing to mint, and the resolution comes before the signature it names a key for is checked, so whoever can send the verifier a DID can ask it for that work.
 `maxLogEntries` and `maxSignatureChecks` set the first and third bounds, 1,000 and 8,192 by default; lower them where the logs you expect are short, and a witness file is then held to no more witness proof checks than `maxSignatureChecks` either.
 Of each witness, the resolver keeps the first proof that verifies, the latest version first, and counts each proof it checks against the signature bound.
+The process checks at most 8 logs at once, all its resolvers and `resolveCard` together, and holds none of those slots while a file is read; up to 256 more resolutions wait, each within its deadline, and one beyond them, or whose deadline passes while it waits, is refused as unavailable, which is never remembered, so the DID resolves once the flood has passed.
 The resolver keeps a log it verified for `cacheTtl`, while its last version is still the last seen, and answers `resolve(did, { signedAt })` at another time from it, with no read and no signature checked again, so evidence signed at many times costs one verification of each DID's log; resolutions of one DID that run at once share one verification.
 The resolver remembers a refusal of the log for 30 s, or `cacheTtl` when that is shorter, and never a failed read, a missed deadline or a store that failed, which may pass on the next call.
 

@@ -144,6 +144,13 @@ export const REFUSAL_CODES = Object.freeze({
    */
   untrusted_issuer: 'untrusted_issuer',
   /**
+   * An Entity Card lacks an attestation its relying party requires (`requireAttestations`): it
+   * carries none of the kind required, or each of that kind that verified is below the identity
+   * assurance level required. A required kind whose attestations did not verify is refused with the
+   * code of one of them instead.
+   */
+  attestation_required: 'attestation_required',
+  /**
    * The verifier is not set up to decide: it has no DID resolver or signature verifier, no status list
    * resolver for a credential that has a status, no `resolveDelegationChain` for a re-delegated
    * credential, no verifier for an Entity Card's accountability or attestations, or no status list

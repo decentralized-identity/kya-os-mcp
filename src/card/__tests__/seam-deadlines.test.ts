@@ -189,7 +189,7 @@ describe.each(DEADLINES)('%s', (_label, option, ms, stated) => {
       },
     );
 
-    it('reports an attestation whose verifier throws as runtime_error, since no attestation refuses the Card', async () => {
+    it('reports an attestation whose verifier throws as runtime_error, and refuses nothing for a kind not required', async () => {
       const throwing = async (): Promise<never> => {
         throw new Error('attestationVerifier offline');
       };

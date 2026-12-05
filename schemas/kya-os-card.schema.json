@@ -61,7 +61,7 @@
     "attestations": {
       "type": "array",
       "items": { "$ref": "#/$defs/Attestation" },
-      "description": "Signed credentials about the entity or its verified responsibleParty, each with the type it states for itself: KYCCredential (a person's KYC) and KYBCredential (an organisation's KYB) in this version. Each is verified on the trusted-issuer + signature + validity + status path; one that does not verify is reported with its code and never refuses the Card (SPEC-ENTITY-CARD section 4.1.2). A KYC or KYB credential asserts the fact of the check, and for KYC its level, never raw PII."
+      "description": "Signed credentials about the entity or its verified responsibleParty, each with the type it states for itself: KYCCredential (a person's KYC) and KYBCredential (an organisation's KYB) in this version. Each is verified on the trusted-issuer + signature + validity + status path; one that does not verify is reported with its code, and refuses the Card only where the relying party requires its kind (SPEC-ENTITY-CARD section 4.1.2). A KYC or KYB credential asserts the fact of the check, and for KYC its level, never raw PII."
     },
     "didDocument": {
       "type": "string",

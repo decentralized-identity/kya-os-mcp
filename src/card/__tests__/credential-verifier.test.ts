@@ -8,7 +8,7 @@
  */
 import { describe, expect, it, vi } from 'vitest';
 import { createDidKeyResolver } from '../../delegation/did-key-resolver.js';
-import type { DIDResolver } from '../../delegation/vc-verifier.types.js';
+import type { DIDDocument, DIDResolver } from '../../delegation/vc-verifier.types.js';
 import {
   createAttestationVerifier,
   createCapabilityVerifier,
@@ -416,5 +416,97 @@ describe('createCapabilityVerifier', () => {
     expect(() => createCapabilityVerifier({} as CardCredentialVerifierOptions)).toThrow(
       new TypeError('[kya-os] createCapabilityVerifier: didResolver (a value of type undefined) is not a DIDResolver, an object with a resolve method'),
     );
+  });
+});
+
+describe('issuer lookups that run at once', () => {
+  /** A did:key resolver that counts the resolutions it is asked for, and shares none. */
+  const counting = () => {
+    const resolver = { asked: 0, resolve: async (did: string) => { resolver.asked += 1; return didResolver.resolve(did); } };
+    return resolver;
+  };
+  const kyb = { type: 'KYBCredential', vc: kybCredential(issuer, ORG) };
+  const context = { subjectDid: ORG, trustedIssuers: [issuer.did] };
+
+  it('share one resolution of an issuer, however many credentials a Card carries from it', async () => {
+    const resolver = counting();
+    const forged = (name: string) =>
+      signedCredential(issuer, { type: 'CapabilityAttestationCredential', subject: ENTITY, claims: { capability: name } }, identity());
+    const capabilities: Capability[] = Array.from({ length: 50 }, (_, index) => ({
+      name: `tool.${index}`,
+      attestations: [{ vc: forged(`tool.${index}`) }, ...(index % 2 === 0 ? [{ vc: capabilityCredential(issuer, ENTITY, `tool.${index}`) }] : [])],
+    }));
+    const result = await createCapabilityVerifier({ didResolver: resolver })(capabilities, { subjectDid: ENTITY, trustedIssuers: [issuer.did] });
+    expect(result.verified).toHaveLength(25);
+    expect(result.unverified).toHaveLength(25);
+    expect(resolver.asked).toBe(1);
+  });
+
+  it('share one resolution across calls of one verifier that run at once, and keep nothing once it settles', async () => {
+    const resolver = counting();
+    const verify = createAttestationVerifier({ didResolver: resolver });
+    expect(await Promise.all([verify(kyb, context), verify(kyb, context), verify(kyb, context)])).toEqual(Array(3).fill({ verified: true }));
+    expect(resolver.asked).toBe(1);
+    expect(await verify(kyb, context)).toEqual({ verified: true });
+    expect(resolver.asked).toBe(2);
+  });
+
+  it('read why a resolution failed from the resolver given', async () => {
+    const refusing: DIDResolver = { resolve: async () => null, lastFailure: () => ({ cause: 'host_refused', detail: 'a private address' }) };
+    expect(await verdictOf(kyb, ORG, { didResolver: refusing })).toEqual(refusedAs('host_refused'));
+  });
+
+  it('refuse, and keep nothing, when the resolver throws before it answers', async () => {
+    let asked = 0;
+    const throwing: DIDResolver = {
+      resolve: () => {
+        asked += 1;
+        throw new Error('ECONNRESET');
+      },
+    };
+    const verify = createAttestationVerifier({ didResolver: throwing });
+    expect(await verify(kyb, context)).toEqual(refusedAs('did_unavailable'));
+    expect(await verify(kyb, context)).toEqual(refusedAs('did_unavailable'));
+    expect(asked).toBe(2);
+  });
+
+  it('drop a resolution that outlives the deadline, so a later one asks anew and a late answer displaces nothing', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    try {
+      const held: Array<() => Promise<void>> = [];
+      let calls = 0;
+      let signal = (): void => undefined;
+      const asked = (): Promise<void> => new Promise((resolve) => (signal = resolve));
+      // The first two resolutions wait to be answered; any later one answers at once.
+      const resolver: DIDResolver = {
+        resolve: (did) =>
+          new Promise<DIDDocument | null>((settle) => {
+            calls += 1;
+            if (held.length < 2) held.push(() => didResolver.resolve(did).then(settle));
+            else void didResolver.resolve(did).then(settle);
+            signal();
+          }),
+      };
+      const verify = createAttestationVerifier({ didResolver: resolver, dependencyTimeoutMs: 20 });
+
+      let waiting = asked();
+      const first = verify(kyb, context);
+      await waiting;
+      await vi.advanceTimersByTimeAsync(20);
+      expect(await first).toMatchObject({ verified: false, code: 'deadline_exceeded' });
+
+      waiting = asked();
+      const second = verify(kyb, context);
+      await waiting;
+      expect(held).toHaveLength(2);
+
+      await held[0]?.();
+      const third = verify(kyb, context);
+      await held[1]?.();
+      expect(await Promise.all([second, third])).toEqual([{ verified: true }, { verified: true }]);
+      expect(calls).toBe(2);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

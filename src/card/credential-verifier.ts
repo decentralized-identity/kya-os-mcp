@@ -25,7 +25,7 @@
  */
 
 import { checkVcJwtSignature } from '../delegation/vc-jwt-signature.js';
-import type { DIDResolver } from '../delegation/vc-verifier.types.js';
+import type { DIDDocument, DIDResolver } from '../delegation/vc-verifier.types.js';
 import { ASSERTION_METHOD } from '../delegation/verification-relationship.js';
 import type { RefusalCode } from '../refusal-codes.js';
 import { dependencyTimeout, DeadlineExceededError } from '../utils/deadline.js';
@@ -114,12 +114,46 @@ function checkedOptions(options: CardCredentialVerifierOptions, factory: string)
   if (now !== undefined && typeof now !== 'function') {
     throw new TypeError(`[kya-os] ${factory}: now (${describeOptionValue(now)}) is not a function`);
   }
+  const timeoutMs = dependencyTimeout(options.dependencyTimeoutMs);
   return {
-    didResolver: didResolver as unknown as DIDResolver,
+    didResolver: coalescing(didResolver as unknown as DIDResolver, timeoutMs),
     statusListChecker,
-    timeoutMs: dependencyTimeout(options.dependencyTimeoutMs),
+    timeoutMs,
     now: now ?? Date.now,
   };
+}
+
+/**
+ * `resolver`, with resolutions of one DID that run at once sharing one call, so a Card that carries
+ * many credentials naming one issuer costs one resolution of it, whatever resolver the host gives.
+ * Only a credential whose issuer is trusted is resolved, so a Card costs at most one resolution per
+ * issuer `trustedIssuers` lists. It keeps nothing once a resolution settles, or once `timeoutMs` has
+ * passed without one, so a resolver that hangs holds up no later resolution.
+ */
+function coalescing(resolver: DIDResolver, timeoutMs: number): DIDResolver {
+  const loading = new Map<string, Promise<DIDDocument | null>>();
+  const resolve = (did: string): Promise<DIDDocument | null> => {
+    const pending = loading.get(did);
+    if (pending !== undefined) return pending;
+    let started: Promise<DIDDocument | null>;
+    try {
+      started = Promise.resolve(resolver.resolve(did));
+    } catch (error) {
+      started = Promise.reject(error);
+    }
+    const drop = (): void => {
+      if (loading.get(did) === shared) loading.delete(did);
+    };
+    const deadline = setTimeout(drop, timeoutMs);
+    const shared = started.finally(() => {
+      clearTimeout(deadline);
+      drop();
+    });
+    loading.set(did, shared);
+    return shared;
+  };
+  const { lastFailure } = resolver;
+  return typeof lastFailure === 'function' ? { resolve, lastFailure: (did) => lastFailure.call(resolver, did) } : { resolve };
 }
 
 /**
@@ -232,7 +266,7 @@ function statusRefusalCode(code: RefusalCode | undefined): RefusalCode {
  * kind does not verify (`claim_unverified`), and neither does one asked with a `ctx` that names no
  * subject DID (`configuration_error`); `verifyCard` asks about neither. It never throws, and keeps
  * no cache, so each call reads the issuer's DID document and the status list anew unless the
- * resolver or the checker given caches.
+ * resolver or the checker given caches; calls that run at once share one resolution of an issuer.
  *
  * `verifyCard` gives it the same `trustedIssuers` as the capability verifier. To trust other issuers
  * for KYC and KYB, wrap it: `(attestation, ctx) => verifier(attestation, { ...ctx, trustedIssuers })`.
@@ -268,7 +302,8 @@ export function createAttestationVerifier(options: CardCredentialVerifierOptions
  * a verified capability was not read live, `true` when every status it read for one was, and leaves
  * `fresh` out when no verified capability's credential states a status. Each capability's
  * attestations are checked at once. A capability whose `attestations` is not an array of objects is
- * unverified. It keeps no cache, and rejects only for input outside its type, with a `TypeError`:
+ * unverified. It keeps no cache, though credentials checked at once share one resolution of their
+ * issuer, and it rejects only for input outside its type, with a `TypeError`:
  * capabilities that are not an array, a capability that is neither a string nor an object with a
  * string `name`, or a `ctx` that names no subject DID.
  * @throws TypeError when an option is not one it can use.

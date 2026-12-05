@@ -3,8 +3,8 @@
  * This version defines two kinds, `KYCCredential` and `KYBCredential`. An attestation of a kind a
  * Verifier does not recognise is neither counted nor held against the Card, so a kind a later
  * version or a profile adds does not get a Card that carries it refused whole by a Verifier that
- * predates it; and since no attestation refuses the Card, one of a known kind that does not verify
- * is reported with its code and leaves `ok` as it is.
+ * predates it; and since an attestation of a kind not required does not refuse the Card, one of a
+ * known kind that does not verify is reported with its code and leaves `ok` as it is.
  */
 import { readFileSync } from 'node:fs';
 import Ajv2020, { type AnySchema } from 'ajv/dist/2020.js';

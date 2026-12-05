@@ -16,7 +16,7 @@ Check these, where they apply to you:
 - You read the handshake response, or send `clientProtocolVersion`: [The handshake states its protocol version](#the-handshake-states-its-protocol-version).
 - You keep response proofs as evidence of your calls, or run an Entity Card server: [A response proof can name the call it answers](#a-response-proof-can-name-the-call-it-answers).
 - You read `ProofMeta.sessionId`, or call `ProofGenerator.generateProof` with a session of your own: [ProofMeta.sessionId is optional](#proofmetasessionid-is-optional).
-- You issue KYC or KYB credentials, verify Card attestations, gate anything on a Card's attestations, or show them: [Attestations are checked against their own credential and never refuse the Card](#attestations-are-checked-against-their-own-credential-and-never-refuse-the-card).
+- You issue KYC or KYB credentials, verify Card attestations, gate anything on a Card's attestations, or show them: [Attestations are checked against their own credential, and refuse the Card only where required](#attestations-are-checked-against-their-own-credential-and-refuse-the-card-only-where-required).
 
 ### A Card request proof covers a call with no params by its method
 
@@ -137,20 +137,20 @@ Code that reads `meta.sessionId` as a string handles `undefined`, which a respon
 `validateDetachedProof` and the verifier accept a proof with no `sessionId` that carries a `requestProofDigest`, and refuse one that carries neither.
 `schemas/detached-proof.json` moves to `https://schema.kya-os.org/v1/protocol/proof/detached/v1.3.0` to say so; v1.2.0 is unchanged.
 
-### Attestations are checked against their own credential and never refuse the Card
+### Attestations are checked against their own credential, and refuse the Card only where required
 
 A Card's `attestations` admitted two kinds, `IdentityVerification` and `CapabilityAttestation`, and the schema refused any other, so a Card carrying a kind that a later version or a profile adds was refused whole.
 An attestation's `subject` and `issuer` were labels the Card stated: `verifyCard` handed the `attestationVerifier` the label `subject` as the party to check the credential against, so a genuine credential about any party passed when the Card labelled that party its subject, the unverified `principal` included.
 And an attestation that did not verify refused the whole Card.
 
-SPEC-ENTITY-CARD §4.1.2 now has an attestation checked against what its credential states, and it never refuses the Card:
+SPEC-ENTITY-CARD §4.1.2 now has an attestation checked against what its credential states, and it refuses the Card only where the relying party requires its kind:
 
 - An attestation is `{ type, vc }`, and `type` is one of the types the credential states for itself.
   This version defines `KYCCredential`, about a person, with `verificationLevel` one of `IAL1`, `IAL2` and `IAL3`, and `KYBCredential`, about an organisation.
 - The issuer and the subject are read from the credential.
   The subject must be the Entity, or the Card's `responsibleParty` once the accountability check has verified it and while the Card is not revoked, and is never the `principal`.
 - `verifyCard` reads each credential, holds it to its label, its kind, the Card and its validity window, and only then asks the `attestationVerifier`, with the credential's own subject as `subjectDid`.
-- No attestation changes `ok` or the level.
+- No attestation changes the level, and none changes `ok` unless you require its kind with `requireAttestations`.
   Each is reported with whether it verified and, when it did not, the code of why.
 - An attestation of a kind the verifier does not recognise is not checked, and is reported as `{ type, verified: false, recognized: false }`.
 
@@ -162,7 +162,8 @@ It admits any non-empty `type`, and keeps an attestation's `subject` and `issuer
 
 | | Before | Now |
 | --- | --- | --- |
-| An attestation of a known kind that does not verify | `ok: false` | `ok` unchanged; the entry is `verified: false`, with `code`, `transient` and `reason` |
+| An attestation of a known kind that does not verify | `ok: false` | `ok` unchanged unless its kind is required; the entry is `verified: false`, with `code`, `transient` and `reason` |
+| A KYC or KYB credential you require | Read from `ok`, which passed a Card with none | `requireAttestations`; the Card is `ok` only when one of the kind verified, at the level named, and `requiredAttestations` says why not |
 | An attestation of another kind | Refused by the schema | Parses; reported `recognized: false`, and not passed to the `attestationVerifier` |
 | An `IdentityVerification` or `CapabilityAttestation` attestation | One of the two kinds | A kind this version does not recognise, so it counts for nothing |
 | An attestation's `subject` and `issuer` | Labels; `subject` was the verifier's `ctx.subjectDid`, the Card's `id` when absent | Deprecated and not read; `ctx.subjectDid` is the subject the credential states, already held to the Card |
@@ -173,7 +174,7 @@ It admits any non-empty `type`, and keeps an attestation's `subject` and `issuer
 | An entry of `VerifyCardResult.attestations` | `{ type, subject?, verified }` | `CardAttestationResult`: `{ type, verified, recognized?, issuer?, subject?, expiresAt?, claims?, code?, transient?, reason? }` |
 | `Attestation['type']` | `'IdentityVerification' \| 'CapabilityAttestation'` | `string`; `KNOWN_ATTESTATION_TYPES` and `isKnownAttestationType` name the kinds this version defines |
 
-The new refusal codes are `attestation_malformed`, `attestation_subject_mismatch`, `attestation_expired`, `attestation_not_yet_valid`, `attestation_revoked` and `untrusted_issuer`; none is transient.
+The new refusal codes are `attestation_malformed`, `attestation_subject_mismatch`, `attestation_expired`, `attestation_not_yet_valid`, `attestation_revoked`, `untrusted_issuer` and `attestation_required`; none is transient.
 
 What to do, where it applies to you:
 
@@ -185,8 +186,18 @@ What to do, where it applies to you:
   Pass `attestationVerifier: createAttestationVerifier({ didResolver, statusListChecker })` and `capabilityVerifier: createCapabilityVerifier({ didResolver, statusListChecker })`, with the issuers you trust as `trustedIssuers`.
   A credential that states a status needs the `statusListChecker`, and is reported `configuration_error` without one.
   One `trustedIssuers` list serves capabilities and attestations alike; to trust other issuers for KYC and KYB, wrap the verifier: `(attestation, ctx) => verifier(attestation, { ...ctx, trustedIssuers: KYC_ISSUERS })`.
-- **You relied on `ok: false` for a Card whose KYC or KYB did not verify.**
-  `ok` no longer says so: require `ok` and the entry, as `result.ok && result.attestations.some((a) => a.type === 'KYBCredential' && a.verified)`.
+- **You require a verified KYC or KYB credential, or relied on `ok: false` for a Card whose KYC or KYB did not verify.**
+  Say so to `verifyCard`, and gate on `ok` as before:
+
+  ```ts
+  const result = await verifyCard(card, { ...deps, requireAttestations: [{ type: 'KYCCredential', minLevel: 'IAL2' }] });
+  ```
+
+  The Card is then `ok` only when a `KYCCredential` at `IAL2` or above verified.
+  Otherwise it is refused with the code of one that did not verify, a transient one first, so a `did_unavailable` says to ask again, or with `attestation_required` when the Card carries none or each that verified is below the level; `result.requiredAttestations` has one entry per requirement, saying whether it was met and why not.
+  A `KYBCredential` takes no `minLevel`.
+  A requirement of a kind this version does not define, a `minLevel` that is not a level or a member other than `type` and `minLevel` makes `verifyCard` reject with a `TypeError`.
+  Without `requireAttestations`, `ok` does not say whether a KYC or KYB credential verified.
 - **You wrote an `attestationVerifier`.**
   It keeps working, and is now asked only about a credential `verifyCard` has read and held to the Card.
   Answer `{ verified: false, code, reason }` to say why one did not verify.

@@ -5,7 +5,10 @@ body: |-
     `attestationVerifier` and `capabilityVerifier`. Each checks a
     credential's type, subject, window, trusted issuer, proof and status,
     for a credential signed with `eddsa-jcs-2022` or as an EdDSA VC-JWT,
-    and answers with the code of the first rule it broke.
+    and answers with the code of the first rule it broke. Credentials
+    checked at once share one resolution of their issuer, whatever
+    resolver is given, so a Card costs at most one resolution per trusted
+    issuer.
     `signCardCredential` signs a KYC, KYB or capability credential as its
     issuer. An `attestationVerifier` may answer `{ verified, code?, reason?
     }` to say why a credential did not verify.

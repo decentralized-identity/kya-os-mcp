@@ -1,7 +1,8 @@
 kind: Changed
 body: |-
     **`verifyCard` checks each attestation against its own credential, and
-    no attestation changes `ok` or the level.** It reads the credential,
+    no attestation changes the level, nor `ok` unless its kind is
+    required.** It reads the credential,
     holds it to its label, its kind, a party the Card is bound to and its
     window, and only then asks the `attestationVerifier`, with the
     credential's own subject as `subjectDid`. Each entry of `attestations`
@@ -15,6 +16,6 @@ body: |-
     codes are `attestation_malformed`, `attestation_subject_mismatch`,
     `attestation_expired`, `attestation_not_yet_valid`,
     `attestation_revoked` and `untrusted_issuer`. See UPGRADING.md,
-    "Attestations are checked against their own credential and never
-    refuse the Card".
+    "Attestations are checked against their own credential, and refuse the
+    Card only where required".
 time: 2026-12-04T00:40:01.000000-06:00

@@ -277,10 +277,15 @@ A credential about any other party, such as one copied from another Card, MUST N
 
 The reference `verifyCard` applies rules 1 to 4 itself and asks its `attestationVerifier` about the credential's own subject, and the reference `createAttestationVerifier` applies all seven.
 
-**Never refusing the Card.** An attestation supports a claim about the Entity or its responsible party; it does not gate the Card.
-A Verifier MUST NOT refuse a Card, nor change its level, for an attestation: one of a kind it does not recognise, or one of a kind it recognises that does not verify.
+**Refusing the Card.** An attestation supports a claim about the Entity or its responsible party, and gates the Card only where the relying party requires its kind.
+A Verifier MUST NOT change a Card's level for an attestation, and MUST NOT refuse a Card for one of a kind its relying party does not require: one of a kind it does not recognise, or one of a kind it recognises that does not verify.
 It reports each attestation of a kind it recognises with whether it verified and, when not, the code of why, and MAY report one of a kind it does not recognise as unrecognised; it MUST NOT count that one.
-A relying party that requires a verified KYC or KYB credential for an action decides so under its own policy, and requires both: the Card's `ok`, and that report's entry.
+
+**Required kinds.** A relying party that requires a verified KYC or KYB credential states the requirement to its Verifier: a kind this version defines and, for a `KYCCredential`, the lowest `verificationLevel` it takes, in the order `IAL1`, `IAL2`, `IAL3`.
+A requirement is met when an attestation of its kind on the Card verified, at that level or above where one is named.
+A Verifier MUST refuse a Card that does not meet a requirement, with the code of an attestation of its kind that did not verify, a transient one first since asking again may meet the requirement, or `attestation_required` when the Card carries none of its kind or each that verified is below the level.
+A Verifier MUST NOT take a requirement of a kind it does not recognise, which no Card could meet; the reference rejects one with a `TypeError`.
+A relying party that reads the report instead of stating a requirement MUST require both the Card's `ok` and a verified entry of the kind, since a Card is `ok` whatever its attestations of a kind not required.
 A display MUST show as verified only an attestation reported verified, and MUST NOT show one of a kind it does not recognise as verified.
 A code that says the Verifier could not decide, one that is transient such as `did_unavailable`, `status_unavailable` or `deadline_exceeded`, or that its own configuration is incomplete, `configuration_error`, says nothing about the Entity, and a system that scores Entities MUST NOT count it against the Entity.
 
@@ -985,15 +990,17 @@ than erroring open.
    says, the `responsibleParty` counting as a party the Card is bound to only when step 3 verified
    it and step 5 did not find the Card revoked, so this step runs after step 5; report each with
    its code. One of a kind it does not recognise is not checked, and is at most reported as
-   unrecognised. No attestation affects `ok` or the level (§4.1.2).
+   unrecognised. No attestation affects the level, and one affects `ok` only through a
+   requirement of the relying party (step 6, §4.1.2).
 5. **Card revocation** - if the Card declares `revocation`, live-check it with the status-list
    checker; unreachable, or outside the validity window the list states ⇒ `{ revoked: true, fresh: false }`
    (fail-closed), and no checker supplied ⇒ `{ revoked: true, fresh: false }` with code
    `configuration_error` (§10.3).
-6. **`ok`** = `accountabilityOk AND NOT revocation.revoked`, where
-   `accountabilityOk = (no responsibleParty) OR accountability.verified`. Attestations do not affect
-   `ok` (§4.1.2). A per-request proof affects the LEVEL, not `ok`; a revoked
-   Card credential fails closed (`ok: false`).
+6. **`ok`** = `accountabilityOk AND NOT revocation.revoked AND requirementsMet`, where
+   `accountabilityOk = (no responsibleParty) OR accountability.verified`, and `requirementsMet` is
+   true when the relying party states no requirement, else when each it states is met (§4.1.2).
+   An attestation of a kind not required does not affect `ok`. A per-request proof affects the LEVEL,
+   not `ok`; a revoked Card credential fails closed (`ok: false`).
 7. **Level** = `deriveConformanceLevel(demoteOnRevocation(check, revoked), proofFloor, (!revocation.checked OR revocation.fresh) AND accountabilityFresh AND capabilityFresh)` (§9.4).
    `accountabilityFresh` is `true` when the Card has no `responsibleParty`, or the accountability verdict (step 3) is not an object or omits `fresh`; otherwise it is `true` only when that `fresh` is the literal `true`.
    `capabilityFresh` is the capability verifier's `fresh` (step 1), `true` when omitted.
@@ -1047,7 +1054,8 @@ credential digest, `none`, or nothing.
 | Card declares `revocation`, no status-list checker supplied | `{ revoked: true, fresh: false }`, code `configuration_error` (fail-closed) ⇒ collapse to L1, `ok: false` |
 | Revoked Card / delegation credential | collapse to L1, `ok: false` |
 | Proof verifier throws | proof floor `{ ok: false }` (demotion) |
-| Attestation that does not verify, whose check throws, or of a kind the Verifier does not recognise | reported with its code (`runtime_error` for a check that throws), or as unrecognised; `ok` and level unaffected (§4.1.2) |
+| Attestation that does not verify, whose check throws, or of a kind the Verifier does not recognise | reported with its code (`runtime_error` for a check that throws), or as unrecognised; `ok` and level unaffected unless its kind is required (§4.1.2) |
+| A requirement of the relying party not met (§4.1.2) | `ok: false`, with the code of an attestation of its kind that did not verify, a transient one first, or `attestation_required`; level unaffected |
 
 ### 11.4 Request delegation verification (`verifyRequestDelegation`), exact order
 
@@ -1193,6 +1201,7 @@ redirects, size/time caps. Residual: standard transport-layer DoS is out of scop
 | SSRF | mandatory SafeFetch (§12.9) | transport-layer DoS |
 | did:key revocation via unauthenticated discovery | `did:web` REQUIRED for revocable Entities (§12.6) | `did:key` is self-asserted, non-revocable through unauthenticated discovery |
 | Carried-chain substitution | the proof's delegation statement (§8.4) + leaf join + a distinct key per delegation (§12.11) | a proof that names no credential, where a Verifier still accepts one: attribution swap where one key leads several chains |
+| Credential fan-out | issuer trust before the proof + one resolution per issuer per Card (§12.12) | one signature check per credential, bounded by the Card's size |
 
 ### 12.11 Carried-chain substitution
 
@@ -1204,6 +1213,16 @@ The leaf join limits what a replacement can do: it must be a valid chain whose l
 Where one key is the leaf of more than one chain, for example delegations from two organizations, a replacement can change which Responsible Party a call is attributed to.
 Callers SHOULD hold a distinct key per delegation (SPEC.md §6.9), which leaves one chain per key and nothing to substitute.
 By-reference resolution has the same ambiguity, with the Verifier rather than an intermediary choosing among the chains.
+
+### 12.12 Credential fan-out
+
+A Card may carry any number of capability and attestation credentials, and a credential names its issuer before anything has verified it.
+A Card filled with forged credentials that name a trusted issuer would cost the Verifier a resolution of that issuer's DID document for each.
+A credential from an issuer the Verifier does not trust is refused before its proof is read (§4.1.2 rule 5), so only a trusted issuer is ever resolved.
+A Verifier SHOULD share one resolution of an issuer among the credentials of a Card it checks at once, so that a Card costs at most one resolution per issuer it trusts.
+The reference verifiers do so whatever resolver the host gives them, and the reference `did:web` resolver also caches what it resolves.
+What remains is one signature check per credential, which the Card's size bounds: a Card fetched through SafeFetch is at most its response-size cap (§6.6), 1 MiB in the reference.
+This version sets no maximum count of credentials, as a check is bounded by its order and its time rather than a count.
 
 ---
 

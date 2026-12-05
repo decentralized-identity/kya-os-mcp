@@ -1,9 +1,10 @@
 kind: Upgrading
 body: |-
     **The Card schema moves to `identity/card/v1.3.0`, the detached proof
-    schema to `proof/detached/v1.3.0`, and every conformance adapter
+    schema to `proof/detached/v1.4.0`, and every conformance adapter
     implements `resolveDidWebvh`.** The schemas' DID members take
-    did:webvh; each `v1.2.0` stays published. A deployment of several
+    did:webvh; the Card's `v1.2.0` and the detached proof's `v1.3.0` stay
+    published. A deployment of several
     processes passes `didWebvh.versionsSeen`, a store they share, so a
     restart or another process does not forget the versions seen; a store
     that bounds what it keeps never forgets a DID `admit` names `pinned`.

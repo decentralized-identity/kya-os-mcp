@@ -26,6 +26,7 @@
     "https://schema.kya-os.org/v1/protocol/proof/detached/v1.1.0": "9a9b97cef44b11a2677e8cc6b116f1ffe9fa9546da76dbeec22dd72800dab827",
     "https://schema.kya-os.org/v1/protocol/proof/detached/v1.2.0": "a817fe1ebc52d121dbdfd83dc1c3ece8ce2209c86aca0178f5dab2b4b8abef22",
     "https://schema.kya-os.org/v1/protocol/proof/detached/v1.3.0": "1b63e84f28a05c9b209e2dde49a5c3eba90cdf10787cde0387fb3327e71f105a",
+    "https://schema.kya-os.org/v1/protocol/proof/detached/v1.4.0": "703a2ae83598c2a557738c75ec0161beac9add4d6fb9e5f2169e99e100939fed",
     "https://schema.kya-os.org/v1/protocol/well-known/v1.0.0": "0306fbbbfab995f5f4718144c6624713ec61dd4094bb378a2ec1b9e686b8dd63"
   }
 }

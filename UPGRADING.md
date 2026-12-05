@@ -142,8 +142,8 @@ Code that reads `meta.sessionId` as a string handles `undefined`, which a respon
 | If you | Do this |
 | --- | --- |
 | Load `schemas/kya-os-card.schema.json` and look it up or `$ref` it by `$id` | Name `https://schema.kya-os.org/v1/protocol/identity/card/v1.3.0`. |
-| Load `schemas/detached-proof.json` and look it up or `$ref` it by `$id` | Name `https://schema.kya-os.org/v1/protocol/proof/detached/v1.3.0`. |
-| Implement `ConformanceAdapter` for your own verifier | Add `resolveDidWebvh`, which suite 1.15.0 requires of every adapter, an existing one too: see CONFORMANCE.md. |
+| Load `schemas/detached-proof.json` and look it up or `$ref` it by `$id` | Name `https://schema.kya-os.org/v1/protocol/proof/detached/v1.4.0`. |
+| Implement `ConformanceAdapter` for your own verifier | Add `resolveDidWebvh`, which suite 1.16.0 requires of every adapter, an existing one too: see CONFORMANCE.md. |
 | Mount a did:webvh Card with `withKyaOsCard(card, { byRef: true })` | Pass `serviceEndpoint`, the Card URL your log's `KyaOsEntityCard` service names. |
 | Resolve did:webvh DIDs in more than one process, or in one that restarts | Pass `didWebvh.versionsSeen`, a `WebvhVersionStore` over storage the processes share. |
 | Write a `WebvhVersionStore` that bounds the DIDs it keeps | Never forget a DID `admit` is told is `pinned`, and keep deactivated DIDs apart, where other DIDs cannot push them out. |
@@ -189,7 +189,7 @@ Its `SafeFetch` must answer `text()`, since a log is read as text; a did:webvh r
 
 `schemas/kya-os-card.schema.json` moves to `https://schema.kya-os.org/v1/protocol/identity/card/v1.3.0`, since its five DID members accept did:webvh DIDs the schema published at `identity/card/v1.2.0` refuses.
 `v1.2.0` stays published as it is.
-`schemas/detached-proof.json` moves to `https://schema.kya-os.org/v1/protocol/proof/detached/v1.3.0` too, since its `meta.did` accepts a did:webvh DID the schema published at `proof/detached/v1.2.0` refuses; `v1.2.0` stays published.
+`schemas/detached-proof.json` moves on to `https://schema.kya-os.org/v1/protocol/proof/detached/v1.4.0` too, since its `meta.did` accepts a did:webvh DID the schema published at `proof/detached/v1.3.0` refuses; `v1.3.0` stays published.
 A refusal of a DID of another method now says `uses "did:ion", not did:key, did:web or did:webvh`.
 
 The library depends on `didwebvh-ts` 3.2.1, DIF's did:webvh implementation, which it loads only when it first resolves a did:webvh.
@@ -197,10 +197,10 @@ That package declares Node 22.12.0 or later, where the library runs with it as w
 On Node 20, which has been past its end of life since April 2026, npm installs it with an `EBADENGINE` warning and pnpm without a word, and its own tests and this library's did:webvh tests pass, but yarn 1 refuses to install it unless given `--ignore-engines`.
 Where the package cannot be loaded, every did:webvh DID fails closed: it is refused as unavailable before anything is read, with a reason that names `didwebvh-ts` and the Node it declares, and no other DID method is affected.
 
-### Conformance suite 1.15.0
+### Conformance suite 1.16.0
 
-The suite adds thirty-nine did:webvh vectors in four files, for 250 vectors, and the category `did-webvh-resolution`, with the adapter method `resolveDidWebvh`.
-An adapter written for suite 1.14.0 does not type-check against `conformance/types.ts` until it implements that method.
+The suite adds thirty-nine did:webvh vectors in four files, for 270 vectors, and the category `did-webvh-resolution`, with the adapter method `resolveDidWebvh`.
+An adapter written for suite 1.15.0 or earlier does not type-check against `conformance/types.ts` until it implements that method.
 The `delegation-chain` input may now carry `didLogs`, the log of each did:webvh DID, from which its issuer resolves.
 CONFORMANCE.md has the input of each vector and what each negative breaks.
 

@@ -1,5 +1,5 @@
 /**
- * The did:webvh vectors (suite 1.15.0) are generated from fixed test keys at fixed times, so the
+ * The did:webvh vectors (suite 1.16.0) are generated from fixed test keys at fixed times, so the
  * committed files are exactly what `pnpm run conformance:generate:webvh` writes, on every run, and
  * each negative `did-webvh-resolution` vector is refused for the check it was made to break.
  */

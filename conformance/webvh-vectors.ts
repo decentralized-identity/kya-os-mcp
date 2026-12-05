@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /**
  * Deterministic generator for the did:webvh conformance vectors (SPEC-ENTITY-CARD.md §5.5, suite
- * 1.15.0): `did-webvh-resolution.json`, `delegation-chain-webvh.json`, `card-proof-webvh.json` and
+ * 1.16.0): `did-webvh-resolution.json`, `delegation-chain-webvh.json`, `card-proof-webvh.json` and
  * `entity-card-webvh.json`.
  *
  * Every log is made with the DIF reference implementation, `didwebvh-ts`, from TEST-ONLY keys whose

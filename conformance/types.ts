@@ -23,7 +23,7 @@
  * DID-anchored card (`entity-card`) — which is a distinct, orthogonal profile.
  * `negotiation` exercises the MCP extension admission gate
  * (`org.kya-os/decentralized-authority`, SPEC-MCP-EXTENSION.md §3-§5).
- * `did-webvh-resolution` (suite 1.15.0 or later) exercises a did:webvh DID
+ * `did-webvh-resolution` (suite 1.16.0 or later) exercises a did:webvh DID
  * resolved from its log (SPEC-ENTITY-CARD.md §5.5).
  */
 export type VectorCategory =
@@ -168,7 +168,7 @@ export interface DelegationChainInput {
   /** DID documents the verifier may resolve, keyed by DID. */
   didDocuments: Record<string, unknown>;
   /**
-   * OPTIONAL did:webvh logs (suite 1.15.0 or later), keyed by DID: the text served at each DID's
+   * OPTIONAL did:webvh logs (suite 1.16.0 or later), keyed by DID: the text served at each DID's
    * `did.jsonl`, one entry per line. A did:webvh DID resolves from its log alone, verified whole
    * and read at its last entry (SPEC-ENTITY-CARD.md §5.5), never from `didDocuments`, and never
    * from the did:web DID of its location.
@@ -234,7 +234,7 @@ export interface DidResolutionInput {
 }
 
 /**
- * Input for a did:webvh resolution (SPEC-ENTITY-CARD.md §5.5, suite 1.15.0 or later). The verifier
+ * Input for a did:webvh resolution (SPEC-ENTITY-CARD.md §5.5, suite 1.16.0 or later). The verifier
  * reads the DID's log at the URL did:webvh v1.0 maps the DID to (`https://`, the location's host
  * and path, then `/did.jsonl`, or `/.well-known/did.jsonl` for a bare host), and the witness file
  * `did-witness.json` beside it when an entry names witnesses. Any other URL answers 404. The vector
@@ -430,7 +430,7 @@ export interface ConformanceAdapter {
    * Resolve a did:webvh DID from its log (SPEC-ENTITY-CARD.md §5.5): check its SCID, every entry's
    * hash chain and proof against the update keys then in force, its witnesses and deactivation,
    * and accept only a document of the entry in force that lists the vector's `key` under
-   * `assertionMethod` (suite 1.15.0 or later).
+   * `assertionMethod` (suite 1.16.0 or later).
    */
   resolveDidWebvh(input: DidWebvhResolutionInput): Promise<AdapterResult>;
 

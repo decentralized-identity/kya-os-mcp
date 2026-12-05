@@ -2,7 +2,7 @@
 
 **Compliance levels for KYA-OS implementations**
 
-Version: 1.15.0
+Version: 1.16.0
 Status: Stable
 
 ---
@@ -704,9 +704,9 @@ Each holds a server's response proof that names the request proof its call carri
 `padded`, `white-space` and `card-attached` hold a response proof to its own request proof with `==` after the signature, a space inside it, or a payload segment in a Card proof's detached JWS, and must fail: such a request proof has no signed form.
 `signed-proof-response-proof.json` is generated deterministically; the other vector files change only their `version`.
 The Python cross-language check holds every response proof vector to its verdict and reason, and reproduces the digest of SPEC.md Appendix C.6.
-Suite 1.15.0 adds the did:webvh vectors, thirty-nine in four files, for 250 vectors total (SPEC-ENTITY-CARD.md §5.1, §5.5).
+Suite 1.16.0 adds the did:webvh vectors, thirty-nine in four files, for 270 vectors total (SPEC-ENTITY-CARD.md §5.1, §5.5).
 `did-webvh-resolution.json` is a new category, `did-webvh-resolution`, with an adapter method of its own, `resolveDidWebvh`.
-Every adapter MUST implement it, an existing one written for suite 1.14.0 or earlier too: such an adapter does not type-check against `conformance/types.ts` until it does, and fails the suite's did:webvh vectors.
+Every adapter MUST implement it, an existing one written for suite 1.15.0 or earlier too: such an adapter does not type-check against `conformance/types.ts` until it does, and fails the suite's did:webvh vectors.
 Its input gives the DID, the log served at its `did.jsonl` (absent, the log answers 404), the witness file and the did:web document of the same location where a vector serves them, the key the resolved document must list under `assertionMethod`, and, where a vector asks for them, the time the evidence was signed, a policy that requires witnesses, and a log the verifier read before, whose checks of the method hold whether or not the DID then resolved, so that a log whose last entry deactivates the DID is a version seen.
 An adapter resolves each vector with a store of the versions seen of its own, so that no vector's previous log is a version another vector's resolution has seen, and holds the log to the version it has seen at a signing time too.
 Its thirty-one vectors hold each check of SPEC-ENTITY-CARD.md §5.5 one at a time, a log with a blank line between two entries, and the bound on a log's entries of SPEC.md §4.4.2: every negative breaks one check and keeps the others, the entries after the one changed given the hash and proof they would have had.
@@ -821,7 +821,7 @@ Suite 1.13.0 adds `entity-card/hop-parent-digest`, which a verifier that decodes
 It also adds `signed-proof-request-binding.json`, which a verifier that does not hold a request proof to the delegation statement of its protected header fails, and `delegation-chain/parent-digest-reissued-parent`, which a verifier that checks no `parentCredentialDigest` in a §6.2 credential fails.
 Suite 1.14.0 adds `card-proof/no-params`, which a verifier that hashes the empty `params` a call is left with once `_meta` is removed fails, and `card-proof/no-params-legacy-form`, which a verifier that accepts only the covered request fails.
 Suite 1.15.0 adds `signed-proof-response-proof.json`, which a verifier that does not hold a response proof to the request proof its caller sent fails, and which a verifier that predates it fails too: it rejects the response proofs that name a request proof, and those that name no session.
-Suite 1.15.0 adds `did-webvh-resolution.json`, which a verifier that resolves no did:webvh DID fails, and its `bad-scid`, `broken-hash-chain`, `bad-entry-proof`, `update-key-not-in-force` and `rollback` vectors, which a verifier that reads a did:webvh log's last entry without checking the log, or without remembering the versions it has seen, fails.
+Suite 1.16.0 adds `did-webvh-resolution.json`, which a verifier that resolves no did:webvh DID fails, and its `bad-scid`, `broken-hash-chain`, `bad-entry-proof`, `update-key-not-in-force` and `rollback` vectors, which a verifier that reads a did:webvh log's last entry without checking the log, or without remembering the versions it has seen, fails.
 The SIGNED public suite manifest published by the Conformance Attestation Program is a separate artifact built on this committed one.
 
 ### Running the harness against YOUR implementation

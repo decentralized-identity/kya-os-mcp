@@ -51,7 +51,7 @@ describe('the published proof schema', () => {
     for (const other of ['did:webx:agent.example.com', 'did:webvh', 'did:ion:EiA']) {
       expect(conforms({ ...allowed, meta: { ...allowed.meta, did: other } })).toBe(false);
     }
-    expect((schema as { $id: string }).$id).toBe('https://schema.kya-os.org/v1/protocol/proof/detached/v1.3.0');
+    expect((schema as { $id: string }).$id).toBe('https://schema.kya-os.org/v1/protocol/proof/detached/v1.4.0');
   });
 
   it('rejects a chain digest that is not a sha256 digest', async () => {

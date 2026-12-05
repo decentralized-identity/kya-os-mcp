@@ -12,6 +12,7 @@ import type { DIDLogEntry } from 'didwebvh-ts';
 import type { FetchProvider } from '../../providers/base.js';
 import { logger } from '../../logging/index.js';
 import { DidWebvhResolver } from '../did-webvh-resolver.js';
+import { resolveWebvhLog } from '../did-webvh-log.js';
 import { WebvhVersionsSeen, type CheckedWebvhLog, type WebvhAdmitOptions, type WebvhStoreCallOptions } from '../did-webvh-seen.js';
 import {
   createWebvhLog,
@@ -229,6 +230,25 @@ describe('the work of a did:webvh resolution', { timeout: 30_000 }, () => {
 });
 
 describe('the bounds an operator sets on a did:webvh resolution', { timeout: 30_000 }, () => {
+  it('stops at the signature bound where the clock does not advance during the checks, as on Cloudflare Workers', async () => {
+    const log = await longLog('frozen-clock.example.com', 40);
+    const files: Record<string, string> = { [webvhLogUrl(log.did)]: webvhLogText(log.log) };
+    const read = async (url: string): Promise<string> => files[url] ?? Promise.reject(new Error('not found'));
+    const now = vi.spyOn(performance, 'now').mockReturnValue(1_000);
+    try {
+      checked.count = 0;
+      const frozen = await resolveWebvhLog(log.did, read, { versionsSeen: new WebvhVersionsSeen(), timeoutMs: 1, maxSignatureChecks: 20 });
+      expect(frozen).toMatchObject({ ok: false, failure: { kind: 'refused', reason: expect.stringMatching(/more than the 20 signature checks/) } });
+      expect(checked.count).toBe(20);
+      checked.count = 0;
+      const unbounded = await resolveWebvhLog(log.did, read, { versionsSeen: new WebvhVersionsSeen(), timeoutMs: 1 });
+      expect(unbounded.ok).toBe(true);
+      expect(checked.count).toBe(40);
+    } finally {
+      now.mockRestore();
+    }
+  });
+
   it('refuses a log longer than `maxLogEntries` before checking any of it', async () => {
     const log = await longLog('lowered-entries.example.com', 11);
     const { document, failure, checks } = await resolveCounting(log, undefined, { ...UNHURRIED, maxLogEntries: 10 });

@@ -100,6 +100,11 @@ export interface DidWebvhResolverOptions extends DidWebvhPolicy {
    * the signatures checked and the answers of the store of the versions seen, together. A number
    * greater than 0 and at most 2,147,483,647. Default 5,000. Any other value throws a `TypeError`
    * naming the option.
+   *
+   * The deadline is read from `performance.now()` between checks. On Cloudflare Workers that clock
+   * advances only at I/O, not while code runs, so there the deadline bounds the reads and the waits,
+   * for the store and for a slot to check a log in, and not the CPU the checks spend:
+   * `maxSignatureChecks` and `maxLogEntries` bound that (SPEC.md §4.4.2).
    */
   dependencyTimeoutMs?: number;
   /**

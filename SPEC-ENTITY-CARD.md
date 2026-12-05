@@ -340,6 +340,7 @@ Each line of the log is one entry, as JSON Lines writes it, so a log with a blan
 A Verifier SHOULD bound the work a log can ask of it: the entries it holds, the signatures it checks, entry proofs and witness proofs together, and the time the whole resolution takes; the reference implementation's bounds are in SPEC.md §4.4.2.
 That work comes before the signature the DID names a key for is checked, and a `did:webvh` DID costs nothing to mint, so whoever can send a Verifier a DID, in a `kid` or a Card `id`, can ask it for that work.
 The bounds of SPEC.md §4.4.2 are the reference implementation's defaults, and an operator can lower them, as `maxLogEntries` and `maxSignatureChecks`, where the logs it expects are short.
+A deadline bounds that work only where the Verifier's clock advances while it computes; on a runtime whose clock advances only at I/O, such as Cloudflare Workers, a deadline bounds the reads and other waits, and the bound on signatures checked is the bound on the CPU spent.
 A Verifier SHOULD also bound how many logs it checks at once, so that a flood of new DIDs waits, or is refused as unavailable, rather than spending its CPU without limit.
 
 **Verifying.** A Verifier MUST refuse the DID unless all of these hold:

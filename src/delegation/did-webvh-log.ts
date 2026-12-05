@@ -20,7 +20,10 @@
  * proof checks of it, or more than `maxSignatureChecks` where that is lower; a resolution checks at
  * most `maxSignatureChecks` signatures, {@link MAX_WEBVH_SIGNATURE_CHECKS} unless the operator sets
  * another, the witness proofs this module checks to choose them included; and one deadline,
- * `timeoutMs`, holds the reads, the checks and the store's answer together. Once a resolution is refused, for any of these or any other reason, nothing more is
+ * `timeoutMs`, holds the reads, the checks and the store's answer together. The deadline is read
+ * from `performance.now()` between checks, so where that clock advances only at I/O, as on
+ * Cloudflare Workers, it bounds the reads and the waits alone, and the entry and signature bounds
+ * are what bound the CPU. Once a resolution is refused, for any of these or any other reason, nothing more is
  * read or verified for it.
  *
  * `didwebvh-ts` then checks the log: that its first entry hashes to the SCID the DID names, that each
@@ -184,6 +187,10 @@ export interface DidWebvhPolicy {
    * would ask the method more witness proof checks than this is refused before any is checked. A
    * whole number of 1 or more. Default 8,192, the reference implementation's bound (SPEC.md §4.4.2);
    * an operator can lower it. Any other value throws a `TypeError` naming the option.
+   *
+   * This, with `maxLogEntries`, is the bound on the CPU a resolution spends wherever the clock does
+   * not advance while code runs, as on Cloudflare Workers, whose `performance.now()` advances only
+   * at I/O: there the deadline, `dependencyTimeoutMs`, bounds the reads and the waits alone.
    */
   readonly maxSignatureChecks?: number;
 }

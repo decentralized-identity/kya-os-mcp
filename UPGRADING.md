@@ -176,6 +176,7 @@ A log whose checks pass only after the deadline is refused, and its version is s
 
 A resolution is bounded: a log of more than 1,000 entries, a witness file that asks more than 8,192 witness proof checks, more than 8,192 signature checks in all, or a resolution still running at `dependencyTimeoutMs` refuses the DID.
 A did:webvh DID costs nothing to mint, and the resolution comes before the signature it names a key for is checked, so whoever can send the verifier a DID can ask it for that work.
+On Cloudflare Workers the clock advances only at I/O, not while code runs, so there `dependencyTimeoutMs` bounds the reads and the waits and not the CPU the checks spend; the entry and signature bounds are what bound that.
 `maxLogEntries` and `maxSignatureChecks` set the first and third bounds, 1,000 and 8,192 by default; lower them where the logs you expect are short, and a witness file is then held to no more witness proof checks than `maxSignatureChecks` either.
 Of each witness, the resolver keeps the first proof that verifies, the latest version first, and counts each proof it checks against the signature bound.
 The process checks at most 8 logs at once, all its resolvers and `resolveCard` together, and holds none of those slots while a file is read; up to 256 more resolutions wait, each within its deadline, and one beyond them, or whose deadline passes while it waits, is refused as unavailable, which is never remembered, so the DID resolves once the flood has passed.

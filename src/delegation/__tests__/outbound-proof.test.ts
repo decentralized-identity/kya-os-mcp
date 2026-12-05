@@ -36,17 +36,19 @@ async function generateTestKeyPair(): Promise<{
   return { privateKeyJwk, kid: "did:web:agent.example.com#key-1" };
 }
 
+const SERVER_DID = "did:web:server.example.com";
 const AGENT_DID = "did:web:agent.example.com";
-const USER_DID = "did:web:alice.example.com";
 const DELEGATION_ID = "del-abc-123";
 const DELEGATION_CHAIN = "vc-abc>del-abc-123";
 const SCOPES = ["read_files", "write_calendar"];
 const TARGET_HOSTNAME = "api.example.com";
 
-function baseOptions(overrides: Partial<DelegationProofOptions> = {}): DelegationProofOptions {
+function baseOptions(
+  overrides: Partial<Omit<DelegationProofOptions, "issuerDid" | "subjectDid" | "agentDid" | "userDid">> = {},
+): DelegationProofOptions & { issuerDid: string; subjectDid: string } {
   return {
-    agentDid: AGENT_DID,
-    userDid: USER_DID,
+    issuerDid: SERVER_DID,
+    subjectDid: AGENT_DID,
     delegationId: DELEGATION_ID,
     delegationChain: DELEGATION_CHAIN,
     scopes: SCOPES,
@@ -80,8 +82,8 @@ describe("buildDelegationProofJWT", () => {
     const jwt = await buildDelegationProofJWT(baseOptions({ privateKeyJwk, kid }));
 
     const payload = decodeJwt(jwt);
-    expect(payload.iss).toBe(AGENT_DID);
-    expect(payload.sub).toBe(USER_DID);
+    expect(payload.iss).toBe(SERVER_DID);
+    expect(payload.sub).toBe(AGENT_DID);
     expect(payload.aud).toBe(TARGET_HOSTNAME);
     expect(typeof payload.jti).toBe("string");
     expect(payload.delegation_id).toBe(DELEGATION_ID);
@@ -109,6 +111,35 @@ describe("buildDelegationProofJWT", () => {
     const payload1 = decodeJwt(jwt1);
     const payload2 = decodeJwt(jwt2);
     expect(payload1.jti).not.toBe(payload2.jti);
+  });
+
+  it("takes the deprecated agentDid and userDid as iss and sub", async () => {
+    const { privateKeyJwk, kid } = await generateTestKeyPair();
+    const jwt = await buildDelegationProofJWT({
+      agentDid: SERVER_DID,
+      userDid: AGENT_DID,
+      delegationId: DELEGATION_ID,
+      delegationChain: DELEGATION_CHAIN,
+      scopes: SCOPES,
+      privateKeyJwk,
+      kid,
+      targetHostname: TARGET_HOSTNAME,
+    });
+    const payload = decodeJwt(jwt);
+    expect(payload.iss).toBe(SERVER_DID);
+    expect(payload.sub).toBe(AGENT_DID);
+  });
+
+  it("refuses the current and the deprecated names together", async () => {
+    const { privateKeyJwk, kid } = await generateTestKeyPair();
+    const mixed = { ...baseOptions({ privateKeyJwk, kid }), userDid: SERVER_DID } as unknown as DelegationProofOptions;
+    await expect(buildDelegationProofJWT(mixed)).rejects.toThrow(/not both/);
+  });
+
+  it("refuses options that name no issuer or no subject", async () => {
+    const { privateKeyJwk, kid } = await generateTestKeyPair();
+    const noSubject = { ...baseOptions({ privateKeyJwk, kid }), subjectDid: "" };
+    await expect(buildDelegationProofJWT(noSubject)).rejects.toThrow(/required/);
   });
 
   it("throws when private key is invalid", async () => {

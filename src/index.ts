@@ -197,6 +197,7 @@ export {
   buildDelegationProofJWT,
   buildChainString,
   type DelegationProofOptions,
+  type DelegationProofParties,
   type Ed25519PrivateJWK,
 } from './delegation/outbound-proof.js';
 
@@ -386,8 +387,14 @@ export {
   type ToolRequest,
   type ToolResponse,
   type ProofOptions,
+  type ProofSession,
   type ExpectedContent,
   type ProofBindingMismatch,
+  requestProofDigest,
+  requestProofSignedForm,
+  REQUEST_PROOF_DIGEST_DOMAIN,
+  type RequestProof,
+  type RequestProofSignedForm,
 } from './proof/index.js';
 
 export {

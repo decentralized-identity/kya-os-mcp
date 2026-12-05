@@ -40,6 +40,7 @@ import type {
   KyaOsToolResult,
 } from "./with-kya-os.types.js";
 import type { MiddlewareDeps, AttachOutcomeProof, RequireProofLayer } from "./with-kya-os.deps.js";
+import { allowedCallClaims, outcomeClaims, type CallBindingClaims } from "./with-kya-os.call-binding.js";
 import { sanitizeForMessage, withoutControlArgs } from "./with-kya-os.helpers.js";
 import { KYA_OS_PROTOCOL_VERSION, protocolVersionRefusal } from "../session/protocol-version.js";
 import { sessionNamedIn } from "./request-meta.js";
@@ -117,6 +118,18 @@ function snapshotOf<T>(value: T): T {
 /** Options that sign over `requestHash` instead of a request the caller still holds. */
 function signedOver(requestHash: string, options: InternalProofOptions): InternalProofOptions {
   return { ...options, [PRECOMPUTED_REQUEST_HASH]: requestHash };
+}
+
+/**
+ * The claims a waiting proof names of its call beyond the request hash (SPEC §7.8): the request
+ * proof the call carried and the delegation it presented, each where the delegation gate found one.
+ */
+function boundClaims(pending: CallBindingClaims): CallBindingClaims {
+  return {
+    ...(pending.requestProofDigest === undefined ? {} : { requestProofDigest: pending.requestProofDigest }),
+    ...(pending.delegationRef === undefined ? {} : { delegationRef: pending.delegationRef }),
+    ...(pending.delegationChainDigest === undefined ? {} : { delegationChainDigest: pending.delegationChainDigest }),
+  };
 }
 
 /** The request a proof names when its hash was computed earlier: the hash is what is signed. */
@@ -862,6 +875,8 @@ export function createSessionProof(deps: MiddlewareDeps): SessionProof {
       // could change it, choosing the scope the proof would claim.
       const callAudit = snapshotOf(auditContext(context));
       const scopeId = context?.scopeId;
+      // What the proof names of the call beyond its hash, read now for the same reason.
+      const claims = allowedCallClaims(context);
       const intentDelivered = await emitAudit(
         'Required tool intent audit delivery failed',
         () => audit?.tool('started', {
@@ -1009,6 +1024,7 @@ export function createSessionProof(deps: MiddlewareDeps): SessionProof {
         requestHash,
         sessionId: session.sessionId,
         ...(scopeId === undefined ? {} : { scopeId }),
+        ...claims,
         ...(callAudit === undefined ? {} : { context: callAudit }),
       };
       return leaveToOuterLayer(result, pending);
@@ -1047,7 +1063,7 @@ export function createSessionProof(deps: MiddlewareDeps): SessionProof {
         hashedRequest(toolName),
         response,
         session,
-        signedOver(requestHash, { scopeId, profile: responseProofProfile }),
+        signedOver(requestHash, { scopeId, ...boundClaims(pending), profile: responseProofProfile }),
       );
 
       // Attach proof under the namespaced _meta key (rendered by MCP
@@ -1220,6 +1236,7 @@ export function createSessionProof(deps: MiddlewareDeps): SessionProof {
       outcome,
       reason: sanitizeForMessage(reason),
       terminalAuditDelivered,
+      ...outcomeClaims(context),
     };
     return leaveToOuterLayer(audited, pending);
   };
@@ -1250,6 +1267,7 @@ export function createSessionProof(deps: MiddlewareDeps): SessionProof {
       const proof = await proofGenerator.generateProof(hashedRequest(toolName), proofResponse, session, signedOver(requestHash, {
         outcome,
         reason,
+        ...boundClaims(pending),
         profile: responseProofProfile,
       }));
       proved = withMembers(response, {

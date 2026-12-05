@@ -379,13 +379,15 @@ export function createDelegationVerification(
     // Decided INSIDE this trust boundary, so a successful check cannot hand the gate a credential
     // holding a value that later throws while being encoded. Never repair signed credential data.
     if (!check.valid || isEncodableDelegation(check.vc, arrivedAsJwt(check, delegationArg))) return check;
-    const { evidence, chainEvidence } = check;
+    const { evidence, chainEvidence, delegationChainDigest } = check;
     return {
       valid: false,
       reason: UNENCODABLE_DELEGATION_REASON,
       vc: check.vc,
       evidence,
       chainEvidence,
+      // The chain verified, and was refused for what it holds: its proof names the chain examined.
+      ...(delegationChainDigest === undefined ? {} : { delegationChainDigest }),
       ...coded("delegation_malformed"),
     };
   }

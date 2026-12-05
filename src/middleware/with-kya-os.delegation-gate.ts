@@ -39,6 +39,7 @@ import {
   type DelegationGateConfig,
 } from "./with-kya-os.delegation-verify.js";
 import type { AuthorizationEvidence } from "../audit/types.js";
+import { carriedRequestProofDigest, withCallBinding, type CallBinding } from "./with-kya-os.call-binding.js";
 
 /**
  * Approval grants for a composed policy gate. They ride the call's
@@ -67,6 +68,20 @@ function withChainEvidence<C extends { authorization: AuthorizationEvidence }>(
   return { ...context, authorization: { ...context.authorization, ...records.chainEvidence } };
 }
 
+/**
+ * The delegation a check found, for the proofs about its call (SPEC §7.8): the reference of the
+ * credential presented, where it shows an id, and the digest of the chain, where the server made one.
+ */
+function chainOf(
+  records: Pick<DelegationRecords, "evidence" | "delegationChainDigest">,
+): Pick<CallBinding, "delegationRef" | "delegationChainDigest"> {
+  const { delegationRef } = records.evidence;
+  return {
+    ...(delegationRef === undefined ? {} : { delegationRef }),
+    ...(records.delegationChainDigest === undefined ? {} : { delegationChainDigest: records.delegationChainDigest }),
+  };
+}
+
 /** Collaborators the delegation gate borrows from its sibling sub-factories. */
 export interface DelegationGateWiring {
   delegationVerification: DelegationVerification;
@@ -80,7 +95,8 @@ export function createDelegationGate(
   deps: MiddlewareDeps,
   wiring: DelegationGateWiring,
 ): Pick<KyaOsDelegationGate, "wrapWithDelegation"> {
-  const { identity, holderBindingMode, holderBindingVerifier, requestBindingMode, cryptoProvider, audit } = deps;
+  const { identity, holderBindingMode, holderBindingVerifier, requestBindingMode, cryptoProvider, audit, bindResponseProofs } = deps;
+  const hash = (bytes: Uint8Array): Promise<string> => cryptoProvider.hash(bytes);
   const { attachOutcomeProof, requireProofLayer, resolveExistingGrant, bindGrantOnSuccess } =
     wiring;
 
@@ -120,6 +136,15 @@ export function createDelegationGate(
       // from, only a session the host threads.
       const proofSession = sessionId;
       const forwardedMeta = requestMeta === undefined ? {} : { requestMeta };
+      // The holder's request proof, in params._meta or the 1.x `_kyaos_proof` argument.
+      const proofArg = carried(KYA_OS_HOLDER_PROOF_META_KEY, args, requestMeta);
+      // What every proof about this call says of it beyond its request hash, when the server signs
+      // it (`bindResponseProofs`): the request proof it carried, and the chain it presented.
+      const carriedProofDigest = bindResponseProofs ? await carriedRequestProofDigest(proofArg, hash) : undefined;
+      const binding = (found: Omit<CallBinding, "requestProofDigest">): CallBinding | undefined =>
+        bindResponseProofs
+          ? { ...(carriedProofDigest === undefined ? {} : { requestProofDigest: carriedProofDigest }), ...found }
+          : undefined;
 
       if (delegationArg === undefined || delegationArg === null) {
         // No delegation pasted — a durable grant may already authorize this call
@@ -160,7 +185,7 @@ export function createDelegationGate(
             grantRef: existingGrant.id,
             context: withChainEvidence(grantContext, resolvedGrant),
           });
-          return handler(grantArgs, sessionId, {
+          return handler(grantArgs, sessionId, withCallBinding({
             ...grantContext,
             principal: {
               agentDid: existingGrant.agentDid,
@@ -169,7 +194,7 @@ export function createDelegationGate(
             },
             ...forwardedApprovals(args, requestMeta),
             ...forwardedMeta,
-          });
+          }, binding({ requestProofVerified: resolvedGrant.holderProofBound === true, ...chainOf(resolvedGrant) })));
         }
 
         // No delegation provided — sign & return the needs_authorization
@@ -187,7 +212,7 @@ export function createDelegationGate(
           proofSession,
           message,
           "needs_authorization",
-          incoming,
+          withCallBinding(incoming, binding({})),
         );
       }
 
@@ -237,10 +262,13 @@ export function createDelegationGate(
           proofSession,
           check.reason,
           "denied",
-          incoming,
+          withCallBinding(incoming, binding(chainOf(check))),
         );
       }
       const { vc, isJwt } = check;
+      // Whether the holder's request proof bound the call, so that an allowed call's proof names it.
+      let requestProofVerified = false;
+      const decided = (): CallBinding | undefined => binding({ requestProofVerified, ...chainOf(check) });
 
       // Holder binding (spec §11.8): the delegation is valid, but a valid
       // *credential* is a bearer token until we also prove the caller holds the
@@ -250,7 +278,6 @@ export function createDelegationGate(
       if (holderBindingMode !== "off" && holderBindingVerifier) {
         const subjectDid = vc.credentialSubject?.id;
         if (subjectDid && isHolderBindingApplicable(subjectDid)) {
-          const proofArg = carried(KYA_OS_HOLDER_PROOF_META_KEY, args, requestMeta);
           if (proofArg === undefined) {
             // Adopters match this reason and line word for word, so both stay as 1.26.0 gave
             // them for the 1.x line, whichever carrier the call used.
@@ -267,7 +294,7 @@ export function createDelegationGate(
                 proofSession,
                 reason,
                 "denied",
-                incoming,
+                withCallBinding(incoming, decided()),
               );
             }
           } else {
@@ -282,7 +309,7 @@ export function createDelegationGate(
             // The proof is held to the delegation presented beside it (SPEC §7.8):
             // one made for another delegation of the subject does not bind, so
             // none can be swapped in beside it.
-            const binding = await verifyDelegatedCallProof({
+            const holder = await verifyDelegatedCallProof({
               proof: parsedProof as DetachedProof,
               subjectDid,
               request: toHolderBindingRequest(toolName, args),
@@ -291,14 +318,15 @@ export function createDelegationGate(
               presented: check.presented,
               ancestors: check.ancestors,
               mode: requestBindingMode,
-              hash: (bytes) => cryptoProvider.hash(bytes),
+              hash,
             });
-            warnOfUnnamedProof(binding);
-            if (binding.status !== "bound") {
+            warnOfUnnamedProof(holder);
+            requestProofVerified = holder.status === "bound";
+            if (holder.status !== "bound") {
               const reason =
-                binding.reason ??
+                holder.reason ??
                 "Holder-of-key proof did not bind the delegation subject";
-              logUnboundHolder(` ${binding.status} for "${toolName}"`, reason);
+              logUnboundHolder(` ${holder.status} for "${toolName}"`, reason);
               if (holderBindingMode === "enforce") {
                 return attachOutcomeProof(
                   buildDelegationErrorResponse(
@@ -310,7 +338,7 @@ export function createDelegationGate(
                   proofSession,
                   reason,
                   "denied",
-                  incoming,
+                  withCallBinding(incoming, decided()),
                 );
               }
             }
@@ -348,7 +376,7 @@ export function createDelegationGate(
           proofSession,
           reason,
           "denied",
-          incoming,
+          withCallBinding(incoming, decided()),
         );
       }
 
@@ -395,7 +423,7 @@ export function createDelegationGate(
       logger.debug(
         `[kya-os] Delegation verified for "${toolName}", scope "${config.scopeId}"`,
       );
-      return handler(cleanArgs, sessionId, {
+      return handler(cleanArgs, sessionId, withCallBinding({
         ...callContext,
         principal: {
           agentDid: vc.credentialSubject.id,
@@ -404,7 +432,7 @@ export function createDelegationGate(
         },
         ...forwardedApprovals(args, requestMeta),
         ...forwardedMeta,
-      });
+      }, decided()));
     };
   }
 

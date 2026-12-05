@@ -86,14 +86,17 @@ describe('requireProof — the per-request holder-of-key guard', () => {
   it('passes a valid proof and returns the principal + assurance (L3-minus without an AS cnf)', async () => {
     const { signer, publicJwk } = await keypair();
     const guard = requireProof(deps(publicJwk));
-    const result = await guard(REQ, await mintMeta(signer));
+    const meta = await mintMeta(signer);
+    const result = await guard(REQ, meta);
     // The proof carried a cnf but no token cnf was wired, so the guard surfaces the non-fatal
     // unfused-cnf warning (TM-1) alongside the valid L3-minus result — it does not fail the guard.
-    // It hands back what the proof states of its delegation (SPEC.md §7.8): none, for this request.
+    // It hands back what the proof states of its delegation (SPEC.md §7.8): none, for this request,
+    // and the request proof it verified, as it read it.
     expect(result).toEqual({
       ok: true,
       did: signer.did,
       level: 'L3-minus',
+      requestProof: meta[PROOF_KEY],
       warnings: ['cnf_present_but_token_unfused'],
       statedDelegation: { kind: 'none' },
     });
@@ -102,8 +105,9 @@ describe('requireProof — the per-request holder-of-key guard', () => {
   it('derives L3 when the token cnf fuses with the proof key', async () => {
     const { signer, publicJwk } = await keypair();
     const guard = requireProof(deps(publicJwk, { tokenCnfJkt: signer.jkt }));
-    const result = await guard(REQ, await mintMeta(signer));
-    expect(result).toEqual({ ok: true, did: signer.did, level: 'L3', statedDelegation: { kind: 'none' } });
+    const meta = await mintMeta(signer);
+    const result = await guard(REQ, meta);
+    expect(result).toEqual({ ok: true, did: signer.did, level: 'L3', requestProof: meta[PROOF_KEY], statedDelegation: { kind: 'none' } });
   });
 
   it('401s (proof_missing) when _meta carries no proof', async () => {

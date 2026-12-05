@@ -33,6 +33,7 @@ import { SystemClockProvider } from "../providers/system-clock.js";
 import { MemoryNonceCacheProvider } from "../providers/memory.js";
 import { logger } from "../logging/index.js";
 import { developmentMode } from "../utils/development-mode.js";
+import { describeValue } from "../utils/describe-value.js";
 import {
   type KyaOsConfig,
   type KyaOsMiddleware,
@@ -161,6 +162,16 @@ export function createKyaOsMiddleware(
   const responseProofProfile =
     config.responseProofProfile ?? RESPONSE_PROOF_PROFILE_BODY;
 
+  // Naming the call a proof answers, and the chain it presented, is an
+  // explicit opt-in for the 1.x line, as a new signed claim is (SPEC.md §7.8).
+  // A mistyped value is refused here, never read as the default.
+  const bindResponseProofs = config.bindResponseProofs ?? false;
+  if (typeof bindResponseProofs !== "boolean") {
+    throw new TypeError(
+      `[kya-os] bindResponseProofs must be true or false (got a value ${describeValue(bindResponseProofs)})`,
+    );
+  }
+
   // Durable grant store for the no-paste retry. Defaults to in-memory; inject a
   // shared, durable store for multi-instance / restart survival (mirrors the
   // nonceCache precedent and its production warning).
@@ -212,6 +223,7 @@ export function createKyaOsMiddleware(
     requestBindingMode: requestBinding,
     emitLegacyProofKey,
     responseProofProfile,
+    bindResponseProofs,
     development,
   };
 

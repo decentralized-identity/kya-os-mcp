@@ -82,6 +82,11 @@ export interface MiddlewareDeps {
    */
   responseProofProfile: ResponseProofProfile;
   /**
+   * Whether response proofs name the request proof the call carried and the chain it presented
+   * (`config.bindResponseProofs`, default off in 1.x; SPEC.md §7.8).
+   */
+  bindResponseProofs: boolean;
+  /**
    * Whether `config.development` is on, checked once when the middleware is created: every
    * resolver and reader the middleware builds then admits private and local hosts.
    */

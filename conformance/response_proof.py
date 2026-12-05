@@ -19,13 +19,15 @@ from strict_json import jcs, read_json
 ENVELOPE_PROFILE = "org.kya-os/response-proof.envelope"
 OUTCOMES = ("allowed", "denied", "step_up_required", "needs_authorization")
 
-_REQUIRED_STRINGS = ("did", "kid", "nonce", "audience", "sessionId")
-_OPTIONAL_DIGESTS = ("responseHash", "delegationChainDigest")
+_REQUIRED_STRINGS = ("did", "kid", "nonce", "audience")
+_OPTIONAL_DIGESTS = ("responseHash", "requestProofDigest", "delegationChainDigest")
 _OPTIONAL_STRINGS = ("scopeId", "delegationRef", "clientDid", "reason")
 # Signed only when not empty, in this order after the claims every proof signs (7.4).
-_OPTIONAL_CLAIMS = ("scopeId", "delegationRef", "delegationChainDigest", "clientDid", "outcome", "reason", "prf")
-# The members of `meta` its signature covers whatever they hold: `kid` in the protected header.
-_ALWAYS_SIGNED = _REQUIRED_STRINGS + ("ts", "requestHash", "responseHash")
+_OPTIONAL_CLAIMS = ("scopeId", "requestProofDigest", "delegationRef", "delegationChainDigest", "clientDid",
+                    "outcome", "reason", "prf")
+# The members of `meta` its signature covers whatever they hold: `kid` in the protected header,
+# and `sessionId` and `responseHash` wherever they are given.
+_ALWAYS_SIGNED = _REQUIRED_STRINGS + ("sessionId", "ts", "requestHash", "responseHash")
 
 
 def _is_number(value) -> bool:
@@ -47,11 +49,13 @@ def _is_digest(value) -> bool:
 def proof_of_its_form(proof) -> bool:
     """`proof` is a detached proof of the form schemas/detached-proof.json gives one.
 
-    A non-empty `jws`, and a `meta` whose `did`, `kid`, `nonce`, `audience` and `sessionId` are
-    non-empty strings, whose `ts` is a positive integer once read as a double, and whose
-    `requestHash` is a digest. Each optional claim, where it is given, is of its form: a digest,
-    a string, one of the four outcomes, or the envelope profile. A claim given as null is given,
-    and is of none of these forms.
+    A non-empty `jws`, and a `meta` whose `did`, `kid`, `nonce` and `audience` are non-empty
+    strings, whose `ts` is a positive integer once read as a double, and whose `requestHash` is a
+    digest. It names its session, a non-empty string, or the request proof it answers, or both
+    (7.2): a `meta` with neither `sessionId` nor `requestProofDigest` is not of the form. Each
+    optional claim, where it is given, is of its form: a digest, a string, one of the four
+    outcomes, or the envelope profile. A claim given as null is given, and is of none of these
+    forms.
     """
     if not isinstance(proof, dict) or not isinstance(proof.get("jws"), str) or not proof["jws"]:
         return False
@@ -59,6 +63,11 @@ def proof_of_its_form(proof) -> bool:
     if not isinstance(meta, dict):
         return False
     if not all(isinstance(meta.get(name), str) and meta[name] for name in _REQUIRED_STRINGS):
+        return False
+    if "sessionId" in meta:
+        if not isinstance(meta["sessionId"], str) or not meta["sessionId"]:
+            return False
+    elif "requestProofDigest" not in meta:
         return False
     ts = meta.get("ts")
     if not _is_number(ts) or not _as_double(ts).is_integer() or ts <= 0:
@@ -77,7 +86,9 @@ def signed_payload(meta: dict) -> bytes:
                "requestHash": meta["requestHash"]}
     if "responseHash" in meta:
         payload["responseHash"] = meta["responseHash"]
-    payload.update(ts=meta["ts"], nonce=meta["nonce"], sessionId=meta["sessionId"])
+    payload.update(ts=meta["ts"], nonce=meta["nonce"])
+    if "sessionId" in meta:
+        payload["sessionId"] = meta["sessionId"]
     payload.update((name, meta[name]) for name in _OPTIONAL_CLAIMS if meta.get(name))
     return jcs(payload)
 

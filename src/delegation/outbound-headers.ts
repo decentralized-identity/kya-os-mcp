@@ -287,14 +287,14 @@ export async function buildOutboundDelegationHeaders(
   );
 
   // Build the delegation proof JWT
-  // Per KYA-OS §7, the JWT has:
+  // Per KYA-OS §8.2, the JWT has:
   // - iss: serverDid (the MCP server forwarding the request)
   // - sub: agentDid (the original agent)
   // - aud: targetHostname (the downstream service)
   // - scope: "delegation:propagate"
   const jwt = await buildDelegationProofJWT({
-    agentDid: serverIdentity.did,     // becomes iss (server forwarding)
-    userDid: session.agentDid,        // becomes sub (original agent)
+    issuerDid: serverIdentity.did, // iss: the server forwarding the call
+    subjectDid: session.agentDid, // sub: the agent whose call it is
     delegationId: delegation.id,
     delegationChain: delegation.vcId,
     scopes: ['delegation:propagate'],

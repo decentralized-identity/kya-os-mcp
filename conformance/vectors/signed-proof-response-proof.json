@@ -1,0 +1,1481 @@
+{
+  "version": "1.15.0",
+  "category": "signed-proof",
+  "vectors": [
+    {
+      "id": "signed-proof/response-proof-own",
+      "category": "signed-proof",
+      "description": "A response proof that names the request proof its call carried, held to that request proof",
+      "expected": "pass",
+      "reason": "The response proof signs the digest of the request proof the caller sent, so it is the response proof for that call",
+      "input": {
+        "proof": {
+          "jws": "eyJhbGciOiJFZERTQSIsImtpZCI6ImRpZDprZXk6ejZNa201Um9ZdjE1YjVXQUN0RjVCTEhLVWhMSDZEYk5Nemt6bUpvWFlYYzV4YUpTI3o2TWttNVJvWXYxNWI1V0FDdEY1QkxIS1VoTEg2RGJOTXprem1Kb1hZWGM1eGFKUyJ9.eyJhdWQiOiJkaWQ6d2ViOnNlcnZlci5leGFtcGxlLmNvbSIsImlzcyI6ImRpZDprZXk6ejZNa201Um9ZdjE1YjVXQUN0RjVCTEhLVWhMSDZEYk5Nemt6bUpvWFlYYzV4YUpTIiwibm9uY2UiOiJub25jZS1yZXNwb25zZS1wcm9vZi1zZXJ2ZXItMDAwMSIsInJlcXVlc3RIYXNoIjoic2hhMjU2OmE1MjQ1MTllZjUzOWIyNDk1NmY3Mzg4MWRkZTUzYjgwM2YzYmRkZTRjY2JhMWZjYzNkODJjOGI0MzRlZDNmOTQiLCJyZXF1ZXN0UHJvb2ZEaWdlc3QiOiJzaGEyNTY6ZWQ1MWFkNDgzNjYwZTU4NDdiNWY4OGU4ZmViMDIyYTBkMzM1ODFkNDk0ZGI1MWFhMGUwNmJlNDEwODhjYzZiZCIsInJlc3BvbnNlSGFzaCI6InNoYTI1Njo1NDNlMzlmMjBiZDdhYjk5NWZiMjgxYzQ5OWEwMTZiYTQyYzUxOGZiNjE2ZjVlOWUxNGUzOTFhNzRkNzdhNmM2Iiwic2Vzc2lvbklkIjoic2Vzc19yZXNwb25zZV9wcm9vZiIsInN1YiI6ImRpZDprZXk6ejZNa201Um9ZdjE1YjVXQUN0RjVCTEhLVWhMSDZEYk5Nemt6bUpvWFlYYzV4YUpTIiwidHMiOjE3NTAwMDAwMDB9.bTfcXX4H2B07QZ0ykteI8M86gk_TPD6gwYmOF7plSIdWtW1oJG8fatpCZt9ucTxNnjFOnDgi7VhSJfgXLPBaCA",
+          "meta": {
+            "did": "did:key:z6Mkm5RoYv15b5WACtF5BLHKUhLH6DbNMzkzmJoXYXc5xaJS",
+            "kid": "did:key:z6Mkm5RoYv15b5WACtF5BLHKUhLH6DbNMzkzmJoXYXc5xaJS#z6Mkm5RoYv15b5WACtF5BLHKUhLH6DbNMzkzmJoXYXc5xaJS",
+            "ts": 1750000000,
+            "nonce": "nonce-response-proof-server-0001",
+            "audience": "did:web:server.example.com",
+            "sessionId": "sess_response_proof",
+            "requestHash": "sha256:a524519ef539b24956f73881dde53b803f3bdde4ccba1fcc3d82c8b434ed3f94",
+            "responseHash": "sha256:543e39f20bd7ab995fb281c499a016ba42c518fb616f5e9e14e391a74d77a6c6",
+            "requestProofDigest": "sha256:ed51ad483660e5847b5f88e8feb022a0d33581d494db51aa0e06be41088cc6bd"
+          }
+        },
+        "publicKeyJwk": {
+          "kty": "OKP",
+          "crv": "Ed25519",
+          "x": "YmoQYt6OyEu2a3N20-23vxmFixDWWBNMMUBzCuVS3E8",
+          "kid": "did:key:z6Mkm5RoYv15b5WACtF5BLHKUhLH6DbNMzkzmJoXYXc5xaJS#z6Mkm5RoYv15b5WACtF5BLHKUhLH6DbNMzkzmJoXYXc5xaJS"
+        },
+        "now": 1750000000,
+        "skewSeconds": 300,
+        "expected": {
+          "request": {
+            "method": "tools/call",
+            "params": {
+              "name": "records.read",
+              "arguments": {
+                "recordId": "r-1"
+              }
+            }
+          },
+          "response": {
+            "data": [
+              {
+                "type": "text",
+                "text": "released r-1"
+              }
+            ]
+          },
+          "requestProof": {
+            "jws": "eyJhbGciOiJFZERTQSIsImtpZCI6ImRpZDprZXk6ejZNa2pmWWNuTWc4QmdhN0VpNnNibTZ5WWhGWDJINWdmV0tad1pnNkFKMThWOUdNI3o2TWtqZlljbk1nOEJnYTdFaTZzYm02eVloRlgySDVnZldLWndaZzZBSjE4VjlHTSIsIm9yZy5reWEtb3MvZGVsZWdhdGlvbiI6Im5vbmUifQ.eyJhdWQiOiJkaWQ6d2ViOnNlcnZlci5leGFtcGxlLmNvbSIsImlzcyI6ImRpZDprZXk6ejZNa2pmWWNuTWc4QmdhN0VpNnNibTZ5WWhGWDJINWdmV0tad1pnNkFKMThWOUdNIiwibm9uY2UiOiJub25jZS1yZXNwb25zZS1wcm9vZi0wMDAxIiwicmVxdWVzdEhhc2giOiJzaGEyNTY6NTcxYmZjZWE3N2VhZGU3ZGIyNWY2NGVlNjgzYTI2YWFiYzhhMzdiNDllZWIzZTkwOTg0MDQ4YjdiYzYyNDg3MiIsInNlc3Npb25JZCI6InNlc3NfcmVzcG9uc2VfcHJvb2YiLCJzdWIiOiJkaWQ6a2V5Ono2TWtqZlljbk1nOEJnYTdFaTZzYm02eVloRlgySDVnZldLWndaZzZBSjE4VjlHTSIsInRzIjoxNzUwMDAwMDAwfQ.XPbiRjS73O0pkyxEuaQPO4JFr9wg2Jrt5qdWlJk_tBxeYQwvIMg2Y3chDuPaIoVc2TihQLf2nTGcJK0qxnKDDg",
+            "meta": {
+              "did": "did:key:z6MkjfYcnMg8Bga7Ei6sbm6yYhFX2H5gfWKZwZg6AJ18V9GM",
+              "kid": "did:key:z6MkjfYcnMg8Bga7Ei6sbm6yYhFX2H5gfWKZwZg6AJ18V9GM#z6MkjfYcnMg8Bga7Ei6sbm6yYhFX2H5gfWKZwZg6AJ18V9GM",
+              "ts": 1750000000,
+              "nonce": "nonce-response-proof-0001",
+              "audience": "did:web:server.example.com",
+              "sessionId": "sess_response_proof",
+              "requestHash": "sha256:571bfcea77eade7db25f64ee683a26aabc8a37b49eeb3e90984048b7bc624872"
+            }
+          }
+        }
+      }
+    },
+    {
+      "id": "signed-proof/response-proof-identical-call",
+      "category": "signed-proof",
+      "description": "That response proof, held to the request proof of a second call of the same tool with the same arguments",
+      "expected": "fail",
+      "reason": "The two calls have one requestHash and two request proofs, so the response proof for one is no response proof for the other",
+      "input": {
+        "proof": {
+          "jws": "eyJhbGciOiJFZERTQSIsImtpZCI6ImRpZDprZXk6ejZNa201Um9ZdjE1YjVXQUN0RjVCTEhLVWhMSDZEYk5Nemt6bUpvWFlYYzV4YUpTI3o2TWttNVJvWXYxNWI1V0FDdEY1QkxIS1VoTEg2RGJOTXprem1Kb1hZWGM1eGFKUyJ9.eyJhdWQiOiJkaWQ6d2ViOnNlcnZlci5leGFtcGxlLmNvbSIsImlzcyI6ImRpZDprZXk6ejZNa201Um9ZdjE1YjVXQUN0RjVCTEhLVWhMSDZEYk5Nemt6bUpvWFlYYzV4YUpTIiwibm9uY2UiOiJub25jZS1yZXNwb25zZS1wcm9vZi1zZXJ2ZXItMDAwMSIsInJlcXVlc3RIYXNoIjoic2hhMjU2OmE1MjQ1MTllZjUzOWIyNDk1NmY3Mzg4MWRkZTUzYjgwM2YzYmRkZTRjY2JhMWZjYzNkODJjOGI0MzRlZDNmOTQiLCJyZXF1ZXN0UHJvb2ZEaWdlc3QiOiJzaGEyNTY6ZWQ1MWFkNDgzNjYwZTU4NDdiNWY4OGU4ZmViMDIyYTBkMzM1ODFkNDk0ZGI1MWFhMGUwNmJlNDEwODhjYzZiZCIsInJlc3BvbnNlSGFzaCI6InNoYTI1Njo1NDNlMzlmMjBiZDdhYjk5NWZiMjgxYzQ5OWEwMTZiYTQyYzUxOGZiNjE2ZjVlOWUxNGUzOTFhNzRkNzdhNmM2Iiwic2Vzc2lvbklkIjoic2Vzc19yZXNwb25zZV9wcm9vZiIsInN1YiI6ImRpZDprZXk6ejZNa201Um9ZdjE1YjVXQUN0RjVCTEhLVWhMSDZEYk5Nemt6bUpvWFlYYzV4YUpTIiwidHMiOjE3NTAwMDAwMDB9.bTfcXX4H2B07QZ0ykteI8M86gk_TPD6gwYmOF7plSIdWtW1oJG8fatpCZt9ucTxNnjFOnDgi7VhSJfgXLPBaCA",
+          "meta": {
+            "did": "did:key:z6Mkm5RoYv15b5WACtF5BLHKUhLH6DbNMzkzmJoXYXc5xaJS",
+            "kid": "did:key:z6Mkm5RoYv15b5WACtF5BLHKUhLH6DbNMzkzmJoXYXc5xaJS#z6Mkm5RoYv15b5WACtF5BLHKUhLH6DbNMzkzmJoXYXc5xaJS",
+            "ts": 1750000000,
+            "nonce": "nonce-response-proof-server-0001",
+            "audience": "did:web:server.example.com",
+            "sessionId": "sess_response_proof",
+            "requestHash": "sha256:a524519ef539b24956f73881dde53b803f3bdde4ccba1fcc3d82c8b434ed3f94",
+            "responseHash": "sha256:543e39f20bd7ab995fb281c499a016ba42c518fb616f5e9e14e391a74d77a6c6",
+            "requestProofDigest": "sha256:ed51ad483660e5847b5f88e8feb022a0d33581d494db51aa0e06be41088cc6bd"
+          }
+        },
+        "publicKeyJwk": {
+          "kty": "OKP",
+          "crv": "Ed25519",
+          "x": "YmoQYt6OyEu2a3N20-23vxmFixDWWBNMMUBzCuVS3E8",
+          "kid": "did:key:z6Mkm5RoYv15b5WACtF5BLHKUhLH6DbNMzkzmJoXYXc5xaJS#z6Mkm5RoYv15b5WACtF5BLHKUhLH6DbNMzkzmJoXYXc5xaJS"
+        },
+        "now": 1750000000,
+        "skewSeconds": 300,
+        "expected": {
+          "request": {
+            "method": "tools/call",
+            "params": {
+              "name": "records.read",
+              "arguments": {
+                "recordId": "r-1"
+              }
+            }
+          },
+          "response": {
+            "data": [
+              {
+                "type": "text",
+                "text": "released r-1"
+              }
+            ]
+          },
+          "requestProof": {
+            "jws": "eyJhbGciOiJFZERTQSIsImtpZCI6ImRpZDprZXk6ejZNa2pmWWNuTWc4QmdhN0VpNnNibTZ5WWhGWDJINWdmV0tad1pnNkFKMThWOUdNI3o2TWtqZlljbk1nOEJnYTdFaTZzYm02eVloRlgySDVnZldLWndaZzZBSjE4VjlHTSIsIm9yZy5reWEtb3MvZGVsZWdhdGlvbiI6Im5vbmUifQ.eyJhdWQiOiJkaWQ6d2ViOnNlcnZlci5leGFtcGxlLmNvbSIsImlzcyI6ImRpZDprZXk6ejZNa2pmWWNuTWc4QmdhN0VpNnNibTZ5WWhGWDJINWdmV0tad1pnNkFKMThWOUdNIiwibm9uY2UiOiJub25jZS1yZXNwb25zZS1wcm9vZi0wMDAyIiwicmVxdWVzdEhhc2giOiJzaGEyNTY6NTcxYmZjZWE3N2VhZGU3ZGIyNWY2NGVlNjgzYTI2YWFiYzhhMzdiNDllZWIzZTkwOTg0MDQ4YjdiYzYyNDg3MiIsInNlc3Npb25JZCI6InNlc3NfcmVzcG9uc2VfcHJvb2YiLCJzdWIiOiJkaWQ6a2V5Ono2TWtqZlljbk1nOEJnYTdFaTZzYm02eVloRlgySDVnZldLWndaZzZBSjE4VjlHTSIsInRzIjoxNzUwMDAwMDAwfQ.i15oagozfMcLDh_jUzVO6oN4expStSiKFuBXJYqpTbM2HiC9ju8znHwDeUOrIhpPNN8g53msEU0-yLg6GEY5DA",
+            "meta": {
+              "did": "did:key:z6MkjfYcnMg8Bga7Ei6sbm6yYhFX2H5gfWKZwZg6AJ18V9GM",
+              "kid": "did:key:z6MkjfYcnMg8Bga7Ei6sbm6yYhFX2H5gfWKZwZg6AJ18V9GM#z6MkjfYcnMg8Bga7Ei6sbm6yYhFX2H5gfWKZwZg6AJ18V9GM",
+              "ts": 1750000000,
+              "nonce": "nonce-response-proof-0002",
+              "audience": "did:web:server.example.com",
+              "sessionId": "sess_response_proof",
+              "requestHash": "sha256:571bfcea77eade7db25f64ee683a26aabc8a37b49eeb3e90984048b7bc624872"
+            }
+          }
+        }
+      }
+    },
+    {
+      "id": "signed-proof/response-proof-identical-call-own",
+      "category": "signed-proof",
+      "description": "The second call's response proof, held to the second call's request proof",
+      "expected": "pass",
+      "reason": "Each call has its own response proof",
+      "input": {
+        "proof": {
+          "jws": "eyJhbGciOiJFZERTQSIsImtpZCI6ImRpZDprZXk6ejZNa201Um9ZdjE1YjVXQUN0RjVCTEhLVWhMSDZEYk5Nemt6bUpvWFlYYzV4YUpTI3o2TWttNVJvWXYxNWI1V0FDdEY1QkxIS1VoTEg2RGJOTXprem1Kb1hZWGM1eGFKUyJ9.eyJhdWQiOiJkaWQ6d2ViOnNlcnZlci5leGFtcGxlLmNvbSIsImlzcyI6ImRpZDprZXk6ejZNa201Um9ZdjE1YjVXQUN0RjVCTEhLVWhMSDZEYk5Nemt6bUpvWFlYYzV4YUpTIiwibm9uY2UiOiJub25jZS1yZXNwb25zZS1wcm9vZi1zZXJ2ZXItMDAwMiIsInJlcXVlc3RIYXNoIjoic2hhMjU2OmE1MjQ1MTllZjUzOWIyNDk1NmY3Mzg4MWRkZTUzYjgwM2YzYmRkZTRjY2JhMWZjYzNkODJjOGI0MzRlZDNmOTQiLCJyZXF1ZXN0UHJvb2ZEaWdlc3QiOiJzaGEyNTY6ZDZiMDZmYjhiZWZlMjY0ZDNhMWFhMmNkOGIzZWRlMjBkYzdiMmQ0ZTc1OGJiMDgwMjgxM2NjMDBjZGZiZDYwNyIsInJlc3BvbnNlSGFzaCI6InNoYTI1Njo1NDNlMzlmMjBiZDdhYjk5NWZiMjgxYzQ5OWEwMTZiYTQyYzUxOGZiNjE2ZjVlOWUxNGUzOTFhNzRkNzdhNmM2Iiwic2Vzc2lvbklkIjoic2Vzc19yZXNwb25zZV9wcm9vZiIsInN1YiI6ImRpZDprZXk6ejZNa201Um9ZdjE1YjVXQUN0RjVCTEhLVWhMSDZEYk5Nemt6bUpvWFlYYzV4YUpTIiwidHMiOjE3NTAwMDAwMDB9.kgYE_c1WKwfQv-FgJlYLf5jlZ0PrNR0Nvsemrzc8P7h0s_bFLl0cM04TBn_IVZWV2YJgtIo7FDHqU3i_MXskBA",
+          "meta": {
+            "did": "did:key:z6Mkm5RoYv15b5WACtF5BLHKUhLH6DbNMzkzmJoXYXc5xaJS",
+            "kid": "did:key:z6Mkm5RoYv15b5WACtF5BLHKUhLH6DbNMzkzmJoXYXc5xaJS#z6Mkm5RoYv15b5WACtF5BLHKUhLH6DbNMzkzmJoXYXc5xaJS",
+            "ts": 1750000000,
+            "nonce": "nonce-response-proof-server-0002",
+            "audience": "did:web:server.example.com",
+            "sessionId": "sess_response_proof",
+            "requestHash": "sha256:a524519ef539b24956f73881dde53b803f3bdde4ccba1fcc3d82c8b434ed3f94",
+            "responseHash": "sha256:543e39f20bd7ab995fb281c499a016ba42c518fb616f5e9e14e391a74d77a6c6",
+            "requestProofDigest": "sha256:d6b06fb8befe264d3a1aa2cd8b3ede20dc7b2d4e758bb0802813cc00cdfbd607"
+          }
+        },
+        "publicKeyJwk": {
+          "kty": "OKP",
+          "crv": "Ed25519",
+          "x": "YmoQYt6OyEu2a3N20-23vxmFixDWWBNMMUBzCuVS3E8",
+          "kid": "did:key:z6Mkm5RoYv15b5WACtF5BLHKUhLH6DbNMzkzmJoXYXc5xaJS#z6Mkm5RoYv15b5WACtF5BLHKUhLH6DbNMzkzmJoXYXc5xaJS"
+        },
+        "now": 1750000000,
+        "skewSeconds": 300,
+        "expected": {
+          "request": {
+            "method": "tools/call",
+            "params": {
+              "name": "records.read",
+              "arguments": {
+                "recordId": "r-1"
+              }
+            }
+          },
+          "response": {
+            "data": [
+              {
+                "type": "text",
+                "text": "released r-1"
+              }
+            ]
+          },
+          "requestProof": {
+            "jws": "eyJhbGciOiJFZERTQSIsImtpZCI6ImRpZDprZXk6ejZNa2pmWWNuTWc4QmdhN0VpNnNibTZ5WWhGWDJINWdmV0tad1pnNkFKMThWOUdNI3o2TWtqZlljbk1nOEJnYTdFaTZzYm02eVloRlgySDVnZldLWndaZzZBSjE4VjlHTSIsIm9yZy5reWEtb3MvZGVsZWdhdGlvbiI6Im5vbmUifQ.eyJhdWQiOiJkaWQ6d2ViOnNlcnZlci5leGFtcGxlLmNvbSIsImlzcyI6ImRpZDprZXk6ejZNa2pmWWNuTWc4QmdhN0VpNnNibTZ5WWhGWDJINWdmV0tad1pnNkFKMThWOUdNIiwibm9uY2UiOiJub25jZS1yZXNwb25zZS1wcm9vZi0wMDAyIiwicmVxdWVzdEhhc2giOiJzaGEyNTY6NTcxYmZjZWE3N2VhZGU3ZGIyNWY2NGVlNjgzYTI2YWFiYzhhMzdiNDllZWIzZTkwOTg0MDQ4YjdiYzYyNDg3MiIsInNlc3Npb25JZCI6InNlc3NfcmVzcG9uc2VfcHJvb2YiLCJzdWIiOiJkaWQ6a2V5Ono2TWtqZlljbk1nOEJnYTdFaTZzYm02eVloRlgySDVnZldLWndaZzZBSjE4VjlHTSIsInRzIjoxNzUwMDAwMDAwfQ.i15oagozfMcLDh_jUzVO6oN4expStSiKFuBXJYqpTbM2HiC9ju8znHwDeUOrIhpPNN8g53msEU0-yLg6GEY5DA",
+            "meta": {
+              "did": "did:key:z6MkjfYcnMg8Bga7Ei6sbm6yYhFX2H5gfWKZwZg6AJ18V9GM",
+              "kid": "did:key:z6MkjfYcnMg8Bga7Ei6sbm6yYhFX2H5gfWKZwZg6AJ18V9GM#z6MkjfYcnMg8Bga7Ei6sbm6yYhFX2H5gfWKZwZg6AJ18V9GM",
+              "ts": 1750000000,
+              "nonce": "nonce-response-proof-0002",
+              "audience": "did:web:server.example.com",
+              "sessionId": "sess_response_proof",
+              "requestHash": "sha256:571bfcea77eade7db25f64ee683a26aabc8a37b49eeb3e90984048b7bc624872"
+            }
+          }
+        }
+      }
+    },
+    {
+      "id": "signed-proof/response-proof-identical-call-crossed",
+      "category": "signed-proof",
+      "description": "The second call's response proof, held to the first call's request proof",
+      "expected": "fail",
+      "reason": "Neither response proof verifies as the other call's, whichever way they are crossed",
+      "input": {
+        "proof": {
+          "jws": "eyJhbGciOiJFZERTQSIsImtpZCI6ImRpZDprZXk6ejZNa201Um9ZdjE1YjVXQUN0RjVCTEhLVWhMSDZEYk5Nemt6bUpvWFlYYzV4YUpTI3o2TWttNVJvWXYxNWI1V0FDdEY1QkxIS1VoTEg2RGJOTXprem1Kb1hZWGM1eGFKUyJ9.eyJhdWQiOiJkaWQ6d2ViOnNlcnZlci5leGFtcGxlLmNvbSIsImlzcyI6ImRpZDprZXk6ejZNa201Um9ZdjE1YjVXQUN0RjVCTEhLVWhMSDZEYk5Nemt6bUpvWFlYYzV4YUpTIiwibm9uY2UiOiJub25jZS1yZXNwb25zZS1wcm9vZi1zZXJ2ZXItMDAwMiIsInJlcXVlc3RIYXNoIjoic2hhMjU2OmE1MjQ1MTllZjUzOWIyNDk1NmY3Mzg4MWRkZTUzYjgwM2YzYmRkZTRjY2JhMWZjYzNkODJjOGI0MzRlZDNmOTQiLCJyZXF1ZXN0UHJvb2ZEaWdlc3QiOiJzaGEyNTY6ZDZiMDZmYjhiZWZlMjY0ZDNhMWFhMmNkOGIzZWRlMjBkYzdiMmQ0ZTc1OGJiMDgwMjgxM2NjMDBjZGZiZDYwNyIsInJlc3BvbnNlSGFzaCI6InNoYTI1Njo1NDNlMzlmMjBiZDdhYjk5NWZiMjgxYzQ5OWEwMTZiYTQyYzUxOGZiNjE2ZjVlOWUxNGUzOTFhNzRkNzdhNmM2Iiwic2Vzc2lvbklkIjoic2Vzc19yZXNwb25zZV9wcm9vZiIsInN1YiI6ImRpZDprZXk6ejZNa201Um9ZdjE1YjVXQUN0RjVCTEhLVWhMSDZEYk5Nemt6bUpvWFlYYzV4YUpTIiwidHMiOjE3NTAwMDAwMDB9.kgYE_c1WKwfQv-FgJlYLf5jlZ0PrNR0Nvsemrzc8P7h0s_bFLl0cM04TBn_IVZWV2YJgtIo7FDHqU3i_MXskBA",
+          "meta": {
+            "did": "did:key:z6Mkm5RoYv15b5WACtF5BLHKUhLH6DbNMzkzmJoXYXc5xaJS",
+            "kid": "did:key:z6Mkm5RoYv15b5WACtF5BLHKUhLH6DbNMzkzmJoXYXc5xaJS#z6Mkm5RoYv15b5WACtF5BLHKUhLH6DbNMzkzmJoXYXc5xaJS",
+            "ts": 1750000000,
+            "nonce": "nonce-response-proof-server-0002",
+            "audience": "did:web:server.example.com",
+            "sessionId": "sess_response_proof",
+            "requestHash": "sha256:a524519ef539b24956f73881dde53b803f3bdde4ccba1fcc3d82c8b434ed3f94",
+            "responseHash": "sha256:543e39f20bd7ab995fb281c499a016ba42c518fb616f5e9e14e391a74d77a6c6",
+            "requestProofDigest": "sha256:d6b06fb8befe264d3a1aa2cd8b3ede20dc7b2d4e758bb0802813cc00cdfbd607"
+          }
+        },
+        "publicKeyJwk": {
+          "kty": "OKP",
+          "crv": "Ed25519",
+          "x": "YmoQYt6OyEu2a3N20-23vxmFixDWWBNMMUBzCuVS3E8",
+          "kid": "did:key:z6Mkm5RoYv15b5WACtF5BLHKUhLH6DbNMzkzmJoXYXc5xaJS#z6Mkm5RoYv15b5WACtF5BLHKUhLH6DbNMzkzmJoXYXc5xaJS"
+        },
+        "now": 1750000000,
+        "skewSeconds": 300,
+        "expected": {
+          "request": {
+            "method": "tools/call",
+            "params": {
+              "name": "records.read",
+              "arguments": {
+                "recordId": "r-1"
+              }
+            }
+          },
+          "response": {
+            "data": [
+              {
+                "type": "text",
+                "text": "released r-1"
+              }
+            ]
+          },
+          "requestProof": {
+            "jws": "eyJhbGciOiJFZERTQSIsImtpZCI6ImRpZDprZXk6ejZNa2pmWWNuTWc4QmdhN0VpNnNibTZ5WWhGWDJINWdmV0tad1pnNkFKMThWOUdNI3o2TWtqZlljbk1nOEJnYTdFaTZzYm02eVloRlgySDVnZldLWndaZzZBSjE4VjlHTSIsIm9yZy5reWEtb3MvZGVsZWdhdGlvbiI6Im5vbmUifQ.eyJhdWQiOiJkaWQ6d2ViOnNlcnZlci5leGFtcGxlLmNvbSIsImlzcyI6ImRpZDprZXk6ejZNa2pmWWNuTWc4QmdhN0VpNnNibTZ5WWhGWDJINWdmV0tad1pnNkFKMThWOUdNIiwibm9uY2UiOiJub25jZS1yZXNwb25zZS1wcm9vZi0wMDAxIiwicmVxdWVzdEhhc2giOiJzaGEyNTY6NTcxYmZjZWE3N2VhZGU3ZGIyNWY2NGVlNjgzYTI2YWFiYzhhMzdiNDllZWIzZTkwOTg0MDQ4YjdiYzYyNDg3MiIsInNlc3Npb25JZCI6InNlc3NfcmVzcG9uc2VfcHJvb2YiLCJzdWIiOiJkaWQ6a2V5Ono2TWtqZlljbk1nOEJnYTdFaTZzYm02eVloRlgySDVnZldLWndaZzZBSjE4VjlHTSIsInRzIjoxNzUwMDAwMDAwfQ.XPbiRjS73O0pkyxEuaQPO4JFr9wg2Jrt5qdWlJk_tBxeYQwvIMg2Y3chDuPaIoVc2TihQLf2nTGcJK0qxnKDDg",
+            "meta": {
+              "did": "did:key:z6MkjfYcnMg8Bga7Ei6sbm6yYhFX2H5gfWKZwZg6AJ18V9GM",
+              "kid": "did:key:z6MkjfYcnMg8Bga7Ei6sbm6yYhFX2H5gfWKZwZg6AJ18V9GM#z6MkjfYcnMg8Bga7Ei6sbm6yYhFX2H5gfWKZwZg6AJ18V9GM",
+              "ts": 1750000000,
+              "nonce": "nonce-response-proof-0001",
+              "audience": "did:web:server.example.com",
+              "sessionId": "sess_response_proof",
+              "requestHash": "sha256:571bfcea77eade7db25f64ee683a26aabc8a37b49eeb3e90984048b7bc624872"
+            }
+          }
+        }
+      }
+    },
+    {
+      "id": "signed-proof/response-proof-unbound",
+      "category": "signed-proof",
+      "description": "A response proof that names its session and no request proof, held to the request proof its call carried",
+      "expected": "fail",
+      "reason": "A caller that holds the request proof it sent rejects a response proof that names none: it does not say which call it answers",
+      "input": {
+        "proof": {
+          "jws": "eyJhbGciOiJFZERTQSIsImtpZCI6ImRpZDprZXk6ejZNa201Um9ZdjE1YjVXQUN0RjVCTEhLVWhMSDZEYk5Nemt6bUpvWFlYYzV4YUpTI3o2TWttNVJvWXYxNWI1V0FDdEY1QkxIS1VoTEg2RGJOTXprem1Kb1hZWGM1eGFKUyJ9.eyJhdWQiOiJkaWQ6d2ViOnNlcnZlci5leGFtcGxlLmNvbSIsImlzcyI6ImRpZDprZXk6ejZNa201Um9ZdjE1YjVXQUN0RjVCTEhLVWhMSDZEYk5Nemt6bUpvWFlYYzV4YUpTIiwibm9uY2UiOiJub25jZS1yZXNwb25zZS1wcm9vZi1zZXJ2ZXItMDAwMyIsInJlcXVlc3RIYXNoIjoic2hhMjU2OmE1MjQ1MTllZjUzOWIyNDk1NmY3Mzg4MWRkZTUzYjgwM2YzYmRkZTRjY2JhMWZjYzNkODJjOGI0MzRlZDNmOTQiLCJyZXNwb25zZUhhc2giOiJzaGEyNTY6NTQzZTM5ZjIwYmQ3YWI5OTVmYjI4MWM0OTlhMDE2YmE0MmM1MThmYjYxNmY1ZTllMTRlMzkxYTc0ZDc3YTZjNiIsInNlc3Npb25JZCI6InNlc3NfcmVzcG9uc2VfcHJvb2YiLCJzdWIiOiJkaWQ6a2V5Ono2TWttNVJvWXYxNWI1V0FDdEY1QkxIS1VoTEg2RGJOTXprem1Kb1hZWGM1eGFKUyIsInRzIjoxNzUwMDAwMDAwfQ.TTLMozMGZFfVyQ3jMHXxnhRwOTM23spHwR96OV965K95CERRcc92hO-i7dgKuEoPz-chjr0CIAT70RDLSsP0DQ",
+          "meta": {
+            "did": "did:key:z6Mkm5RoYv15b5WACtF5BLHKUhLH6DbNMzkzmJoXYXc5xaJS",
+            "kid": "did:key:z6Mkm5RoYv15b5WACtF5BLHKUhLH6DbNMzkzmJoXYXc5xaJS#z6Mkm5RoYv15b5WACtF5BLHKUhLH6DbNMzkzmJoXYXc5xaJS",
+            "ts": 1750000000,
+            "nonce": "nonce-response-proof-server-0003",
+            "audience": "did:web:server.example.com",
+            "sessionId": "sess_response_proof",
+            "requestHash": "sha256:a524519ef539b24956f73881dde53b803f3bdde4ccba1fcc3d82c8b434ed3f94",
+            "responseHash": "sha256:543e39f20bd7ab995fb281c499a016ba42c518fb616f5e9e14e391a74d77a6c6"
+          }
+        },
+        "publicKeyJwk": {
+          "kty": "OKP",
+          "crv": "Ed25519",
+          "x": "YmoQYt6OyEu2a3N20-23vxmFixDWWBNMMUBzCuVS3E8",
+          "kid": "did:key:z6Mkm5RoYv15b5WACtF5BLHKUhLH6DbNMzkzmJoXYXc5xaJS#z6Mkm5RoYv15b5WACtF5BLHKUhLH6DbNMzkzmJoXYXc5xaJS"
+        },
+        "now": 1750000000,
+        "skewSeconds": 300,
+        "expected": {
+          "request": {
+            "method": "tools/call",
+            "params": {
+              "name": "records.read",
+              "arguments": {
+                "recordId": "r-1"
+              }
+            }
+          },
+          "response": {
+            "data": [
+              {
+                "type": "text",
+                "text": "released r-1"
+              }
+            ]
+          },
+          "requestProof": {
+            "jws": "eyJhbGciOiJFZERTQSIsImtpZCI6ImRpZDprZXk6ejZNa2pmWWNuTWc4QmdhN0VpNnNibTZ5WWhGWDJINWdmV0tad1pnNkFKMThWOUdNI3o2TWtqZlljbk1nOEJnYTdFaTZzYm02eVloRlgySDVnZldLWndaZzZBSjE4VjlHTSIsIm9yZy5reWEtb3MvZGVsZWdhdGlvbiI6Im5vbmUifQ.eyJhdWQiOiJkaWQ6d2ViOnNlcnZlci5leGFtcGxlLmNvbSIsImlzcyI6ImRpZDprZXk6ejZNa2pmWWNuTWc4QmdhN0VpNnNibTZ5WWhGWDJINWdmV0tad1pnNkFKMThWOUdNIiwibm9uY2UiOiJub25jZS1yZXNwb25zZS1wcm9vZi0wMDAxIiwicmVxdWVzdEhhc2giOiJzaGEyNTY6NTcxYmZjZWE3N2VhZGU3ZGIyNWY2NGVlNjgzYTI2YWFiYzhhMzdiNDllZWIzZTkwOTg0MDQ4YjdiYzYyNDg3MiIsInNlc3Npb25JZCI6InNlc3NfcmVzcG9uc2VfcHJvb2YiLCJzdWIiOiJkaWQ6a2V5Ono2TWtqZlljbk1nOEJnYTdFaTZzYm02eVloRlgySDVnZldLWndaZzZBSjE4VjlHTSIsInRzIjoxNzUwMDAwMDAwfQ.XPbiRjS73O0pkyxEuaQPO4JFr9wg2Jrt5qdWlJk_tBxeYQwvIMg2Y3chDuPaIoVc2TihQLf2nTGcJK0qxnKDDg",
+            "meta": {
+              "did": "did:key:z6MkjfYcnMg8Bga7Ei6sbm6yYhFX2H5gfWKZwZg6AJ18V9GM",
+              "kid": "did:key:z6MkjfYcnMg8Bga7Ei6sbm6yYhFX2H5gfWKZwZg6AJ18V9GM#z6MkjfYcnMg8Bga7Ei6sbm6yYhFX2H5gfWKZwZg6AJ18V9GM",
+              "ts": 1750000000,
+              "nonce": "nonce-response-proof-0001",
+              "audience": "did:web:server.example.com",
+              "sessionId": "sess_response_proof",
+              "requestHash": "sha256:571bfcea77eade7db25f64ee683a26aabc8a37b49eeb3e90984048b7bc624872"
+            }
+          }
+        }
+      }
+    },
+    {
+      "id": "signed-proof/response-proof-not-held",
+      "category": "signed-proof",
+      "description": "A response proof that names its request proof, verified by a caller that holds none",
+      "expected": "pass",
+      "reason": "The claim is covered by the signature and compared with nothing when no request proof is held",
+      "input": {
+        "proof": {
+          "jws": "eyJhbGciOiJFZERTQSIsImtpZCI6ImRpZDprZXk6ejZNa201Um9ZdjE1YjVXQUN0RjVCTEhLVWhMSDZEYk5Nemt6bUpvWFlYYzV4YUpTI3o2TWttNVJvWXYxNWI1V0FDdEY1QkxIS1VoTEg2RGJOTXprem1Kb1hZWGM1eGFKUyJ9.eyJhdWQiOiJkaWQ6d2ViOnNlcnZlci5leGFtcGxlLmNvbSIsImlzcyI6ImRpZDprZXk6ejZNa201Um9ZdjE1YjVXQUN0RjVCTEhLVWhMSDZEYk5Nemt6bUpvWFlYYzV4YUpTIiwibm9uY2UiOiJub25jZS1yZXNwb25zZS1wcm9vZi1zZXJ2ZXItMDAwMSIsInJlcXVlc3RIYXNoIjoic2hhMjU2OmE1MjQ1MTllZjUzOWIyNDk1NmY3Mzg4MWRkZTUzYjgwM2YzYmRkZTRjY2JhMWZjYzNkODJjOGI0MzRlZDNmOTQiLCJyZXF1ZXN0UHJvb2ZEaWdlc3QiOiJzaGEyNTY6ZWQ1MWFkNDgzNjYwZTU4NDdiNWY4OGU4ZmViMDIyYTBkMzM1ODFkNDk0ZGI1MWFhMGUwNmJlNDEwODhjYzZiZCIsInJlc3BvbnNlSGFzaCI6InNoYTI1Njo1NDNlMzlmMjBiZDdhYjk5NWZiMjgxYzQ5OWEwMTZiYTQyYzUxOGZiNjE2ZjVlOWUxNGUzOTFhNzRkNzdhNmM2Iiwic2Vzc2lvbklkIjoic2Vzc19yZXNwb25zZV9wcm9vZiIsInN1YiI6ImRpZDprZXk6ejZNa201Um9ZdjE1YjVXQUN0RjVCTEhLVWhMSDZEYk5Nemt6bUpvWFlYYzV4YUpTIiwidHMiOjE3NTAwMDAwMDB9.bTfcXX4H2B07QZ0ykteI8M86gk_TPD6gwYmOF7plSIdWtW1oJG8fatpCZt9ucTxNnjFOnDgi7VhSJfgXLPBaCA",
+          "meta": {
+            "did": "did:key:z6Mkm5RoYv15b5WACtF5BLHKUhLH6DbNMzkzmJoXYXc5xaJS",
+            "kid": "did:key:z6Mkm5RoYv15b5WACtF5BLHKUhLH6DbNMzkzmJoXYXc5xaJS#z6Mkm5RoYv15b5WACtF5BLHKUhLH6DbNMzkzmJoXYXc5xaJS",
+            "ts": 1750000000,
+            "nonce": "nonce-response-proof-server-0001",
+            "audience": "did:web:server.example.com",
+            "sessionId": "sess_response_proof",
+            "requestHash": "sha256:a524519ef539b24956f73881dde53b803f3bdde4ccba1fcc3d82c8b434ed3f94",
+            "responseHash": "sha256:543e39f20bd7ab995fb281c499a016ba42c518fb616f5e9e14e391a74d77a6c6",
+            "requestProofDigest": "sha256:ed51ad483660e5847b5f88e8feb022a0d33581d494db51aa0e06be41088cc6bd"
+          }
+        },
+        "publicKeyJwk": {
+          "kty": "OKP",
+          "crv": "Ed25519",
+          "x": "YmoQYt6OyEu2a3N20-23vxmFixDWWBNMMUBzCuVS3E8",
+          "kid": "did:key:z6Mkm5RoYv15b5WACtF5BLHKUhLH6DbNMzkzmJoXYXc5xaJS#z6Mkm5RoYv15b5WACtF5BLHKUhLH6DbNMzkzmJoXYXc5xaJS"
+        },
+        "now": 1750000000,
+        "skewSeconds": 300,
+        "expected": {
+          "request": {
+            "method": "tools/call",
+            "params": {
+              "name": "records.read",
+              "arguments": {
+                "recordId": "r-1"
+              }
+            }
+          },
+          "response": {
+            "data": [
+              {
+                "type": "text",
+                "text": "released r-1"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "id": "signed-proof/response-proof-digest-swapped",
+      "category": "signed-proof",
+      "description": "The first call's response proof with its requestProofDigest replaced, after signing, by the second call's, held to the second call's request proof",
+      "expected": "fail",
+      "reason": "The claim is covered by the signature, so a response proof cannot be made to name another call without the server's key",
+      "input": {
+        "proof": {
+          "jws": "eyJhbGciOiJFZERTQSIsImtpZCI6ImRpZDprZXk6ejZNa201Um9ZdjE1YjVXQUN0RjVCTEhLVWhMSDZEYk5Nemt6bUpvWFlYYzV4YUpTI3o2TWttNVJvWXYxNWI1V0FDdEY1QkxIS1VoTEg2RGJOTXprem1Kb1hZWGM1eGFKUyJ9.eyJhdWQiOiJkaWQ6d2ViOnNlcnZlci5leGFtcGxlLmNvbSIsImlzcyI6ImRpZDprZXk6ejZNa201Um9ZdjE1YjVXQUN0RjVCTEhLVWhMSDZEYk5Nemt6bUpvWFlYYzV4YUpTIiwibm9uY2UiOiJub25jZS1yZXNwb25zZS1wcm9vZi1zZXJ2ZXItMDAwMSIsInJlcXVlc3RIYXNoIjoic2hhMjU2OmE1MjQ1MTllZjUzOWIyNDk1NmY3Mzg4MWRkZTUzYjgwM2YzYmRkZTRjY2JhMWZjYzNkODJjOGI0MzRlZDNmOTQiLCJyZXF1ZXN0UHJvb2ZEaWdlc3QiOiJzaGEyNTY6ZWQ1MWFkNDgzNjYwZTU4NDdiNWY4OGU4ZmViMDIyYTBkMzM1ODFkNDk0ZGI1MWFhMGUwNmJlNDEwODhjYzZiZCIsInJlc3BvbnNlSGFzaCI6InNoYTI1Njo1NDNlMzlmMjBiZDdhYjk5NWZiMjgxYzQ5OWEwMTZiYTQyYzUxOGZiNjE2ZjVlOWUxNGUzOTFhNzRkNzdhNmM2Iiwic2Vzc2lvbklkIjoic2Vzc19yZXNwb25zZV9wcm9vZiIsInN1YiI6ImRpZDprZXk6ejZNa201Um9ZdjE1YjVXQUN0RjVCTEhLVWhMSDZEYk5Nemt6bUpvWFlYYzV4YUpTIiwidHMiOjE3NTAwMDAwMDB9.bTfcXX4H2B07QZ0ykteI8M86gk_TPD6gwYmOF7plSIdWtW1oJG8fatpCZt9ucTxNnjFOnDgi7VhSJfgXLPBaCA",
+          "meta": {
+            "did": "did:key:z6Mkm5RoYv15b5WACtF5BLHKUhLH6DbNMzkzmJoXYXc5xaJS",
+            "kid": "did:key:z6Mkm5RoYv15b5WACtF5BLHKUhLH6DbNMzkzmJoXYXc5xaJS#z6Mkm5RoYv15b5WACtF5BLHKUhLH6DbNMzkzmJoXYXc5xaJS",
+            "ts": 1750000000,
+            "nonce": "nonce-response-proof-server-0001",
+            "audience": "did:web:server.example.com",
+            "sessionId": "sess_response_proof",
+            "requestHash": "sha256:a524519ef539b24956f73881dde53b803f3bdde4ccba1fcc3d82c8b434ed3f94",
+            "responseHash": "sha256:543e39f20bd7ab995fb281c499a016ba42c518fb616f5e9e14e391a74d77a6c6",
+            "requestProofDigest": "sha256:d6b06fb8befe264d3a1aa2cd8b3ede20dc7b2d4e758bb0802813cc00cdfbd607"
+          }
+        },
+        "publicKeyJwk": {
+          "kty": "OKP",
+          "crv": "Ed25519",
+          "x": "YmoQYt6OyEu2a3N20-23vxmFixDWWBNMMUBzCuVS3E8",
+          "kid": "did:key:z6Mkm5RoYv15b5WACtF5BLHKUhLH6DbNMzkzmJoXYXc5xaJS#z6Mkm5RoYv15b5WACtF5BLHKUhLH6DbNMzkzmJoXYXc5xaJS"
+        },
+        "now": 1750000000,
+        "skewSeconds": 300,
+        "expected": {
+          "request": {
+            "method": "tools/call",
+            "params": {
+              "name": "records.read",
+              "arguments": {
+                "recordId": "r-1"
+              }
+            }
+          },
+          "response": {
+            "data": [
+              {
+                "type": "text",
+                "text": "released r-1"
+              }
+            ]
+          },
+          "requestProof": {
+            "jws": "eyJhbGciOiJFZERTQSIsImtpZCI6ImRpZDprZXk6ejZNa2pmWWNuTWc4QmdhN0VpNnNibTZ5WWhGWDJINWdmV0tad1pnNkFKMThWOUdNI3o2TWtqZlljbk1nOEJnYTdFaTZzYm02eVloRlgySDVnZldLWndaZzZBSjE4VjlHTSIsIm9yZy5reWEtb3MvZGVsZWdhdGlvbiI6Im5vbmUifQ.eyJhdWQiOiJkaWQ6d2ViOnNlcnZlci5leGFtcGxlLmNvbSIsImlzcyI6ImRpZDprZXk6ejZNa2pmWWNuTWc4QmdhN0VpNnNibTZ5WWhGWDJINWdmV0tad1pnNkFKMThWOUdNIiwibm9uY2UiOiJub25jZS1yZXNwb25zZS1wcm9vZi0wMDAyIiwicmVxdWVzdEhhc2giOiJzaGEyNTY6NTcxYmZjZWE3N2VhZGU3ZGIyNWY2NGVlNjgzYTI2YWFiYzhhMzdiNDllZWIzZTkwOTg0MDQ4YjdiYzYyNDg3MiIsInNlc3Npb25JZCI6InNlc3NfcmVzcG9uc2VfcHJvb2YiLCJzdWIiOiJkaWQ6a2V5Ono2TWtqZlljbk1nOEJnYTdFaTZzYm02eVloRlgySDVnZldLWndaZzZBSjE4VjlHTSIsInRzIjoxNzUwMDAwMDAwfQ.i15oagozfMcLDh_jUzVO6oN4expStSiKFuBXJYqpTbM2HiC9ju8znHwDeUOrIhpPNN8g53msEU0-yLg6GEY5DA",
+            "meta": {
+              "did": "did:key:z6MkjfYcnMg8Bga7Ei6sbm6yYhFX2H5gfWKZwZg6AJ18V9GM",
+              "kid": "did:key:z6MkjfYcnMg8Bga7Ei6sbm6yYhFX2H5gfWKZwZg6AJ18V9GM#z6MkjfYcnMg8Bga7Ei6sbm6yYhFX2H5gfWKZwZg6AJ18V9GM",
+              "ts": 1750000000,
+              "nonce": "nonce-response-proof-0002",
+              "audience": "did:web:server.example.com",
+              "sessionId": "sess_response_proof",
+              "requestHash": "sha256:571bfcea77eade7db25f64ee683a26aabc8a37b49eeb3e90984048b7bc624872"
+            }
+          }
+        }
+      }
+    },
+    {
+      "id": "signed-proof/response-proof-delegation-chain",
+      "category": "signed-proof",
+      "description": "A response proof that names the request proof of a delegated call and the chain that authorized it, held to both",
+      "expected": "pass",
+      "reason": "A response proof names the call and the chain together: the request proof, delegationRef and delegationChainDigest",
+      "input": {
+        "proof": {
+          "jws": "eyJhbGciOiJFZERTQSIsImtpZCI6ImRpZDprZXk6ejZNa201Um9ZdjE1YjVXQUN0RjVCTEhLVWhMSDZEYk5Nemt6bUpvWFlYYzV4YUpTI3o2TWttNVJvWXYxNWI1V0FDdEY1QkxIS1VoTEg2RGJOTXprem1Kb1hZWGM1eGFKUyJ9.eyJhdWQiOiJkaWQ6d2ViOnNlcnZlci5leGFtcGxlLmNvbSIsImRlbGVnYXRpb25DaGFpbkRpZ2VzdCI6InNoYTI1NjpjODQ2ZTVhZjAyNmUxMWIxNDUwYjBkMmU4NTYyNzEyYTZiZWJmNTA4NDg0NTZiYjQ2ODk4NTM0MDQ0OWUxMjJlIiwiZGVsZWdhdGlvblJlZiI6InVybjp1dWlkOmRlbC1yZXNwb25zZS1wcm9vZi1yZWFkIiwiaXNzIjoiZGlkOmtleTp6Nk1rbTVSb1l2MTViNVdBQ3RGNUJMSEtVaExINkRiTk16a3ptSm9YWVhjNXhhSlMiLCJub25jZSI6Im5vbmNlLXJlc3BvbnNlLXByb29mLXNlcnZlci0wMDA0IiwicmVxdWVzdEhhc2giOiJzaGEyNTY6YTUyNDUxOWVmNTM5YjI0OTU2ZjczODgxZGRlNTNiODAzZjNiZGRlNGNjYmExZmNjM2Q4MmM4YjQzNGVkM2Y5NCIsInJlcXVlc3RQcm9vZkRpZ2VzdCI6InNoYTI1Njo3MTEyODc0M2MyOGVhMzMwODQ2NzVlZjZlODkxMTdjZDQ3YzBkMmEzYmE3NTEzYzQzZGU0YTY5OWVkZTBiMGRkIiwicmVzcG9uc2VIYXNoIjoic2hhMjU2OjU0M2UzOWYyMGJkN2FiOTk1ZmIyODFjNDk5YTAxNmJhNDJjNTE4ZmI2MTZmNWU5ZTE0ZTM5MWE3NGQ3N2E2YzYiLCJzZXNzaW9uSWQiOiJzZXNzX3Jlc3BvbnNlX3Byb29mIiwic3ViIjoiZGlkOmtleTp6Nk1rbTVSb1l2MTViNVdBQ3RGNUJMSEtVaExINkRiTk16a3ptSm9YWVhjNXhhSlMiLCJ0cyI6MTc1MDAwMDAwMH0.fSLZGXijkUxtZeUZtLUNnyuNJX3F6qjrLouusmt1FcSzBXUFdMjsiZDHhcxHIVkfbPWCDVGTIMTt9ImIQsqVDw",
+          "meta": {
+            "did": "did:key:z6Mkm5RoYv15b5WACtF5BLHKUhLH6DbNMzkzmJoXYXc5xaJS",
+            "kid": "did:key:z6Mkm5RoYv15b5WACtF5BLHKUhLH6DbNMzkzmJoXYXc5xaJS#z6Mkm5RoYv15b5WACtF5BLHKUhLH6DbNMzkzmJoXYXc5xaJS",
+            "ts": 1750000000,
+            "nonce": "nonce-response-proof-server-0004",
+            "audience": "did:web:server.example.com",
+            "sessionId": "sess_response_proof",
+            "requestHash": "sha256:a524519ef539b24956f73881dde53b803f3bdde4ccba1fcc3d82c8b434ed3f94",
+            "responseHash": "sha256:543e39f20bd7ab995fb281c499a016ba42c518fb616f5e9e14e391a74d77a6c6",
+            "requestProofDigest": "sha256:71128743c28ea33084675ef6e89117cd47c0d2a3ba7513c43de4a699ede0b0dd",
+            "delegationRef": "urn:uuid:del-response-proof-read",
+            "delegationChainDigest": "sha256:c846e5af026e11b1450b0d2e8562712a6bebf50848456bb468985340449e122e"
+          }
+        },
+        "publicKeyJwk": {
+          "kty": "OKP",
+          "crv": "Ed25519",
+          "x": "YmoQYt6OyEu2a3N20-23vxmFixDWWBNMMUBzCuVS3E8",
+          "kid": "did:key:z6Mkm5RoYv15b5WACtF5BLHKUhLH6DbNMzkzmJoXYXc5xaJS#z6Mkm5RoYv15b5WACtF5BLHKUhLH6DbNMzkzmJoXYXc5xaJS"
+        },
+        "now": 1750000000,
+        "skewSeconds": 300,
+        "expected": {
+          "request": {
+            "method": "tools/call",
+            "params": {
+              "name": "records.read",
+              "arguments": {
+                "recordId": "r-1"
+              }
+            }
+          },
+          "response": {
+            "data": [
+              {
+                "type": "text",
+                "text": "released r-1"
+              }
+            ]
+          },
+          "requestProof": {
+            "jws": "eyJhbGciOiJFZERTQSIsImtpZCI6ImRpZDprZXk6ejZNa2pmWWNuTWc4QmdhN0VpNnNibTZ5WWhGWDJINWdmV0tad1pnNkFKMThWOUdNI3o2TWtqZlljbk1nOEJnYTdFaTZzYm02eVloRlgySDVnZldLWndaZzZBSjE4VjlHTSIsIm9yZy5reWEtb3MvZGVsZWdhdGlvbiI6InNoYTI1NjozMTdmYmExNjQ0YTY1MDA2ZjgxNWZhN2E0YzMwYjAyNzA4NjVjYjZiNWI2YWJjNDA1OGNmNDA2OTliYTYxYmYzIn0.eyJhdWQiOiJkaWQ6d2ViOnNlcnZlci5leGFtcGxlLmNvbSIsImlzcyI6ImRpZDprZXk6ejZNa2pmWWNuTWc4QmdhN0VpNnNibTZ5WWhGWDJINWdmV0tad1pnNkFKMThWOUdNIiwibm9uY2UiOiJub25jZS1yZXNwb25zZS1wcm9vZi0wMDAzIiwicmVxdWVzdEhhc2giOiJzaGEyNTY6NTcxYmZjZWE3N2VhZGU3ZGIyNWY2NGVlNjgzYTI2YWFiYzhhMzdiNDllZWIzZTkwOTg0MDQ4YjdiYzYyNDg3MiIsInNlc3Npb25JZCI6InNlc3NfcmVzcG9uc2VfcHJvb2YiLCJzdWIiOiJkaWQ6a2V5Ono2TWtqZlljbk1nOEJnYTdFaTZzYm02eVloRlgySDVnZldLWndaZzZBSjE4VjlHTSIsInRzIjoxNzUwMDAwMDAwfQ.9MT_7rakXJtuXASZO93n3yB04Qk70tWUAL-NPMIdnQHG5bclTqHq2HJuO5uIVDPj3xIloEKXmyXlhAJm65zuDw",
+            "meta": {
+              "did": "did:key:z6MkjfYcnMg8Bga7Ei6sbm6yYhFX2H5gfWKZwZg6AJ18V9GM",
+              "kid": "did:key:z6MkjfYcnMg8Bga7Ei6sbm6yYhFX2H5gfWKZwZg6AJ18V9GM#z6MkjfYcnMg8Bga7Ei6sbm6yYhFX2H5gfWKZwZg6AJ18V9GM",
+              "ts": 1750000000,
+              "nonce": "nonce-response-proof-0003",
+              "audience": "did:web:server.example.com",
+              "sessionId": "sess_response_proof",
+              "requestHash": "sha256:571bfcea77eade7db25f64ee683a26aabc8a37b49eeb3e90984048b7bc624872"
+            }
+          },
+          "delegationChain": [
+            {
+              "@context": [
+                "https://www.w3.org/2018/credentials/v1",
+                "https://schema.kya-os.org/v1/protocol/delegation/context/v1.0.0"
+              ],
+              "id": "urn:uuid:del-response-proof-read",
+              "type": [
+                "VerifiableCredential",
+                "DelegationCredential"
+              ],
+              "issuer": "did:key:z6MktT9Nx41xL5EuTquNsMAH4e83hYmUMnfzFaG5QMgdhvrS",
+              "issuanceDate": "2026-01-01T00:00:00.000Z",
+              "credentialSubject": {
+                "id": "did:key:z6MkjfYcnMg8Bga7Ei6sbm6yYhFX2H5gfWKZwZg6AJ18V9GM",
+                "delegation": {
+                  "id": "del-response-proof-read",
+                  "issuerDid": "did:key:z6MktT9Nx41xL5EuTquNsMAH4e83hYmUMnfzFaG5QMgdhvrS",
+                  "subjectDid": "did:key:z6MkjfYcnMg8Bga7Ei6sbm6yYhFX2H5gfWKZwZg6AJ18V9GM",
+                  "scopes": [
+                    "records:read"
+                  ],
+                  "constraints": {
+                    "scopes": [
+                      "records:read"
+                    ],
+                    "audience": "did:web:server.example.com"
+                  },
+                  "status": "active",
+                  "createdAt": 1750000000000
+                }
+              },
+              "proof": {
+                "type": "Ed25519Signature2020",
+                "created": "2026-01-01T00:00:00.000Z",
+                "verificationMethod": "did:key:z6MktT9Nx41xL5EuTquNsMAH4e83hYmUMnfzFaG5QMgdhvrS#z6MktT9Nx41xL5EuTquNsMAH4e83hYmUMnfzFaG5QMgdhvrS",
+                "proofPurpose": "assertionMethod",
+                "proofValue": "Ja-lKGZmjGnIr2sUrPAs613dI8wp8rzFDXS7cbetHnf79qpxf2kfaLfUV-BBstZuLxSJtGxNPCRYIU_7YXffDQ"
+              }
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "signed-proof/response-proof-delegation-chain-other-call",
+      "category": "signed-proof",
+      "description": "That response proof, held to the chain it binds and the request proof of another call of the same tool with the same arguments",
+      "expected": "fail",
+      "reason": "The request proof is compared before the chain: a response proof for another call is that, whatever chain it binds",
+      "input": {
+        "proof": {
+          "jws": "eyJhbGciOiJFZERTQSIsImtpZCI6ImRpZDprZXk6ejZNa201Um9ZdjE1YjVXQUN0RjVCTEhLVWhMSDZEYk5Nemt6bUpvWFlYYzV4YUpTI3o2TWttNVJvWXYxNWI1V0FDdEY1QkxIS1VoTEg2RGJOTXprem1Kb1hZWGM1eGFKUyJ9.eyJhdWQiOiJkaWQ6d2ViOnNlcnZlci5leGFtcGxlLmNvbSIsImRlbGVnYXRpb25DaGFpbkRpZ2VzdCI6InNoYTI1NjpjODQ2ZTVhZjAyNmUxMWIxNDUwYjBkMmU4NTYyNzEyYTZiZWJmNTA4NDg0NTZiYjQ2ODk4NTM0MDQ0OWUxMjJlIiwiZGVsZWdhdGlvblJlZiI6InVybjp1dWlkOmRlbC1yZXNwb25zZS1wcm9vZi1yZWFkIiwiaXNzIjoiZGlkOmtleTp6Nk1rbTVSb1l2MTViNVdBQ3RGNUJMSEtVaExINkRiTk16a3ptSm9YWVhjNXhhSlMiLCJub25jZSI6Im5vbmNlLXJlc3BvbnNlLXByb29mLXNlcnZlci0wMDA0IiwicmVxdWVzdEhhc2giOiJzaGEyNTY6YTUyNDUxOWVmNTM5YjI0OTU2ZjczODgxZGRlNTNiODAzZjNiZGRlNGNjYmExZmNjM2Q4MmM4YjQzNGVkM2Y5NCIsInJlcXVlc3RQcm9vZkRpZ2VzdCI6InNoYTI1Njo3MTEyODc0M2MyOGVhMzMwODQ2NzVlZjZlODkxMTdjZDQ3YzBkMmEzYmE3NTEzYzQzZGU0YTY5OWVkZTBiMGRkIiwicmVzcG9uc2VIYXNoIjoic2hhMjU2OjU0M2UzOWYyMGJkN2FiOTk1ZmIyODFjNDk5YTAxNmJhNDJjNTE4ZmI2MTZmNWU5ZTE0ZTM5MWE3NGQ3N2E2YzYiLCJzZXNzaW9uSWQiOiJzZXNzX3Jlc3BvbnNlX3Byb29mIiwic3ViIjoiZGlkOmtleTp6Nk1rbTVSb1l2MTViNVdBQ3RGNUJMSEtVaExINkRiTk16a3ptSm9YWVhjNXhhSlMiLCJ0cyI6MTc1MDAwMDAwMH0.fSLZGXijkUxtZeUZtLUNnyuNJX3F6qjrLouusmt1FcSzBXUFdMjsiZDHhcxHIVkfbPWCDVGTIMTt9ImIQsqVDw",
+          "meta": {
+            "did": "did:key:z6Mkm5RoYv15b5WACtF5BLHKUhLH6DbNMzkzmJoXYXc5xaJS",
+            "kid": "did:key:z6Mkm5RoYv15b5WACtF5BLHKUhLH6DbNMzkzmJoXYXc5xaJS#z6Mkm5RoYv15b5WACtF5BLHKUhLH6DbNMzkzmJoXYXc5xaJS",
+            "ts": 1750000000,
+            "nonce": "nonce-response-proof-server-0004",
+            "audience": "did:web:server.example.com",
+            "sessionId": "sess_response_proof",
+            "requestHash": "sha256:a524519ef539b24956f73881dde53b803f3bdde4ccba1fcc3d82c8b434ed3f94",
+            "responseHash": "sha256:543e39f20bd7ab995fb281c499a016ba42c518fb616f5e9e14e391a74d77a6c6",
+            "requestProofDigest": "sha256:71128743c28ea33084675ef6e89117cd47c0d2a3ba7513c43de4a699ede0b0dd",
+            "delegationRef": "urn:uuid:del-response-proof-read",
+            "delegationChainDigest": "sha256:c846e5af026e11b1450b0d2e8562712a6bebf50848456bb468985340449e122e"
+          }
+        },
+        "publicKeyJwk": {
+          "kty": "OKP",
+          "crv": "Ed25519",
+          "x": "YmoQYt6OyEu2a3N20-23vxmFixDWWBNMMUBzCuVS3E8",
+          "kid": "did:key:z6Mkm5RoYv15b5WACtF5BLHKUhLH6DbNMzkzmJoXYXc5xaJS#z6Mkm5RoYv15b5WACtF5BLHKUhLH6DbNMzkzmJoXYXc5xaJS"
+        },
+        "now": 1750000000,
+        "skewSeconds": 300,
+        "expected": {
+          "request": {
+            "method": "tools/call",
+            "params": {
+              "name": "records.read",
+              "arguments": {
+                "recordId": "r-1"
+              }
+            }
+          },
+          "response": {
+            "data": [
+              {
+                "type": "text",
+                "text": "released r-1"
+              }
+            ]
+          },
+          "requestProof": {
+            "jws": "eyJhbGciOiJFZERTQSIsImtpZCI6ImRpZDprZXk6ejZNa2pmWWNuTWc4QmdhN0VpNnNibTZ5WWhGWDJINWdmV0tad1pnNkFKMThWOUdNI3o2TWtqZlljbk1nOEJnYTdFaTZzYm02eVloRlgySDVnZldLWndaZzZBSjE4VjlHTSIsIm9yZy5reWEtb3MvZGVsZWdhdGlvbiI6Im5vbmUifQ.eyJhdWQiOiJkaWQ6d2ViOnNlcnZlci5leGFtcGxlLmNvbSIsImlzcyI6ImRpZDprZXk6ejZNa2pmWWNuTWc4QmdhN0VpNnNibTZ5WWhGWDJINWdmV0tad1pnNkFKMThWOUdNIiwibm9uY2UiOiJub25jZS1yZXNwb25zZS1wcm9vZi0wMDAxIiwicmVxdWVzdEhhc2giOiJzaGEyNTY6NTcxYmZjZWE3N2VhZGU3ZGIyNWY2NGVlNjgzYTI2YWFiYzhhMzdiNDllZWIzZTkwOTg0MDQ4YjdiYzYyNDg3MiIsInNlc3Npb25JZCI6InNlc3NfcmVzcG9uc2VfcHJvb2YiLCJzdWIiOiJkaWQ6a2V5Ono2TWtqZlljbk1nOEJnYTdFaTZzYm02eVloRlgySDVnZldLWndaZzZBSjE4VjlHTSIsInRzIjoxNzUwMDAwMDAwfQ.XPbiRjS73O0pkyxEuaQPO4JFr9wg2Jrt5qdWlJk_tBxeYQwvIMg2Y3chDuPaIoVc2TihQLf2nTGcJK0qxnKDDg",
+            "meta": {
+              "did": "did:key:z6MkjfYcnMg8Bga7Ei6sbm6yYhFX2H5gfWKZwZg6AJ18V9GM",
+              "kid": "did:key:z6MkjfYcnMg8Bga7Ei6sbm6yYhFX2H5gfWKZwZg6AJ18V9GM#z6MkjfYcnMg8Bga7Ei6sbm6yYhFX2H5gfWKZwZg6AJ18V9GM",
+              "ts": 1750000000,
+              "nonce": "nonce-response-proof-0001",
+              "audience": "did:web:server.example.com",
+              "sessionId": "sess_response_proof",
+              "requestHash": "sha256:571bfcea77eade7db25f64ee683a26aabc8a37b49eeb3e90984048b7bc624872"
+            }
+          },
+          "delegationChain": [
+            {
+              "@context": [
+                "https://www.w3.org/2018/credentials/v1",
+                "https://schema.kya-os.org/v1/protocol/delegation/context/v1.0.0"
+              ],
+              "id": "urn:uuid:del-response-proof-read",
+              "type": [
+                "VerifiableCredential",
+                "DelegationCredential"
+              ],
+              "issuer": "did:key:z6MktT9Nx41xL5EuTquNsMAH4e83hYmUMnfzFaG5QMgdhvrS",
+              "issuanceDate": "2026-01-01T00:00:00.000Z",
+              "credentialSubject": {
+                "id": "did:key:z6MkjfYcnMg8Bga7Ei6sbm6yYhFX2H5gfWKZwZg6AJ18V9GM",
+                "delegation": {
+                  "id": "del-response-proof-read",
+                  "issuerDid": "did:key:z6MktT9Nx41xL5EuTquNsMAH4e83hYmUMnfzFaG5QMgdhvrS",
+                  "subjectDid": "did:key:z6MkjfYcnMg8Bga7Ei6sbm6yYhFX2H5gfWKZwZg6AJ18V9GM",
+                  "scopes": [
+                    "records:read"
+                  ],
+                  "constraints": {
+                    "scopes": [
+                      "records:read"
+                    ],
+                    "audience": "did:web:server.example.com"
+                  },
+                  "status": "active",
+                  "createdAt": 1750000000000
+                }
+              },
+              "proof": {
+                "type": "Ed25519Signature2020",
+                "created": "2026-01-01T00:00:00.000Z",
+                "verificationMethod": "did:key:z6MktT9Nx41xL5EuTquNsMAH4e83hYmUMnfzFaG5QMgdhvrS#z6MktT9Nx41xL5EuTquNsMAH4e83hYmUMnfzFaG5QMgdhvrS",
+                "proofPurpose": "assertionMethod",
+                "proofValue": "Ja-lKGZmjGnIr2sUrPAs613dI8wp8rzFDXS7cbetHnf79qpxf2kfaLfUV-BBstZuLxSJtGxNPCRYIU_7YXffDQ"
+              }
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "signed-proof/response-proof-refused",
+      "category": "signed-proof",
+      "description": "A refusal that names the request proof its call carried and the chain it was shown, held as a refusal to both",
+      "expected": "pass",
+      "reason": "A refusal names what the call carried and presented as evidence, and verifies against them",
+      "input": {
+        "proof": {
+          "jws": "eyJhbGciOiJFZERTQSIsImtpZCI6ImRpZDprZXk6ejZNa201Um9ZdjE1YjVXQUN0RjVCTEhLVWhMSDZEYk5Nemt6bUpvWFlYYzV4YUpTI3o2TWttNVJvWXYxNWI1V0FDdEY1QkxIS1VoTEg2RGJOTXprem1Kb1hZWGM1eGFKUyJ9.eyJhdWQiOiJkaWQ6d2ViOnNlcnZlci5leGFtcGxlLmNvbSIsImRlbGVnYXRpb25DaGFpbkRpZ2VzdCI6InNoYTI1NjpjODQ2ZTVhZjAyNmUxMWIxNDUwYjBkMmU4NTYyNzEyYTZiZWJmNTA4NDg0NTZiYjQ2ODk4NTM0MDQ0OWUxMjJlIiwiZGVsZWdhdGlvblJlZiI6InVybjp1dWlkOmRlbC1yZXNwb25zZS1wcm9vZi1yZWFkIiwiaXNzIjoiZGlkOmtleTp6Nk1rbTVSb1l2MTViNVdBQ3RGNUJMSEtVaExINkRiTk16a3ptSm9YWVhjNXhhSlMiLCJub25jZSI6Im5vbmNlLXJlc3BvbnNlLXByb29mLXNlcnZlci0wMDA1Iiwib3V0Y29tZSI6ImRlbmllZCIsInJlYXNvbiI6Imluc3VmZmljaWVudF9zY29wZSIsInJlcXVlc3RIYXNoIjoic2hhMjU2OmE1MjQ1MTllZjUzOWIyNDk1NmY3Mzg4MWRkZTUzYjgwM2YzYmRkZTRjY2JhMWZjYzNkODJjOGI0MzRlZDNmOTQiLCJyZXF1ZXN0UHJvb2ZEaWdlc3QiOiJzaGEyNTY6MTc5ZDYxNDBkYjRkYzIyYzI4YjYzNGY0YTc1MWI2ODAxYTAwMDE1YmRmNDkwZGZlYzdkOTliOTE5OTFmYTYyMiIsInNlc3Npb25JZCI6InNlc3NfcmVzcG9uc2VfcHJvb2YiLCJzdWIiOiJkaWQ6a2V5Ono2TWttNVJvWXYxNWI1V0FDdEY1QkxIS1VoTEg2RGJOTXprem1Kb1hZWGM1eGFKUyIsInRzIjoxNzUwMDAwMDAwfQ.q8EgP7rWvrB2dQbr5RaXBgvT_13aJSXwqy66J7fwWe3mGBSUIA5tz-Qq-fWUQAi6Sc3E2FgO9AmANHExjEosDQ",
+          "meta": {
+            "did": "did:key:z6Mkm5RoYv15b5WACtF5BLHKUhLH6DbNMzkzmJoXYXc5xaJS",
+            "kid": "did:key:z6Mkm5RoYv15b5WACtF5BLHKUhLH6DbNMzkzmJoXYXc5xaJS#z6Mkm5RoYv15b5WACtF5BLHKUhLH6DbNMzkzmJoXYXc5xaJS",
+            "ts": 1750000000,
+            "nonce": "nonce-response-proof-server-0005",
+            "audience": "did:web:server.example.com",
+            "sessionId": "sess_response_proof",
+            "requestHash": "sha256:a524519ef539b24956f73881dde53b803f3bdde4ccba1fcc3d82c8b434ed3f94",
+            "requestProofDigest": "sha256:179d6140db4dc22c28b634f4a751b6801a00015bdf490dfec7d99b91991fa622",
+            "delegationRef": "urn:uuid:del-response-proof-read",
+            "delegationChainDigest": "sha256:c846e5af026e11b1450b0d2e8562712a6bebf50848456bb468985340449e122e",
+            "outcome": "denied",
+            "reason": "insufficient_scope"
+          }
+        },
+        "publicKeyJwk": {
+          "kty": "OKP",
+          "crv": "Ed25519",
+          "x": "YmoQYt6OyEu2a3N20-23vxmFixDWWBNMMUBzCuVS3E8",
+          "kid": "did:key:z6Mkm5RoYv15b5WACtF5BLHKUhLH6DbNMzkzmJoXYXc5xaJS#z6Mkm5RoYv15b5WACtF5BLHKUhLH6DbNMzkzmJoXYXc5xaJS"
+        },
+        "now": 1750000000,
+        "skewSeconds": 300,
+        "expected": {
+          "request": {
+            "method": "tools/call",
+            "params": {
+              "name": "records.read",
+              "arguments": {
+                "recordId": "r-1"
+              }
+            }
+          },
+          "requestProof": {
+            "jws": "eyJhbGciOiJFZERTQSIsImtpZCI6ImRpZDprZXk6ejZNa2pmWWNuTWc4QmdhN0VpNnNibTZ5WWhGWDJINWdmV0tad1pnNkFKMThWOUdNI3o2TWtqZlljbk1nOEJnYTdFaTZzYm02eVloRlgySDVnZldLWndaZzZBSjE4VjlHTSIsIm9yZy5reWEtb3MvZGVsZWdhdGlvbiI6InNoYTI1NjozMTdmYmExNjQ0YTY1MDA2ZjgxNWZhN2E0YzMwYjAyNzA4NjVjYjZiNWI2YWJjNDA1OGNmNDA2OTliYTYxYmYzIn0.eyJhdWQiOiJkaWQ6d2ViOnNlcnZlci5leGFtcGxlLmNvbSIsImlzcyI6ImRpZDprZXk6ejZNa2pmWWNuTWc4QmdhN0VpNnNibTZ5WWhGWDJINWdmV0tad1pnNkFKMThWOUdNIiwibm9uY2UiOiJub25jZS1yZXNwb25zZS1wcm9vZi0wMDA0IiwicmVxdWVzdEhhc2giOiJzaGEyNTY6NTcxYmZjZWE3N2VhZGU3ZGIyNWY2NGVlNjgzYTI2YWFiYzhhMzdiNDllZWIzZTkwOTg0MDQ4YjdiYzYyNDg3MiIsInNlc3Npb25JZCI6InNlc3NfcmVzcG9uc2VfcHJvb2YiLCJzdWIiOiJkaWQ6a2V5Ono2TWtqZlljbk1nOEJnYTdFaTZzYm02eVloRlgySDVnZldLWndaZzZBSjE4VjlHTSIsInRzIjoxNzUwMDAwMDAwfQ.hF6Z7FrOLHIFWWp7iHbwaWv_UyL96DPKgoRfPh-Zu3fmmurgRoCepNsiq8To9xmSXq7s1pf-wlC2uaRrqs7BCQ",
+            "meta": {
+              "did": "did:key:z6MkjfYcnMg8Bga7Ei6sbm6yYhFX2H5gfWKZwZg6AJ18V9GM",
+              "kid": "did:key:z6MkjfYcnMg8Bga7Ei6sbm6yYhFX2H5gfWKZwZg6AJ18V9GM#z6MkjfYcnMg8Bga7Ei6sbm6yYhFX2H5gfWKZwZg6AJ18V9GM",
+              "ts": 1750000000,
+              "nonce": "nonce-response-proof-0004",
+              "audience": "did:web:server.example.com",
+              "sessionId": "sess_response_proof",
+              "requestHash": "sha256:571bfcea77eade7db25f64ee683a26aabc8a37b49eeb3e90984048b7bc624872"
+            }
+          },
+          "delegationChain": [
+            {
+              "@context": [
+                "https://www.w3.org/2018/credentials/v1",
+                "https://schema.kya-os.org/v1/protocol/delegation/context/v1.0.0"
+              ],
+              "id": "urn:uuid:del-response-proof-read",
+              "type": [
+                "VerifiableCredential",
+                "DelegationCredential"
+              ],
+              "issuer": "did:key:z6MktT9Nx41xL5EuTquNsMAH4e83hYmUMnfzFaG5QMgdhvrS",
+              "issuanceDate": "2026-01-01T00:00:00.000Z",
+              "credentialSubject": {
+                "id": "did:key:z6MkjfYcnMg8Bga7Ei6sbm6yYhFX2H5gfWKZwZg6AJ18V9GM",
+                "delegation": {
+                  "id": "del-response-proof-read",
+                  "issuerDid": "did:key:z6MktT9Nx41xL5EuTquNsMAH4e83hYmUMnfzFaG5QMgdhvrS",
+                  "subjectDid": "did:key:z6MkjfYcnMg8Bga7Ei6sbm6yYhFX2H5gfWKZwZg6AJ18V9GM",
+                  "scopes": [
+                    "records:read"
+                  ],
+                  "constraints": {
+                    "scopes": [
+                      "records:read"
+                    ],
+                    "audience": "did:web:server.example.com"
+                  },
+                  "status": "active",
+                  "createdAt": 1750000000000
+                }
+              },
+              "proof": {
+                "type": "Ed25519Signature2020",
+                "created": "2026-01-01T00:00:00.000Z",
+                "verificationMethod": "did:key:z6MktT9Nx41xL5EuTquNsMAH4e83hYmUMnfzFaG5QMgdhvrS#z6MktT9Nx41xL5EuTquNsMAH4e83hYmUMnfzFaG5QMgdhvrS",
+                "proofPurpose": "assertionMethod",
+                "proofValue": "Ja-lKGZmjGnIr2sUrPAs613dI8wp8rzFDXS7cbetHnf79qpxf2kfaLfUV-BBstZuLxSJtGxNPCRYIU_7YXffDQ"
+              }
+            }
+          ],
+          "outcome": "denied"
+        }
+      }
+    },
+    {
+      "id": "signed-proof/response-proof-refused-other-call",
+      "category": "signed-proof",
+      "description": "That refusal, held as a refusal to the chain and the request proof of the allowed call",
+      "expected": "fail",
+      "reason": "A refusal names the request proof of the call it refused, and of no other",
+      "input": {
+        "proof": {
+          "jws": "eyJhbGciOiJFZERTQSIsImtpZCI6ImRpZDprZXk6ejZNa201Um9ZdjE1YjVXQUN0RjVCTEhLVWhMSDZEYk5Nemt6bUpvWFlYYzV4YUpTI3o2TWttNVJvWXYxNWI1V0FDdEY1QkxIS1VoTEg2RGJOTXprem1Kb1hZWGM1eGFKUyJ9.eyJhdWQiOiJkaWQ6d2ViOnNlcnZlci5leGFtcGxlLmNvbSIsImRlbGVnYXRpb25DaGFpbkRpZ2VzdCI6InNoYTI1NjpjODQ2ZTVhZjAyNmUxMWIxNDUwYjBkMmU4NTYyNzEyYTZiZWJmNTA4NDg0NTZiYjQ2ODk4NTM0MDQ0OWUxMjJlIiwiZGVsZWdhdGlvblJlZiI6InVybjp1dWlkOmRlbC1yZXNwb25zZS1wcm9vZi1yZWFkIiwiaXNzIjoiZGlkOmtleTp6Nk1rbTVSb1l2MTViNVdBQ3RGNUJMSEtVaExINkRiTk16a3ptSm9YWVhjNXhhSlMiLCJub25jZSI6Im5vbmNlLXJlc3BvbnNlLXByb29mLXNlcnZlci0wMDA1Iiwib3V0Y29tZSI6ImRlbmllZCIsInJlYXNvbiI6Imluc3VmZmljaWVudF9zY29wZSIsInJlcXVlc3RIYXNoIjoic2hhMjU2OmE1MjQ1MTllZjUzOWIyNDk1NmY3Mzg4MWRkZTUzYjgwM2YzYmRkZTRjY2JhMWZjYzNkODJjOGI0MzRlZDNmOTQiLCJyZXF1ZXN0UHJvb2ZEaWdlc3QiOiJzaGEyNTY6MTc5ZDYxNDBkYjRkYzIyYzI4YjYzNGY0YTc1MWI2ODAxYTAwMDE1YmRmNDkwZGZlYzdkOTliOTE5OTFmYTYyMiIsInNlc3Npb25JZCI6InNlc3NfcmVzcG9uc2VfcHJvb2YiLCJzdWIiOiJkaWQ6a2V5Ono2TWttNVJvWXYxNWI1V0FDdEY1QkxIS1VoTEg2RGJOTXprem1Kb1hZWGM1eGFKUyIsInRzIjoxNzUwMDAwMDAwfQ.q8EgP7rWvrB2dQbr5RaXBgvT_13aJSXwqy66J7fwWe3mGBSUIA5tz-Qq-fWUQAi6Sc3E2FgO9AmANHExjEosDQ",
+          "meta": {
+            "did": "did:key:z6Mkm5RoYv15b5WACtF5BLHKUhLH6DbNMzkzmJoXYXc5xaJS",
+            "kid": "did:key:z6Mkm5RoYv15b5WACtF5BLHKUhLH6DbNMzkzmJoXYXc5xaJS#z6Mkm5RoYv15b5WACtF5BLHKUhLH6DbNMzkzmJoXYXc5xaJS",
+            "ts": 1750000000,
+            "nonce": "nonce-response-proof-server-0005",
+            "audience": "did:web:server.example.com",
+            "sessionId": "sess_response_proof",
+            "requestHash": "sha256:a524519ef539b24956f73881dde53b803f3bdde4ccba1fcc3d82c8b434ed3f94",
+            "requestProofDigest": "sha256:179d6140db4dc22c28b634f4a751b6801a00015bdf490dfec7d99b91991fa622",
+            "delegationRef": "urn:uuid:del-response-proof-read",
+            "delegationChainDigest": "sha256:c846e5af026e11b1450b0d2e8562712a6bebf50848456bb468985340449e122e",
+            "outcome": "denied",
+            "reason": "insufficient_scope"
+          }
+        },
+        "publicKeyJwk": {
+          "kty": "OKP",
+          "crv": "Ed25519",
+          "x": "YmoQYt6OyEu2a3N20-23vxmFixDWWBNMMUBzCuVS3E8",
+          "kid": "did:key:z6Mkm5RoYv15b5WACtF5BLHKUhLH6DbNMzkzmJoXYXc5xaJS#z6Mkm5RoYv15b5WACtF5BLHKUhLH6DbNMzkzmJoXYXc5xaJS"
+        },
+        "now": 1750000000,
+        "skewSeconds": 300,
+        "expected": {
+          "request": {
+            "method": "tools/call",
+            "params": {
+              "name": "records.read",
+              "arguments": {
+                "recordId": "r-1"
+              }
+            }
+          },
+          "requestProof": {
+            "jws": "eyJhbGciOiJFZERTQSIsImtpZCI6ImRpZDprZXk6ejZNa2pmWWNuTWc4QmdhN0VpNnNibTZ5WWhGWDJINWdmV0tad1pnNkFKMThWOUdNI3o2TWtqZlljbk1nOEJnYTdFaTZzYm02eVloRlgySDVnZldLWndaZzZBSjE4VjlHTSIsIm9yZy5reWEtb3MvZGVsZWdhdGlvbiI6InNoYTI1NjozMTdmYmExNjQ0YTY1MDA2ZjgxNWZhN2E0YzMwYjAyNzA4NjVjYjZiNWI2YWJjNDA1OGNmNDA2OTliYTYxYmYzIn0.eyJhdWQiOiJkaWQ6d2ViOnNlcnZlci5leGFtcGxlLmNvbSIsImlzcyI6ImRpZDprZXk6ejZNa2pmWWNuTWc4QmdhN0VpNnNibTZ5WWhGWDJINWdmV0tad1pnNkFKMThWOUdNIiwibm9uY2UiOiJub25jZS1yZXNwb25zZS1wcm9vZi0wMDAzIiwicmVxdWVzdEhhc2giOiJzaGEyNTY6NTcxYmZjZWE3N2VhZGU3ZGIyNWY2NGVlNjgzYTI2YWFiYzhhMzdiNDllZWIzZTkwOTg0MDQ4YjdiYzYyNDg3MiIsInNlc3Npb25JZCI6InNlc3NfcmVzcG9uc2VfcHJvb2YiLCJzdWIiOiJkaWQ6a2V5Ono2TWtqZlljbk1nOEJnYTdFaTZzYm02eVloRlgySDVnZldLWndaZzZBSjE4VjlHTSIsInRzIjoxNzUwMDAwMDAwfQ.9MT_7rakXJtuXASZO93n3yB04Qk70tWUAL-NPMIdnQHG5bclTqHq2HJuO5uIVDPj3xIloEKXmyXlhAJm65zuDw",
+            "meta": {
+              "did": "did:key:z6MkjfYcnMg8Bga7Ei6sbm6yYhFX2H5gfWKZwZg6AJ18V9GM",
+              "kid": "did:key:z6MkjfYcnMg8Bga7Ei6sbm6yYhFX2H5gfWKZwZg6AJ18V9GM#z6MkjfYcnMg8Bga7Ei6sbm6yYhFX2H5gfWKZwZg6AJ18V9GM",
+              "ts": 1750000000,
+              "nonce": "nonce-response-proof-0003",
+              "audience": "did:web:server.example.com",
+              "sessionId": "sess_response_proof",
+              "requestHash": "sha256:571bfcea77eade7db25f64ee683a26aabc8a37b49eeb3e90984048b7bc624872"
+            }
+          },
+          "delegationChain": [
+            {
+              "@context": [
+                "https://www.w3.org/2018/credentials/v1",
+                "https://schema.kya-os.org/v1/protocol/delegation/context/v1.0.0"
+              ],
+              "id": "urn:uuid:del-response-proof-read",
+              "type": [
+                "VerifiableCredential",
+                "DelegationCredential"
+              ],
+              "issuer": "did:key:z6MktT9Nx41xL5EuTquNsMAH4e83hYmUMnfzFaG5QMgdhvrS",
+              "issuanceDate": "2026-01-01T00:00:00.000Z",
+              "credentialSubject": {
+                "id": "did:key:z6MkjfYcnMg8Bga7Ei6sbm6yYhFX2H5gfWKZwZg6AJ18V9GM",
+                "delegation": {
+                  "id": "del-response-proof-read",
+                  "issuerDid": "did:key:z6MktT9Nx41xL5EuTquNsMAH4e83hYmUMnfzFaG5QMgdhvrS",
+                  "subjectDid": "did:key:z6MkjfYcnMg8Bga7Ei6sbm6yYhFX2H5gfWKZwZg6AJ18V9GM",
+                  "scopes": [
+                    "records:read"
+                  ],
+                  "constraints": {
+                    "scopes": [
+                      "records:read"
+                    ],
+                    "audience": "did:web:server.example.com"
+                  },
+                  "status": "active",
+                  "createdAt": 1750000000000
+                }
+              },
+              "proof": {
+                "type": "Ed25519Signature2020",
+                "created": "2026-01-01T00:00:00.000Z",
+                "verificationMethod": "did:key:z6MktT9Nx41xL5EuTquNsMAH4e83hYmUMnfzFaG5QMgdhvrS#z6MktT9Nx41xL5EuTquNsMAH4e83hYmUMnfzFaG5QMgdhvrS",
+                "proofPurpose": "assertionMethod",
+                "proofValue": "Ja-lKGZmjGnIr2sUrPAs613dI8wp8rzFDXS7cbetHnf79qpxf2kfaLfUV-BBstZuLxSJtGxNPCRYIU_7YXffDQ"
+              }
+            }
+          ],
+          "outcome": "denied"
+        }
+      }
+    },
+    {
+      "id": "signed-proof/response-proof-card",
+      "category": "signed-proof",
+      "description": "An Entity Card server's response proof, with no sessionId, that names the org.kya-os/proof.v1 its call carried, held to the call as sent and that proof",
+      "expected": "pass",
+      "reason": "A response proof that names the request proof it answers needs no session",
+      "input": {
+        "proof": {
+          "jws": "eyJhbGciOiJFZERTQSIsImtpZCI6ImRpZDprZXk6ejZNa201Um9ZdjE1YjVXQUN0RjVCTEhLVWhMSDZEYk5Nemt6bUpvWFlYYzV4YUpTI3o2TWttNVJvWXYxNWI1V0FDdEY1QkxIS1VoTEg2RGJOTXprem1Kb1hZWGM1eGFKUyJ9.eyJhdWQiOiJkaWQ6a2V5Ono2TWttNVJvWXYxNWI1V0FDdEY1QkxIS1VoTEg2RGJOTXprem1Kb1hZWGM1eGFKUyIsImlzcyI6ImRpZDprZXk6ejZNa201Um9ZdjE1YjVXQUN0RjVCTEhLVWhMSDZEYk5Nemt6bUpvWFlYYzV4YUpTIiwibm9uY2UiOiJub25jZS1yZXNwb25zZS1wcm9vZi1zZXJ2ZXItMDAwNiIsInJlcXVlc3RIYXNoIjoic2hhMjU2OmE1MjQ1MTllZjUzOWIyNDk1NmY3Mzg4MWRkZTUzYjgwM2YzYmRkZTRjY2JhMWZjYzNkODJjOGI0MzRlZDNmOTQiLCJyZXF1ZXN0UHJvb2ZEaWdlc3QiOiJzaGEyNTY6YjU4ODhjZmE3ZjYxMTU3MGM1NTU2N2ZlYjYwMzAyOGQ2MWQ0MjM0YjdlMjRkMWY2YmQyNjM2ZWU2Nzc0MDJlMyIsInJlc3BvbnNlSGFzaCI6InNoYTI1Njo1NDNlMzlmMjBiZDdhYjk5NWZiMjgxYzQ5OWEwMTZiYTQyYzUxOGZiNjE2ZjVlOWUxNGUzOTFhNzRkNzdhNmM2Iiwic3ViIjoiZGlkOmtleTp6Nk1rbTVSb1l2MTViNVdBQ3RGNUJMSEtVaExINkRiTk16a3ptSm9YWVhjNXhhSlMiLCJ0cyI6MTc1MDAwMDAwMH0.q33xCreIJLql6pQMdVPhNDEVt7UKahPBpwZA-9TzvPTyfdqrbO7YpeuqlmH9cWEg250xLFP0e61JsTZWm9BEAA",
+          "meta": {
+            "did": "did:key:z6Mkm5RoYv15b5WACtF5BLHKUhLH6DbNMzkzmJoXYXc5xaJS",
+            "kid": "did:key:z6Mkm5RoYv15b5WACtF5BLHKUhLH6DbNMzkzmJoXYXc5xaJS#z6Mkm5RoYv15b5WACtF5BLHKUhLH6DbNMzkzmJoXYXc5xaJS",
+            "ts": 1750000000,
+            "nonce": "nonce-response-proof-server-0006",
+            "audience": "did:key:z6Mkm5RoYv15b5WACtF5BLHKUhLH6DbNMzkzmJoXYXc5xaJS",
+            "requestHash": "sha256:a524519ef539b24956f73881dde53b803f3bdde4ccba1fcc3d82c8b434ed3f94",
+            "responseHash": "sha256:543e39f20bd7ab995fb281c499a016ba42c518fb616f5e9e14e391a74d77a6c6",
+            "requestProofDigest": "sha256:b5888cfa7f611570c55567feb603028d61d4234b7e24d1f6bd2636ee677402e3"
+          }
+        },
+        "publicKeyJwk": {
+          "kty": "OKP",
+          "crv": "Ed25519",
+          "x": "YmoQYt6OyEu2a3N20-23vxmFixDWWBNMMUBzCuVS3E8",
+          "kid": "did:key:z6Mkm5RoYv15b5WACtF5BLHKUhLH6DbNMzkzmJoXYXc5xaJS#z6Mkm5RoYv15b5WACtF5BLHKUhLH6DbNMzkzmJoXYXc5xaJS"
+        },
+        "now": 1750000000,
+        "skewSeconds": 300,
+        "expected": {
+          "request": {
+            "method": "tools/call",
+            "params": {
+              "name": "records.read",
+              "arguments": {
+                "recordId": "r-1"
+              },
+              "_meta": {
+                "org.kya-os/request-proof": {
+                  "prf": "org.kya-os/proof.v1",
+                  "alg": "EdDSA",
+                  "did": "did:web:example.com:agents:acme-pay",
+                  "kid": "did:web:example.com:agents:acme-pay#key-1",
+                  "audience": "did:key:z6Mkm5RoYv15b5WACtF5BLHKUhLH6DbNMzkzmJoXYXc5xaJS",
+                  "nonce": "n-response-proof-card-0001",
+                  "created": 1782820800,
+                  "expires": 1782820860,
+                  "requestHash": "sha-256=:pSRRnvU5sklW9ziB3eU7gD873eTMuh/MPYLItDTtP5Q=:",
+                  "cnf": {
+                    "jkt": "0Z9PGGnrUbAvSHRWxKkBxjgrUrvu6ETEhOl2StPyW7c"
+                  },
+                  "jws": "eyJhbGciOiJFZERTQSIsImtpZCI6ImRpZDp3ZWI6ZXhhbXBsZS5jb206YWdlbnRzOmFjbWUtcGF5I2tleS0xIiwib3JnLmt5YS1vcy9kZWxlZ2F0aW9uIjoibm9uZSJ9..0ahkLAMiENAygbw3FlHM44KLQ86MyjFuMzBbN1sdBooXPlLzc2VOT7fsDs_hJUwqZPdqEhrEnU-pk81oT-6JDw",
+                  "httpSig": "SL8ovmsLYDs_pCDP-e4kxWg2bJPTfytuQs5XIGJN1dfqysgssXhuq_sS469yaFBhxWtlrV7BOSgZy8TXPX1YCQ"
+                }
+              }
+            }
+          },
+          "response": {
+            "data": [
+              {
+                "type": "text",
+                "text": "released r-1"
+              }
+            ]
+          },
+          "requestProof": {
+            "prf": "org.kya-os/proof.v1",
+            "alg": "EdDSA",
+            "did": "did:web:example.com:agents:acme-pay",
+            "kid": "did:web:example.com:agents:acme-pay#key-1",
+            "audience": "did:key:z6Mkm5RoYv15b5WACtF5BLHKUhLH6DbNMzkzmJoXYXc5xaJS",
+            "nonce": "n-response-proof-card-0001",
+            "created": 1782820800,
+            "expires": 1782820860,
+            "requestHash": "sha-256=:pSRRnvU5sklW9ziB3eU7gD873eTMuh/MPYLItDTtP5Q=:",
+            "cnf": {
+              "jkt": "0Z9PGGnrUbAvSHRWxKkBxjgrUrvu6ETEhOl2StPyW7c"
+            },
+            "jws": "eyJhbGciOiJFZERTQSIsImtpZCI6ImRpZDp3ZWI6ZXhhbXBsZS5jb206YWdlbnRzOmFjbWUtcGF5I2tleS0xIiwib3JnLmt5YS1vcy9kZWxlZ2F0aW9uIjoibm9uZSJ9..0ahkLAMiENAygbw3FlHM44KLQ86MyjFuMzBbN1sdBooXPlLzc2VOT7fsDs_hJUwqZPdqEhrEnU-pk81oT-6JDw",
+            "httpSig": "SL8ovmsLYDs_pCDP-e4kxWg2bJPTfytuQs5XIGJN1dfqysgssXhuq_sS469yaFBhxWtlrV7BOSgZy8TXPX1YCQ"
+          }
+        }
+      }
+    },
+    {
+      "id": "signed-proof/response-proof-card-identical-call",
+      "category": "signed-proof",
+      "description": "That response proof, held to the Card request proof of a second call of the same tool with the same arguments",
+      "expected": "fail",
+      "reason": "The second request proof has another nonce and another signature, so another digest",
+      "input": {
+        "proof": {
+          "jws": "eyJhbGciOiJFZERTQSIsImtpZCI6ImRpZDprZXk6ejZNa201Um9ZdjE1YjVXQUN0RjVCTEhLVWhMSDZEYk5Nemt6bUpvWFlYYzV4YUpTI3o2TWttNVJvWXYxNWI1V0FDdEY1QkxIS1VoTEg2RGJOTXprem1Kb1hZWGM1eGFKUyJ9.eyJhdWQiOiJkaWQ6a2V5Ono2TWttNVJvWXYxNWI1V0FDdEY1QkxIS1VoTEg2RGJOTXprem1Kb1hZWGM1eGFKUyIsImlzcyI6ImRpZDprZXk6ejZNa201Um9ZdjE1YjVXQUN0RjVCTEhLVWhMSDZEYk5Nemt6bUpvWFlYYzV4YUpTIiwibm9uY2UiOiJub25jZS1yZXNwb25zZS1wcm9vZi1zZXJ2ZXItMDAwNiIsInJlcXVlc3RIYXNoIjoic2hhMjU2OmE1MjQ1MTllZjUzOWIyNDk1NmY3Mzg4MWRkZTUzYjgwM2YzYmRkZTRjY2JhMWZjYzNkODJjOGI0MzRlZDNmOTQiLCJyZXF1ZXN0UHJvb2ZEaWdlc3QiOiJzaGEyNTY6YjU4ODhjZmE3ZjYxMTU3MGM1NTU2N2ZlYjYwMzAyOGQ2MWQ0MjM0YjdlMjRkMWY2YmQyNjM2ZWU2Nzc0MDJlMyIsInJlc3BvbnNlSGFzaCI6InNoYTI1Njo1NDNlMzlmMjBiZDdhYjk5NWZiMjgxYzQ5OWEwMTZiYTQyYzUxOGZiNjE2ZjVlOWUxNGUzOTFhNzRkNzdhNmM2Iiwic3ViIjoiZGlkOmtleTp6Nk1rbTVSb1l2MTViNVdBQ3RGNUJMSEtVaExINkRiTk16a3ptSm9YWVhjNXhhSlMiLCJ0cyI6MTc1MDAwMDAwMH0.q33xCreIJLql6pQMdVPhNDEVt7UKahPBpwZA-9TzvPTyfdqrbO7YpeuqlmH9cWEg250xLFP0e61JsTZWm9BEAA",
+          "meta": {
+            "did": "did:key:z6Mkm5RoYv15b5WACtF5BLHKUhLH6DbNMzkzmJoXYXc5xaJS",
+            "kid": "did:key:z6Mkm5RoYv15b5WACtF5BLHKUhLH6DbNMzkzmJoXYXc5xaJS#z6Mkm5RoYv15b5WACtF5BLHKUhLH6DbNMzkzmJoXYXc5xaJS",
+            "ts": 1750000000,
+            "nonce": "nonce-response-proof-server-0006",
+            "audience": "did:key:z6Mkm5RoYv15b5WACtF5BLHKUhLH6DbNMzkzmJoXYXc5xaJS",
+            "requestHash": "sha256:a524519ef539b24956f73881dde53b803f3bdde4ccba1fcc3d82c8b434ed3f94",
+            "responseHash": "sha256:543e39f20bd7ab995fb281c499a016ba42c518fb616f5e9e14e391a74d77a6c6",
+            "requestProofDigest": "sha256:b5888cfa7f611570c55567feb603028d61d4234b7e24d1f6bd2636ee677402e3"
+          }
+        },
+        "publicKeyJwk": {
+          "kty": "OKP",
+          "crv": "Ed25519",
+          "x": "YmoQYt6OyEu2a3N20-23vxmFixDWWBNMMUBzCuVS3E8",
+          "kid": "did:key:z6Mkm5RoYv15b5WACtF5BLHKUhLH6DbNMzkzmJoXYXc5xaJS#z6Mkm5RoYv15b5WACtF5BLHKUhLH6DbNMzkzmJoXYXc5xaJS"
+        },
+        "now": 1750000000,
+        "skewSeconds": 300,
+        "expected": {
+          "request": {
+            "method": "tools/call",
+            "params": {
+              "name": "records.read",
+              "arguments": {
+                "recordId": "r-1"
+              },
+              "_meta": {
+                "org.kya-os/request-proof": {
+                  "prf": "org.kya-os/proof.v1",
+                  "alg": "EdDSA",
+                  "did": "did:web:example.com:agents:acme-pay",
+                  "kid": "did:web:example.com:agents:acme-pay#key-1",
+                  "audience": "did:key:z6Mkm5RoYv15b5WACtF5BLHKUhLH6DbNMzkzmJoXYXc5xaJS",
+                  "nonce": "n-response-proof-card-0002",
+                  "created": 1782820800,
+                  "expires": 1782820860,
+                  "requestHash": "sha-256=:pSRRnvU5sklW9ziB3eU7gD873eTMuh/MPYLItDTtP5Q=:",
+                  "cnf": {
+                    "jkt": "0Z9PGGnrUbAvSHRWxKkBxjgrUrvu6ETEhOl2StPyW7c"
+                  },
+                  "jws": "eyJhbGciOiJFZERTQSIsImtpZCI6ImRpZDp3ZWI6ZXhhbXBsZS5jb206YWdlbnRzOmFjbWUtcGF5I2tleS0xIiwib3JnLmt5YS1vcy9kZWxlZ2F0aW9uIjoibm9uZSJ9..wE0nDwYifpE_W3G1l2f76_MRKwtesQ3f84bQdb82uh7wbxlFJSXVfZmZQprZwJ82h3LyKoSs1qgldGNRH2zXAg",
+                  "httpSig": "FSmsnEuzfmWOOabv591USjiobQC4teAsASXUpb1wk3gRUaEWl7Wioc6ASmY6FVAazB2tBkaIIDurrAH4bCnSAg"
+                }
+              }
+            }
+          },
+          "response": {
+            "data": [
+              {
+                "type": "text",
+                "text": "released r-1"
+              }
+            ]
+          },
+          "requestProof": {
+            "prf": "org.kya-os/proof.v1",
+            "alg": "EdDSA",
+            "did": "did:web:example.com:agents:acme-pay",
+            "kid": "did:web:example.com:agents:acme-pay#key-1",
+            "audience": "did:key:z6Mkm5RoYv15b5WACtF5BLHKUhLH6DbNMzkzmJoXYXc5xaJS",
+            "nonce": "n-response-proof-card-0002",
+            "created": 1782820800,
+            "expires": 1782820860,
+            "requestHash": "sha-256=:pSRRnvU5sklW9ziB3eU7gD873eTMuh/MPYLItDTtP5Q=:",
+            "cnf": {
+              "jkt": "0Z9PGGnrUbAvSHRWxKkBxjgrUrvu6ETEhOl2StPyW7c"
+            },
+            "jws": "eyJhbGciOiJFZERTQSIsImtpZCI6ImRpZDp3ZWI6ZXhhbXBsZS5jb206YWdlbnRzOmFjbWUtcGF5I2tleS0xIiwib3JnLmt5YS1vcy9kZWxlZ2F0aW9uIjoibm9uZSJ9..wE0nDwYifpE_W3G1l2f76_MRKwtesQ3f84bQdb82uh7wbxlFJSXVfZmZQprZwJ82h3LyKoSs1qgldGNRH2zXAg",
+            "httpSig": "FSmsnEuzfmWOOabv591USjiobQC4teAsASXUpb1wk3gRUaEWl7Wioc6ASmY6FVAazB2tBkaIIDurrAH4bCnSAg"
+          }
+        }
+      }
+    },
+    {
+      "id": "signed-proof/response-proof-card-names-neither",
+      "category": "signed-proof",
+      "description": "An Entity Card response proof signed with neither a sessionId nor a requestProofDigest",
+      "expected": "fail",
+      "reason": "A proof names its session, the request proof it answers, or both; one that names neither is not of its form",
+      "input": {
+        "proof": {
+          "jws": "eyJhbGciOiJFZERTQSIsImtpZCI6ImRpZDprZXk6ejZNa201Um9ZdjE1YjVXQUN0RjVCTEhLVWhMSDZEYk5Nemt6bUpvWFlYYzV4YUpTI3o2TWttNVJvWXYxNWI1V0FDdEY1QkxIS1VoTEg2RGJOTXprem1Kb1hZWGM1eGFKUyJ9.eyJhdWQiOiJkaWQ6a2V5Ono2TWttNVJvWXYxNWI1V0FDdEY1QkxIS1VoTEg2RGJOTXprem1Kb1hZWGM1eGFKUyIsImlzcyI6ImRpZDprZXk6ejZNa201Um9ZdjE1YjVXQUN0RjVCTEhLVWhMSDZEYk5Nemt6bUpvWFlYYzV4YUpTIiwibm9uY2UiOiJub25jZS1yZXNwb25zZS1wcm9vZi1zZXJ2ZXItMDAwNiIsInJlcXVlc3RIYXNoIjoic2hhMjU2OmE1MjQ1MTllZjUzOWIyNDk1NmY3Mzg4MWRkZTUzYjgwM2YzYmRkZTRjY2JhMWZjYzNkODJjOGI0MzRlZDNmOTQiLCJyZXNwb25zZUhhc2giOiJzaGEyNTY6NTQzZTM5ZjIwYmQ3YWI5OTVmYjI4MWM0OTlhMDE2YmE0MmM1MThmYjYxNmY1ZTllMTRlMzkxYTc0ZDc3YTZjNiIsInN1YiI6ImRpZDprZXk6ejZNa201Um9ZdjE1YjVXQUN0RjVCTEhLVWhMSDZEYk5Nemt6bUpvWFlYYzV4YUpTIiwidHMiOjE3NTAwMDAwMDB9.NdfcRGve-oTq2gCMkwJwY-oIpzKnNNenaVi40cT1EAK6OxcLU4XqyQp4jfTPRR1bYZ4p7eQu5VbLCbrBZT6SDw",
+          "meta": {
+            "did": "did:key:z6Mkm5RoYv15b5WACtF5BLHKUhLH6DbNMzkzmJoXYXc5xaJS",
+            "kid": "did:key:z6Mkm5RoYv15b5WACtF5BLHKUhLH6DbNMzkzmJoXYXc5xaJS#z6Mkm5RoYv15b5WACtF5BLHKUhLH6DbNMzkzmJoXYXc5xaJS",
+            "ts": 1750000000,
+            "nonce": "nonce-response-proof-server-0006",
+            "audience": "did:key:z6Mkm5RoYv15b5WACtF5BLHKUhLH6DbNMzkzmJoXYXc5xaJS",
+            "requestHash": "sha256:a524519ef539b24956f73881dde53b803f3bdde4ccba1fcc3d82c8b434ed3f94",
+            "responseHash": "sha256:543e39f20bd7ab995fb281c499a016ba42c518fb616f5e9e14e391a74d77a6c6"
+          }
+        },
+        "publicKeyJwk": {
+          "kty": "OKP",
+          "crv": "Ed25519",
+          "x": "YmoQYt6OyEu2a3N20-23vxmFixDWWBNMMUBzCuVS3E8",
+          "kid": "did:key:z6Mkm5RoYv15b5WACtF5BLHKUhLH6DbNMzkzmJoXYXc5xaJS#z6Mkm5RoYv15b5WACtF5BLHKUhLH6DbNMzkzmJoXYXc5xaJS"
+        },
+        "now": 1750000000,
+        "skewSeconds": 300,
+        "expected": {
+          "request": {
+            "method": "tools/call",
+            "params": {
+              "name": "records.read",
+              "arguments": {
+                "recordId": "r-1"
+              },
+              "_meta": {
+                "org.kya-os/request-proof": {
+                  "prf": "org.kya-os/proof.v1",
+                  "alg": "EdDSA",
+                  "did": "did:web:example.com:agents:acme-pay",
+                  "kid": "did:web:example.com:agents:acme-pay#key-1",
+                  "audience": "did:key:z6Mkm5RoYv15b5WACtF5BLHKUhLH6DbNMzkzmJoXYXc5xaJS",
+                  "nonce": "n-response-proof-card-0001",
+                  "created": 1782820800,
+                  "expires": 1782820860,
+                  "requestHash": "sha-256=:pSRRnvU5sklW9ziB3eU7gD873eTMuh/MPYLItDTtP5Q=:",
+                  "cnf": {
+                    "jkt": "0Z9PGGnrUbAvSHRWxKkBxjgrUrvu6ETEhOl2StPyW7c"
+                  },
+                  "jws": "eyJhbGciOiJFZERTQSIsImtpZCI6ImRpZDp3ZWI6ZXhhbXBsZS5jb206YWdlbnRzOmFjbWUtcGF5I2tleS0xIiwib3JnLmt5YS1vcy9kZWxlZ2F0aW9uIjoibm9uZSJ9..0ahkLAMiENAygbw3FlHM44KLQ86MyjFuMzBbN1sdBooXPlLzc2VOT7fsDs_hJUwqZPdqEhrEnU-pk81oT-6JDw",
+                  "httpSig": "SL8ovmsLYDs_pCDP-e4kxWg2bJPTfytuQs5XIGJN1dfqysgssXhuq_sS469yaFBhxWtlrV7BOSgZy8TXPX1YCQ"
+                }
+              }
+            }
+          },
+          "response": {
+            "data": [
+              {
+                "type": "text",
+                "text": "released r-1"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "id": "signed-proof/response-proof-detached",
+      "category": "signed-proof",
+      "description": "The first response proof, held to its request proof sent detached, with an empty payload segment",
+      "expected": "pass",
+      "reason": "The payload of the signed form is the one rebuilt from the claims, so the attached and detached forms have one digest",
+      "input": {
+        "proof": {
+          "jws": "eyJhbGciOiJFZERTQSIsImtpZCI6ImRpZDprZXk6ejZNa201Um9ZdjE1YjVXQUN0RjVCTEhLVWhMSDZEYk5Nemt6bUpvWFlYYzV4YUpTI3o2TWttNVJvWXYxNWI1V0FDdEY1QkxIS1VoTEg2RGJOTXprem1Kb1hZWGM1eGFKUyJ9.eyJhdWQiOiJkaWQ6d2ViOnNlcnZlci5leGFtcGxlLmNvbSIsImlzcyI6ImRpZDprZXk6ejZNa201Um9ZdjE1YjVXQUN0RjVCTEhLVWhMSDZEYk5Nemt6bUpvWFlYYzV4YUpTIiwibm9uY2UiOiJub25jZS1yZXNwb25zZS1wcm9vZi1zZXJ2ZXItMDAwMSIsInJlcXVlc3RIYXNoIjoic2hhMjU2OmE1MjQ1MTllZjUzOWIyNDk1NmY3Mzg4MWRkZTUzYjgwM2YzYmRkZTRjY2JhMWZjYzNkODJjOGI0MzRlZDNmOTQiLCJyZXF1ZXN0UHJvb2ZEaWdlc3QiOiJzaGEyNTY6ZWQ1MWFkNDgzNjYwZTU4NDdiNWY4OGU4ZmViMDIyYTBkMzM1ODFkNDk0ZGI1MWFhMGUwNmJlNDEwODhjYzZiZCIsInJlc3BvbnNlSGFzaCI6InNoYTI1Njo1NDNlMzlmMjBiZDdhYjk5NWZiMjgxYzQ5OWEwMTZiYTQyYzUxOGZiNjE2ZjVlOWUxNGUzOTFhNzRkNzdhNmM2Iiwic2Vzc2lvbklkIjoic2Vzc19yZXNwb25zZV9wcm9vZiIsInN1YiI6ImRpZDprZXk6ejZNa201Um9ZdjE1YjVXQUN0RjVCTEhLVWhMSDZEYk5Nemt6bUpvWFlYYzV4YUpTIiwidHMiOjE3NTAwMDAwMDB9.bTfcXX4H2B07QZ0ykteI8M86gk_TPD6gwYmOF7plSIdWtW1oJG8fatpCZt9ucTxNnjFOnDgi7VhSJfgXLPBaCA",
+          "meta": {
+            "did": "did:key:z6Mkm5RoYv15b5WACtF5BLHKUhLH6DbNMzkzmJoXYXc5xaJS",
+            "kid": "did:key:z6Mkm5RoYv15b5WACtF5BLHKUhLH6DbNMzkzmJoXYXc5xaJS#z6Mkm5RoYv15b5WACtF5BLHKUhLH6DbNMzkzmJoXYXc5xaJS",
+            "ts": 1750000000,
+            "nonce": "nonce-response-proof-server-0001",
+            "audience": "did:web:server.example.com",
+            "sessionId": "sess_response_proof",
+            "requestHash": "sha256:a524519ef539b24956f73881dde53b803f3bdde4ccba1fcc3d82c8b434ed3f94",
+            "responseHash": "sha256:543e39f20bd7ab995fb281c499a016ba42c518fb616f5e9e14e391a74d77a6c6",
+            "requestProofDigest": "sha256:ed51ad483660e5847b5f88e8feb022a0d33581d494db51aa0e06be41088cc6bd"
+          }
+        },
+        "publicKeyJwk": {
+          "kty": "OKP",
+          "crv": "Ed25519",
+          "x": "YmoQYt6OyEu2a3N20-23vxmFixDWWBNMMUBzCuVS3E8",
+          "kid": "did:key:z6Mkm5RoYv15b5WACtF5BLHKUhLH6DbNMzkzmJoXYXc5xaJS#z6Mkm5RoYv15b5WACtF5BLHKUhLH6DbNMzkzmJoXYXc5xaJS"
+        },
+        "now": 1750000000,
+        "skewSeconds": 300,
+        "expected": {
+          "request": {
+            "method": "tools/call",
+            "params": {
+              "name": "records.read",
+              "arguments": {
+                "recordId": "r-1"
+              }
+            }
+          },
+          "response": {
+            "data": [
+              {
+                "type": "text",
+                "text": "released r-1"
+              }
+            ]
+          },
+          "requestProof": {
+            "jws": "eyJhbGciOiJFZERTQSIsImtpZCI6ImRpZDprZXk6ejZNa2pmWWNuTWc4QmdhN0VpNnNibTZ5WWhGWDJINWdmV0tad1pnNkFKMThWOUdNI3o2TWtqZlljbk1nOEJnYTdFaTZzYm02eVloRlgySDVnZldLWndaZzZBSjE4VjlHTSIsIm9yZy5reWEtb3MvZGVsZWdhdGlvbiI6Im5vbmUifQ..XPbiRjS73O0pkyxEuaQPO4JFr9wg2Jrt5qdWlJk_tBxeYQwvIMg2Y3chDuPaIoVc2TihQLf2nTGcJK0qxnKDDg",
+            "meta": {
+              "did": "did:key:z6MkjfYcnMg8Bga7Ei6sbm6yYhFX2H5gfWKZwZg6AJ18V9GM",
+              "kid": "did:key:z6MkjfYcnMg8Bga7Ei6sbm6yYhFX2H5gfWKZwZg6AJ18V9GM#z6MkjfYcnMg8Bga7Ei6sbm6yYhFX2H5gfWKZwZg6AJ18V9GM",
+              "ts": 1750000000,
+              "nonce": "nonce-response-proof-0001",
+              "audience": "did:web:server.example.com",
+              "sessionId": "sess_response_proof",
+              "requestHash": "sha256:571bfcea77eade7db25f64ee683a26aabc8a37b49eeb3e90984048b7bc624872"
+            }
+          }
+        }
+      }
+    },
+    {
+      "id": "signed-proof/response-proof-spare-bits",
+      "category": "signed-proof",
+      "description": "The first response proof, held to its request proof with the four spare bits of the signature's last character set",
+      "expected": "pass",
+      "reason": "The signature is read to its bytes, and the spare bits are dropped, so both strings give one digest",
+      "input": {
+        "proof": {
+          "jws": "eyJhbGciOiJFZERTQSIsImtpZCI6ImRpZDprZXk6ejZNa201Um9ZdjE1YjVXQUN0RjVCTEhLVWhMSDZEYk5Nemt6bUpvWFlYYzV4YUpTI3o2TWttNVJvWXYxNWI1V0FDdEY1QkxIS1VoTEg2RGJOTXprem1Kb1hZWGM1eGFKUyJ9.eyJhdWQiOiJkaWQ6d2ViOnNlcnZlci5leGFtcGxlLmNvbSIsImlzcyI6ImRpZDprZXk6ejZNa201Um9ZdjE1YjVXQUN0RjVCTEhLVWhMSDZEYk5Nemt6bUpvWFlYYzV4YUpTIiwibm9uY2UiOiJub25jZS1yZXNwb25zZS1wcm9vZi1zZXJ2ZXItMDAwMSIsInJlcXVlc3RIYXNoIjoic2hhMjU2OmE1MjQ1MTllZjUzOWIyNDk1NmY3Mzg4MWRkZTUzYjgwM2YzYmRkZTRjY2JhMWZjYzNkODJjOGI0MzRlZDNmOTQiLCJyZXF1ZXN0UHJvb2ZEaWdlc3QiOiJzaGEyNTY6ZWQ1MWFkNDgzNjYwZTU4NDdiNWY4OGU4ZmViMDIyYTBkMzM1ODFkNDk0ZGI1MWFhMGUwNmJlNDEwODhjYzZiZCIsInJlc3BvbnNlSGFzaCI6InNoYTI1Njo1NDNlMzlmMjBiZDdhYjk5NWZiMjgxYzQ5OWEwMTZiYTQyYzUxOGZiNjE2ZjVlOWUxNGUzOTFhNzRkNzdhNmM2Iiwic2Vzc2lvbklkIjoic2Vzc19yZXNwb25zZV9wcm9vZiIsInN1YiI6ImRpZDprZXk6ejZNa201Um9ZdjE1YjVXQUN0RjVCTEhLVWhMSDZEYk5Nemt6bUpvWFlYYzV4YUpTIiwidHMiOjE3NTAwMDAwMDB9.bTfcXX4H2B07QZ0ykteI8M86gk_TPD6gwYmOF7plSIdWtW1oJG8fatpCZt9ucTxNnjFOnDgi7VhSJfgXLPBaCA",
+          "meta": {
+            "did": "did:key:z6Mkm5RoYv15b5WACtF5BLHKUhLH6DbNMzkzmJoXYXc5xaJS",
+            "kid": "did:key:z6Mkm5RoYv15b5WACtF5BLHKUhLH6DbNMzkzmJoXYXc5xaJS#z6Mkm5RoYv15b5WACtF5BLHKUhLH6DbNMzkzmJoXYXc5xaJS",
+            "ts": 1750000000,
+            "nonce": "nonce-response-proof-server-0001",
+            "audience": "did:web:server.example.com",
+            "sessionId": "sess_response_proof",
+            "requestHash": "sha256:a524519ef539b24956f73881dde53b803f3bdde4ccba1fcc3d82c8b434ed3f94",
+            "responseHash": "sha256:543e39f20bd7ab995fb281c499a016ba42c518fb616f5e9e14e391a74d77a6c6",
+            "requestProofDigest": "sha256:ed51ad483660e5847b5f88e8feb022a0d33581d494db51aa0e06be41088cc6bd"
+          }
+        },
+        "publicKeyJwk": {
+          "kty": "OKP",
+          "crv": "Ed25519",
+          "x": "YmoQYt6OyEu2a3N20-23vxmFixDWWBNMMUBzCuVS3E8",
+          "kid": "did:key:z6Mkm5RoYv15b5WACtF5BLHKUhLH6DbNMzkzmJoXYXc5xaJS#z6Mkm5RoYv15b5WACtF5BLHKUhLH6DbNMzkzmJoXYXc5xaJS"
+        },
+        "now": 1750000000,
+        "skewSeconds": 300,
+        "expected": {
+          "request": {
+            "method": "tools/call",
+            "params": {
+              "name": "records.read",
+              "arguments": {
+                "recordId": "r-1"
+              }
+            }
+          },
+          "response": {
+            "data": [
+              {
+                "type": "text",
+                "text": "released r-1"
+              }
+            ]
+          },
+          "requestProof": {
+            "jws": "eyJhbGciOiJFZERTQSIsImtpZCI6ImRpZDprZXk6ejZNa2pmWWNuTWc4QmdhN0VpNnNibTZ5WWhGWDJINWdmV0tad1pnNkFKMThWOUdNI3o2TWtqZlljbk1nOEJnYTdFaTZzYm02eVloRlgySDVnZldLWndaZzZBSjE4VjlHTSIsIm9yZy5reWEtb3MvZGVsZWdhdGlvbiI6Im5vbmUifQ.eyJhdWQiOiJkaWQ6d2ViOnNlcnZlci5leGFtcGxlLmNvbSIsImlzcyI6ImRpZDprZXk6ejZNa2pmWWNuTWc4QmdhN0VpNnNibTZ5WWhGWDJINWdmV0tad1pnNkFKMThWOUdNIiwibm9uY2UiOiJub25jZS1yZXNwb25zZS1wcm9vZi0wMDAxIiwicmVxdWVzdEhhc2giOiJzaGEyNTY6NTcxYmZjZWE3N2VhZGU3ZGIyNWY2NGVlNjgzYTI2YWFiYzhhMzdiNDllZWIzZTkwOTg0MDQ4YjdiYzYyNDg3MiIsInNlc3Npb25JZCI6InNlc3NfcmVzcG9uc2VfcHJvb2YiLCJzdWIiOiJkaWQ6a2V5Ono2TWtqZlljbk1nOEJnYTdFaTZzYm02eVloRlgySDVnZldLWndaZzZBSjE4VjlHTSIsInRzIjoxNzUwMDAwMDAwfQ.XPbiRjS73O0pkyxEuaQPO4JFr9wg2Jrt5qdWlJk_tBxeYQwvIMg2Y3chDuPaIoVc2TihQLf2nTGcJK0qxnKDDv",
+            "meta": {
+              "did": "did:key:z6MkjfYcnMg8Bga7Ei6sbm6yYhFX2H5gfWKZwZg6AJ18V9GM",
+              "kid": "did:key:z6MkjfYcnMg8Bga7Ei6sbm6yYhFX2H5gfWKZwZg6AJ18V9GM#z6MkjfYcnMg8Bga7Ei6sbm6yYhFX2H5gfWKZwZg6AJ18V9GM",
+              "ts": 1750000000,
+              "nonce": "nonce-response-proof-0001",
+              "audience": "did:web:server.example.com",
+              "sessionId": "sess_response_proof",
+              "requestHash": "sha256:571bfcea77eade7db25f64ee683a26aabc8a37b49eeb3e90984048b7bc624872"
+            }
+          }
+        }
+      }
+    },
+    {
+      "id": "signed-proof/response-proof-card-spare-bits",
+      "category": "signed-proof",
+      "description": "The Card response proof, held to its request proof with the four spare bits of the signature's last character set",
+      "expected": "pass",
+      "reason": "The same reading applies to an Entity Card request proof",
+      "input": {
+        "proof": {
+          "jws": "eyJhbGciOiJFZERTQSIsImtpZCI6ImRpZDprZXk6ejZNa201Um9ZdjE1YjVXQUN0RjVCTEhLVWhMSDZEYk5Nemt6bUpvWFlYYzV4YUpTI3o2TWttNVJvWXYxNWI1V0FDdEY1QkxIS1VoTEg2RGJOTXprem1Kb1hZWGM1eGFKUyJ9.eyJhdWQiOiJkaWQ6a2V5Ono2TWttNVJvWXYxNWI1V0FDdEY1QkxIS1VoTEg2RGJOTXprem1Kb1hZWGM1eGFKUyIsImlzcyI6ImRpZDprZXk6ejZNa201Um9ZdjE1YjVXQUN0RjVCTEhLVWhMSDZEYk5Nemt6bUpvWFlYYzV4YUpTIiwibm9uY2UiOiJub25jZS1yZXNwb25zZS1wcm9vZi1zZXJ2ZXItMDAwNiIsInJlcXVlc3RIYXNoIjoic2hhMjU2OmE1MjQ1MTllZjUzOWIyNDk1NmY3Mzg4MWRkZTUzYjgwM2YzYmRkZTRjY2JhMWZjYzNkODJjOGI0MzRlZDNmOTQiLCJyZXF1ZXN0UHJvb2ZEaWdlc3QiOiJzaGEyNTY6YjU4ODhjZmE3ZjYxMTU3MGM1NTU2N2ZlYjYwMzAyOGQ2MWQ0MjM0YjdlMjRkMWY2YmQyNjM2ZWU2Nzc0MDJlMyIsInJlc3BvbnNlSGFzaCI6InNoYTI1Njo1NDNlMzlmMjBiZDdhYjk5NWZiMjgxYzQ5OWEwMTZiYTQyYzUxOGZiNjE2ZjVlOWUxNGUzOTFhNzRkNzdhNmM2Iiwic3ViIjoiZGlkOmtleTp6Nk1rbTVSb1l2MTViNVdBQ3RGNUJMSEtVaExINkRiTk16a3ptSm9YWVhjNXhhSlMiLCJ0cyI6MTc1MDAwMDAwMH0.q33xCreIJLql6pQMdVPhNDEVt7UKahPBpwZA-9TzvPTyfdqrbO7YpeuqlmH9cWEg250xLFP0e61JsTZWm9BEAA",
+          "meta": {
+            "did": "did:key:z6Mkm5RoYv15b5WACtF5BLHKUhLH6DbNMzkzmJoXYXc5xaJS",
+            "kid": "did:key:z6Mkm5RoYv15b5WACtF5BLHKUhLH6DbNMzkzmJoXYXc5xaJS#z6Mkm5RoYv15b5WACtF5BLHKUhLH6DbNMzkzmJoXYXc5xaJS",
+            "ts": 1750000000,
+            "nonce": "nonce-response-proof-server-0006",
+            "audience": "did:key:z6Mkm5RoYv15b5WACtF5BLHKUhLH6DbNMzkzmJoXYXc5xaJS",
+            "requestHash": "sha256:a524519ef539b24956f73881dde53b803f3bdde4ccba1fcc3d82c8b434ed3f94",
+            "responseHash": "sha256:543e39f20bd7ab995fb281c499a016ba42c518fb616f5e9e14e391a74d77a6c6",
+            "requestProofDigest": "sha256:b5888cfa7f611570c55567feb603028d61d4234b7e24d1f6bd2636ee677402e3"
+          }
+        },
+        "publicKeyJwk": {
+          "kty": "OKP",
+          "crv": "Ed25519",
+          "x": "YmoQYt6OyEu2a3N20-23vxmFixDWWBNMMUBzCuVS3E8",
+          "kid": "did:key:z6Mkm5RoYv15b5WACtF5BLHKUhLH6DbNMzkzmJoXYXc5xaJS#z6Mkm5RoYv15b5WACtF5BLHKUhLH6DbNMzkzmJoXYXc5xaJS"
+        },
+        "now": 1750000000,
+        "skewSeconds": 300,
+        "expected": {
+          "request": {
+            "method": "tools/call",
+            "params": {
+              "name": "records.read",
+              "arguments": {
+                "recordId": "r-1"
+              },
+              "_meta": {
+                "org.kya-os/request-proof": {
+                  "prf": "org.kya-os/proof.v1",
+                  "alg": "EdDSA",
+                  "did": "did:web:example.com:agents:acme-pay",
+                  "kid": "did:web:example.com:agents:acme-pay#key-1",
+                  "audience": "did:key:z6Mkm5RoYv15b5WACtF5BLHKUhLH6DbNMzkzmJoXYXc5xaJS",
+                  "nonce": "n-response-proof-card-0001",
+                  "created": 1782820800,
+                  "expires": 1782820860,
+                  "requestHash": "sha-256=:pSRRnvU5sklW9ziB3eU7gD873eTMuh/MPYLItDTtP5Q=:",
+                  "cnf": {
+                    "jkt": "0Z9PGGnrUbAvSHRWxKkBxjgrUrvu6ETEhOl2StPyW7c"
+                  },
+                  "jws": "eyJhbGciOiJFZERTQSIsImtpZCI6ImRpZDp3ZWI6ZXhhbXBsZS5jb206YWdlbnRzOmFjbWUtcGF5I2tleS0xIiwib3JnLmt5YS1vcy9kZWxlZ2F0aW9uIjoibm9uZSJ9..0ahkLAMiENAygbw3FlHM44KLQ86MyjFuMzBbN1sdBooXPlLzc2VOT7fsDs_hJUwqZPdqEhrEnU-pk81oT-6JDw",
+                  "httpSig": "SL8ovmsLYDs_pCDP-e4kxWg2bJPTfytuQs5XIGJN1dfqysgssXhuq_sS469yaFBhxWtlrV7BOSgZy8TXPX1YCQ"
+                }
+              }
+            }
+          },
+          "response": {
+            "data": [
+              {
+                "type": "text",
+                "text": "released r-1"
+              }
+            ]
+          },
+          "requestProof": {
+            "prf": "org.kya-os/proof.v1",
+            "alg": "EdDSA",
+            "did": "did:web:example.com:agents:acme-pay",
+            "kid": "did:web:example.com:agents:acme-pay#key-1",
+            "audience": "did:key:z6Mkm5RoYv15b5WACtF5BLHKUhLH6DbNMzkzmJoXYXc5xaJS",
+            "nonce": "n-response-proof-card-0001",
+            "created": 1782820800,
+            "expires": 1782820860,
+            "requestHash": "sha-256=:pSRRnvU5sklW9ziB3eU7gD873eTMuh/MPYLItDTtP5Q=:",
+            "cnf": {
+              "jkt": "0Z9PGGnrUbAvSHRWxKkBxjgrUrvu6ETEhOl2StPyW7c"
+            },
+            "jws": "eyJhbGciOiJFZERTQSIsImtpZCI6ImRpZDp3ZWI6ZXhhbXBsZS5jb206YWdlbnRzOmFjbWUtcGF5I2tleS0xIiwib3JnLmt5YS1vcy9kZWxlZ2F0aW9uIjoibm9uZSJ9..0ahkLAMiENAygbw3FlHM44KLQ86MyjFuMzBbN1sdBooXPlLzc2VOT7fsDs_hJUwqZPdqEhrEnU-pk81oT-6JD_",
+            "httpSig": "SL8ovmsLYDs_pCDP-e4kxWg2bJPTfytuQs5XIGJN1dfqysgssXhuq_sS469yaFBhxWtlrV7BOSgZy8TXPX1YCQ"
+          }
+        }
+      }
+    },
+    {
+      "id": "signed-proof/response-proof-padded",
+      "category": "signed-proof",
+      "description": "The first response proof, held to its request proof with == after the signature",
+      "expected": "fail",
+      "reason": "A padded segment is not read (SPEC.md §7.4), so the request proof has no signed form and no response proof names it",
+      "input": {
+        "proof": {
+          "jws": "eyJhbGciOiJFZERTQSIsImtpZCI6ImRpZDprZXk6ejZNa201Um9ZdjE1YjVXQUN0RjVCTEhLVWhMSDZEYk5Nemt6bUpvWFlYYzV4YUpTI3o2TWttNVJvWXYxNWI1V0FDdEY1QkxIS1VoTEg2RGJOTXprem1Kb1hZWGM1eGFKUyJ9.eyJhdWQiOiJkaWQ6d2ViOnNlcnZlci5leGFtcGxlLmNvbSIsImlzcyI6ImRpZDprZXk6ejZNa201Um9ZdjE1YjVXQUN0RjVCTEhLVWhMSDZEYk5Nemt6bUpvWFlYYzV4YUpTIiwibm9uY2UiOiJub25jZS1yZXNwb25zZS1wcm9vZi1zZXJ2ZXItMDAwMSIsInJlcXVlc3RIYXNoIjoic2hhMjU2OmE1MjQ1MTllZjUzOWIyNDk1NmY3Mzg4MWRkZTUzYjgwM2YzYmRkZTRjY2JhMWZjYzNkODJjOGI0MzRlZDNmOTQiLCJyZXF1ZXN0UHJvb2ZEaWdlc3QiOiJzaGEyNTY6ZWQ1MWFkNDgzNjYwZTU4NDdiNWY4OGU4ZmViMDIyYTBkMzM1ODFkNDk0ZGI1MWFhMGUwNmJlNDEwODhjYzZiZCIsInJlc3BvbnNlSGFzaCI6InNoYTI1Njo1NDNlMzlmMjBiZDdhYjk5NWZiMjgxYzQ5OWEwMTZiYTQyYzUxOGZiNjE2ZjVlOWUxNGUzOTFhNzRkNzdhNmM2Iiwic2Vzc2lvbklkIjoic2Vzc19yZXNwb25zZV9wcm9vZiIsInN1YiI6ImRpZDprZXk6ejZNa201Um9ZdjE1YjVXQUN0RjVCTEhLVWhMSDZEYk5Nemt6bUpvWFlYYzV4YUpTIiwidHMiOjE3NTAwMDAwMDB9.bTfcXX4H2B07QZ0ykteI8M86gk_TPD6gwYmOF7plSIdWtW1oJG8fatpCZt9ucTxNnjFOnDgi7VhSJfgXLPBaCA",
+          "meta": {
+            "did": "did:key:z6Mkm5RoYv15b5WACtF5BLHKUhLH6DbNMzkzmJoXYXc5xaJS",
+            "kid": "did:key:z6Mkm5RoYv15b5WACtF5BLHKUhLH6DbNMzkzmJoXYXc5xaJS#z6Mkm5RoYv15b5WACtF5BLHKUhLH6DbNMzkzmJoXYXc5xaJS",
+            "ts": 1750000000,
+            "nonce": "nonce-response-proof-server-0001",
+            "audience": "did:web:server.example.com",
+            "sessionId": "sess_response_proof",
+            "requestHash": "sha256:a524519ef539b24956f73881dde53b803f3bdde4ccba1fcc3d82c8b434ed3f94",
+            "responseHash": "sha256:543e39f20bd7ab995fb281c499a016ba42c518fb616f5e9e14e391a74d77a6c6",
+            "requestProofDigest": "sha256:ed51ad483660e5847b5f88e8feb022a0d33581d494db51aa0e06be41088cc6bd"
+          }
+        },
+        "publicKeyJwk": {
+          "kty": "OKP",
+          "crv": "Ed25519",
+          "x": "YmoQYt6OyEu2a3N20-23vxmFixDWWBNMMUBzCuVS3E8",
+          "kid": "did:key:z6Mkm5RoYv15b5WACtF5BLHKUhLH6DbNMzkzmJoXYXc5xaJS#z6Mkm5RoYv15b5WACtF5BLHKUhLH6DbNMzkzmJoXYXc5xaJS"
+        },
+        "now": 1750000000,
+        "skewSeconds": 300,
+        "expected": {
+          "request": {
+            "method": "tools/call",
+            "params": {
+              "name": "records.read",
+              "arguments": {
+                "recordId": "r-1"
+              }
+            }
+          },
+          "response": {
+            "data": [
+              {
+                "type": "text",
+                "text": "released r-1"
+              }
+            ]
+          },
+          "requestProof": {
+            "jws": "eyJhbGciOiJFZERTQSIsImtpZCI6ImRpZDprZXk6ejZNa2pmWWNuTWc4QmdhN0VpNnNibTZ5WWhGWDJINWdmV0tad1pnNkFKMThWOUdNI3o2TWtqZlljbk1nOEJnYTdFaTZzYm02eVloRlgySDVnZldLWndaZzZBSjE4VjlHTSIsIm9yZy5reWEtb3MvZGVsZWdhdGlvbiI6Im5vbmUifQ.eyJhdWQiOiJkaWQ6d2ViOnNlcnZlci5leGFtcGxlLmNvbSIsImlzcyI6ImRpZDprZXk6ejZNa2pmWWNuTWc4QmdhN0VpNnNibTZ5WWhGWDJINWdmV0tad1pnNkFKMThWOUdNIiwibm9uY2UiOiJub25jZS1yZXNwb25zZS1wcm9vZi0wMDAxIiwicmVxdWVzdEhhc2giOiJzaGEyNTY6NTcxYmZjZWE3N2VhZGU3ZGIyNWY2NGVlNjgzYTI2YWFiYzhhMzdiNDllZWIzZTkwOTg0MDQ4YjdiYzYyNDg3MiIsInNlc3Npb25JZCI6InNlc3NfcmVzcG9uc2VfcHJvb2YiLCJzdWIiOiJkaWQ6a2V5Ono2TWtqZlljbk1nOEJnYTdFaTZzYm02eVloRlgySDVnZldLWndaZzZBSjE4VjlHTSIsInRzIjoxNzUwMDAwMDAwfQ.XPbiRjS73O0pkyxEuaQPO4JFr9wg2Jrt5qdWlJk_tBxeYQwvIMg2Y3chDuPaIoVc2TihQLf2nTGcJK0qxnKDDg==",
+            "meta": {
+              "did": "did:key:z6MkjfYcnMg8Bga7Ei6sbm6yYhFX2H5gfWKZwZg6AJ18V9GM",
+              "kid": "did:key:z6MkjfYcnMg8Bga7Ei6sbm6yYhFX2H5gfWKZwZg6AJ18V9GM#z6MkjfYcnMg8Bga7Ei6sbm6yYhFX2H5gfWKZwZg6AJ18V9GM",
+              "ts": 1750000000,
+              "nonce": "nonce-response-proof-0001",
+              "audience": "did:web:server.example.com",
+              "sessionId": "sess_response_proof",
+              "requestHash": "sha256:571bfcea77eade7db25f64ee683a26aabc8a37b49eeb3e90984048b7bc624872"
+            }
+          }
+        }
+      }
+    },
+    {
+      "id": "signed-proof/response-proof-white-space",
+      "category": "signed-proof",
+      "description": "The first response proof, held to its request proof with a space inside the signature",
+      "expected": "fail",
+      "reason": "A segment with white space is not read (SPEC.md §7.4), so the request proof has no signed form and no response proof names it",
+      "input": {
+        "proof": {
+          "jws": "eyJhbGciOiJFZERTQSIsImtpZCI6ImRpZDprZXk6ejZNa201Um9ZdjE1YjVXQUN0RjVCTEhLVWhMSDZEYk5Nemt6bUpvWFlYYzV4YUpTI3o2TWttNVJvWXYxNWI1V0FDdEY1QkxIS1VoTEg2RGJOTXprem1Kb1hZWGM1eGFKUyJ9.eyJhdWQiOiJkaWQ6d2ViOnNlcnZlci5leGFtcGxlLmNvbSIsImlzcyI6ImRpZDprZXk6ejZNa201Um9ZdjE1YjVXQUN0RjVCTEhLVWhMSDZEYk5Nemt6bUpvWFlYYzV4YUpTIiwibm9uY2UiOiJub25jZS1yZXNwb25zZS1wcm9vZi1zZXJ2ZXItMDAwMSIsInJlcXVlc3RIYXNoIjoic2hhMjU2OmE1MjQ1MTllZjUzOWIyNDk1NmY3Mzg4MWRkZTUzYjgwM2YzYmRkZTRjY2JhMWZjYzNkODJjOGI0MzRlZDNmOTQiLCJyZXF1ZXN0UHJvb2ZEaWdlc3QiOiJzaGEyNTY6ZWQ1MWFkNDgzNjYwZTU4NDdiNWY4OGU4ZmViMDIyYTBkMzM1ODFkNDk0ZGI1MWFhMGUwNmJlNDEwODhjYzZiZCIsInJlc3BvbnNlSGFzaCI6InNoYTI1Njo1NDNlMzlmMjBiZDdhYjk5NWZiMjgxYzQ5OWEwMTZiYTQyYzUxOGZiNjE2ZjVlOWUxNGUzOTFhNzRkNzdhNmM2Iiwic2Vzc2lvbklkIjoic2Vzc19yZXNwb25zZV9wcm9vZiIsInN1YiI6ImRpZDprZXk6ejZNa201Um9ZdjE1YjVXQUN0RjVCTEhLVWhMSDZEYk5Nemt6bUpvWFlYYzV4YUpTIiwidHMiOjE3NTAwMDAwMDB9.bTfcXX4H2B07QZ0ykteI8M86gk_TPD6gwYmOF7plSIdWtW1oJG8fatpCZt9ucTxNnjFOnDgi7VhSJfgXLPBaCA",
+          "meta": {
+            "did": "did:key:z6Mkm5RoYv15b5WACtF5BLHKUhLH6DbNMzkzmJoXYXc5xaJS",
+            "kid": "did:key:z6Mkm5RoYv15b5WACtF5BLHKUhLH6DbNMzkzmJoXYXc5xaJS#z6Mkm5RoYv15b5WACtF5BLHKUhLH6DbNMzkzmJoXYXc5xaJS",
+            "ts": 1750000000,
+            "nonce": "nonce-response-proof-server-0001",
+            "audience": "did:web:server.example.com",
+            "sessionId": "sess_response_proof",
+            "requestHash": "sha256:a524519ef539b24956f73881dde53b803f3bdde4ccba1fcc3d82c8b434ed3f94",
+            "responseHash": "sha256:543e39f20bd7ab995fb281c499a016ba42c518fb616f5e9e14e391a74d77a6c6",
+            "requestProofDigest": "sha256:ed51ad483660e5847b5f88e8feb022a0d33581d494db51aa0e06be41088cc6bd"
+          }
+        },
+        "publicKeyJwk": {
+          "kty": "OKP",
+          "crv": "Ed25519",
+          "x": "YmoQYt6OyEu2a3N20-23vxmFixDWWBNMMUBzCuVS3E8",
+          "kid": "did:key:z6Mkm5RoYv15b5WACtF5BLHKUhLH6DbNMzkzmJoXYXc5xaJS#z6Mkm5RoYv15b5WACtF5BLHKUhLH6DbNMzkzmJoXYXc5xaJS"
+        },
+        "now": 1750000000,
+        "skewSeconds": 300,
+        "expected": {
+          "request": {
+            "method": "tools/call",
+            "params": {
+              "name": "records.read",
+              "arguments": {
+                "recordId": "r-1"
+              }
+            }
+          },
+          "response": {
+            "data": [
+              {
+                "type": "text",
+                "text": "released r-1"
+              }
+            ]
+          },
+          "requestProof": {
+            "jws": "eyJhbGciOiJFZERTQSIsImtpZCI6ImRpZDprZXk6ejZNa2pmWWNuTWc4QmdhN0VpNnNibTZ5WWhGWDJINWdmV0tad1pnNkFKMThWOUdNI3o2TWtqZlljbk1nOEJnYTdFaTZzYm02eVloRlgySDVnZldLWndaZzZBSjE4VjlHTSIsIm9yZy5reWEtb3MvZGVsZWdhdGlvbiI6Im5vbmUifQ.eyJhdWQiOiJkaWQ6d2ViOnNlcnZlci5leGFtcGxlLmNvbSIsImlzcyI6ImRpZDprZXk6ejZNa2pmWWNuTWc4QmdhN0VpNnNibTZ5WWhGWDJINWdmV0tad1pnNkFKMThWOUdNIiwibm9uY2UiOiJub25jZS1yZXNwb25zZS1wcm9vZi0wMDAxIiwicmVxdWVzdEhhc2giOiJzaGEyNTY6NTcxYmZjZWE3N2VhZGU3ZGIyNWY2NGVlNjgzYTI2YWFiYzhhMzdiNDllZWIzZTkwOTg0MDQ4YjdiYzYyNDg3MiIsInNlc3Npb25JZCI6InNlc3NfcmVzcG9uc2VfcHJvb2YiLCJzdWIiOiJkaWQ6a2V5Ono2TWtqZlljbk1nOEJnYTdFaTZzYm02eVloRlgySDVnZldLWndaZzZBSjE4VjlHTSIsInRzIjoxNzUwMDAwMDAwfQ.XPbiRjS73O0pkyxEuaQPO4JFr9wg2Jrt5qdWlJk_ tBxeYQwvIMg2Y3chDuPaIoVc2TihQLf2nTGcJK0qxnKDDg",
+            "meta": {
+              "did": "did:key:z6MkjfYcnMg8Bga7Ei6sbm6yYhFX2H5gfWKZwZg6AJ18V9GM",
+              "kid": "did:key:z6MkjfYcnMg8Bga7Ei6sbm6yYhFX2H5gfWKZwZg6AJ18V9GM#z6MkjfYcnMg8Bga7Ei6sbm6yYhFX2H5gfWKZwZg6AJ18V9GM",
+              "ts": 1750000000,
+              "nonce": "nonce-response-proof-0001",
+              "audience": "did:web:server.example.com",
+              "sessionId": "sess_response_proof",
+              "requestHash": "sha256:571bfcea77eade7db25f64ee683a26aabc8a37b49eeb3e90984048b7bc624872"
+            }
+          }
+        }
+      }
+    },
+    {
+      "id": "signed-proof/response-proof-card-attached",
+      "category": "signed-proof",
+      "description": "The Card response proof, held to its request proof with a payload segment put in its detached JWS",
+      "expected": "fail",
+      "reason": "An Entity Card request proof's JWS is detached, and one that carries a payload segment has no signed form",
+      "input": {
+        "proof": {
+          "jws": "eyJhbGciOiJFZERTQSIsImtpZCI6ImRpZDprZXk6ejZNa201Um9ZdjE1YjVXQUN0RjVCTEhLVWhMSDZEYk5Nemt6bUpvWFlYYzV4YUpTI3o2TWttNVJvWXYxNWI1V0FDdEY1QkxIS1VoTEg2RGJOTXprem1Kb1hZWGM1eGFKUyJ9.eyJhdWQiOiJkaWQ6a2V5Ono2TWttNVJvWXYxNWI1V0FDdEY1QkxIS1VoTEg2RGJOTXprem1Kb1hZWGM1eGFKUyIsImlzcyI6ImRpZDprZXk6ejZNa201Um9ZdjE1YjVXQUN0RjVCTEhLVWhMSDZEYk5Nemt6bUpvWFlYYzV4YUpTIiwibm9uY2UiOiJub25jZS1yZXNwb25zZS1wcm9vZi1zZXJ2ZXItMDAwNiIsInJlcXVlc3RIYXNoIjoic2hhMjU2OmE1MjQ1MTllZjUzOWIyNDk1NmY3Mzg4MWRkZTUzYjgwM2YzYmRkZTRjY2JhMWZjYzNkODJjOGI0MzRlZDNmOTQiLCJyZXF1ZXN0UHJvb2ZEaWdlc3QiOiJzaGEyNTY6YjU4ODhjZmE3ZjYxMTU3MGM1NTU2N2ZlYjYwMzAyOGQ2MWQ0MjM0YjdlMjRkMWY2YmQyNjM2ZWU2Nzc0MDJlMyIsInJlc3BvbnNlSGFzaCI6InNoYTI1Njo1NDNlMzlmMjBiZDdhYjk5NWZiMjgxYzQ5OWEwMTZiYTQyYzUxOGZiNjE2ZjVlOWUxNGUzOTFhNzRkNzdhNmM2Iiwic3ViIjoiZGlkOmtleTp6Nk1rbTVSb1l2MTViNVdBQ3RGNUJMSEtVaExINkRiTk16a3ptSm9YWVhjNXhhSlMiLCJ0cyI6MTc1MDAwMDAwMH0.q33xCreIJLql6pQMdVPhNDEVt7UKahPBpwZA-9TzvPTyfdqrbO7YpeuqlmH9cWEg250xLFP0e61JsTZWm9BEAA",
+          "meta": {
+            "did": "did:key:z6Mkm5RoYv15b5WACtF5BLHKUhLH6DbNMzkzmJoXYXc5xaJS",
+            "kid": "did:key:z6Mkm5RoYv15b5WACtF5BLHKUhLH6DbNMzkzmJoXYXc5xaJS#z6Mkm5RoYv15b5WACtF5BLHKUhLH6DbNMzkzmJoXYXc5xaJS",
+            "ts": 1750000000,
+            "nonce": "nonce-response-proof-server-0006",
+            "audience": "did:key:z6Mkm5RoYv15b5WACtF5BLHKUhLH6DbNMzkzmJoXYXc5xaJS",
+            "requestHash": "sha256:a524519ef539b24956f73881dde53b803f3bdde4ccba1fcc3d82c8b434ed3f94",
+            "responseHash": "sha256:543e39f20bd7ab995fb281c499a016ba42c518fb616f5e9e14e391a74d77a6c6",
+            "requestProofDigest": "sha256:b5888cfa7f611570c55567feb603028d61d4234b7e24d1f6bd2636ee677402e3"
+          }
+        },
+        "publicKeyJwk": {
+          "kty": "OKP",
+          "crv": "Ed25519",
+          "x": "YmoQYt6OyEu2a3N20-23vxmFixDWWBNMMUBzCuVS3E8",
+          "kid": "did:key:z6Mkm5RoYv15b5WACtF5BLHKUhLH6DbNMzkzmJoXYXc5xaJS#z6Mkm5RoYv15b5WACtF5BLHKUhLH6DbNMzkzmJoXYXc5xaJS"
+        },
+        "now": 1750000000,
+        "skewSeconds": 300,
+        "expected": {
+          "request": {
+            "method": "tools/call",
+            "params": {
+              "name": "records.read",
+              "arguments": {
+                "recordId": "r-1"
+              },
+              "_meta": {
+                "org.kya-os/request-proof": {
+                  "prf": "org.kya-os/proof.v1",
+                  "alg": "EdDSA",
+                  "did": "did:web:example.com:agents:acme-pay",
+                  "kid": "did:web:example.com:agents:acme-pay#key-1",
+                  "audience": "did:key:z6Mkm5RoYv15b5WACtF5BLHKUhLH6DbNMzkzmJoXYXc5xaJS",
+                  "nonce": "n-response-proof-card-0001",
+                  "created": 1782820800,
+                  "expires": 1782820860,
+                  "requestHash": "sha-256=:pSRRnvU5sklW9ziB3eU7gD873eTMuh/MPYLItDTtP5Q=:",
+                  "cnf": {
+                    "jkt": "0Z9PGGnrUbAvSHRWxKkBxjgrUrvu6ETEhOl2StPyW7c"
+                  },
+                  "jws": "eyJhbGciOiJFZERTQSIsImtpZCI6ImRpZDp3ZWI6ZXhhbXBsZS5jb206YWdlbnRzOmFjbWUtcGF5I2tleS0xIiwib3JnLmt5YS1vcy9kZWxlZ2F0aW9uIjoibm9uZSJ9..0ahkLAMiENAygbw3FlHM44KLQ86MyjFuMzBbN1sdBooXPlLzc2VOT7fsDs_hJUwqZPdqEhrEnU-pk81oT-6JDw",
+                  "httpSig": "SL8ovmsLYDs_pCDP-e4kxWg2bJPTfytuQs5XIGJN1dfqysgssXhuq_sS469yaFBhxWtlrV7BOSgZy8TXPX1YCQ"
+                }
+              }
+            }
+          },
+          "response": {
+            "data": [
+              {
+                "type": "text",
+                "text": "released r-1"
+              }
+            ]
+          },
+          "requestProof": {
+            "prf": "org.kya-os/proof.v1",
+            "alg": "EdDSA",
+            "did": "did:web:example.com:agents:acme-pay",
+            "kid": "did:web:example.com:agents:acme-pay#key-1",
+            "audience": "did:key:z6Mkm5RoYv15b5WACtF5BLHKUhLH6DbNMzkzmJoXYXc5xaJS",
+            "nonce": "n-response-proof-card-0001",
+            "created": 1782820800,
+            "expires": 1782820860,
+            "requestHash": "sha-256=:pSRRnvU5sklW9ziB3eU7gD873eTMuh/MPYLItDTtP5Q=:",
+            "cnf": {
+              "jkt": "0Z9PGGnrUbAvSHRWxKkBxjgrUrvu6ETEhOl2StPyW7c"
+            },
+            "jws": "eyJhbGciOiJFZERTQSIsImtpZCI6ImRpZDp3ZWI6ZXhhbXBsZS5jb206YWdlbnRzOmFjbWUtcGF5I2tleS0xIiwib3JnLmt5YS1vcy9kZWxlZ2F0aW9uIjoibm9uZSJ9.e30.0ahkLAMiENAygbw3FlHM44KLQ86MyjFuMzBbN1sdBooXPlLzc2VOT7fsDs_hJUwqZPdqEhrEnU-pk81oT-6JDw",
+            "httpSig": "SL8ovmsLYDs_pCDP-e4kxWg2bJPTfytuQs5XIGJN1dfqysgssXhuq_sS469yaFBhxWtlrV7BOSgZy8TXPX1YCQ"
+          }
+        }
+      }
+    }
+  ]
+}

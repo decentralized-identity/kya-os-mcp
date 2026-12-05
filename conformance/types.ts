@@ -121,6 +121,15 @@ export interface SignedProofInput {
      */
     outcome?: 'allowed' | 'denied' | 'step_up_required' | 'needs_authorization';
     /**
+     * OPTIONAL (suite 1.15.0 or later): the request proof the caller sent with the call, as it
+     * sent it, of the session form `{ jws, meta }` or the Entity Card form `org.kya-os/proof.v1`.
+     * `null` is none. When present the proof MUST carry a `requestProofDigest` equal to the digest
+     * of this request proof (SPEC.md §7.8), and a proof that carries none MUST be rejected, as
+     * MUST every proof held to a request proof with no signed form. It is compared once the
+     * request matches, before the outcome, the response and the chain.
+     */
+    requestProof?: unknown;
+    /**
      * OPTIONAL (suite 1.13.0 or later). Present, the proof is a holder's request proof (SPEC.md
      * §7.8), signed by the key `publicKeyJwk` gives, and this is the delegation credential its call
      * presented, as received: an object (with its `proof`), a compact VC-JWT string, or `null` for

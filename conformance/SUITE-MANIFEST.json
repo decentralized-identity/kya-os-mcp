@@ -1,7 +1,7 @@
 {
   "suiteVersion": "1.15.0",
-  "vectorSetHash": "sha256:3a72cc738c1e53ae6b208871449bf65bc85eba54f36d9c7ca120e0d78c0a4052",
-  "vectorCount": 250,
+  "vectorSetHash": "sha256:765e3bd71962f834a6863a0d321c16599db42bd95d83d120e562e44fcd014390",
+  "vectorCount": 270,
   "files": [
     [
       "audit-integrity.json",
@@ -62,6 +62,10 @@
     [
       "signed-proof-request-binding.json",
       "07166c57a6fb526beb7a7e118faa00dc0d6fbbe4dc08cb7dc095e77a1d163b80"
+    ],
+    [
+      "signed-proof-response-proof.json",
+      "e272782c10672208c64f0b4f3f2aa5a952f1da5271f42872bea3a7181e00e5a4"
     ],
     [
       "signed-proof.json",

@@ -68,6 +68,15 @@ export interface WithKyaOsOptions {
    */
   responseProofProfile?: ResponseProofProfile;
   /**
+   * Sign, on every response proof, the request proof the call carried
+   * (`requestProofDigest`) and the delegation chain it presented
+   * (`delegationChainDigest`), so a caller can tell its call's response proof
+   * from that of another call with the same tool and arguments. Default `false` in
+   * 1.x. Passed through to the middleware (see
+   * `KyaOsConfig.bindResponseProofs`).
+   */
+  bindResponseProofs?: boolean;
+  /**
    * Local development: read did:web documents on private and local hosts,
    * such as a `*.localhost` name, and let a tool be gated on a delegation
    * while `delegation.trustedRootIssuers` is unset, with a warning. Never
@@ -214,6 +223,9 @@ export async function withKyaOs(
         : {}),
       ...(options.responseProofProfile !== undefined
         ? { responseProofProfile: options.responseProofProfile }
+        : {}),
+      ...(options.bindResponseProofs !== undefined
+        ? { bindResponseProofs: options.bindResponseProofs }
         : {}),
       ...(options.development !== undefined ? { development: options.development } : {}),
     },

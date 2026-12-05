@@ -228,6 +228,47 @@ describe('the work of a did:webvh resolution', { timeout: 30_000 }, () => {
   });
 });
 
+describe('the bounds an operator sets on a did:webvh resolution', { timeout: 30_000 }, () => {
+  it('refuses a log longer than `maxLogEntries` before checking any of it', async () => {
+    const log = await longLog('lowered-entries.example.com', 11);
+    const { document, failure, checks } = await resolveCounting(log, undefined, { ...UNHURRIED, maxLogEntries: 10 });
+    expect(document).toBeNull();
+    expect(failure?.detail).toMatch(/holds more than 10 entries/);
+    expect(checks).toBe(0);
+    expect((await resolveCounting(log, undefined, { ...UNHURRIED, maxLogEntries: 11 })).document).not.toBeNull();
+  });
+
+  it('takes a log longer than the default when `maxLogEntries` is raised', async () => {
+    const log = await longLog('raised-entries.example.com', 1_001);
+    expect((await resolveCounting(log, undefined, { ...UNHURRIED, maxLogEntries: 1_001 })).document).not.toBeNull();
+  }, 60_000);
+
+  it('stops at `maxSignatureChecks` signatures', async () => {
+    const log = await longLog('lowered-checks.example.com', 40);
+    const { document, failure, checks } = await resolveCounting(log, undefined, { ...UNHURRIED, maxSignatureChecks: 20 });
+    expect(document).toBeNull();
+    expect(failure?.detail).toMatch(/more than the 20 signature checks a resolution makes/);
+    expect(checks).toBe(20);
+    expect((await resolveCounting(log, undefined, { ...UNHURRIED, maxSignatureChecks: 40 })).document).not.toBeNull();
+  });
+
+  it('refuses a witness file that would ask more witness proof checks than `maxSignatureChecks`, before the method checks any', async () => {
+    const log = await longLog('lowered-witness-checks.example.com', 100, witnessKeys.slice(0, 2));
+    const { document, failure, checks } = await resolveCounting(log, await approvals(log, witnessKeys.slice(0, 2)), { ...UNHURRIED, maxSignatureChecks: 150 });
+    expect(document).toBeNull();
+    expect(failure?.detail).toMatch(/more witness proof checks than the 150 a resolution makes/);
+    expect(checks).toBe(100 + 2);
+  });
+
+  it.each([0, -1, 1.5, Number.NaN, Number.POSITIVE_INFINITY, '10', null])('refuses %s as either bound, naming the option', (value) => {
+    for (const name of ['maxLogEntries', 'maxSignatureChecks'] as const) {
+      expect(() => new DidWebvhResolver(serving({}), { [name]: value as unknown as number })).toThrow(
+        new RegExp(`^\\[kya-os\\] DidWebvhResolverOptions\\.${name} must be a whole number of 1 or more \\(got `),
+      );
+    }
+  });
+});
+
 describe('what a did:webvh resolver remembers of a failure', () => {
   let plain: WebvhLog;
   beforeAll(async () => {

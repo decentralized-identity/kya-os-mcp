@@ -107,6 +107,14 @@ describe('resolveCard for a did:webvh DID', () => {
     expect(requested).toEqual([webvhLogUrl(log.did)]);
   });
 
+  it('holds a log to the bounds didWebvh sets', async () => {
+    const longer = await updateWebvhLog(log, { signer: updateKey, updated: '2026-02-01T00:00:00Z' });
+    const { fetch } = serving(home(log.did, webvhLogText(longer.log)));
+    await expect(resolveCard(log.did, { fetch, didWebvh: { maxLogEntries: 1, versionsSeen: new WebvhVersionsSeen() } })).rejects.toThrow(/holds more than 1 entries/);
+    await expect(resolveCard(log.did, { fetch, didWebvh: { maxSignatureChecks: 1, versionsSeen: new WebvhVersionsSeen() } })).rejects.toThrow(/more than the 1 signature checks/);
+    await expect(resolveCard(log.did, { fetch, didWebvh: { maxLogEntries: 0 } })).rejects.toThrow(/ResolveCardDeps\.didWebvh\.maxLogEntries/);
+  });
+
   it('refuses a DID with no witnesses where witnesses are required', async () => {
     const { fetch } = serving(home(log.did));
     await expect(resolveCard(log.did, { fetch, didWebvh: { requireWitnesses: true } })).rejects.toThrow(/names no witnesses/);

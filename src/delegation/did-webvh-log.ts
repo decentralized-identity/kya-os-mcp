@@ -13,13 +13,14 @@
  * to the shape limits of a DID document's JSON (SPEC.md §4.4.2) before it is parsed.
  *
  * The work a log can ask of a resolution is bounded (SPEC.md §4.4.2): a log of more than
- * {@link MAX_WEBVH_LOG_ENTRIES} entries is refused before any entry is checked; the method is given
- * one proof of each witness the log names, the first of its proofs that verifies, latest version
- * first, and the witness file is refused when those proofs would ask more than
- * {@link MAX_WEBVH_WITNESS_PROOF_CHECKS} witness proof checks of it; a resolution checks at most
- * {@link MAX_WEBVH_SIGNATURE_CHECKS} signatures, the witness proofs this module checks to choose
- * them included; and one deadline, `timeoutMs`, holds the reads, the checks and the store's answer
- * together. Once a resolution is refused, for any of these or any other reason, nothing more is
+ * `maxLogEntries` entries, {@link MAX_WEBVH_LOG_ENTRIES} unless the verifier's operator sets
+ * another, is refused before any entry is checked; the method is given one proof of each witness
+ * the log names, the first of its proofs that verifies, latest version first, and the witness file
+ * is refused when those proofs would ask more than {@link MAX_WEBVH_WITNESS_PROOF_CHECKS} witness
+ * proof checks of it, or more than `maxSignatureChecks` where that is lower; a resolution checks at
+ * most `maxSignatureChecks` signatures, {@link MAX_WEBVH_SIGNATURE_CHECKS} unless the operator sets
+ * another, the witness proofs this module checks to choose them included; and one deadline,
+ * `timeoutMs`, holds the reads, the checks and the store's answer together. Once a resolution is refused, for any of these or any other reason, nothing more is
  * read or verified for it.
  *
  * `didwebvh-ts` then checks the log: that its first entry hashes to the SCID the DID names, that each
@@ -64,16 +65,24 @@ type Didwebvh = typeof import('didwebvh-ts');
  */
 export type WebvhRead = (url: string, timeoutMs: number) => Promise<string>;
 
-/** The most entries a did:webvh log may hold (SPEC.md §4.4.2): a longer log refuses the DID before any entry is checked. */
+/**
+ * The most entries a did:webvh log may hold unless the verifier's operator sets another as
+ * `maxLogEntries` (SPEC.md §4.4.2): a longer log refuses the DID before any entry is checked.
+ */
 export const MAX_WEBVH_LOG_ENTRIES = 1_000;
 
-/** The most Ed25519 signatures one did:webvh resolution checks, entry proofs and witness proofs together (SPEC.md §4.4.2). */
+/**
+ * The most Ed25519 signatures one did:webvh resolution checks, entry proofs and witness proofs
+ * together, unless the verifier's operator sets another as `maxSignatureChecks` (SPEC.md §4.4.2).
+ */
 export const MAX_WEBVH_SIGNATURE_CHECKS = 8_192;
 
 /**
  * The most witness proof checks a witness file may ask of one resolution (SPEC.md §4.4.2), each
- * proof kept counted once for each entry it can approve, its own and every one before it: a witness
- * file that would ask more refuses the DID before any witness proof is checked.
+ * proof kept counted once for each entry it can approve, its own and every one before it, or
+ * `maxSignatureChecks` where the verifier's operator sets that lower, since each is a signature the
+ * method checks: a witness file that would ask more refuses the DID before any witness proof is
+ * checked.
  */
 export const MAX_WEBVH_WITNESS_PROOF_CHECKS = 8_192;
 
@@ -97,6 +106,22 @@ export interface DidWebvhPolicy {
    * `TypeError` naming the option.
    */
   readonly versionsSeen?: WebvhVersionStore;
+  /**
+   * The most entries a log may hold: a longer log refuses the DID before any of its entries is
+   * checked. A whole number of 1 or more. Default 1,000, the reference implementation's bound
+   * (SPEC.md §4.4.2); an operator can lower it, so a DID anyone can mint asks less of the verifier
+   * before the signature it names a key for is checked. Any other value throws a `TypeError` naming
+   * the option.
+   */
+  readonly maxLogEntries?: number;
+  /**
+   * The most Ed25519 signatures one resolution checks, entry proofs and witness proofs together: a
+   * log and witness file that ask more refuse the DID at that check, and a witness file whose proofs
+   * would ask the method more witness proof checks than this is refused before any is checked. A
+   * whole number of 1 or more. Default 8,192, the reference implementation's bound (SPEC.md §4.4.2);
+   * an operator can lower it. Any other value throws a `TypeError` naming the option.
+   */
+  readonly maxSignatureChecks?: number;
 }
 
 /** What one resolution of a did:webvh DID is asked beyond its verifier's policy. */
@@ -120,6 +145,10 @@ export interface DidWebvhResolveOptions {
 export interface WebvhLogOptions extends DidWebvhResolveOptions {
   readonly requireWitnesses?: boolean;
   readonly versionsSeen: WebvhVersionStore;
+  /** The most entries a log may hold. Default {@link MAX_WEBVH_LOG_ENTRIES}. */
+  readonly maxLogEntries?: number;
+  /** The most signatures the resolution checks. Default {@link MAX_WEBVH_SIGNATURE_CHECKS}. */
+  readonly maxSignatureChecks?: number;
   /** The resolution's deadline: every read, check and store call ends `timeoutMs` after `startedAt`. */
   readonly timeoutMs: number;
   /** The `performance.now()` the resolution began at, where it began before this call. Default: now. */
@@ -128,16 +157,28 @@ export interface WebvhLogOptions extends DidWebvhResolveOptions {
   readonly pinned?: boolean;
 }
 
-/** A verifier's {@link DidWebvhPolicy} once read: its witness policy, and its store, the shared one where it names none. */
+/**
+ * A verifier's {@link DidWebvhPolicy} once read: its witness policy, its store, the shared one where
+ * it names none, and the bounds it sets, where it sets them.
+ */
 export interface ReadDidWebvhPolicy {
   readonly requireWitnesses?: boolean;
   readonly versionsSeen: WebvhVersionStore;
+  readonly maxLogEntries?: number;
+  readonly maxSignatureChecks?: number;
+}
+
+/** `value` as the bound named `name`: a whole number of 1 or more, or `undefined`; a `TypeError` naming it otherwise. */
+function boundOption(value: unknown, name: string): number | undefined {
+  if (value === undefined) return undefined;
+  if (typeof value === 'number' && Number.isSafeInteger(value) && value >= 1) return value;
+  throw new TypeError(`[kya-os] ${name} must be a whole number of 1 or more (got ${describeOptionValue(value)})`);
 }
 
 /**
- * `value`, the {@link DidWebvhPolicy} whose members are named `${prefix}requireWitnesses` and
- * `${prefix}versionsSeen`, read: its store, or the process's when it names none. Throws a
- * `TypeError` naming the member it cannot read.
+ * `value`, the {@link DidWebvhPolicy} whose members are named `${prefix}requireWitnesses`,
+ * `${prefix}versionsSeen`, `${prefix}maxLogEntries` and `${prefix}maxSignatureChecks`, read: its
+ * store, or the process's when it names none. Throws a `TypeError` naming the member it cannot read.
  */
 export function readDidWebvhPolicy(value: DidWebvhPolicy | undefined, prefix: string): ReadDidWebvhPolicy {
   if (value !== undefined && (typeof value !== 'object' || value === null)) {
@@ -148,7 +189,14 @@ export function readDidWebvhPolicy(value: DidWebvhPolicy | undefined, prefix: st
     throw new TypeError(`[kya-os] ${prefix}requireWitnesses must be a boolean (got ${describeOptionValue(requireWitnesses)})`);
   }
   const versionsSeen = webvhVersionStoreOption(value?.versionsSeen, `${prefix}versionsSeen`) ?? sharedWebvhVersionsSeen();
-  return { ...(requireWitnesses === undefined ? {} : { requireWitnesses }), versionsSeen };
+  const maxLogEntries = boundOption(value?.maxLogEntries, `${prefix}maxLogEntries`);
+  const maxSignatureChecks = boundOption(value?.maxSignatureChecks, `${prefix}maxSignatureChecks`);
+  return {
+    ...(requireWitnesses === undefined ? {} : { requireWitnesses }),
+    versionsSeen,
+    ...(maxLogEntries === undefined ? {} : { maxLogEntries }),
+    ...(maxSignatureChecks === undefined ? {} : { maxSignatureChecks }),
+  };
 }
 
 /** `value` as the option `signedAt`: a `Date` that holds an instant, copied, or `undefined`; a `TypeError` otherwise. */
@@ -348,13 +396,14 @@ async function witnessProofVerifies(candidate: WitnessProof, method: Didwebvh, v
  * or not in the form the method checks, is dropped unverified; every proof verified goes through
  * `verify`, which counts it against the resolution's signature budget. Its text, or why the file is
  * refused: it is not a list, or the proofs kept, each counted once for each entry it can approve,
- * would ask more than {@link MAX_WEBVH_WITNESS_PROOF_CHECKS} witness proof checks of the method.
+ * would ask more than `maxChecks` witness proof checks of the method.
  */
 async function keptWitnessFile(
   text: string,
   logText: string,
   method: Didwebvh,
   verify: Ed25519Verify,
+  maxChecks: number,
 ): Promise<{ readonly text: string } | { readonly refusal: string }> {
   const file: unknown = JSON.parse(text);
   if (!Array.isArray(file)) return { refusal: 'its witness file is not a list of approvals' };
@@ -386,8 +435,8 @@ async function keptWitnessFile(
   }
   let checks = 0;
   for (const { number } of kept) checks += number;
-  if (checks > MAX_WEBVH_WITNESS_PROOF_CHECKS) {
-    return { refusal: `its witness file asks more witness proof checks than the ${MAX_WEBVH_WITNESS_PROOF_CHECKS.toLocaleString('en-US')} a resolution makes` };
+  if (checks > maxChecks) {
+    return { refusal: `its witness file asks more witness proof checks than the ${maxChecks.toLocaleString('en-US')} a resolution makes` };
   }
   const byVersion = new Map<string, unknown[]>();
   for (const { versionId, proof } of kept.sort((a, b) => a.number - b.number)) {
@@ -465,6 +514,9 @@ export async function resolveWebvhLog(did: string, read: WebvhRead, policy: Webv
   let failure: WebvhLogFailure | undefined;
   // One deadline over every read, check and store call, and one count of the signatures checked.
   const deadline = (policy.startedAt ?? performance.now()) + policy.timeoutMs;
+  const maxLogEntries = policy.maxLogEntries ?? MAX_WEBVH_LOG_ENTRIES;
+  const maxSignatureChecks = policy.maxSignatureChecks ?? MAX_WEBVH_SIGNATURE_CHECKS;
+  const maxWitnessProofChecks = Math.min(MAX_WEBVH_WITNESS_PROOF_CHECKS, maxSignatureChecks);
   let signatureChecks = 0;
   /** Record `refusal` as the failure, unless one is recorded already, and throw it, to stop `didwebvh-ts`. */
   const stop = (refusal: WebvhLogFailure): never => {
@@ -485,10 +537,10 @@ export async function resolveWebvhLog(did: string, read: WebvhRead, policy: Webv
    */
   const verify: Ed25519Verify = (signature, message, publicKey) => {
     timeLeft();
-    if (++signatureChecks > MAX_WEBVH_SIGNATURE_CHECKS) {
+    if (++signatureChecks > maxSignatureChecks) {
       stop({
         kind: 'refused',
-        reason: `its log and witness file ask more than the ${MAX_WEBVH_SIGNATURE_CHECKS.toLocaleString('en-US')} signature checks a resolution makes`,
+        reason: `its log and witness file ask more than the ${maxSignatureChecks.toLocaleString('en-US')} signature checks a resolution makes`,
         ...(logUrl ? { url: logUrl } : {}),
       });
     }
@@ -517,13 +569,13 @@ export async function resolveWebvhLog(did: string, read: WebvhRead, policy: Webv
     }
     if (isLog) {
       const lines = linesOf(text);
-      if (lines.length > MAX_WEBVH_LOG_ENTRIES) {
-        stop({ kind: 'refused', reason: `its log holds more than ${MAX_WEBVH_LOG_ENTRIES.toLocaleString('en-US')} entries`, url });
+      if (lines.length > maxLogEntries) {
+        stop({ kind: 'refused', reason: `its log holds more than ${maxLogEntries.toLocaleString('en-US')} entries`, url });
       }
       if (lines.some((line) => line.trim() === '')) stop({ kind: 'refused', reason: 'its log holds a blank line, which is no entry', url });
       logText = text;
     } else {
-      const kept = logText === undefined ? { refusal: 'its witness file would be read before its log' } : await keptWitnessFile(text, logText, method, verify);
+      const kept = logText === undefined ? { refusal: 'its witness file would be read before its log' } : await keptWitnessFile(text, logText, method, verify, maxWitnessProofChecks);
       if ('refusal' in kept) return stop({ kind: 'refused', reason: kept.refusal, url });
       text = kept.text;
     }

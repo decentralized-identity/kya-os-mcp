@@ -69,7 +69,16 @@ describe('RuntimeFetchProvider and did:webvh', () => {
     expect(await provider.resolveDID(log.did)).toBeNull();
   });
 
+  it('holds a log to the bounds didWebvh sets', async () => {
+    files[webvhLogUrl(log.did)] = webvhLogText(log.log);
+    expect(await new RuntimeFetchProvider({ ...seams, didWebvh: { maxLogEntries: 1, versionsSeen: new WebvhVersionsSeen() } }).resolveDID(log.did)).toBeNull();
+    expect(await new RuntimeFetchProvider({ ...seams, didWebvh: { maxSignatureChecks: 1, versionsSeen: new WebvhVersionsSeen() } }).resolveDID(log.did)).toBeNull();
+    expect(await new RuntimeFetchProvider({ ...seams, didWebvh: { maxLogEntries: 2, maxSignatureChecks: 2, versionsSeen: new WebvhVersionsSeen() } }).resolveDID(log.did)).not.toBeNull();
+  });
+
   it('refuses a didWebvh option it cannot read', () => {
+    expect(() => new RuntimeFetchProvider({ didWebvh: { maxLogEntries: 0 } })).toThrow(/RuntimeFetchProviderOptions\.didWebvh\.maxLogEntries/);
+    expect(() => new RuntimeFetchProvider({ didWebvh: { maxSignatureChecks: 2.5 } })).toThrow(/RuntimeFetchProviderOptions\.didWebvh\.maxSignatureChecks/);
     expect(() => new RuntimeFetchProvider({ didWebvh: { requireWitnesses: 'yes' as unknown as boolean } })).toThrow(/didWebvh\.requireWitnesses/);
     expect(() => new RuntimeFetchProvider({ didWebvh: { versionsSeen: {} as unknown as WebvhVersionsSeen } })).toThrow(/didWebvh\.versionsSeen/);
   });

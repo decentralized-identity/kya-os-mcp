@@ -146,6 +146,7 @@ Code that reads `meta.sessionId` as a string handles `undefined`, which a respon
 | Implement `ConformanceAdapter` for your own verifier | Add `resolveDidWebvh`, which suite 1.16.0 requires of every adapter, an existing one too: see CONFORMANCE.md. |
 | Mount a did:webvh Card with `withKyaOsCard(card, { byRef: true })` | Pass `serviceEndpoint`, the Card URL your log's `KyaOsEntityCard` service names. |
 | Resolve did:webvh DIDs in more than one process, or in one that restarts | Pass `didWebvh.versionsSeen`, a `WebvhVersionStore` over storage the processes share. |
+| Resolve did:webvh DIDs that callers you have not met can name, in a `kid` or a Card `id` | Lower `didWebvh.maxLogEntries` and `didWebvh.maxSignatureChecks` to what the logs you expect need: each such DID's log is read and checked before the signature it names a key for. |
 | Write a `WebvhVersionStore` that bounds the DIDs it keeps | Never forget a DID `admit` is told is `pinned`, and keep deactivated DIDs apart, where other DIDs cannot push them out. |
 | Resolve did:webvh DIDs in the gate with your own `delegation.didResolver` | Give it `methods: ['webvh']`, which a `DidWebvhResolver` has, or configure it as `delegation.didResolvers.webvh`, not both: the gate asks an undeclared one for no did:webvh DID, and warns once that it passed it over. |
 | Write a `WebvhVersionStore` over storage that can cancel a query | Stop the work when the `signal` in `admit`'s options, or in `lastSeen`'s new second argument, is aborted. |
@@ -159,13 +160,13 @@ Cards, chains and status lists that name only did:key and did:web DIDs verify as
 
 The DID resolver the library composes, in `withKyaOs`, the delegation verifier and the runtime fetch provider, now resolves did:webvh through `DidWebvhResolver`, a new export.
 A resolver of your own composition takes it from `createDidWebvhResolver(fetchProvider, options)`, which reads every log through the provider, under the private-network rule, as `createDidWebResolver` does, and reads no URL but the DID's own log and witness file.
-Its options are those of the did:web resolver, plus `requireWitnesses`, which refuses a DID whose entry in force names no witnesses, and `versionsSeen`, below.
+Its options are those of the did:web resolver, plus `requireWitnesses`, which refuses a DID whose entry in force names no witnesses, `versionsSeen`, below, and `maxLogEntries` and `maxSignatureChecks`, the bounds below.
 `resolve(did, { signedAt })`, for evidence verified after the fact, resolves the DID to the entry in force when the evidence was signed; without `signedAt` it resolves to the log's last entry.
 `signedAt` must be a time you have from outside the evidence's own signature, such as when you recorded it, since whoever holds a rotated-out key can sign any time.
 
 Every did:webvh verifier of the process holds each log to the last version of it that any of them has seen, kept in one store, `sharedWebvhVersionsSeen()`.
 It refuses a log that ends before that version, holds another entry at it, or does not end in a deactivation seen, so a deactivated DID never resolves live again.
-`RuntimeFetchProvider`, `withKyaOs` (as `delegation.didWebvh`) and `resolveCard` take `didWebvh: { requireWitnesses, versionsSeen }`, and `DidWebvhResolver` takes both as options of its own, to set the policy and to name another store.
+`RuntimeFetchProvider`, `withKyaOs` (as `delegation.didWebvh`) and `resolveCard` take `didWebvh: { requireWitnesses, versionsSeen, maxLogEntries, maxSignatureChecks }`, and `DidWebvhResolver` takes them as options of its own, to set the policy, name another store and set the bounds.
 The store in memory never forgets the roots the verifier's operator pins, keeps 65,536 deactivated DIDs apart from the rest unless `maxDeactivatedDids` sets another bound, and 16,384 other DIDs unless `maxDids` does, forgetting first the DIDs it has seen at version 1 alone; it forgets them all when the process ends.
 A verifier that forgets a DID's last version loses rollback protection for it, so a deployment of several processes, or one that restarts, passes a `WebvhVersionStore` of its own, whose `admit` and `lastSeen` read and write storage the processes share, `admit` as one transaction for each DID.
 `admit(did, log, { pinned })` says whether the DID is a pinned root, which a store that bounds what it keeps never forgets.
@@ -174,7 +175,9 @@ It makes one call of the store for each DID, and for `admit` each version, howev
 A log whose checks pass only after the deadline is refused, and its version is still kept, by a call no resolution waits on, whose failure is logged.
 
 A resolution is bounded: a log of more than 1,000 entries, a witness file that asks more than 8,192 witness proof checks, more than 8,192 signature checks in all, or a resolution still running at `dependencyTimeoutMs` refuses the DID.
-Of each witness, the resolver keeps the first proof that verifies, the latest version first, and counts each proof it checks against the 8,192.
+A did:webvh DID costs nothing to mint, and the resolution comes before the signature it names a key for is checked, so whoever can send the verifier a DID can ask it for that work.
+`maxLogEntries` and `maxSignatureChecks` set the first and third bounds, 1,000 and 8,192 by default; lower them where the logs you expect are short, and a witness file is then held to no more witness proof checks than `maxSignatureChecks` either.
+Of each witness, the resolver keeps the first proof that verifies, the latest version first, and counts each proof it checks against the signature bound.
 The resolver remembers a refusal of the log for 30 s, or `cacheTtl` when that is shorter, and never a failed read, a missed deadline or a store that failed, which may pass on the next call.
 
 The gate decides a did:webvh DID with one resolver, chosen by declaration: `delegation.didResolver` when its `methods` names `webvh`, or `delegation.didResolvers.webvh`, otherwise its own did:webvh resolver under `delegation.didWebvh`.

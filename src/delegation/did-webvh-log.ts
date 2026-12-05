@@ -75,6 +75,14 @@ import { isRecord } from '../utils/guards.js';
 import { sharedWebvhVersionsSeen, webvhVersionStoreOption, type WebvhVersionStore } from './did-webvh-seen.js';
 import { admitWithin, keepVersion } from './did-webvh-store-calls.js';
 
+/**
+ * `didwebvh-ts`, pinned at exactly 3.2.1 in package.json. This module names the check a log fails by
+ * the library's words ({@link logRefusal}) and checks witness proofs as the library does before it
+ * hands the library the file (`keptWitnessFile`). A bump of the version needs
+ * `__tests__/didwebvh-ts-contract.test.ts` green, which drives the library into each of those words
+ * and pins what the witness check assumes of it, and `keptWitnessFile` read again against the
+ * library's `verifyWitnessProofs`.
+ */
 type Didwebvh = typeof import('didwebvh-ts');
 
 /**
@@ -396,6 +404,7 @@ function webvhFileUrls(base: string): WebvhFileUrls {
  * names the check; anything else is a log that fails verification.
  */
 const LOG_CHECKS: ReadonlyArray<readonly [RegExp, string]> = [
+  [/SCID in state\.id .* does not match SCID in log/, "an entry's id names another SCID than its log's"],
   [/does not match SCID in log/, "the SCID the DID names is not its log's SCID"],
   [/\bSCID\b/, 'its first entry does not hash to the SCID the DID names'],
   [/Hash chain broken/, 'an entry does not hash to its versionId from the entry before it'],
@@ -411,8 +420,12 @@ const LOG_CHECKS: ReadonlyArray<readonly [RegExp, string]> = [
 /** Why `didwebvh-ts` found no entry in force at a signing time before the log's first entry. */
 const NONE_IN_FORCE = /version selector did not match/;
 
-/** The reason a log `didwebvh-ts` refused with `words` fails for, or why it holds no entry in force at the signing time. */
-function logRefusal(words: string): string {
+/**
+ * The reason a log `didwebvh-ts` refused with `words` fails for, or why it holds no entry in force at
+ * the signing time. Exported for the contract test of the library's words
+ * (`__tests__/didwebvh-ts-contract.test.ts`), not from the package.
+ */
+export function logRefusal(words: string): string {
   if (NONE_IN_FORCE.test(words)) return 'no entry of its log was in force when the evidence was signed';
   const check = LOG_CHECKS.find(([pattern]) => pattern.test(words));
   return `its log fails verification: ${check === undefined ? 'a check of the did:webvh method fails' : check[1]}`;

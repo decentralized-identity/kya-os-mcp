@@ -20,12 +20,15 @@ const MAX_AUDITED_CHAIN_DIGESTS = 256;
 
 /**
  * Whether this server records a chain beyond the presented credential's own
- * digest: in the audit trail (each credential's, and a refusal's). Without
- * one, nothing more is digested than a call needed before chains were
- * recorded. What is read, and the verdict on it, are the same either way.
+ * digest: in the audit trail (each credential's, and a refusal's), or in the
+ * response proofs it signs (`bindResponseProofs`). Without either, nothing
+ * more is digested than a call needed before chains were recorded. What is
+ * read, and the verdict on it, are the same either way.
  */
-export function recordsChainDigests(deps: Pick<MiddlewareDeps, "audit">): boolean {
-  return deps.audit !== undefined;
+export function recordsChainDigests(
+  deps: Pick<MiddlewareDeps, "audit"> & Partial<Pick<MiddlewareDeps, "bindResponseProofs">>,
+): boolean {
+  return deps.audit !== undefined || deps.bindResponseProofs === true;
 }
 
 /** How the audit trail refers to the delegation a call presented. */
@@ -41,6 +44,13 @@ export interface DelegationRecords {
    * carried with the call, since a chain may be long.
    */
   chainEvidence: Pick<AuthorizationEvidence, "delegationChainDigests">;
+  /**
+   * For the response proofs about the call, when the server signs the claim
+   * (`bindResponseProofs`): the digest of the chain evaluated, or of the
+   * credentials examined before a refusal (SPEC §7.8). Absent where that
+   * chain has none, and on a server that does not sign it.
+   */
+  delegationChainDigest?: Digest;
 }
 
 /** What was presented, as authentication found it. */
@@ -105,10 +115,11 @@ interface Digests {
 }
 
 export function createDelegationDescriber(
-  deps: Pick<MiddlewareDeps, "cryptoProvider" | "audit">,
+  deps: Pick<MiddlewareDeps, "cryptoProvider" | "audit"> & Partial<Pick<MiddlewareDeps, "bindResponseProofs">>,
 ): DelegationDescriber {
   const { cryptoProvider } = deps;
   const recordsDigests = recordsChainDigests(deps);
+  const signsChainDigest = deps.bindResponseProofs === true;
   const hash = (bytes: Uint8Array): Promise<string> => cryptoProvider.hash(bytes);
 
   const digestOf = (credential: unknown): Promise<Digest> =>
@@ -127,10 +138,15 @@ export function createDelegationDescriber(
     return credentials;
   }
 
-  function recordsOf(reference: string | undefined, digests: Digests | undefined): DelegationRecords {
+  function recordsOf(
+    reference: string | undefined,
+    digests: Digests | undefined,
+    chainDigest?: Digest,
+  ): DelegationRecords {
     const named = reference === undefined ? {} : { delegationRef: reference };
     const evaluated = digests?.evaluated;
     return {
+      ...(chainDigest === undefined ? {} : { delegationChainDigest: chainDigest }),
       evidence: {
         ...named,
         ...(digests === undefined ? {} : { delegationCredentialDigest: digests.presented }),
@@ -179,7 +195,10 @@ export function createDelegationDescriber(
       own === undefined || unreadAncestor ? undefined : await attempt(() => chainDigestsOf(ancestors, own));
     const digests: Digests | undefined =
       own === undefined ? undefined : { presented: own, ...(evaluated === undefined ? {} : { evaluated }) };
-    return recordsOf(reference, digests);
+    // What a refusal's proof signs of the chain: the credentials examined, root first (SPEC §7.8).
+    const chainDigest =
+      signsChainDigest && evaluated !== undefined ? await attempt(() => delegationChainDigest(evaluated, hash)) : undefined;
+    return recordsOf(reference, digests, chainDigest);
   }
 
   async function describe({ presented, shown, ancestors, unreadAncestor, verified }: Presentation): Promise<DelegationRecords> {
@@ -190,10 +209,12 @@ export function createDelegationDescriber(
     if (!verified) return describeRefused(presented, ancestors, unreadAncestor === true);
     const reference = await delegationRefOf(presented, hash);
     const own = await digestOf(presented);
-    return recordsOf(reference, {
-      presented: own,
-      ...(recordsDigests ? { evaluated: await chainDigestsOf(ancestors, own) } : {}),
-    });
+    const evaluated = recordsDigests ? await chainDigestsOf(ancestors, own) : undefined;
+    return recordsOf(
+      reference,
+      { presented: own, ...(evaluated === undefined ? {} : { evaluated }) },
+      signsChainDigest && evaluated !== undefined ? await delegationChainDigest(evaluated, hash) : undefined,
+    );
   }
 
   async function chainDigest({ presented, ancestors }: Pick<Presentation, "presented" | "ancestors">): Promise<Digest> {

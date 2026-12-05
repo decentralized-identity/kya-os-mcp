@@ -53,6 +53,7 @@ export function createOutcomeProver(wiring: OutcomeProverWiring): KyaOsOutcomePr
         request.sessionId,
         request.reason,
         request.outcome,
+        request.context,
       ) as Promise<R>;
     },
   };

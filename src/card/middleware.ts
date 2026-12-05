@@ -33,6 +33,7 @@ import {
   verifyCardProof,
   KYA_OS_CARD_PROOF_META_KEY,
   LEGACY_CARD_PROOF_META_KEY,
+  type CardProofMeta,
   type ProofAssurance,
   type ProofVerifyResult,
   type VerifyProofDeps,
@@ -139,12 +140,21 @@ export interface ProofGateError {
   reasons: string[];
 }
 
-/** The guard verdict: a pass carries the accountable principal + assurance; a fail is 401-shaped. */
+/**
+ * The guard verdict: a pass carries the accountable principal, the assurance and the request proof
+ * that verified; a fail is 401-shaped.
+ */
 export type ProofGateResult =
   | {
       ok: true;
       did: string;
       level: ProofAssurance;
+      /**
+       * The request proof the guard verified for this call, as it read it from `_meta`. Hand the
+       * whole pass to `createResponseProofSigner` as `verified`: a response proof for an allowed
+       * call names this request proof, and no proof the guard did not verify (SPEC.md §7.8).
+       */
+      requestProof: CardProofMeta;
       warnings?: string[];
       /**
        * What the proof states of the delegation its call presents (SPEC.md §7.8), from the protected
@@ -188,7 +198,7 @@ function minLevelOption(minLevel: unknown): MinProofLevel | undefined {
 /**
  * Build a per-request holder-of-key guard from the pre-bound proof-verification seams. The returned
  * guard reads `_meta['org.kya-os/request-proof']` (legacy `org.kya-os/proof.v1` accepted), RECOMPUTES it against the request via {@link verifyCardProof},
- * enforces `opts.minLevel`, and returns `{ ok: true, did, level }` or a 401-shaped rejection. Fail-closed
+ * enforces `opts.minLevel`, and returns `{ ok: true, did, level, requestProof }` or a 401-shaped rejection. Fail-closed
  * throughout: a missing proof, a broken binding, a throwing verifier, or an assurance below `minLevel`
  * all reject. A `minLevel` other than `L3-minus` or `L3`, or a `dependencyTimeoutMs` it cannot wait,
  * throws a `TypeError` here, so no guard runs with a floor it does not hold.
@@ -221,6 +231,8 @@ export function requireProof(deps: VerifyProofDeps, opts: RequireProofOptions = 
       ok: true,
       did: result.did,
       level,
+      // The proof as read, which verifyCardProof has just parsed as a Card proof and verified.
+      requestProof: proof as CardProofMeta,
       ...(result.warnings ? { warnings: result.warnings } : {}),
       ...(result.statedDelegation ? { statedDelegation: result.statedDelegation } : {}),
     };

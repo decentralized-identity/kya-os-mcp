@@ -344,6 +344,33 @@ export interface KyaOsConfig {
    * throws on entry.
    */
   responseProofProfile?: ResponseProofProfile;
+  /**
+   * Sign, on every response proof, which call it answers and the delegation
+   * chain the call presented (SPEC.md §7.2, §7.8): `requestProofDigest`, the
+   * digest of the request proof the call carried, and `delegationChainDigest`,
+   * the digest of the chain the server evaluated. Every outcome carries them:
+   * an allowed call, a `needs_authorization` challenge, a denial and a step-up.
+   *
+   * Two calls with the same tool and arguments have one `requestHash`, so
+   * without `requestProofDigest` one call's response proof verifies as the
+   * other's.
+   * A caller that holds the response proof to the request proof it sent
+   * (`ExpectedContent.requestProof`) tells them apart.
+   *
+   * On an allowed call the proof names the request proof the server verified
+   * for it (holder binding, `delegation.holderBinding`), and none where it
+   * verified none. On any other outcome it names the request proof the call
+   * carried, whatever became of it, as it names the chain presented: evidence
+   * of what the server was shown, never a statement that it is valid. A
+   * request proof or a chain with no signed form is named by no claim.
+   *
+   * Default `false` for the 1.x line: a verifier that predates a claim
+   * rebuilds the signed payload without it and rejects the proof, so turn it
+   * on once the verifiers of your proofs know both claims (this package's
+   * verifier does from this release). The default becomes `true` at 2.0.0
+   * (DEPRECATIONS.md). Any value but a boolean throws a `TypeError`.
+   */
+  bindResponseProofs?: boolean;
   /** Delegation verification overrides */
   delegation?: KyaOsDelegationConfig;
   /**

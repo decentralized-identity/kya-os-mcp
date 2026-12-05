@@ -63,7 +63,8 @@ LEFT_OUT = object()
 # claim that is not empty.
 _NAMED = (("aud", "audience"), ("sub", "did"), ("iss", "did"))
 _GIVEN = ("requestHash", "responseHash", "ts", "nonce", "sessionId")
-_NOT_EMPTY = ("scopeId", "delegationRef", "delegationChainDigest", "clientDid", "outcome", "reason", "prf")
+_NOT_EMPTY = ("scopeId", "requestProofDigest", "delegationRef", "delegationChainDigest", "clientDid", "outcome",
+              "reason", "prf")
 
 
 def _refused(secret: bytes) -> bool:
@@ -257,6 +258,12 @@ def proof_cases(bound: dict, bare: dict) -> list:
         ("nonce empty", _signed(bound, nonce=""), "invalid"),
         ("audience empty", _signed(bound, audience=""), "invalid"),
         ("sessionId empty", _signed(bound, sessionId=""), "invalid"),
+        ("sessionId left out, of a proof that names no request proof", _signed(bound, sessionId=LEFT_OUT), "invalid"),
+        ("sessionId left out, of a proof that names the request proof it answers",
+         _signed(bound, sessionId=LEFT_OUT, requestProofDigest="sha256:" + "0" * 64), "bound"),
+        ("requestProofDigest given, which is signed", _signed(bound, requestProofDigest="sha256:" + "0" * 64), "bound"),
+        ("requestProofDigest with a capital", _signed(bound, requestProofDigest="sha256:" + "0" * 63 + "A"), "invalid"),
+        ("requestProofDigest empty", _signed(bound, requestProofDigest=""), "invalid"),
         ("requestHash in capitals", _signed(bound, requestHash=digest_in_capitals), "invalid"),
         ("responseHash one digit short", _signed(bound, responseHash="sha256:" + "0" * 63), "invalid"),
         ("delegationChainDigest with a capital", _signed(bound, delegationChainDigest="sha256:" + "0" * 63 + "A"),

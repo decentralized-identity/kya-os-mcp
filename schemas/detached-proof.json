@@ -1,8 +1,8 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://schema.kya-os.org/v1/protocol/proof/detached/v1.2.0",
+  "$id": "https://schema.kya-os.org/v1/protocol/proof/detached/v1.3.0",
   "title": "KYA-OS Detached Proof",
-  "description": "Cryptographic proof binding an MCP tool request/response pair to an agent's identity and session context.",
+  "description": "Cryptographic proof binding an MCP tool request/response pair to an agent's identity and to the session it belongs to, the request proof it answers, or both.",
   "type": "object",
   "required": ["jws", "meta"],
   "properties": {
@@ -20,7 +20,11 @@
   "$defs": {
     "ProofMeta": {
       "type": "object",
-      "required": ["did", "kid", "ts", "nonce", "audience", "sessionId", "requestHash"],
+      "required": ["did", "kid", "ts", "nonce", "audience", "requestHash"],
+      "anyOf": [
+        { "required": ["sessionId"] },
+        { "required": ["requestProofDigest"] }
+      ],
       "properties": {
         "did": {
           "type": "string",
@@ -50,7 +54,7 @@
         "sessionId": {
           "type": "string",
           "minLength": 1,
-          "description": "Session identifier from handshake response."
+          "description": "Session identifier from handshake response. A proof names its session, or the request proof it answers (requestProofDigest), or both; an Entity Card response proof, which has no session, names the request proof (SPEC §7.2)."
         },
         "requestHash": {
           "type": "string",
@@ -65,6 +69,11 @@
         "scopeId": {
           "type": "string",
           "description": "Optional scope identifier for fine-grained authorization tracking."
+        },
+        "requestProofDigest": {
+          "type": "string",
+          "pattern": "^sha256:[a-f0-9]{64}$",
+          "description": "Digest of the request proof the call carried, taken over its signed form: the JWS signing input as signed and the signature (SPEC §7.8). Names the one call the proof answers, where requestHash names every call with the same tool and arguments. Covered by the JWS signature. On a proof whose outcome is not 'allowed' it names what was presented, which the server may have refused. Format: 'sha256:<64 hex chars>'."
         },
         "delegationRef": {
           "type": "string",

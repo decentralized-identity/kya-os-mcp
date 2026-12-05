@@ -1,0 +1,16 @@
+kind: Added
+body: |-
+    **`bindResponseProofs` signs, on every response proof, the request
+    proof and the delegation of the call it answers.** On `withKyaOs` and
+    on the new `createResponseProofSigner` (`@kya-os/mcp/card`), a proof
+    of an allowed call, a challenge, a denial or a step-up then signs
+    `requestProofDigest`, `delegationRef` and `delegationChainDigest`. It
+    is off by default for the 1.x line and on from 2.0.0.
+    `requestProofDigest()` computes the digest, and
+    `ProofVerifier.verifyProof` holds a proof to the request proof passed
+    as `requestProof`, refusing another with
+    `REQUEST_PROOF_BINDING_MISMATCH`. A pass of the Card `requireProof`
+    carries the request proof it verified, `requestProof`, and a Card
+    response proof for an allowed call names only that one. See
+    UPGRADING.md, "From 1.27.0".
+time: 2026-12-04T00:01:00.000000-06:00

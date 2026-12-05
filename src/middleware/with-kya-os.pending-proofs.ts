@@ -14,6 +14,7 @@ import type { McpAuditContext } from "../audit/adapters/mcp.js";
 import { base64urlEncodeFromBytes } from "../utils/base64.js";
 import type { MessageText } from "../utils/message-text.js";
 import type { KyaOsAuthorizationOutcome } from "./with-kya-os.types.js";
+import type { CallBindingClaims } from "./with-kya-os.call-binding.js";
 
 /**
  * How long a proof left for the transport waits to be sent, unless
@@ -47,7 +48,7 @@ const PENDING_PROOF_BYTE_BUDGET = 16 * 1024 * 1024;
  * themselves: later changes to them cannot reach what is signed, and a
  * waiting proof costs little however large they were.
  */
-export interface PendingAllowedProof {
+export interface PendingAllowedProof extends CallBindingClaims {
   kind: 'allowed';
   toolName: string;
   requestHash: string;
@@ -58,7 +59,7 @@ export interface PendingAllowedProof {
 }
 
 /** A response proof recording an authorization outcome (SPEC §7.2); as above, by request hash. */
-export interface PendingOutcomeProof {
+export interface PendingOutcomeProof extends CallBindingClaims {
   kind: 'outcome';
   toolName: string;
   requestHash: string;

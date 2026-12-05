@@ -40,6 +40,8 @@ export interface ResolvedGrant extends DelegationRecords {
   delegatedScopes: string[];
   /** The root issuer the grant's delegation verified to just now: the call's Responsible Party. */
   rootIssuer: string;
+  /** Set when the call's holder proof bound it, and resolved the grant by its holder. */
+  holderProofBound?: true;
 }
 
 export interface GrantResolution {
@@ -161,6 +163,8 @@ export function createGrantResolution(
         rootIssuer: check.rootIssuer,
         evidence: check.evidence,
         chainEvidence: check.chainEvidence,
+        // The delegation was verified again for this call, so its proofs may name its chain (SPEC §7.8).
+        ...(check.delegationChainDigest === undefined ? {} : { delegationChainDigest: check.delegationChainDigest }),
       };
     } catch {
       // Resolver/provider failures must not turn cached authority into a bypass.
@@ -281,7 +285,7 @@ export function createGrantResolution(
         (grant) => grant.agentDid === holder.agentDid && (grant.sessionId === undefined || grant.sessionId === sessionId),
       );
       const agentGrant = await firstAdmitted(grants, scopeId, holder);
-      if (agentGrant) return agentGrant;
+      if (agentGrant) return { ...agentGrant, holderProofBound: true };
     }
 
     if (sessionId) {

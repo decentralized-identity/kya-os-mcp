@@ -311,6 +311,10 @@ The MCP-specific deltas are only these:
    Because `_meta` is both intermediary-mutable and outside proof coverage, its contents are untrusted: a verifier derives no security decision from any `_meta` member except by verifying the signed proof that member carries.
 3. **Transport agnosticism.** The proof is in-band JSON-RPC and verifies identically over stdio and Streamable HTTP; the OPTIONAL RFC 9421 sibling (SPEC-ENTITY-CARD §8.5) serves HTTP-edge intermediaries.
 4. **Relationship to DPoP.** SPEC-ENTITY-CARD §8.8 governs; the two compose and are not alternatives.
+5. **The server's response proof.** A server's response proof for a proof-bearing call names this request proof by its digest, `requestProofDigest` (SPEC.md §7.8, SPEC-ENTITY-CARD §8.9), and rides the result's `_meta["org.kya-os/response-proof"]`.
+   It needs no session.
+   Two calls with the same `method` and `params` have one `requestHash` and two request proofs, so the request proof is what makes the response proof the one for this call.
+   A client that takes the response proof as evidence of its call MUST compute the digest of the request proof it sent and reject a response proof that names another, or none.
 
 Response-side proof coverage (SPEC.md §7) is profile-selected by the proof's signature-covered `prf` claim (SPEC.md §7.3):
 

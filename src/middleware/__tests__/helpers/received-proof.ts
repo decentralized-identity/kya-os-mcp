@@ -25,6 +25,7 @@ import { SystemClockProvider } from '../../../providers/system-clock.js';
 import { NoopFetchProvider } from '../../../providers/runtime-fetch.js';
 import type { DetachedProof } from '../../../types/protocol.js';
 import type { ReceivedCredential } from '../../../delegation/chain-digest.js';
+import type { RequestProof } from '../../../proof/request-proof-digest.js';
 import type { Ed25519JWK } from '../../../utils/crypto-service.js';
 
 export const crypto = new NodeCryptoProvider();
@@ -219,7 +220,8 @@ export function proofOf(result: object): DetachedProof | undefined {
  * <arguments> }` (the default), or the `tools/call` request as sent. With a
  * `delegationChain`, root first, the proof must also bind that chain and
  * name its last credential, and must record a call that was allowed unless
- * `outcome` asks for another outcome. A proof that verifies must carry only the
+ * `outcome` asks for another outcome. With a `requestProof`, the proof must
+ * name it: the response proof for that call and no other. A proof that verifies must carry only the
  * meta its signature covers, which the verifier hands back; the valid result is
  * given without it.
  */
@@ -233,6 +235,8 @@ export async function verifyReceived(
     shape?: 'legacy' | 'tools/call';
     delegationChain?: readonly ReceivedCredential[];
     outcome?: NonNullable<DetachedProof['meta']['outcome']>;
+    /** The request proof the client sent with the call, which the proof must name. */
+    requestProof?: RequestProof;
   },
 ): Promise<ProofVerificationResult> {
   const proof = proofOf(result);
@@ -260,6 +264,7 @@ export async function verifyReceived(
       ...(response ? { response } : {}),
       ...(expected.delegationChain ? { delegationChain: expected.delegationChain } : {}),
       ...(expected.outcome ? { outcome: expected.outcome } : {}),
+      ...(expected.requestProof ? { requestProof: expected.requestProof } : {}),
     },
     { expectedDid: expected.signer },
   );

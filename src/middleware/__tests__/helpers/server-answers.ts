@@ -55,7 +55,7 @@ export const signedClaims = (result: object): Record<string, unknown> => decodeJ
 /**
  * What a proof says of a delegation (SPEC.md §7.8): its `delegationRef` and
  * `delegationChainDigest`, from its `meta` and from what its JWS signs,
- * whichever carries them. This release's server signs neither.
+ * whichever carries them. The server signs neither unless `bindResponseProofs` is on.
  */
 export const delegationClaims = (result: object): Record<string, unknown> => {
   const claimed = (from: Record<string, unknown>) =>

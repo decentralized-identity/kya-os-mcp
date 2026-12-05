@@ -21,6 +21,11 @@ export const PROOF_VERIFICATION_ERROR_CODES = {
   // the request/response the verifier actually received does not match the hash
   // bound in the (authentic) proof — i.e. the content was substituted in transit.
   CONTENT_BINDING_MISMATCH: "CONTENT_BINDING_MISMATCH",
+  // Request proof: the proof is authentic and binds the request, but names no
+  // request proof, or another one than the request proof the verifier sent with
+  // the call. Two calls with the same tool and arguments share a requestHash, so
+  // this is what tells one call's response proof from another's (SPEC §7.8).
+  REQUEST_PROOF_BINDING_MISMATCH: "REQUEST_PROOF_BINDING_MISMATCH",
   // Outcome: the proof is authentic and binds the content, but states another
   // outcome than the one required of it. A refusal is a signed proof too, so a
   // verifier that takes a proof for evidence that a call was allowed, or that

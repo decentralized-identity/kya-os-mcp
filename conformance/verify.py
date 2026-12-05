@@ -49,6 +49,14 @@ delegation its call presented, by the statement of the protected header its
 signature covers (SPEC.md 7.8). A proof that names the credential presented
 must be bound, and one that names another, states a malformed value, or had its
 statement changed after signing must each fail for that reason and no other.
+Every `signed-proof/response-proof-*` vector is checked by request_proof.py and chain_binding.py: a
+response proof that names the request proof its call carried, by the digest of that request
+proof's signed form (SPEC.md 7.8), is held to the request proof the caller sent, of the session
+form or the Entity Card form. A response proof held to its own request proof must be accepted, sent
+detached or with the spare bits of its signature set as well, and one held to the request proof
+of another call with the same tool and arguments, one that names none, and one held to a request
+proof with no signed form must each fail for that reason and no other. The digest of the first
+request proof of Appendix C.5 must be the one Appendix C.6 gives.
 
 Zero external dependencies: SHA-256 via `hashlib`, JCS via an exact RFC 8785 serializer
 (ECMAScript number formatting and UTF-16 code-unit object-key ordering, covering the full admitted
@@ -69,6 +77,7 @@ name. What it checks with is in the modules beside it, one job to each:
     response_proof.py    a response proof, and the request and response it binds (7.3, 7.4)
     chain_binding.py     how a response proof stands against what its verifier holds (7.8)
     request_binding.py   how a holder's request proof stands against the delegation presented (7.8)
+    request_proof.py     a request proof's signed form, and the digest a response proof names it by (7.8)
     delegation_cases.py  the cases the readings of 7.8 are held to beyond the vectors
     proof_cases.py       the cases a response proof is held to beyond the vectors
     status_list.py       a status list's authority, its proofs, its window and the bit an entry indexes
@@ -100,10 +109,36 @@ from ed25519 import ed25519_verify
 from proof_cases import forgeries_hold, proof_cases_hold, signer_holds
 from proof_key import verify_input as verify_proof_key_input
 from request_binding import request_binding
+from request_proof import request_proof_digest
 from response_proof import jws_segment_json, proof_of_its_form
 from signed_form import credential_digest, parent_commitment
 from status_list import verify_input as verify_status_input
 from strict_json import jcs, read_json
+
+
+# SPEC.md Appendix C.6: the first request proof of Appendix C.5, sent with its payload, and the
+# digest a response proof names it by.
+APPENDIX_C5_PROOF = {
+    "jws": ("eyJhbGciOiJFZERTQSIsImtpZCI6ImRpZDprZXk6ejZNa3R3dXBkbUxYVlZxVHpDdzRpNDZyNHVHeW9zR1hSblIzWGpONFpxN29NTXN3I3o2"
+            "TWt0d3VwZG1MWFZWcVR6Q3c0aTQ2cjR1R3lvc0dYUm5SM1hqTjRacTdvTU1zdyIsIm9yZy5reWEtb3MvZGVsZWdhdGlvbiI6InNoYTI1Njo1"
+            "MmJmMTNiODk3MTdiY2VjMjJlMjMwZjc3MDQ3MWYwOTc0NmIwODFiN2Y3M2RhNDMwOTRjZDlhYWQ1MTFkYzFhIn0."
+            "eyJhdWQiOiJkaWQ6d2ViOnNlcnZlci5leGFtcGxlLmNvbSIsImlzcyI6ImRpZDprZXk6ejZNa3R3dXBkbUxYVlZxVHpDdzRpNDZyNHVHeW9z"
+            "R1hSblIzWGpONFpxN29NTXN3Iiwibm9uY2UiOiJibTl1WTJVdFl6VXRNREF3TURBd01RIiwicmVxdWVzdEhhc2giOiJzaGEyNTY6YzhmM2Q1"
+            "OTk1OWM5MjQ3MjExZGU4Yzc2Yjk0ZWYxN2YwYzI3OWYwOTM2MjM1MGNlZDY3ZjY5ZWNkYjg5ZDZjNyIsInNlc3Npb25JZCI6Imt5YW9zX2M1"
+            "LXNlc3Npb24iLCJzdWIiOiJkaWQ6a2V5Ono2TWt0d3VwZG1MWFZWcVR6Q3c0aTQ2cjR1R3lvc0dYUm5SM1hqTjRacTdvTU1zdyIsInRzIjox"
+            "NzEwMjg4MDAwfQ."
+            "wn1TFvrzCXbbYlB4f8q3g3JTJvVZOO7CzyutpqvVILWfAo1Xg-VXJZ1H0lbVgfi_ImIPdytpT561MBCOUqwtBw"),
+    "meta": {
+        "did": "did:key:z6MktwupdmLXVVqTzCw4i46r4uGyosGXRnR3XjN4Zq7oMMsw",
+        "kid": "did:key:z6MktwupdmLXVVqTzCw4i46r4uGyosGXRnR3XjN4Zq7oMMsw#z6MktwupdmLXVVqTzCw4i46r4uGyosGXRnR3XjN4Zq7oMMsw",
+        "ts": 1710288000,
+        "nonce": "bm9uY2UtYzUtMDAwMDAwMQ",
+        "audience": "did:web:server.example.com",
+        "sessionId": "kyaos_c5-session",
+        "requestHash": "sha256:c8f3d59959c9247211de8c76b94ef17f0c279f09362350ced67f69ecdb89d6c7",
+    },
+}
+APPENDIX_C6_DIGEST = "sha256:ef206caa1f8334b640800ce100e087b4be6128ad7ae8080e7e7cc21c99473e16"
 
 
 def read_vector_file(path: Path) -> dict:
@@ -386,6 +421,37 @@ def main() -> int:
                         and ("requestBinding" in vector["input"]["expected"]
                              or request_binding(vector["input"], requires=True) == request_binding(vector["input"], requires=False))
                         for vector in request_file["vectors"])))
+
+    # A response proof that names the request proof its call carried (SPEC.md 7.8), held to the
+    # request proof the caller sent, of the session form or the Entity Card form.
+    response_proof_file = read_vector_file(HERE / "vectors" / "signed-proof-response-proof.json")
+
+    def response_proof(name: str) -> str:
+        return chain_binding(vector_by_id(response_proof_file, "signed-proof/response-proof-" + name))
+
+    results.append(("response proof that names the request proof its call carried, held to it",
+                    response_proof("own") == "no-chain" and response_proof("identical-call-own") == "no-chain"))
+    results.append(("response proof held to the request proof of another call with the same tool and arguments",
+                    all(response_proof(name) == "request-proof" for name in (
+                        "identical-call", "identical-call-crossed", "card-identical-call",
+                        "delegation-chain-other-call", "refused-other-call"))))
+    results.append(("response proof that names no request proof, held to one",
+                    response_proof("unbound") == "request-proof-unbound"))
+    results.append(("response proof whose request proof digest was swapped after signing",
+                    response_proof("digest-swapped") == "invalid"))
+    results.append(("response proof that names its request proof and the chain, allowed or refused",
+                    response_proof("delegation-chain") == "bound" and response_proof("refused") == "bound"))
+    results.append(("Entity Card response proof with no session names its request proof, and one that names neither is none",
+                    response_proof("card") == "no-chain" and response_proof("card-names-neither") == "invalid"))
+    results.append(("request proof sent detached, or with the spare bits of its signature set, has one digest",
+                    all(response_proof(name) == "no-chain" for name in ("detached", "spare-bits", "card-spare-bits"))))
+    results.append(("request proof padded, with white space, or a Card proof with a payload segment, has no signed form",
+                    all(response_proof(name) == "request-proof" for name in ("padded", "white-space", "card-attached"))))
+    results.append(("SPEC.md Appendix C.6: the digest of the first request proof of Appendix C.5",
+                    request_proof_digest(APPENDIX_C5_PROOF) == APPENDIX_C6_DIGEST))
+    results.append(("every response proof vector has the verdict it expects",
+                    all((chain_binding(vector["input"]) in ("bound", "no-chain")) == (vector["expected"] == "pass")
+                        for vector in response_proof_file["vectors"])))
 
     relationship_file = read_vector_file(HERE / "vectors" / "signed-proof-key-relationship.json")
     results.append(("every detached proof key-relationship vector has the verdict it expects",

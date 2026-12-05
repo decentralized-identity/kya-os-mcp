@@ -14,6 +14,7 @@ import { NoSignedFormError } from '../delegation/signed-form.js';
 import type { ProofMeta } from '../types/protocol.js';
 import { PROOF_VERIFICATION_ERROR_CODES, type ProofVerificationErrorCode } from './errors.js';
 import { findContentBindingMismatch, type ToolRequest, type ToolResponse } from './generator.js';
+import { requestProofDigest, type RequestProof } from './request-proof-digest.js';
 
 /** The outcome a proof states. One that states none records a call that was allowed. */
 type ProofOutcome = NonNullable<ProofMeta['outcome']>;
@@ -33,6 +34,9 @@ export type ContentBindingMismatch =
  * - `request`, `response`, `response-missing`, `response-unexpected`: the
  *   request or response is not the one the proof hashes
  *   (`CONTENT_BINDING_MISMATCH`).
+ * - `request-proof-unbound`, `request-proof`: the proof names no request
+ *   proof, or another one than the request proof supplied, which is the
+ *   case for one with no signed form too (`REQUEST_PROOF_BINDING_MISMATCH`).
  * - `outcome`: the proof states another outcome than the one required of it;
  *   `outcome` is the one it states (`OUTCOME_MISMATCH`).
  * - `delegation-chain-unbound`, `delegation-chain`, `delegation-ref`: the
@@ -41,6 +45,7 @@ export type ContentBindingMismatch =
  */
 export type ProofBindingMismatch =
   | { binding: ContentBindingMismatch }
+  | { binding: 'request-proof-unbound' | 'request-proof' }
   | { binding: 'outcome'; outcome: ProofOutcome }
   | { binding: 'delegation-chain-unbound' | 'delegation-chain' | 'delegation-ref' };
 
@@ -55,6 +60,10 @@ const BINDING_REASONS: Record<Binding, string> = {
     'A response was supplied but the proof binds none: content/proof mismatch',
   response:
     'Response hash mismatch: received content differs from what the server signed (possible substitution / MITM)',
+  'request-proof-unbound':
+    'A request proof was supplied but the proof names none (no requestProofDigest): it does not say which call it answers',
+  'request-proof':
+    'Request proof digest mismatch: the proof answers another call than the one that carried the request proof you supplied',
   outcome:
     'Outcome mismatch: the proof does not state the outcome required of it. What a refusal names of a delegation is what was presented, not what the server accepted',
   'delegation-chain-unbound':
@@ -71,6 +80,8 @@ const BINDING_ERROR_CODES: Record<Binding, ProofVerificationErrorCode> = {
   'response-missing': PROOF_VERIFICATION_ERROR_CODES.CONTENT_BINDING_MISMATCH,
   'response-unexpected': PROOF_VERIFICATION_ERROR_CODES.CONTENT_BINDING_MISMATCH,
   response: PROOF_VERIFICATION_ERROR_CODES.CONTENT_BINDING_MISMATCH,
+  'request-proof-unbound': PROOF_VERIFICATION_ERROR_CODES.REQUEST_PROOF_BINDING_MISMATCH,
+  'request-proof': PROOF_VERIFICATION_ERROR_CODES.REQUEST_PROOF_BINDING_MISMATCH,
   outcome: PROOF_VERIFICATION_ERROR_CODES.OUTCOME_MISMATCH,
   'delegation-chain-unbound': PROOF_VERIFICATION_ERROR_CODES.DELEGATION_BINDING_MISMATCH,
   'delegation-chain': PROOF_VERIFICATION_ERROR_CODES.DELEGATION_BINDING_MISMATCH,
@@ -79,12 +90,26 @@ const BINDING_ERROR_CODES: Record<Binding, ProofVerificationErrorCode> = {
 
 /**
  * What a verifier holds of a call, to compare with what a proof binds: the
- * request it sent, the response it received, and, to check which delegation
- * chain the server evaluated, that chain.
+ * request it sent, the response it received, the request proof it sent with
+ * the call, and, to check which delegation chain the server evaluated, that
+ * chain.
  */
 export interface ExpectedContent {
   request: ToolRequest;
   response?: ToolResponse;
+  /**
+   * The request proof the call carried, as the caller sent it: the session
+   * form `{ jws, meta }` or an Entity Card `org.kya-os/proof.v1` (SPEC §7.8).
+   * Two calls with the same tool and arguments have one `requestHash`, so a
+   * caller that holds the response proof to the request proof it sent is
+   * what tells its call's response proof from another's.
+   *
+   * When given, the proof must carry a `requestProofDigest`, and it must be
+   * this request proof's ({@link requestProofDigest}). A request proof with
+   * no signed form has no digest, so no proof names it. When omitted, or
+   * `null`, the claim is covered by the signature but compared with nothing.
+   */
+  requestProof?: RequestProof | null;
   /**
    * The delegation chain, root first, each credential in the form the server
    * evaluated it in: an object with its `proof`, or a compact VC-JWT (SPEC
@@ -122,12 +147,22 @@ export interface ExpectedContent {
  * supplies it, each fail-closed (see {@link ExpectedContent}).
  */
 export async function findBindingMismatch(
-  meta: Pick<ProofMeta, 'requestHash' | 'responseHash' | 'prf' | 'outcome' | 'delegationRef' | 'delegationChainDigest'>,
+  meta: Pick<
+    ProofMeta,
+    'requestHash' | 'responseHash' | 'prf' | 'outcome' | 'requestProofDigest' | 'delegationRef' | 'delegationChainDigest'
+  >,
   expected: ExpectedContent,
   hash: Sha256,
 ): Promise<ProofBindingMismatch | undefined> {
   const content = await findContentBindingMismatch(meta, expected, hash);
   if (content === 'request') return { binding: content };
+  // Which call the proof answers, before what it says of the call: a response
+  // proof for another call is that, whatever it records.
+  const requestProof = expected.requestProof ?? undefined;
+  if (requestProof !== undefined) {
+    const answered = await requestProofMismatch(meta.requestProofDigest, requestProof, hash);
+    if (answered !== undefined) return answered;
+  }
   // A chain given as `null` is none, as an outcome given as `null` is: both
   // implementations of this comparison read it so (conformance/verify.py).
   const chain = expected.delegationChain ?? undefined;
@@ -138,6 +173,27 @@ export async function findBindingMismatch(
   if (outcome !== undefined) return outcome;
   if (content !== undefined) return { binding: content };
   return chain === undefined ? undefined : delegationMismatch(meta, chain, hash);
+}
+
+/**
+ * The request proof a proof names, against the one a verifier supplied: the
+ * proof must carry its digest (see {@link ExpectedContent}).
+ */
+async function requestProofMismatch(
+  named: string | undefined,
+  requestProof: RequestProof,
+  hash: Sha256,
+): Promise<ProofBindingMismatch | undefined> {
+  if (named === undefined) return { binding: 'request-proof-unbound' };
+  let digest: string;
+  try {
+    digest = await requestProofDigest(requestProof, hash);
+  } catch (error) {
+    // A request proof with no signed form has no digest, and no proof names it.
+    if (error instanceof NoSignedFormError) return { binding: 'request-proof' };
+    throw error;
+  }
+  return named === digest ? undefined : { binding: 'request-proof' };
 }
 
 /** What a verification that failed for `mismatch` says of it. */

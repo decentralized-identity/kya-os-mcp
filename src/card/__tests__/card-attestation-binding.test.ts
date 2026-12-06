@@ -121,6 +121,27 @@ describe('verifyCard, with the library attestation verifier', () => {
     expect(result).toMatchObject({ ok: false, ...codedAs('status_unavailable') });
   });
 
+  it('asks the attestation verifier once about each attestation however many times the Card carries it, member order aside, and once per Card', async () => {
+    const reads = vi.fn(async () => ({ revoked: false as const, fresh: true }));
+    const verifier = vi.fn(createAttestationVerifier({ didResolver, statusListChecker: reads }));
+    const entry = { type: 'BitstringStatusListEntry', statusPurpose: 'revocation', statusListIndex: '7', statusListCredential: 'https://kyb.example/status' };
+    const vc = kybCredential(issuer, ORG, { credentialStatus: entry });
+    const copies = [
+      ...Array.from({ length: 50 }, () => ({ type: 'KYBCredential', vc })),
+      { type: 'KYBCredential', vc: Object.fromEntries(Object.entries(vc).reverse()) },
+    ];
+    const result = await verifyCard({ ...CARD, attestations: copies }, deps({ attestationVerifier: verifier }));
+    expect(result.ok).toBe(true);
+    expect(result.attestations.filter(({ verified }) => verified)).toHaveLength(51);
+    expect(verifier).toHaveBeenCalledTimes(1);
+    expect(reads).toHaveBeenCalledTimes(1);
+
+    const distinct = { type: 'KYBCredential', vc: kybCredential(issuer, ORG, { credentialStatus: { ...entry, statusListIndex: '8' } }) };
+    await verifyCard({ ...CARD, attestations: [...copies.slice(0, 2), distinct] }, deps({ attestationVerifier: verifier }));
+    expect(verifier).toHaveBeenCalledTimes(3);
+    expect(reads).toHaveBeenCalledTimes(3);
+  });
+
   it('does not count a credential about the responsible party of a Card found revoked, though the accountability check could not decide', async () => {
     const revoked: BitstringRevocationChecker = async () => ({ revoked: true, fresh: true, code: 'delegation_revoked' });
     const undecidedParty = { accountabilityVerifier: async () => ({ verified: 'yes' }) as never, statusListChecker: revoked };
@@ -362,7 +383,7 @@ describe('verifyCard, with the library attestation verifier', () => {
   });
 
   it('reports an attestation whose verifier throws as runtime_error, keeping the words only the operator log sees, and still resolves', async () => {
-    const card: EntityCard = { ...CARD, attestations: [{ type: 'KYBCredential', vc: KYB }, { type: 'KYBCredential', vc: KYB }] };
+    const card: EntityCard = { ...CARD, attestations: [{ type: 'KYBCredential', vc: KYB }, { type: 'KYBCredential', vc: kybCredential(issuer, ORG) }] };
     let asked = 0;
     const attestationVerifier = async () => {
       asked += 1;

@@ -13,6 +13,7 @@ import type { AttestationVerifier, CapabilityCheckResult, CardAttestationResult,
 import { ATTESTATION_KIND_RULES, expectationRefusal, expiresAtOf, readCredential } from './attestation-credential.js';
 import { issuersTrustedFor, type AttestationRequirement, type CheckedAttestation } from './attestation-requirements.js';
 import { sameDid, untrustedIssuerReason } from './same-did.js';
+import { askOncePerCopy } from './once-per-copy.js';
 import type { ProofAssurance, ProofVerifyResult } from './proof/index.js';
 import { describeValue } from '../utils/describe-value.js';
 import { answerWithinDeadline, DeadlineExceededError } from '../utils/deadline.js';
@@ -225,6 +226,8 @@ function subjectRefusal(type: KnownAttestationType, subject: string, card: Entit
  * requirement of its kind names, spelled as `normalizeDid` writes it, so that an attestation of a
  * kind no requirement names is trusted for nothing. Only one that keeps these rules is passed to the
  * seam, with those issuers as `trustedIssuers`, which decides its window, its proof and its status.
+ * The seam is asked once about each attestation however many times the Card carries it, as the same
+ * kind and the same credential JSON, member order aside, and each copy is reported with its answer.
  * Each is reported with what its credential states and, when it did not verify, the code of why: the
  * rule it broke, `deadline_exceeded` when the verifier has not answered in time, the code its
  * verdict gives, `claim_unverified` when that gives none, and `runtime_error` when its answer could
@@ -241,6 +244,7 @@ export async function checkAttestations(
   timeoutMs: number,
 ): Promise<CheckedAttestation[]> {
   const verifier = deps.attestationVerifier as AttestationVerifier;
+  const answers = new Map<string, Promise<unknown>>();
   return Promise.all(
     (card.attestations ?? []).map(async (attestation): Promise<CheckedAttestation> => {
       const { type } = attestation;
@@ -267,9 +271,11 @@ export async function checkAttestations(
       if (untrusted !== undefined) return unverified({ reason: untrusted, ...coded('untrusted_issuer') });
       let answer: unknown;
       try {
-        answer = await unlessUnanswered<unknown>('the attestation verifier', UNANSWERED, () =>
-          verifier(attestation, { subjectDid: stated.subject, trustedIssuers }),
-        timeoutMs);
+        answer = await askOncePerCopy(answers, [type, attestation.vc], () =>
+          unlessUnanswered<unknown>('the attestation verifier', UNANSWERED, () =>
+            verifier(attestation, { subjectDid: stated.subject, trustedIssuers }),
+          timeoutMs),
+        );
       } catch (error) {
         const reason = thrownReason(error, {
           withheld: 'the attestation verifier threw',

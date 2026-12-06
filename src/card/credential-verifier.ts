@@ -14,8 +14,9 @@
  * `assertionMethod`; and each status entry it states is read and not revoked
  * (`attestation_revoked`). Only an issuer it trusts is resolved, and a status is read only once the
  * proof has verified, so a credential that merely names an issuer costs no resolution and no read.
- * Credentials checked at once share one resolution of an issuer and one read of a status entry, so
- * copies of one credential cost what one does, but for its signature check.
+ * Credentials checked at once share one resolution of an issuer, and the capability verifier checks
+ * a credential once however many times the capabilities it is asked about carry it, as `verifyCard`
+ * asks its attestation verifier once about each, so copies of one credential cost what one does.
  *
  * Two proofs are checked. A credential as an object carries a `DataIntegrityProof` with the
  * `eddsa-jcs-2022` cryptosuite, as a delegation hop does (`./data-integrity`); a credential as a
@@ -32,7 +33,6 @@ import { checkVcJwtSignature } from '../delegation/vc-jwt-signature.js';
 import type { DIDDocument, DIDResolver } from '../delegation/vc-verifier.types.js';
 import { ASSERTION_METHOD } from '../delegation/verification-relationship.js';
 import type { RefusalCode } from '../refusal-codes.js';
-import { canonicalizeJson } from '../utils/canonical-json.js';
 import { dependencyTimeout, DeadlineExceededError } from '../utils/deadline.js';
 import { describeOptionValue, describeValue } from '../utils/describe-value.js';
 import { isRecord } from '../utils/guards.js';
@@ -51,7 +51,8 @@ import {
 } from './attestation-credential.js';
 import { checkEddsaJcs2022Proof, signEddsaJcs2022, type EddsaJcs2022Proof } from './data-integrity.js';
 import type { ProofSigner } from './proof/types.js';
-import { checkWithinDeadline, type AskedRevocation } from './revocation-deadline.js';
+import { askOncePerCopy } from './once-per-copy.js';
+import { checkWithinDeadline } from './revocation-deadline.js';
 import type { BitstringRevocationChecker, RevocationStatusEntry } from './revocation.js';
 import { untrustedIssuerReason } from './same-did.js';
 import { ATTESTATION_CONTEXT, KNOWN_ATTESTATION_TYPES, isKnownAttestationType } from './schema.js';
@@ -83,14 +84,10 @@ export interface CardCredentialVerifierOptions {
   now?: () => number;
 }
 
-/** What the status list checker answers about `entry` of a credential `credentialIssuer` issued, asked under the verifier's deadline. */
-type StatusReader = (entry: RevocationStatusEntry, credentialIssuer: string) => Promise<AskedRevocation>;
-
 /** The options as the checks use them, each checked once, where the verifier is built. */
 interface CheckedOptions {
   readonly didResolver: DIDResolver;
-  /** The status list checker given, as {@link coalescingStatus} shares it, or none. */
-  readonly readStatus: StatusReader | undefined;
+  readonly statusListChecker: BitstringRevocationChecker | undefined;
   readonly timeoutMs: number;
   readonly now: () => number;
 }
@@ -127,7 +124,7 @@ function checkedOptions(options: CardCredentialVerifierOptions, factory: string)
   const timeoutMs = dependencyTimeout(options.dependencyTimeoutMs);
   return {
     didResolver: coalescing(didResolver as unknown as DIDResolver, timeoutMs),
-    readStatus: statusListChecker === undefined ? undefined : coalescingStatus(statusListChecker as BitstringRevocationChecker, timeoutMs),
+    statusListChecker,
     timeoutMs,
     now: now ?? Date.now,
   };
@@ -166,33 +163,6 @@ function coalescing(resolver: DIDResolver, timeoutMs: number): DIDResolver {
   };
   const { lastFailure } = resolver;
   return typeof lastFailure === 'function' ? { resolve, lastFailure: (did) => lastFailure.call(resolver, did) } : { resolve };
-}
-
-/**
- * `checker`, asked under `timeoutMs`, with reads of one status entry of one issuer's credentials
- * that run at once sharing one read, so a Card that carries many copies of one credential costs one
- * read of its status, as it costs one resolution of its issuer. Entries are one when they are the
- * same JSON, member order aside; one that is not JSON is read on its own. A read settles by
- * `timeoutMs`, and nothing is kept once it does.
- */
-function coalescingStatus(checker: BitstringRevocationChecker, timeoutMs: number): StatusReader {
-  const reading = new Map<string, Promise<AskedRevocation>>();
-  return (entry, credentialIssuer) => {
-    const ask = (): Promise<AskedRevocation> => checkWithinDeadline(checker, entry, { credentialIssuer }, timeoutMs);
-    let key: string;
-    try {
-      key = canonicalizeJson([credentialIssuer, entry]);
-    } catch {
-      return ask();
-    }
-    const pending = reading.get(key);
-    if (pending !== undefined) return pending;
-    const shared = ask().finally(() => {
-      if (reading.get(key) === shared) reading.delete(key);
-    });
-    reading.set(key, shared);
-    return shared;
-  };
 }
 
 /**
@@ -258,13 +228,13 @@ async function checkProof(stated: StatedCredential, options: CheckedOptions): Pr
  */
 async function checkStatus(stated: StatedCredential, options: CheckedOptions): Promise<CredentialVerdict> {
   if (stated.statusEntries.length === 0) return verifiedCredential;
-  const { readStatus } = options;
-  if (!readStatus) return refusedCredential('configuration_error', 'the credential states a status and no statusListChecker was supplied to read it');
+  const checker = options.statusListChecker;
+  if (!checker) return refusedCredential('configuration_error', 'the credential states a status and no statusListChecker was supplied to read it');
   let fresh = true;
   for (const entry of stated.statusEntries) {
-    let asked: AskedRevocation;
+    let asked: Awaited<ReturnType<typeof checkWithinDeadline>>;
     try {
-      asked = await readStatus(entry as RevocationStatusEntry, stated.issuer);
+      asked = await checkWithinDeadline(checker, entry as RevocationStatusEntry, { credentialIssuer: stated.issuer }, options.timeoutMs);
     } catch (error) {
       return refusedCredential(refusalCodeOf(error, 'status_unavailable'), "the credential's status could not be read: the status list checker threw");
     }
@@ -351,7 +321,9 @@ export function createAttestationVerifier(options: CardCredentialVerifierOptions
  * `fresh` out when no verified capability's credential states a status. Each capability's
  * attestations are checked at once. A capability whose `attestations` is not an array of objects is
  * unverified. It keeps no cache, though credentials checked at once share one resolution of their
- * issuer, and it rejects only for input outside its type, with a `TypeError`:
+ * issuer, and one call checks a credential once for each capability name however many times the
+ * capabilities carry it, as the same JSON, member order aside. It rejects only for input outside
+ * its type, with a `TypeError`:
  * capabilities that are not an array, a capability that is neither a string nor an object with a
  * string `name`, or a `ctx` that names no subject DID.
  * @throws TypeError when an option is not one it can use.
@@ -368,6 +340,7 @@ export function createCapabilityVerifier(options: CardCredentialVerifierOptions)
         throw new TypeError(`[kya-os] ${asked} with capability ${index} ${describeValue(capability)}, which is neither a name nor an object with a string name`);
       }
     });
+    const checkedOnce = new Map<string, Promise<CredentialVerdict>>();
     const outcomes = await Promise.all(
       capabilities.map(async (capability) => {
         if (typeof capability === 'string') return { name: capability, verified: false };
@@ -375,15 +348,17 @@ export function createCapabilityVerifier(options: CardCredentialVerifierOptions)
         if (!Array.isArray(attestations) || !attestations.every(isRecord)) return { name: capability.name, verified: false };
         const verdicts = await Promise.all(
           attestations.map((attestation) =>
-            checkCredential(
-              attestation.vc,
-              {
-                type: CAPABILITY_ATTESTATION_CREDENTIAL_TYPE,
-                parties: [subjectDid],
-                claimsRefusal: capabilityClaimsRefusal(capability.name),
-              },
-              trustedIssuers,
-              checked,
+            askOncePerCopy(checkedOnce, [capability.name, attestation.vc], () =>
+              checkCredential(
+                attestation.vc,
+                {
+                  type: CAPABILITY_ATTESTATION_CREDENTIAL_TYPE,
+                  parties: [subjectDid],
+                  claimsRefusal: capabilityClaimsRefusal(capability.name),
+                },
+                trustedIssuers,
+                checked,
+              ),
             ),
           ),
         );

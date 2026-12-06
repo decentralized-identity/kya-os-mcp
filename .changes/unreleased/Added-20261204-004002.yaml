@@ -10,10 +10,12 @@ body: |-
     context, and reads the window at its own clock. Each trusts an issuer
     only as the credential spells it in normal form, a `did:web` host in
     lower case, and credentials checked at once share one resolution of
-    their issuer and one read of a status entry, whatever resolver and
-    checker are given, so a Card costs at most one resolution per trusted
-    issuer, and copies of one credential one status read. `signCardCredential` signs a KYC, KYB or
-    capability credential as its issuer. An `attestationVerifier` may
+    their issuer, whatever resolver is given, so a Card costs at most one
+    resolution per trusted issuer. The capability verifier checks a
+    credential once per capability in a call, and `verifyCard` asks its
+    attestation verifier once per attestation, however many copies a Card
+    carries. `signCardCredential` signs a KYC, KYB or capability credential
+    as its issuer. An `attestationVerifier` may
     answer `{ verified, code?, reason? }` to say why a credential did not
     verify. `ATTESTATION_CONTEXT` and `ATTESTATION_CONTEXT_DOCUMENT` give
     the attestation context and its document.

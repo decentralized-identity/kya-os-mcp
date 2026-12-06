@@ -1231,7 +1231,7 @@ redirects, size/time caps. Residual: standard transport-layer DoS is out of scop
 | SSRF | mandatory SafeFetch (§12.9) | transport-layer DoS |
 | did:key revocation via unauthenticated discovery | `did:web` REQUIRED for revocable Entities (§12.6) | `did:key` is self-asserted, non-revocable through unauthenticated discovery |
 | Carried-chain substitution | the proof's delegation statement (§8.4) + leaf join + a distinct key per delegation (§12.11) | a proof that names no credential, where a Verifier still accepts one: attribution swap where one key leads several chains |
-| Credential fan-out | issuer trust, in one spelling, before the proof + one resolution per issuer and one read per status entry per Card (§12.12) | one signature check per credential, bounded by the Card's size |
+| Credential fan-out | issuer trust, in one spelling, before the proof + one resolution per issuer and one check per distinct credential per Card (§12.12) | one signature check and one status read per distinct credential, bounded by the Card's size |
 
 ### 12.11 Carried-chain substitution
 
@@ -1252,10 +1252,9 @@ A credential from an issuer the Verifier does not trust is refused before its pr
 One `did:web` DID has many spellings, its host in any case and its segments in more than one percent-encoding, and a resolver reads each as a DID of its own.
 A Verifier that trusted each spelling of a trusted issuer could therefore be made to resolve it once per spelling, so a Verifier MUST trust a credential's issuer only in the normal form of §4.1.2 rule 4.
 A Verifier SHOULD share one resolution of an issuer among the credentials of a Card it checks at once, so that a Card costs at most one resolution per issuer it trusts.
-A Card can also carry many copies of one genuine credential that states a status, and each copy would cost a read of that status, so a Verifier SHOULD share one read of a status entry among the credentials of one issuer that state it.
-The reference verifiers share both, whatever resolver and status checker the host gives them, and the reference `did:web` resolver also caches what it resolves.
-What remains is one signature check per credential, which the Card's size bounds: a Card fetched through SafeFetch is at most its response-size cap (§6.6), 1 MiB in the reference.
-A Card costs more status reads only by carrying more distinct credentials that its trusted issuers signed.
+A Card can also carry many copies of one genuine credential, and each copy would cost a signature check and a read of its status, so a Verifier SHOULD check a credential once however many times one Card carries it, copies being the same JSON value, member order aside, as RFC 8785 [RFC8785] writes it.
+The reference verifiers do both, whatever resolver and status checker the host gives them: `verifyCard` asks its attestation verifier once about each attestation, and the capability verifier checks a credential once for each capability it is listed for in one call; the reference `did:web` resolver also caches what it resolves.
+What remains is one signature check and one status read per distinct credential that a trusted issuer is named on, which the Card's size bounds: a Card fetched through SafeFetch is at most its response-size cap (§6.6), 1 MiB in the reference.
 This version sets no maximum count of credentials, as a check is bounded by its order and its time rather than a count.
 
 ---

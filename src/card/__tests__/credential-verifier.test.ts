@@ -514,29 +514,34 @@ describe('issuer lookups that run at once', () => {
     expect(direct.urls).toHaveLength(1);
   });
 
-  it('share one read of a status entry among copies of one credential checked at once, in either verifier, and keep nothing once it settles', async () => {
+  it('check a credential once in a call of the capability verifier, however many times the capabilities carry it, member order aside, and keep nothing between calls', async () => {
     const reads = vi.fn(checkerOf());
-    const copied: Attestation = { type: 'KYBCredential', vc: kybCredential(issuer, ORG, { credentialStatus: ENTRY }) };
-    const verify = createAttestationVerifier({ didResolver, statusListChecker: reads });
-    expect(await Promise.all(Array.from({ length: 50 }, () => verify(copied, context)))).toEqual(Array(50).fill({ verified: true }));
-    expect(reads).toHaveBeenCalledTimes(1);
-    expect(await verify(copied, context)).toEqual({ verified: true });
-    expect(reads).toHaveBeenCalledTimes(2);
-
-    const capabilityReads = vi.fn(checkerOf());
     const live = capabilityCredential(issuer, ENTITY, 'plan', { credentialStatus: ENTRY });
-    const capabilities: Capability[] = Array.from({ length: 50 }, () => ({ name: 'plan', attestations: [{ vc: live }] }));
-    const verified = await createCapabilityVerifier({ didResolver, statusListChecker: capabilityReads })(capabilities, { subjectDid: ENTITY, trustedIssuers: [issuer.did] });
-    expect(verified.unverified).toEqual([]);
-    expect(capabilityReads).toHaveBeenCalledTimes(1);
+    const reordered = Object.fromEntries(Object.entries(live).reverse());
+    const capabilities: Capability[] = [
+      ...Array.from({ length: 50 }, () => ({ name: 'plan', attestations: [{ vc: live }] })),
+      { name: 'plan', attestations: [{ vc: live }, { vc: reordered }] },
+    ];
+    const verify = createCapabilityVerifier({ didResolver, statusListChecker: reads });
+    const ctx = { subjectDid: ENTITY, trustedIssuers: [issuer.did] };
+    expect(await verify(capabilities, ctx)).toMatchObject({ unverified: [] });
+    expect(reads).toHaveBeenCalledTimes(1);
+    await verify(capabilities, ctx);
+    expect(reads).toHaveBeenCalledTimes(2);
   });
 
-  it('read each distinct status entry on its own', async () => {
+  it('check each distinct credential on its own, and a credential under each capability name it is listed for', async () => {
     const reads = vi.fn(checkerOf([8]));
-    const verify = createAttestationVerifier({ didResolver, statusListChecker: reads });
-    const at = (statusListIndex: string): Attestation => ({ type: 'KYBCredential', vc: kybCredential(issuer, ORG, { credentialStatus: { ...ENTRY, statusListIndex } }) });
-    const answers = await Promise.all([verify(at('7'), context), verify(at('8'), context), verify(at('7'), context)]);
-    expect(answers).toEqual([{ verified: true }, refusedAs('attestation_revoked'), { verified: true }]);
+    const at = (statusListIndex: string) => capabilityCredential(issuer, ENTITY, 'plan', { credentialStatus: { ...ENTRY, statusListIndex } });
+    const seven = at('7');
+    const verified = await createCapabilityVerifier({ didResolver, statusListChecker: reads })(
+      [
+        { name: 'plan', attestations: [{ vc: seven }, { vc: at('8') }, { vc: seven }] },
+        { name: 'refund', attestations: [{ vc: seven }] },
+      ],
+      { subjectDid: ENTITY, trustedIssuers: [issuer.did] },
+    );
+    expect(verified).toMatchObject({ verified: ['plan'], unverified: ['refund'] });
     expect(reads).toHaveBeenCalledTimes(2);
   });
 

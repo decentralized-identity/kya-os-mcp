@@ -159,7 +159,8 @@ SPEC-ENTITY-CARD §4.1.2 now has an attestation checked against what its credent
 - An attestation of a kind the verifier does not recognise is not checked, and is reported as `{ type, verified: false, recognized: false }`.
 
 The library now ships the verifiers to pass: `createAttestationVerifier` checks a KYC or KYB credential, and `createCapabilityVerifier` each capability's `CapabilityAttestationCredential`, each from a trusted issuer, under a key its DID document lists for `assertionMethod`, and against its status list when it states one.
-Each trusts an issuer only as the credential spells it in normal form, a `did:web` host in lower case and each segment percent-encoded as `encodeURIComponent` writes it, so a Card cannot make it resolve one trusted issuer once per spelling.
+Each trusts an issuer only as the credential spells it in normal form, a `did:web` host in lower case and each segment with every character but ASCII letters, digits, `.`, `-` and `_` percent-encoded in upper-case hex, so a Card cannot make it resolve one trusted issuer once per spelling.
+Credentials checked at once share one resolution of an issuer and one read of a status entry, so copies of one credential cost one of each.
 `signCardCredential` signs such a credential as its issuer.
 
 The Card schema moves to `identity/card/v1.3.0`.

@@ -1,0 +1,53 @@
+/**
+ * How the Entity Card compares DIDs, and the one spelling it trusts an issuer in (SPEC-ENTITY-CARD
+ * §4.1.2 rule 4): a did:web DID's host in lower case and each segment percent-encoded as DID
+ * syntax writes it, so the normal form of a DID is always a DID, and every spelling of one DID has
+ * one normal form.
+ */
+import { describe, expect, it } from 'vitest';
+import { isDid } from '../../utils/did-syntax.js';
+import { issuerTrust, normalizeDid, sameDid, untrustedIssuerReason } from '../same-did.js';
+
+describe('normalizeDid', () => {
+  it.each([
+    ['did:web:Example.COM', 'did:web:example.com'],
+    ['did:web:example.com%3a8443:a', 'did:web:example.com%3A8443:a'],
+    ['did:web:example.com:%61lice', 'did:web:example.com:alice'],
+    ['did:web:example.com:%7ealice', 'did:web:example.com:%7Ealice'],
+    ['did:web:example.com:%21%27%28%29%2a', 'did:web:example.com:%21%27%28%29%2A'],
+    ['did:web:example.com:users:alice%3Aagent', 'did:web:example.com:users:alice%3Aagent'],
+    ['did:web:example.com:%C3%A9', 'did:web:example.com:%C3%A9'],
+    ['did:key:z6MkhaXgBZDvotDkL5257faiztiGiC2QtKLGpbnnEGta2doK', 'did:key:z6MkhaXgBZDvotDkL5257faiztiGiC2QtKLGpbnnEGta2doK'],
+  ])('writes %s as %s, a DID it writes as itself', (spelling, normal) => {
+    expect(normalizeDid(spelling)).toBe(normal);
+    expect(isDid(normal)).toBe(true);
+    expect(normalizeDid(normal)).toBe(normal);
+  });
+
+  it('writes every spelling of a DID, whichever character a segment percent-encodes, as a DID', () => {
+    for (let code = 0x20; code <= 0x7e; code += 1) {
+      const hex = code.toString(16).padStart(2, '0');
+      for (const spelling of [`did:web:example.com:a%${hex}b`, `did:web:example.com:a%${hex.toUpperCase()}b`]) {
+        expect(isDid(spelling)).toBe(true);
+        expect(isDid(normalizeDid(spelling)), spelling).toBe(true);
+        expect(sameDid(spelling, normalizeDid(spelling))).toBe(true);
+      }
+    }
+  });
+});
+
+describe('issuerTrust', () => {
+  it('trusts an issuer listed in any spelling only as the normal form spells it', () => {
+    expect(issuerTrust(['did:web:example.com:%7ekyc'], 'did:web:example.com:%7Ekyc')).toBe('trusted');
+    expect(issuerTrust(['did:web:example.com:%7Ekyc'], 'did:web:example.com:%7ekyc')).toBe('misspelt');
+    expect(issuerTrust(['did:web:Example.com'], 'did:web:EXAMPLE.com')).toBe('misspelt');
+    expect(issuerTrust(['did:web:other.example'], 'did:web:example.com')).toBe('untrusted');
+    expect(issuerTrust('did:web:example.com', 'did:web:example.com')).toBe('untrusted');
+  });
+
+  it('names, for a misspelt issuer, the spelling it trusts, which is a DID', () => {
+    expect(untrustedIssuerReason(['did:web:example.com:%7Ekyc'], 'did:web:example.com:%7ekyc', 'trustedIssuers lists')).toBe(
+      'the credential spells its issuer "did:web:example.com:%7ekyc", and an issuer is trusted only as "did:web:example.com:%7Ekyc"',
+    );
+  });
+});

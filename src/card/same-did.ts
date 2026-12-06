@@ -19,7 +19,18 @@ import { describeValue } from '../utils/describe-value.js';
 export function normalizeDid(did: string): string {
   if (!did.startsWith('did:web:')) return did;
   const [host = '', ...path] = did.slice('did:web:'.length).split(':').map(decodeURIComponent);
-  return `did:web:${[host.toLowerCase(), ...path].map(encodeURIComponent).join(':')}`;
+  return `did:web:${[host.toLowerCase(), ...path].map(encodeIdchars).join(':')}`;
+}
+
+/**
+ * `segment` written as DID syntax writes the characters of a method-specific id (W3C DID Core
+ * §3.1): ASCII letters, digits, `.`, `-` and `_` as they are, and every other character as `%` and
+ * two upper-case hexadecimal digits per UTF-8 byte. `encodeURIComponent` leaves `!`, `'`, `(`,
+ * `)`, `*` and `~` as they are, which a DID may not, so they are encoded too, and a normal form is
+ * always a DID.
+ */
+function encodeIdchars(segment: string): string {
+  return encodeURIComponent(segment).replace(/[!'()*~]/g, (character) => `%${character.charCodeAt(0).toString(16).toUpperCase()}`);
 }
 
 /**

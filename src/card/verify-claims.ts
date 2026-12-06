@@ -160,10 +160,11 @@ function readAccountability(answer: unknown): AccountabilityRead {
 /**
  * Whether the Card binds its `responsibleParty`, as its accountability and revocation checks found:
  * it does once the accountability check verified the party, and only while the Card's credential
- * is not revoked. When it does not, `why` says which check refused, and `undecided` carries that
- * check's refusal when the check could not decide, its code transient or `configuration_error`, so
- * nothing is known of the party; a check that decided, such as one that answered no, leaves the
- * party unbound.
+ * is not revoked. When it does not, `why` says which check refused. A check that decided, such as
+ * one that answered no or found the Card revoked, leaves the party unbound, whatever the other
+ * check found. Only when every check that refused could not decide, its code transient or
+ * `configuration_error`, is nothing known of the party, and `undecided` carries the first one's
+ * refusal, since asking again may bind it.
  */
 export type ResponsiblePartyBinding = { readonly bound: true } | { readonly bound: false; readonly why: string; readonly undecided?: Coded };
 
@@ -177,16 +178,16 @@ const undecided = (code: RefusalCode): boolean => isTransientRefusal(code) || co
  */
 export function responsiblePartyBinding(
   party: CheckedClaim<unknown> | undefined,
-  revocation: { readonly revoked: boolean } & Partial<Coded>,
+  revocation: { readonly revoked: false } | ({ readonly revoked: true } & Coded),
 ): ResponsiblePartyBinding {
   if (party === undefined) return { bound: false, why: 'the Card names no responsibleParty' };
-  const refused: { why: string; refusal: Coded } | undefined = party.refusal
-    ? { why: `the accountability check refused it as ${party.refusal.code}`, refusal: party.refusal }
-    : revocation.revoked && revocation.code !== undefined
-      ? { why: `the Card's revocation check refused the Card as ${revocation.code}`, refusal: coded(revocation.code) }
-      : undefined;
-  if (refused === undefined) return { bound: true };
-  return undecided(refused.refusal.code) ? { bound: false, why: refused.why, undecided: refused.refusal } : { bound: false, why: refused.why };
+  const refusals: { why: string; refusal: Coded }[] = [];
+  if (party.refusal) refusals.push({ why: `the accountability check refused it as ${party.refusal.code}`, refusal: party.refusal });
+  if (revocation.revoked) refusals.push({ why: `the Card's revocation check refused the Card as ${revocation.code}`, refusal: coded(revocation.code) });
+  const [first] = refusals;
+  if (first === undefined) return { bound: true };
+  const decided = refusals.find(({ refusal }) => !undecided(refusal.code));
+  return decided ? { bound: false, why: decided.why } : { bound: false, why: first.why, undecided: first.refusal };
 }
 
 /**

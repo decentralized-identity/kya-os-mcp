@@ -121,6 +121,19 @@ describe('verifyCard, with the library attestation verifier', () => {
     expect(result).toMatchObject({ ok: false, ...codedAs('status_unavailable') });
   });
 
+  it('does not count a credential about the responsible party of a Card found revoked, though the accountability check could not decide', async () => {
+    const revoked: BitstringRevocationChecker = async () => ({ revoked: true, fresh: true, code: 'delegation_revoked' });
+    const undecidedParty = { accountabilityVerifier: async () => ({ verified: 'yes' }) as never, statusListChecker: revoked };
+    const result = await verifyCard({ ...CARD, revocation: REVOCATION }, deps(undecidedParty));
+    expect(result.attestations[0]).toMatchObject({
+      verified: false,
+      reason: "the credential is about the Card's responsibleParty, which the Card does not bind: the Card's revocation check refused the Card as delegation_revoked",
+      ...codedAs('attestation_subject_mismatch'),
+    });
+    expect(result.requiredAttestations?.[0]).toMatchObject({ met: false, ...codedAs('attestation_subject_mismatch') });
+    expect(result).toMatchObject({ ok: false, ...codedAs('delegation_revoked') });
+  });
+
   it('does not count a credential about a party the Card names nowhere, though it is ok without a requirement', async () => {
     const { responsibleParty: _rp, ...unaccountable } = CARD;
     const result = await verifyCard(unaccountable, deps({ requireAttestations: undefined }));
@@ -333,6 +346,9 @@ describe('verifyCard, with the library attestation verifier', () => {
     expect(result.attestations[1]).toMatchObject({ verified: true, issuer: 'did:web:kyb.example' });
     expect(result.ok).toBe(true);
     expect(attestationVerifier).toHaveBeenCalledTimes(1);
+    const misspeltOnly = await verifyCard({ ...card, attestations: card.attestations?.slice(0, 1) }, deps({ attestationVerifier, requireAttestations: [kybOfParty(['did:web:Kyb.Example'])] }));
+    expect(misspeltOnly).toMatchObject({ ok: false, ...codedAs('attestation_required') });
+    expect(misspeltOnly.requiredAttestations?.[0]).toMatchObject({ reason: 'no KYBCredential about the responsibleParty is from an issuer the requirement names' });
   });
 
   it('verifies a credential issued as a VC-JWT, reporting what its claims state', async () => {

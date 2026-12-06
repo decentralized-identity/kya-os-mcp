@@ -96,6 +96,12 @@ describe('readCredential, a credential as an object', () => {
     expect(expiresAtOf(read)).toBe((vc.proof as { expires: string }).expires);
   });
 
+  it('keeps the earliest end, whichever member states it first', () => {
+    const vc = credential({ validUntil: iso(2 * DAY_MS), expirationDate: iso(10 * DAY_MS), proof: { type: 'DataIntegrityProof', expires: iso(20 * DAY_MS) } });
+    expect(stated(vc).end?.member).toBe('validUntil');
+    expect(expiresAtOf(stated(vc))).toBe(vc.validUntil);
+  });
+
   it('states no window when it states no time', () => {
     const { validFrom: _from, validUntil: _until, ...timeless } = credential();
     const read = stated(timeless);
@@ -150,6 +156,14 @@ describe('readCredential, a credential as a compact JWT', () => {
       secured: { form: 'jwt', jwt, kid: issuer.method },
     });
     expect(read.end?.member).toBe('JWT exp');
+  });
+
+  it('keeps an exp later than a date-time can write as its end, inside which it is valid, and reports no expiresAt for it', () => {
+    const { validUntil: _until, ...unbounded } = unsigned;
+    const read = stated(jwtCredential(issuer, unbounded, { claims: { exp: 1e13 } }));
+    expect(read.end).toEqual({ member: 'JWT exp', stated: 1e13, ms: 1e16 });
+    expect(expiresAtOf(read)).toBeUndefined();
+    expect(windowRefusal(read, Date.now())).toBeUndefined();
   });
 
   it('reads the @context of the credential in its vc claim, or of the payload that is the credential', () => {

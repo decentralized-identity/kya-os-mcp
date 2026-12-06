@@ -128,7 +128,8 @@ function readJwtCredential(jwt: string): CredentialReading {
 interface Envelope {
   iss?: string;
   sub?: string;
-  ends?: StatedTime[];
+  /** The ends its secured form states: a JWT's `exp`, or a proof's `expires`. */
+  ends: StatedTime[];
   starts?: StatedTime[];
 }
 
@@ -161,7 +162,7 @@ function readCredentialMembers(credential: Record<string, unknown>, secured: Sec
 
   const ends = [
     ...statedTimes(credential, ['validUntil', 'expirationDate']),
-    ...(envelope.ends ?? []),
+    ...envelope.ends,
   ];
   const starts = [
     ...statedTimes(credential, ['validFrom', 'issuanceDate']),
@@ -231,7 +232,11 @@ function numericDate(value: unknown): number | undefined {
   return typeof value === 'number' && Number.isFinite(value) ? value * 1000 : undefined;
 }
 
-/** The instant a credential's window ends, as an ISO 8601 date-time in UTC, when it states an end. */
+/**
+ * The instant a credential's window ends, as an ISO 8601 date-time in UTC, when it states an end
+ * that a date-time can write: a JWT `exp` past the year 275760, the last a date-time reaches, is
+ * an end the credential's window keeps, and has no date-time to report.
+ */
 export function expiresAtOf(stated: StatedCredential): string | undefined {
   if (stated.end === undefined) return undefined;
   const at = new Date(stated.end.ms);

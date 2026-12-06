@@ -271,14 +271,15 @@ A later version or a profile may define more, and the schema admits any non-empt
 **Subject.** A credential counts for the Card only when it is about a party the Card is bound to: the Entity, the Card's `id`, or the Card's `responsibleParty` once the accountability check (§11.1 step 3) has verified it, and only while the Card's own credential is not revoked (§11.1 step 5).
 The `principal` is never such a party, since nothing on the Card verifies it.
 A credential about any other party, such as one copied from another Card, MUST NOT count.
-When the accountability check or the revocation check could not decide, its code transient or `configuration_error`, a credential about the `responsibleParty` is refused with that check's code and not `attestation_subject_mismatch`, since asking again may bind the party.
+A check that decided the Card does not bind its `responsibleParty`, as one that found the Card revoked does, settles it, and a credential about the party is `attestation_subject_mismatch`.
+When no check decided so and one could not decide, its code transient or `configuration_error`, a credential about the `responsibleParty` is refused with that check's code, since asking again may bind the party.
 
 **Checks.** A Verifier checks an attestation of a kind it recognises in this order, and the first rule its credential breaks is its verdict, reported with the code named after the rule:
 
 1. It is a credential of one of the two forms that names one issuer DID and one subject DID, and each date it states is an RFC 3339 date-time with its offset from UTC (SPEC.md §6.6) (`attestation_malformed`).
 2. Its own `type` lists the attestation's `type` and no other kind this version defines, its `@context` is as **Context** says, and its subject's `verificationLevel` and `provider` are as the table above says for its kind (`attestation_malformed`).
 3. It is about a party the Card is bound to, and one its kind can be about (`attestation_subject_mismatch`, or the code of the check that could not decide whether the Card binds its `responsibleParty`).
-4. Its issuer is one the Verifier trusts for it, and the credential spells it in normal form (`untrusted_issuer`). For an attestation, the issuers trusted are those the relying party's requirements of its kind name (**Required kinds**), and for a kind no requirement names there are none; for a capability credential, they are the Verifier's trusted issuers (§9.5). The credential's issuer is compared with each as one DID, a `did:web` DID's host in any case and each segment in one percent-encoding, and is trusted only in normal form: a `did:web` DID with its host in lower case and each segment percent-encoded as ECMAScript's `encodeURIComponent` writes it, and any other DID as written. A resolver reads each spelling of a DID as a DID of its own, so a Verifier that trusted every spelling could be made to resolve one trusted issuer once per spelling (§12.12).
+4. Its issuer is one the Verifier trusts for it, and the credential spells it in normal form (`untrusted_issuer`). For an attestation, the issuers trusted are those the relying party's requirements of its kind name (**Required kinds**), and for a kind no requirement names there are none; for a capability credential, they are the Verifier's trusted issuers (§9.5). The credential's issuer is compared with each as one DID, a `did:web` DID's host in any case and each segment in one percent-encoding, and is trusted only in normal form: a `did:web` DID with its host in lower case and each segment decoded and written again with ASCII letters, digits, `.`, `-` and `_` as they are and every other character as `%` and two upper-case hexadecimal digits per UTF-8 byte, which is always a DID; and any other DID as written. A resolver reads each spelling of a DID as a DID of its own, so a Verifier that trusted every spelling could be made to resolve one trusted issuer once per spelling (§12.12).
 5. The Verifier's clock is inside its window: after the latest start it states, of `validFrom`, `issuanceDate` and a JWT's `nbf`, and before the earliest end, of `validUntil`, `expirationDate`, its proof's `expires` and a JWT's `exp` (`attestation_not_yet_valid`, `attestation_expired`). A Verifier MAY hold each bound with a clock tolerance of no more than 600 seconds; the reference holds both with 120 seconds.
 6. Its proof verifies under a key its issuer's DID document lists under `assertionMethod`: a `DataIntegrityProof` of the `eddsa-jcs-2022` cryptosuite made for `assertionMethod`, or a JWT's EdDSA signature (`invalid_proof` for a proof of another kind or a signature that does not verify; `key_not_authorized` for a key the issuer does not list under `assertionMethod`, or a proof made for another purpose; `did_invalid` for a listed key that is not a usable Ed25519 key; or the code of why the issuer's DID document could not be read).
 7. Each status entry it states is read, once its proof has verified, from a list whose keeper (SPEC.md §6.6) is the credential's issuer or the issuer the Verifier's configuration binds the list's URL to, and is not revoked (`attestation_revoked`; `attestation_malformed` for an entry the checker cannot read; the code of why the list could not be read; `configuration_error` when the Verifier has no checker to read it, since it then cannot show the credential is not revoked).
@@ -296,7 +297,7 @@ A requirement is met when an attestation of its kind on the Card verified, about
 An issuer one requirement names does not meet another, so a relying party that trusts one issuer for the Entity and another for its responsible party states two requirements.
 A Verifier MUST refuse a Card that does not meet a requirement, with the code of an attestation that did not verify and would have met it had it verified, a transient one first since asking again may meet the requirement.
 It MUST refuse the Card with `attestation_required` when no attestation could: the requirement's subject is the `responsibleParty` and the Card names none, its kind cannot be about the Entity, or the Card carries no attestation of its kind about its subject, from one of its issuers, at its level.
-An attestation whose credential could not be read to state its subject, issuer or level could have met it, and decides the code when none can.
+An attestation whose credential could not be read to state its subject, its issuer or a level could have met it, and decides the code when none can, unless the Card cannot meet the requirement at all: its subject is the `responsibleParty` and the Card names none, or its kind cannot be about the Entity.
 A Verifier MUST NOT take a requirement it could not hold a Card to: of a kind it does not recognise, with a `subject` that is not one of the two, with no issuer or one that is not a DID, with a level on a kind that states none, or with another member, which may be a misspelt one.
 It MUST NOT take a requirement without the means to check the attestations it requires.
 The reference rejects each with a `TypeError` naming the requirement, and asks nothing.
@@ -1013,7 +1014,8 @@ than erroring open.
 4. **Attestations** - check each `card.attestations[]` of a kind the Verifier recognises as §4.1.2
    says, the `responsibleParty` counting as a party the Card is bound to only when step 3 verified
    it and step 5 did not find the Card revoked, so this step runs after step 5; a credential about
-   the `responsibleParty` takes the code of step 3 or 5 when that step could not decide. Each kind is
+   the `responsibleParty` takes the code of step 3 or 5 when that step could not decide and neither
+   decided that the Card does not bind the party. Each kind is
    trusted only from the issuers the relying party's requirements of that kind name. Report each
    with its code. One of a kind it does not recognise is not checked, and is at most reported as
    unrecognised. No attestation affects the level, and one affects `ok` only through a
@@ -1229,7 +1231,7 @@ redirects, size/time caps. Residual: standard transport-layer DoS is out of scop
 | SSRF | mandatory SafeFetch (§12.9) | transport-layer DoS |
 | did:key revocation via unauthenticated discovery | `did:web` REQUIRED for revocable Entities (§12.6) | `did:key` is self-asserted, non-revocable through unauthenticated discovery |
 | Carried-chain substitution | the proof's delegation statement (§8.4) + leaf join + a distinct key per delegation (§12.11) | a proof that names no credential, where a Verifier still accepts one: attribution swap where one key leads several chains |
-| Credential fan-out | issuer trust, in one spelling, before the proof + one resolution per issuer per Card (§12.12) | one signature check per credential, bounded by the Card's size |
+| Credential fan-out | issuer trust, in one spelling, before the proof + one resolution per issuer and one read per status entry per Card (§12.12) | one signature check per credential, bounded by the Card's size |
 
 ### 12.11 Carried-chain substitution
 
@@ -1250,8 +1252,10 @@ A credential from an issuer the Verifier does not trust is refused before its pr
 One `did:web` DID has many spellings, its host in any case and its segments in more than one percent-encoding, and a resolver reads each as a DID of its own.
 A Verifier that trusted each spelling of a trusted issuer could therefore be made to resolve it once per spelling, so a Verifier MUST trust a credential's issuer only in the normal form of §4.1.2 rule 4.
 A Verifier SHOULD share one resolution of an issuer among the credentials of a Card it checks at once, so that a Card costs at most one resolution per issuer it trusts.
-The reference verifiers do so whatever resolver the host gives them, and the reference `did:web` resolver also caches what it resolves.
+A Card can also carry many copies of one genuine credential that states a status, and each copy would cost a read of that status, so a Verifier SHOULD share one read of a status entry among the credentials of one issuer that state it.
+The reference verifiers share both, whatever resolver and status checker the host gives them, and the reference `did:web` resolver also caches what it resolves.
 What remains is one signature check per credential, which the Card's size bounds: a Card fetched through SafeFetch is at most its response-size cap (§6.6), 1 MiB in the reference.
+A Card costs more status reads only by carrying more distinct credentials that its trusted issuers signed.
 This version sets no maximum count of credentials, as a check is bounded by its order and its time rather than a count.
 
 ---

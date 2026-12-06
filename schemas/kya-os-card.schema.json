@@ -135,7 +135,7 @@
         },
         "vc": {
           "type": ["string", "object"],
-          "description": "The signed credential: an object secured by an embedded proof, or a compact JWT. It names its own issuer and its one subject, which a verifier reads from it, and its @context lists a base context first and https://kya-os.org/ns/attestation/v1 (SPEC-ENTITY-CARD section 14.3). A KYCCredential's credentialSubject is { id: <the person's DID>, verificationLevel: 'IAL1'|'IAL2'|'IAL3', provider }, and a KYBCredential's { id: <the organisation's DID>, provider }; each subject is the Entity, a KYCCredential only for a human Entity and a KYBCredential only for another, or its responsibleParty (SPEC.md section 6.10)."
+          "description": "The signed credential: an object secured by an embedded proof, or a compact JWT. It names its own issuer and its one subject, which a verifier reads from it, and its @context lists a base context first and https://kya-os.org/ns/attestation/v1 (SPEC-ENTITY-CARD section 14.3). A KYCCredential's credentialSubject is { id: <the person's DID>, verificationLevel: 'IAL1'|'IAL2'|'IAL3', provider? }, and a KYBCredential's { id: <the organisation's DID>, provider? }; each subject is the Entity, a KYCCredential only for a human Entity and a KYBCredential only for another, or its responsibleParty (SPEC.md section 6.10)."
         },
         "subject": {
           "type": "string",

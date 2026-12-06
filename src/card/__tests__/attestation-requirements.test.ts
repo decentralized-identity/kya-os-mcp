@@ -138,6 +138,36 @@ describe('verifyCard with requireAttestations', () => {
     expect(result.requiredAttestations?.[0]).toMatchObject({ reason: "a KYCCredential is about a person, and the Card's entityType is agent" });
   });
 
+  it('refuses as attestation_required, not with the code of a credential it could not read, where no attestation could meet the requirement', async () => {
+    const agent: EntityCard = { id: AGENT, entityType: 'agent', name: 'Pay', attestations: [{ type: 'KYCCredential', vc: 'garbage' }] };
+    const ofEntity = await verifyCard(agent, deps([kycOfEntity()]));
+    expect(ofEntity.attestations[0]).toMatchObject(codedAs('attestation_malformed'));
+    expect(ofEntity).toMatchObject({ ok: false, ...codedAs('attestation_required') });
+    expect(ofEntity.requiredAttestations?.[0]).toMatchObject({ reason: "a KYCCredential is about a person, and the Card's entityType is agent" });
+    const ofParty = await verifyCard(agent, deps([kycOfEntity({ subject: 'responsibleParty' })]));
+    expect(ofParty).toMatchObject({ ok: false, ...codedAs('attestation_required') });
+    expect(ofParty.requiredAttestations?.[0]).toMatchObject({ reason: 'the Card names no responsibleParty, whose KYCCredential it requires' });
+  });
+
+  it('refuses with the code of a credential that states no level, whatever level the requirement names', async () => {
+    for (const [extra, named] of [[{}, 'KYCCredential'], [{ minLevel: 'IAL2' }, 'KYCCredential at IAL2 or above']] as const) {
+      const result = await verifyCard(human(kyc('basic')), deps([kycOfEntity(extra)]));
+      expect(result).toMatchObject({ ok: false, ...codedAs('attestation_malformed') });
+      expect(result.requiredAttestations?.[0]).toMatchObject({ reason: `no ${named} about the Entity verified: attestation 0 was refused as attestation_malformed` });
+    }
+  });
+
+  it('meets a requirement only with an attestation of its kind, though one of another kind from its issuer verified', async () => {
+    const agent: EntityCard = { id: AGENT, entityType: 'agent', name: 'Pay', responsibleParty: ORG, attestations: [{ type: 'KYBCredential', vc: kybCredential(issuer, ORG) }] };
+    const require = [
+      { type: 'KYBCredential', subject: 'responsibleParty', issuers: [issuer.did] },
+      { type: 'KYCCredential', subject: 'responsibleParty', issuers: [issuer.did] },
+    ];
+    const result = await verifyCard(agent, deps(require, { accountabilityVerifier: async () => ({ verified: true }) }));
+    expect(result.requiredAttestations?.map(({ met }) => met)).toEqual([true, false]);
+    expect(result.requiredAttestations?.[1]).toMatchObject({ reason: 'the Card carries no KYCCredential about the responsibleParty', ...codedAs('attestation_required') });
+  });
+
   it('refuses for a required KYB credential of the responsible party, which takes no level', async () => {
     const agent: EntityCard = { id: AGENT, entityType: 'agent', name: 'Pay', responsibleParty: ORG };
     const require = [{ type: 'KYBCredential', subject: 'responsibleParty', issuers: [issuer.did] }];

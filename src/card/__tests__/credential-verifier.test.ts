@@ -23,6 +23,7 @@ import { verifyCard, type AttestationVerdict } from '../verify.js';
 import { codedAs } from '../../__tests__/utils/refusal-coding.js';
 import {
   DAY_MS,
+  VC_V2,
   capabilityCredential,
   iso,
   jwtCredential,
@@ -100,6 +101,21 @@ describe('createAttestationVerifier', () => {
       verified: false,
       code: 'claim_unverified',
       reason: '"AgentDeploymentCredential" is not an attestation kind this verifier checks',
+    });
+  });
+
+  it('refuses a credential that lists both kinds, or does not list the attestation context, as attestation_malformed', async () => {
+    const both = kybCredential(issuer, ORG, { type: ['VerifiableCredential', 'KYBCredential', 'KYCCredential'] });
+    expect(await verdictOf({ type: 'KYBCredential', vc: both }, ORG)).toEqual({
+      verified: false,
+      code: 'attestation_malformed',
+      reason: "the credential's type lists more than one kind, KYBCredential and KYCCredential, where a credential is of one kind",
+    });
+    const bare = kybCredential(issuer, ORG, { '@context': [VC_V2] });
+    expect(await verdictOf({ type: 'KYBCredential', vc: bare }, ORG)).toEqual({
+      verified: false,
+      code: 'attestation_malformed',
+      reason: expect.stringContaining('which defines KYBCredential') as string,
     });
   });
 
@@ -496,6 +512,32 @@ describe('issuer lookups that run at once', () => {
     const answers = await Promise.all(spellings.map((iss) => verify(attestationFrom(iss), { subjectDid: PERSON, trustedIssuers: ['did:web:Example.COM'] })));
     expect(answers.slice(1)).toEqual(spellings.slice(1).map(misspelt));
     expect(direct.urls).toHaveLength(1);
+  });
+
+  it('share one read of a status entry among copies of one credential checked at once, in either verifier, and keep nothing once it settles', async () => {
+    const reads = vi.fn(checkerOf());
+    const copied: Attestation = { type: 'KYBCredential', vc: kybCredential(issuer, ORG, { credentialStatus: ENTRY }) };
+    const verify = createAttestationVerifier({ didResolver, statusListChecker: reads });
+    expect(await Promise.all(Array.from({ length: 50 }, () => verify(copied, context)))).toEqual(Array(50).fill({ verified: true }));
+    expect(reads).toHaveBeenCalledTimes(1);
+    expect(await verify(copied, context)).toEqual({ verified: true });
+    expect(reads).toHaveBeenCalledTimes(2);
+
+    const capabilityReads = vi.fn(checkerOf());
+    const live = capabilityCredential(issuer, ENTITY, 'plan', { credentialStatus: ENTRY });
+    const capabilities: Capability[] = Array.from({ length: 50 }, () => ({ name: 'plan', attestations: [{ vc: live }] }));
+    const verified = await createCapabilityVerifier({ didResolver, statusListChecker: capabilityReads })(capabilities, { subjectDid: ENTITY, trustedIssuers: [issuer.did] });
+    expect(verified.unverified).toEqual([]);
+    expect(capabilityReads).toHaveBeenCalledTimes(1);
+  });
+
+  it('read each distinct status entry on its own', async () => {
+    const reads = vi.fn(checkerOf([8]));
+    const verify = createAttestationVerifier({ didResolver, statusListChecker: reads });
+    const at = (statusListIndex: string): Attestation => ({ type: 'KYBCredential', vc: kybCredential(issuer, ORG, { credentialStatus: { ...ENTRY, statusListIndex } }) });
+    const answers = await Promise.all([verify(at('7'), context), verify(at('8'), context), verify(at('7'), context)]);
+    expect(answers).toEqual([{ verified: true }, refusedAs('attestation_revoked'), { verified: true }]);
+    expect(reads).toHaveBeenCalledTimes(2);
   });
 
   it('read why a resolution failed from the resolver given', async () => {

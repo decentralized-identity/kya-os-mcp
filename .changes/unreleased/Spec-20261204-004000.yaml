@@ -31,8 +31,8 @@ body: |-
     The Card schema moves to `identity/card/v1.3.0`, which admits any
     non-empty `type` and keeps `subject` and `issuer`, deprecated. §12.12
     has a verifier trust one spelling of an issuer and share one resolution
-    of it among the credentials of a Card, so a Card costs at most one
-    resolution per trusted issuer, and sets no maximum count of
-    credentials. See UPGRADING.md, "Attestations are checked against their
+    of it, and one read of a status entry, among the credentials of a Card,
+    so a Card costs at most one resolution per trusted issuer, and sets no
+    maximum count of credentials. See UPGRADING.md, "Attestations are checked against their
     own credential, and refuse the Card only where required".
 time: 2026-12-04T00:40:00.000000-06:00

@@ -128,7 +128,7 @@ export interface CardAttestationResult extends RefusalCoding {
   issuer?: string;
   /** The DID of the party the credential is about. */
   subject?: string;
-  /** When the credential's window ends, as an ISO 8601 date-time in UTC: the earliest end it states. */
+  /** When the credential's window ends, as an ISO 8601 date-time in UTC: the earliest end it states, when a date-time can write it. */
   expiresAt?: string;
   /** The members of the credential's subject, its `id` among them; only on a verified entry. */
   claims?: Readonly<Record<string, unknown>>;

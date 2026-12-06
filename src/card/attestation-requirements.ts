@@ -123,6 +123,17 @@ export function issuersTrustedFor(requirements: readonly AttestationRequirement[
 /** The rank of a level in {@link IDENTITY_ASSURANCE_LEVELS}, or -1 for a value that is not one. */
 const rank = (level: unknown): number => (IDENTITY_ASSURANCE_LEVELS as readonly unknown[]).indexOf(level);
 
+/**
+ * Whether `claims`, a KYC credential's subject as it states it, are at `minLevel` or above: `true`
+ * with no `minLevel`, and `undefined` where they state no level, since such a credential is
+ * malformed and says nothing of the level it would have stated.
+ */
+function atLevel(claims: Readonly<Record<string, unknown>> | undefined, minLevel: IdentityAssuranceLevel | undefined): boolean | undefined {
+  if (minLevel === undefined) return true;
+  const stated = rank(claims?.verificationLevel);
+  return stated === -1 ? undefined : stated >= rank(minLevel);
+}
+
 /** How a reason names the party a requirement's `subject` is. */
 const PARTY: Readonly<Record<AttestationSubject, string>> = { entity: 'Entity', responsibleParty: 'responsibleParty' };
 
@@ -145,16 +156,17 @@ export function checkAttestationRequirements(
     const party = subject === 'entity' ? card.id : card.responsibleParty;
     // The kind may be about the party: for the Entity, its kind must be what the Entity is.
     const possible = party !== undefined && (subject === 'responsibleParty' || ATTESTATION_KIND_RULES[type].aboutEntity(card.entityType));
-    // Each fact is true, false, or undefined where the credential could not be read to say.
+    // Each fact is true, false, or undefined where the credential could not be read to say. No
+    // credential is about a party the requirement cannot have, however little of it could be read.
     const facts = attestations
       .map(({ report, claims }, index) => ({ report, index, claims }))
       .filter(({ report }) => report.type === type)
       .map(({ report, index, claims }) => ({
         report,
         index,
-        about: report.subject === undefined ? undefined : possible && sameDid(report.subject, party as string),
+        about: !possible ? false : report.subject === undefined ? undefined : sameDid(report.subject, party as string),
         listed: report.issuer === undefined ? undefined : issuerTrust(issuers, report.issuer) === 'trusted',
-        atLevel: minLevel === undefined ? true : claims === undefined ? undefined : rank(claims.verificationLevel) >= rank(minLevel),
+        atLevel: atLevel(claims, minLevel),
       }));
     if (facts.some(({ report, about, listed, atLevel }) => report.verified && about === true && listed === true && atLevel === true)) {
       return { ...required, met: true };

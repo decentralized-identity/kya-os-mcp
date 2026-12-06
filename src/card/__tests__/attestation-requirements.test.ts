@@ -149,6 +149,19 @@ describe('verifyCard with requireAttestations', () => {
     expect(ofParty.requiredAttestations?.[0]).toMatchObject({ reason: 'the Card names no responsibleParty, whose KYCCredential it requires' });
   });
 
+  it('refuses with the first code of a credential that was read where none is transient, configuration_error among them', async () => {
+    const unchecked = kyc('IAL3', { credentialStatus: { type: 'BitstringStatusListEntry', statusPurpose: 'revocation', statusListIndex: '7', statusListCredential: 'https://kyc.example/status' } });
+    const result = await verifyCard(human(expired(), unchecked), deps([kycOfEntity()]));
+    expect(result.attestations.map(({ code }) => code)).toEqual(['attestation_expired', 'configuration_error']);
+    expect(result).toMatchObject({ ok: false, ...codedAs('attestation_expired') });
+  });
+
+  it('meets a requirement with a credential about the Entity in another spelling of its DID', async () => {
+    const result = await verifyCard(human(kyc('IAL3', undefined, 'did:web:EXAMPLE.com:people:dana')), deps([kycOfEntity()]));
+    expect(result.attestations[0]).toMatchObject({ verified: true, subject: 'did:web:EXAMPLE.com:people:dana' });
+    expect(result).toMatchObject({ ok: true, requiredAttestations: [{ met: true }] });
+  });
+
   it('refuses with the code of a credential that was read before one that could not be read, whatever their order on the Card', async () => {
     const unreadable = { type: 'KYCCredential', vc: 'garbage' };
     for (const [attestations, index] of [[[unreadable, expired()], 1], [[expired(), unreadable], 0]] as const) {

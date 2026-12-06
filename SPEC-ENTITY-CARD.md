@@ -264,7 +264,7 @@ The names the issuer signed then mean what this section says to any processor th
 A credential's own `type` MUST list one kind this version defines, not two: one credential states one check, and a credential that listed both could meet a requirement of each.
 
 **About.** A `KYCCredential` is about a person and a `KYBCredential` about an organisation, so a credential about the Entity counts only where its kind can be about an Entity of the Card's `entityType`: a `KYCCredential` only where the `entityType` is `human`, and a `KYBCredential` only where it is not.
-The Card does not state what its `responsibleParty` is, so a credential of either kind may be about it.
+The Card does not state what its `responsibleParty` is, so a credential of either kind may be about it, unless the Card names its own `id` as its `responsibleParty`: a credential about that DID is held to the rule of its kind for the Entity, whichever party it is counted for.
 
 A later version or a profile may define more, and the schema admits any non-empty `type` so that a Card carrying a new kind is not refused whole by a Verifier that predates it.
 
@@ -293,11 +293,12 @@ It reports each attestation of a kind it recognises with whether it verified and
 
 **Required kinds.** A relying party that requires a verified KYC or KYB credential states the requirement to its Verifier.
 A requirement names a kind this version defines, as `type`; whose credential it requires, as `subject`: `entity` for the Entity's, or `responsibleParty` for the Card's responsible party's; the DIDs of the issuers the relying party trusts for it, as `issuers`, at least one; and, for a `KYCCredential` only, the lowest `verificationLevel` it takes, as `minLevel`, in the order `IAL1`, `IAL2`, `IAL3`.
-A requirement is met when an attestation of its kind on the Card verified, about its subject, from one of its issuers, at its level or above where it names one.
+A requirement is met when an attestation of its kind on the Card verified, about its subject, from one of its issuers, at its level or above where it names one; a requirement of the `responsibleParty` is met only while the Card binds it (**Subject**), even where the Card names its own `id` as its `responsibleParty` and the attestation counts for the Entity.
+While the binding is not decided, the requirement is refused with the code of the check that could not decide it.
 An issuer one requirement names does not meet another, so a relying party that trusts one issuer for the Entity and another for its responsible party states two requirements.
 A Verifier MUST refuse a Card that does not meet a requirement, with the code of an attestation that did not verify and would have met it had it verified: a transient one first, since asking again may meet the requirement, then one whose credential was read, then one whose credential could not be read, each the first in the Card's order.
-It MUST refuse the Card with `attestation_required` when no attestation could: the requirement's subject is the `responsibleParty` and the Card names none, its kind cannot be about the Entity, or the Card carries no attestation of its kind about its subject, from one of its issuers, at its level.
-An attestation whose credential could not be read to state its subject, its issuer or a level could have met it, unless the Card cannot meet the requirement at all: its subject is the `responsibleParty` and the Card names none, or its kind cannot be about the Entity.
+It MUST refuse the Card with `attestation_required` when no attestation could: the requirement's subject is the `responsibleParty` and the Card names none or a check decided that it does not bind it, its kind cannot be about the party the requirement names, or the Card carries no attestation of its kind about its subject, from one of its issuers, at its level.
+An attestation whose credential could not be read to state its subject, its issuer or a level could have met it, unless the Card cannot meet the requirement at all.
 A Verifier MUST NOT take a requirement it could not hold a Card to: of a kind it does not recognise, with a `subject` that is not one of the two, with no issuer or one that is not a DID, with a level on a kind that states none, or with another member, which may be a misspelt one.
 It MUST NOT take a requirement without the means to check the attestations it requires.
 The reference rejects each with a `TypeError` naming the requirement, and asks nothing.

@@ -28,6 +28,7 @@ import {
   type KnownAttestationType,
 } from './schema.js';
 import type { CardAttestationResult } from './verify.js';
+import type { ResponsiblePartyBinding } from './verify-claims.js';
 
 /**
  * An attestation a relying party requires of a Card: one of kind `type`, about `subject`, issued by
@@ -139,7 +140,10 @@ const PARTY: Readonly<Record<AttestationSubject, string>> = { entity: 'Entity', 
 
 /**
  * Whether each of `requirements` is met by `attestations`, the Card's attestations as `verifyCard`
- * checked them, in the order the requirements were given. An attestation could have met a
+ * checked them, in the order the requirements were given. A requirement of the `responsibleParty`
+ * is met only while `binding` holds, and is refused with the code of the check that could not
+ * decide it while it was not decided, or as `attestation_required` once a check decided it does not
+ * hold, whatever the attestations about that DID. An attestation could have met a
  * requirement when, as far as its credential could be read, it is of the kind, about the party the
  * requirement names and that kind may be about, from an issuer the requirement names, and at its
  * level: the one that decides an unmet requirement's code is one of these that did not verify, a
@@ -150,12 +154,20 @@ export function checkAttestationRequirements(
   requirements: readonly AttestationRequirement[],
   attestations: readonly CheckedAttestation[],
   card: Pick<EntityCard, 'id' | 'entityType' | 'responsibleParty'>,
+  binding: ResponsiblePartyBinding,
 ): AttestationRequirementResult[] {
   return requirements.map(({ type, subject, issuers, minLevel }) => {
     const required = { type, subject, issuers: [...issuers], ...(minLevel === undefined ? {} : { minLevel }) };
     const party = subject === 'entity' ? card.id : card.responsibleParty;
-    // The kind may be about the party: for the Entity, its kind must be what the Entity is.
-    const possible = party !== undefined && (subject === 'responsibleParty' || ATTESTATION_KIND_RULES[type].aboutEntity(card.entityType));
+    // A party the Card names but does not bind can be met by nothing; one whose binding was not decided may be, asked again.
+    if (subject === 'responsibleParty' && party !== undefined && !binding.bound) {
+      return binding.undecided
+        ? { ...required, met: false, reason: `the Card's binding of its responsibleParty, whose ${type} it requires, was not decided: ${binding.why}`, ...binding.undecided }
+        : { ...required, met: false, reason: `the Card does not bind its responsibleParty, whose ${type} it requires: ${binding.why}`, ...coded('attestation_required') };
+    }
+    // The kind may be about the party: for the Entity, or a responsibleParty that is the Entity, its kind must be what the Entity is.
+    const possible = party !== undefined
+      && (ATTESTATION_KIND_RULES[type].aboutEntity(card.entityType) || (subject === 'responsibleParty' && !sameDid(party, card.id)));
     // Each fact is true, false, or undefined where the credential could not be read to say. No
     // credential is about a party the requirement cannot have, however little of it could be read.
     const facts = attestations

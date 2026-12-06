@@ -368,7 +368,7 @@ export async function verifyCard(card: EntityCard, deps: VerifyCardDeps): Promis
   const binding = responsiblePartyBinding(party, revocation);
   const checked = await checkAttestations(card, deps, requirements, binding, timeoutMs);
   const attestations = checked.map(({ report }) => report);
-  const required = requirements === undefined ? undefined : checkAttestationRequirements(requirements, checked, card);
+  const required = requirements === undefined ? undefined : checkAttestationRequirements(requirements, checked, card, binding);
 
   // The Card is ok exactly when neither its accountability nor its revocation was refused and every
   // attestation the relying party requires verified, and each refusal carries its code. Any other

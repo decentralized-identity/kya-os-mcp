@@ -202,7 +202,8 @@ function subjectRefusal(type: KnownAttestationType, subject: string, card: Entit
   const rule = ATTESTATION_KIND_RULES[type];
   const isEntity = sameDid(subject, card.id);
   if (isEntity && rule.aboutEntity(card.entityType)) return undefined;
-  if (card.responsibleParty !== undefined && sameDid(subject, card.responsibleParty)) {
+  // A credential about the Card's id is held to its kind's rule for the Entity, though the Card names that DID its responsibleParty too.
+  if (!isEntity && card.responsibleParty !== undefined && sameDid(subject, card.responsibleParty)) {
     if (binding.bound) return undefined;
     if (binding.undecided) {
       return { reason: `the credential is about the Card's responsibleParty, whose binding to the Card was not decided: ${binding.why}`, ...binding.undecided };

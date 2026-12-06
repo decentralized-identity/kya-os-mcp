@@ -124,6 +124,7 @@ describe('readCredential, a credential as an object', () => {
     ['a subject with no id', credential({ credentialSubject: { provider: 'kyb.example' } }), "the credential's subject has no DID as its id (of type undefined)"],
     ['a subject whose id is a DID URL', credential({ credentialSubject: { id: `${ORG}#key-1` } }), `the credential's subject has no DID as its id ("${ORG}#key-1")`],
     ['a credentialStatus that is a string', credential({ credentialStatus: 'revoked' }), "the credential's credentialStatus is neither an object nor an array of objects"],
+    ['a credentialStatus array that holds a string', credential({ credentialStatus: [{ type: 'BitstringStatusListEntry' }, 'revoked'] }), "the credential's credentialStatus is neither an object nor an array of objects"],
     ['a number that is not finite', JSON.parse(JSON.stringify(credential()).replace('"credentialSubject":{', '"credentialSubject":{"x":1e400,')), 'the credential has no RFC 8785 form, which its proof would sign (non-finite number)'],
     ['an integer past the safe range', credential({ evidence: 2 ** 60 }), 'the credential has no RFC 8785 form, which its proof would sign (unsafe integer)'],
     ['a string that is not well-formed Unicode', credential({ name: 'a\uD800' }), 'the credential has no RFC 8785 form, which its proof would sign (string with lone surrogate)'],

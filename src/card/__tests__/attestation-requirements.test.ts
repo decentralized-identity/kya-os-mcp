@@ -149,6 +149,27 @@ describe('verifyCard with requireAttestations', () => {
     expect(ofParty.requiredAttestations?.[0]).toMatchObject({ reason: 'the Card names no responsibleParty, whose KYCCredential it requires' });
   });
 
+  it('refuses with the code of a credential that was read before one that could not be read, whatever their order on the Card', async () => {
+    const unreadable = { type: 'KYCCredential', vc: 'garbage' };
+    for (const [attestations, index] of [[[unreadable, expired()], 1], [[expired(), unreadable], 0]] as const) {
+      const result = await verifyCard(human(...attestations), deps([kycOfEntity()]));
+      expect(result).toMatchObject({ ok: false, ...codedAs('attestation_expired') });
+      expect(result.requiredAttestations?.[0]).toMatchObject({ reason: `no KYCCredential about the Entity verified: attestation ${index} was refused as attestation_expired` });
+    }
+  });
+
+  it('refuses a forged credential that has no RFC 8785 form as attestation_malformed, never as a check that could not decide, resolving nothing for it', async () => {
+    const forged = (vc: unknown): Record<string, unknown> => JSON.parse(JSON.stringify(vc).replace('"credentialSubject":{', '"credentialSubject":{"x":1e400,')) as Record<string, unknown>;
+    let resolutions = 0;
+    const counting = { resolve: (did: string) => ((resolutions += 1), didResolver.resolve(did)) };
+    const only = await verifyCard(human({ type: 'KYCCredential', vc: forged(kyc('IAL3').vc) }), deps([kycOfEntity()], { attestationVerifier: createAttestationVerifier({ didResolver: counting }) }));
+    expect(only).toMatchObject({ ok: false, ...codedAs('attestation_malformed') });
+    expect(only.attestations[0]).toMatchObject({ reason: 'the credential has no RFC 8785 form, which its proof would sign (non-finite number)', ...codedAs('attestation_malformed') });
+    expect(resolutions).toBe(0);
+    const beside = await verifyCard(human({ type: 'KYCCredential', vc: forged(kyc('IAL3').vc) }, expired()), deps([kycOfEntity()]));
+    expect(beside).toMatchObject({ ok: false, ...codedAs('attestation_expired') });
+  });
+
   it('refuses with the code of a credential that states no level, whatever level the requirement names', async () => {
     for (const [extra, named] of [[{}, 'KYCCredential'], [{ minLevel: 'IAL2' }, 'KYCCredential at IAL2 or above']] as const) {
       const result = await verifyCard(human(kyc('basic')), deps([kycOfEntity(extra)]));

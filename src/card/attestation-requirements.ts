@@ -173,7 +173,10 @@ export function checkAttestationRequirements(
     }
     const could = (fact: boolean | undefined): boolean => fact !== false;
     const refused = facts.filter(({ report, about, listed, atLevel }) => !report.verified && could(about) && could(listed) && could(atLevel));
-    const deciding = refused.find(({ report }) => isTransientRefusal(report.code)) ?? refused[0];
+    // A transient refusal first, since asking again may meet the requirement; then one whose
+    // credential was read; then one that could not be read; each in the Card's order.
+    const read = ({ about, listed, atLevel }: (typeof facts)[number]): boolean => about === true && listed === true && atLevel === true;
+    const deciding = refused.find(({ report }) => isTransientRefusal(report.code)) ?? refused.find(read) ?? refused[0];
     const code = deciding?.report.code ?? 'attestation_required';
     const named = `${type}${minLevel === undefined ? '' : ` at ${minLevel} or above`} about the ${PARTY[subject]}`;
     let reason: string;

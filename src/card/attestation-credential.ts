@@ -19,6 +19,7 @@
  * (`../utils/validity-window.ts`).
  */
 
+import { CanonicalJsonError, canonicalizeJson } from '../utils/canonical-json.js';
 import { isDid } from '../utils/did-syntax.js';
 import { describeValue } from '../utils/describe-value.js';
 import { isRecord, issuerOf } from '../utils/guards.js';
@@ -85,7 +86,8 @@ interface StatedTime {
 /**
  * Read `vc`, a credential as a Card carries it: a compact JWT, or an object. What it states, or,
  * when it is not a credential of either form that names one issuer DID and one subject DID and
- * states each time as a date, why it is malformed (`attestation_malformed`).
+ * states each time as a date, why it is malformed (`attestation_malformed`). A credential as an
+ * object must have an RFC 8785 form, the JSON its proof signs ({@link noCanonicalForm}).
  */
 export function readCredential(vc: unknown): CredentialReading {
   if (typeof vc === 'string') return readJwtCredential(vc);
@@ -95,7 +97,30 @@ export function readCredential(vc: unknown): CredentialReading {
   const ends: StatedTime[] = isRecord(proof) && proof.expires !== undefined
     ? [{ member: 'proof.expires', stated: proof.expires, read: 'date-time' }]
     : [];
-  return readCredentialMembers(vc, { form: 'data-integrity', document: vc }, { ends });
+  const reading = readCredentialMembers(vc, { form: 'data-integrity', document: vc }, { ends });
+  if ('refused' in reading) return reading;
+  const unwritable = noCanonicalForm(vc);
+  return unwritable === undefined ? reading : malformed(unwritable);
+}
+
+/**
+ * Why `vc` has no RFC 8785 form, or `undefined` when it has one. The `eddsa-jcs-2022` proof of a
+ * credential as an object signs that form, so one without it can carry no proof that verifies: a
+ * number that is not finite or not a safe integer, a string that is not well-formed Unicode, or
+ * nesting deeper than the canonicalizer can write. Such a credential is refused when it is read,
+ * after the reasons that name a member and before its issuer is resolved, so it is
+ * `attestation_malformed` and never a check that could not decide. The reason names the kind of
+ * value only, never a member the credential names.
+ */
+function noCanonicalForm(vc: Record<string, unknown>): string | undefined {
+  try {
+    canonicalizeJson(vc);
+    return undefined;
+  } catch (error) {
+    // A CanonicalJsonError reads "Cannot canonicalize <kind> at <path>"; the stack running out is any other error.
+    const kind = error instanceof CanonicalJsonError ? error.message.replace(/^Cannot canonicalize /, '').split(' at ')[0] : 'nesting too deep to write';
+    return `the credential has no RFC 8785 form, which its proof would sign (${kind})`;
+  }
 }
 
 /** A compact JWT's credential, read from its `vc` claim or, when it has none, from its payload. */

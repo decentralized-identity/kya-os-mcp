@@ -124,6 +124,11 @@ describe('readCredential, a credential as an object', () => {
     ['a subject with no id', credential({ credentialSubject: { provider: 'kyb.example' } }), "the credential's subject has no DID as its id (of type undefined)"],
     ['a subject whose id is a DID URL', credential({ credentialSubject: { id: `${ORG}#key-1` } }), `the credential's subject has no DID as its id ("${ORG}#key-1")`],
     ['a credentialStatus that is a string', credential({ credentialStatus: 'revoked' }), "the credential's credentialStatus is neither an object nor an array of objects"],
+    ['a number that is not finite', JSON.parse(JSON.stringify(credential()).replace('"credentialSubject":{', '"credentialSubject":{"x":1e400,')), 'the credential has no RFC 8785 form, which its proof would sign (non-finite number)'],
+    ['an integer past the safe range', credential({ evidence: 2 ** 60 }), 'the credential has no RFC 8785 form, which its proof would sign (unsafe integer)'],
+    ['a string that is not well-formed Unicode', credential({ name: 'a\uD800' }), 'the credential has no RFC 8785 form, which its proof would sign (string with lone surrogate)'],
+    ['a proof that holds a number that is not finite', credential({ proof: { type: 'DataIntegrityProof', x: Number.NaN } }), 'the credential has no RFC 8785 form, which its proof would sign (non-finite number)'],
+    ['nesting deeper than can be written', JSON.parse(JSON.stringify(credential()).replace('"credentialSubject":{', `"credentialSubject":{"x":${'{"a":'.repeat(20_000)}1${'}'.repeat(20_000)},`)), 'the credential has no RFC 8785 form, which its proof would sign (nesting too deep to write)'],
   ])('refuses %s as attestation_malformed', (_name, vc, reason) => {
     expect(refused(vc)).toBe(reason);
   });
@@ -321,7 +326,8 @@ describe('expectationRefusal', () => {
     ['another first context', ['https://example.com/credentials/v1', ATTESTATION_CONTEXT]],
     ['the attestation context of another version', [VC_V2, 'https://kya-os.org/ns/attestation/v2']],
   ])('refuses a credential whose @context is %s', (_name, context) => {
-    const vc = kycCredential(issuer, PERSON, 'IAL2', { '@context': context });
+    const { '@context': _context, ...bare } = kycCredential(issuer, PERSON, 'IAL2');
+    const vc = context === undefined ? bare : { ...bare, '@context': context };
     expect(expectationRefusal(stated(vc), expecting(attestation))).toEqual({
       valid: false,
       reason: `the credential's @context does not list a base context, ${VC_BASE_CONTEXTS.join(' or ')}, first and ${ATTESTATION_CONTEXT}, which defines KYCCredential`,

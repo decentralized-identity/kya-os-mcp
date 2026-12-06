@@ -1357,9 +1357,11 @@ L2 accepts a non-revoked chain (cached / offline acceptable); L3 additionally re
 **KYC/KYB.** KYC and KYB ride the Card's `attestations[]` (SPEC-ENTITY-CARD.md §4.1.2), each labelled with the type its credential states for itself.
 A `KYCCredential` is about a person: its `credentialSubject` is `{ id, verificationLevel, provider? }`, and `verificationLevel` is the identity assurance level of the check, one of `IAL1`, `IAL2` and `IAL3` (NIST SP 800-63A-4).
 A `KYBCredential` is about an organisation: its `credentialSubject` is `{ id, provider? }`.
+Each lists one of these kinds, not both, and lists `https://kya-os.org/ns/attestation/v1` in its `@context` after a base context, which defines each kind and member as a full IRI (SPEC-ENTITY-CARD.md §14.3).
 Each asserts the **fact** of the check, and for KYC its **level**, never raw PII.
-Its subject is the Entity or the Card's `responsibleParty` once the accountability check has verified it, never the `principal`.
-It is verified on the same trusted-issuer, signature, validity window and status path as an L2 capability credential, and its verdict, either way, is reported beside the Card's and refuses the Card only where the relying party requires its kind (SPEC-ENTITY-CARD §4.1.2).
+Its subject is the Entity, where its kind can be about the Card's `entityType` (KYC for a `human`, KYB for any other), or the Card's `responsibleParty` once the accountability check has verified it, never the `principal`.
+It is verified on the same signature, validity window and status path as an L2 capability credential, but trusted only from an issuer the relying party's requirement of its kind names, never from the capability trusted issuers.
+Its verdict, either way, is reported beside the Card's, and it refuses the Card only where a requirement needs it: a requirement names the kind, whose credential it requires (the Entity's or the `responsibleParty`'s), the issuers trusted for it and, for KYC, the lowest level (SPEC-ENTITY-CARD.md §4.1.2).
 
 ---
 

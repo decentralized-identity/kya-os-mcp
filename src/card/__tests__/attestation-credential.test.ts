@@ -3,18 +3,22 @@
  * to the Card (SPEC-ENTITY-CARD §4.1.2, §9.2): its form, the issuer and the one subject it names, its
  * window, its status entries, and why one is malformed, about another party, or out of its window.
  */
+import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import {
   ATTESTATION_KIND_RULES,
-  attestationParties,
+  VC_BASE_CONTEXTS,
   expectationRefusal,
   expiresAtOf,
   readCredential,
+  windowRefusal,
   type CredentialExpectation,
   type StatedCredential,
 } from '../attestation-credential.js';
+import { ATTESTATION_CONTEXT, ATTESTATION_CONTEXT_DOCUMENT, KNOWN_ATTESTATION_TYPES } from '../schema.js';
+import { ENTITY_TYPES } from '../verify.js';
 import { codedAs } from '../../__tests__/utils/refusal-coding.js';
-import { DAY_MS, iso, jwtCredential, kycCredential, unsignedCredential } from './attestation-helpers.js';
+import { DAY_MS, VC_V2, iso, jwtCredential, kycCredential, unsignedCredential } from './attestation-helpers.js';
 import { identity } from './signed-chain-helpers.js';
 
 const issuer = identity();
@@ -59,6 +63,14 @@ describe('readCredential, a credential as an object', () => {
       secured: { form: 'data-integrity', document: vc },
     });
     expect(expiresAtOf(read)).toBe(vc.validUntil);
+  });
+
+  it('reads its @context in order: an array as it is, one that is not an array as one entry, and none as none', () => {
+    const contexts = [VC_V2, ATTESTATION_CONTEXT, { term: 'https://example.com/term' }];
+    expect(stated(credential({ '@context': contexts })).contexts).toEqual(contexts);
+    expect(stated(credential({ '@context': VC_V2 })).contexts).toEqual([VC_V2]);
+    const { '@context': _context, ...without } = credential();
+    expect(stated(without).contexts).toEqual([]);
   });
 
   it('reads an issuer stated as an object, a subject as an array of one, and a type as a string', () => {
@@ -140,6 +152,12 @@ describe('readCredential, a credential as a compact JWT', () => {
     expect(read.end?.member).toBe('JWT exp');
   });
 
+  it('reads the @context of the credential in its vc claim, or of the payload that is the credential', () => {
+    const credentialMembers = unsignedCredential(issuer, { type: 'KYCCredential', subject: PERSON, members: { '@context': [VC_V2, ATTESTATION_CONTEXT] } });
+    expect(stated(jwtCredential(issuer, credentialMembers)).contexts).toEqual([VC_V2, ATTESTATION_CONTEXT]);
+    expect(stated(jwtCredential(issuer, credentialMembers, { form: 'payload' })).contexts).toEqual([VC_V2, ATTESTATION_CONTEXT]);
+  });
+
   it('reads the payload as the credential when it has no vc claim (VC-JOSE-COSE)', () => {
     expect(stated(jwtCredential(issuer, unsigned, { form: 'payload' }))).toMatchObject({ issuer: issuer.did, subject: PERSON });
   });
@@ -182,12 +200,17 @@ describe('expectationRefusal', () => {
     type: 'KYCCredential',
     parties: [PERSON],
     claimsRefusal: ATTESTATION_KIND_RULES.KYCCredential.claimsRefusal,
-    nowMs: Date.now(),
     ...overrides,
   });
+  const attestation = { exclusiveOf: KNOWN_ATTESTATION_TYPES, context: ATTESTATION_CONTEXT };
 
-  it('accepts a credential of the type, keeping its kind rule, about a party, inside its window', () => {
+  it('accepts a credential of the type, keeping its kind rule, about a party', () => {
     expect(expectationRefusal(kyc, expecting())).toBeUndefined();
+    expect(expectationRefusal(kyc, expecting(attestation))).toBeUndefined();
+  });
+
+  it('asks nothing of the window, which windowRefusal decides', () => {
+    expect(expectationRefusal(stated(kycCredential(issuer, PERSON, 'IAL2', { validUntil: iso(-DAY_MS) })), expecting())).toBeUndefined();
   });
 
   it('refuses a credential that does not list the type, before anything else', () => {
@@ -245,21 +268,83 @@ describe('expectationRefusal', () => {
     }
   });
 
-  it('refuses a credential about no party the Card is bound to', () => {
+  it('refuses a credential that lists another kind of exclusiveOf as well, whichever is the type', () => {
+    const both = stated(kycCredential(issuer, PERSON, 'IAL2', { type: ['VerifiableCredential', 'KYCCredential', 'KYBCredential'] }));
+    for (const type of KNOWN_ATTESTATION_TYPES) {
+      expect(expectationRefusal(both, expecting({ ...attestation, type }))).toEqual({
+        valid: false,
+        reason: "the credential's type lists more than one kind, KYCCredential and KYBCredential, where a credential is of one kind",
+        ...codedAs('attestation_malformed'),
+      });
+    }
+  });
+
+  it('reads a kind listed twice as one, and a type outside exclusiveOf as no kind', () => {
+    for (const type of [
+      ['VerifiableCredential', 'KYCCredential', 'KYCCredential'],
+      ['VerifiableCredential', 'KYCCredential', 'IdentityCredential'],
+    ]) {
+      expect(expectationRefusal(stated(kycCredential(issuer, PERSON, 'IAL2', { type })), expecting(attestation))).toBeUndefined();
+    }
+  });
+
+  it('accepts the context after the base context of either data model, among other contexts', () => {
+    for (const context of [
+      [VC_V2, ATTESTATION_CONTEXT],
+      ['https://www.w3.org/2018/credentials/v1', ATTESTATION_CONTEXT],
+      [VC_V2, 'https://w3id.org/security/data-integrity/v2', ATTESTATION_CONTEXT, { extra: 'https://example.com/extra#' }],
+    ]) {
+      expect(expectationRefusal(stated(kycCredential(issuer, PERSON, 'IAL2', { '@context': context })), expecting(attestation))).toBeUndefined();
+    }
+  });
+
+  it.each<[string, unknown]>([
+    ['none', undefined],
+    ['the base context alone', [VC_V2]],
+    ['the base context alone, as a string', VC_V2],
+    ['the attestation context alone', [ATTESTATION_CONTEXT]],
+    ['the attestation context before the base context', [ATTESTATION_CONTEXT, VC_V2]],
+    ['another first context', ['https://example.com/credentials/v1', ATTESTATION_CONTEXT]],
+    ['the attestation context of another version', [VC_V2, 'https://kya-os.org/ns/attestation/v2']],
+  ])('refuses a credential whose @context is %s', (_name, context) => {
+    const vc = kycCredential(issuer, PERSON, 'IAL2', { '@context': context });
+    expect(expectationRefusal(stated(vc), expecting(attestation))).toEqual({
+      valid: false,
+      reason: `the credential's @context does not list a base context, ${VC_BASE_CONTEXTS.join(' or ')}, first and ${ATTESTATION_CONTEXT}, which defines KYCCredential`,
+      ...codedAs('attestation_malformed'),
+    });
+  });
+
+  it('asks the rules in their order: the type, one kind, the context, the kind rule, then the party', () => {
+    const broken = (members: Record<string, unknown>) =>
+      expectationRefusal(stated(kycCredential(issuer, ORG, 'basic', { '@context': [VC_V2], ...members })), expecting(attestation))?.reason;
+    expect(broken({ type: ['VerifiableCredential', 'KYBCredential', 'KYCCredential'] })).toMatch(/more than one kind/);
+    expect(broken({})).toMatch(/@context/);
+    expect(broken({ '@context': [VC_V2, ATTESTATION_CONTEXT] })).toMatch(/verificationLevel/);
+    expect(expectationRefusal(stated(kycCredential(issuer, ORG)), expecting(attestation))).toMatchObject(codedAs('attestation_subject_mismatch'));
+  });
+
+  it('refuses a credential about none of the parties', () => {
     expect(expectationRefusal(kyc, expecting({ parties: [ENTITY, ORG] }))).toEqual({
       valid: false,
-      reason: `the credential is about "${PERSON}", which is not a party the Card is bound to`,
+      reason: `the credential is about "${PERSON}", which is not the party it was expected to be about`,
       ...codedAs('attestation_subject_mismatch'),
     });
+  });
+
+  it('asks nothing of the party when it names none', () => {
+    expect(expectationRefusal(kyc, expecting({ parties: undefined }))).toBeUndefined();
   });
 
   it('compares the subject with a party as a Card compares DIDs, a did:web host in any case', () => {
     expect(expectationRefusal(kyc, expecting({ parties: ['did:web:EXAMPLE.com:people:dana'] }))).toBeUndefined();
   });
+});
 
+describe('windowRefusal', () => {
   it('refuses a credential past its end by more than 120 seconds, naming the member', () => {
     const vc = kycCredential(issuer, PERSON, 'IAL2', { validUntil: iso(-121_000) });
-    expect(expectationRefusal(stated(vc), expecting())).toEqual({
+    expect(windowRefusal(stated(vc), Date.now())).toEqual({
       valid: false,
       reason: `the credential expired: its validUntil "${vc.validUntil as string}" is in the past`,
       ...codedAs('attestation_expired'),
@@ -268,7 +353,7 @@ describe('expectationRefusal', () => {
 
   it('refuses a credential before its start by more than 120 seconds, naming the member', () => {
     const vc = kycCredential(issuer, PERSON, 'IAL2', { validFrom: iso(121_000) });
-    expect(expectationRefusal(stated(vc), expecting())).toEqual({
+    expect(windowRefusal(stated(vc), Date.now())).toEqual({
       valid: false,
       reason: `the credential is not yet valid: its validFrom "${vc.validFrom as string}" is in the future`,
       ...codedAs('attestation_not_yet_valid'),
@@ -277,29 +362,44 @@ describe('expectationRefusal', () => {
 
   it('holds each bound with the 120 seconds a clock may be off', () => {
     const vc = kycCredential(issuer, PERSON, 'IAL2', { validFrom: iso(60_000), validUntil: iso(-60_000) });
-    expect(expectationRefusal(stated(vc), expecting())).toBeUndefined();
+    expect(windowRefusal(stated(vc), Date.now())).toBeUndefined();
   });
 
   it('reads the window at the now it is given', () => {
-    expect(expectationRefusal(kyc, expecting({ nowMs: Date.now() + 31 * DAY_MS }))).toMatchObject(codedAs('attestation_expired'));
+    const vc = stated(kycCredential(issuer, PERSON));
+    expect(windowRefusal(vc, Date.now())).toBeUndefined();
+    expect(windowRefusal(vc, Date.now() + 31 * DAY_MS)).toMatchObject(codedAs('attestation_expired'));
   });
 });
 
-describe('attestationParties', () => {
-  const card = { id: ENTITY, responsibleParty: ORG, principal: PERSON };
+describe('ATTESTATION_KIND_RULES, what each kind is about', () => {
+  it('lets a KYCCredential, about a person, be about a human Entity alone', () => {
+    expect(ATTESTATION_KIND_RULES.KYCCredential.about).toBe('a person');
+    expect(ENTITY_TYPES.filter((entityType) => ATTESTATION_KIND_RULES.KYCCredential.aboutEntity(entityType))).toEqual(['human']);
+  });
 
-  it('binds a credential of either kind to the Entity, and to the responsible party once verified', () => {
-    for (const kind of ['KYCCredential', 'KYBCredential'] as const) {
-      expect(attestationParties(kind, card, false)).toEqual([ENTITY]);
-      expect(attestationParties(kind, card, true)).toEqual([ENTITY, ORG]);
+  it('lets a KYBCredential, about an organisation, be about any Entity but a human, who is a person', () => {
+    expect(ATTESTATION_KIND_RULES.KYBCredential.about).toBe('an organisation');
+    expect(ENTITY_TYPES.filter((entityType) => !ATTESTATION_KIND_RULES.KYBCredential.aboutEntity(entityType))).toEqual(['human']);
+  });
+});
+
+describe('ATTESTATION_CONTEXT_DOCUMENT, the attestation context', () => {
+  it('is the document SPEC-ENTITY-CARD §14.3 states, byte for byte as JSON', () => {
+    const spec = readFileSync(new URL('../../../SPEC-ENTITY-CARD.md', import.meta.url), 'utf8');
+    const section = spec.slice(spec.indexOf('### 14.3 '), spec.indexOf('### 14.4 '));
+    const stated = /```json\n([\s\S]*?)\n```/.exec(section)?.[1];
+    expect(stated).toBeDefined();
+    expect(JSON.parse(stated as string)).toEqual(ATTESTATION_CONTEXT_DOCUMENT);
+    expect(stated).toBe(JSON.stringify(ATTESTATION_CONTEXT_DOCUMENT, null, 2));
+  });
+
+  it('defines each kind and each member of a kind subject as a full IRI under its URL, protected', () => {
+    const terms = ATTESTATION_CONTEXT_DOCUMENT['@context'];
+    expect(terms).toMatchObject({ '@version': 1.1, '@protected': true });
+    for (const term of [...KNOWN_ATTESTATION_TYPES, 'verificationLevel', 'provider']) {
+      expect(terms[term as keyof typeof terms]).toBe(`${ATTESTATION_CONTEXT}#${term}`);
     }
-  });
-
-  it('never binds one to the principal, which nothing on the Card verifies', () => {
-    expect(attestationParties('KYCCredential', card, true)).not.toContain(PERSON);
-  });
-
-  it('binds one to the Entity alone on a Card with no responsible party', () => {
-    expect(attestationParties('KYBCredential', { id: ENTITY }, true)).toEqual([ENTITY]);
+    expect(Object.isFrozen(ATTESTATION_CONTEXT_DOCUMENT) && Object.isFrozen(terms)).toBe(true);
   });
 });

@@ -1,17 +1,32 @@
 /**
  * `verifyCard` with the library's verifiers, over credentials a real issuer signed: an attestation
- * counts only for a party the Card is bound to (SPEC-ENTITY-CARD §4.1.2). That is the Entity, or the
- * Card's `responsibleParty` once the accountability check has verified it; never the `principal`,
- * which nothing on the Card verifies, and never a party a credential copied from another Card is
- * about. An attestation that does not count is reported with its code and leaves `ok` as it is.
+ * counts only for a party the Card is bound to (SPEC-ENTITY-CARD §4.1.2). That is the Entity, where
+ * its kind may be about an Entity of the Card's `entityType`, or the Card's `responsibleParty` once
+ * the accountability check has verified it and while the Card's credential is not revoked; never
+ * the `principal`, which nothing on the Card verifies, and never a party a credential copied from
+ * another Card is about. A check that could not decide the responsible party gives an attestation
+ * about it its own code, never a copied credential's. An attestation is trusted only from an issuer
+ * a requirement of its kind names, never from `trustedIssuers`. One that does not count is reported
+ * with its code, and refuses the Card only where a requirement needs it.
  */
 import { describe, expect, it, vi } from 'vitest';
 import { createDidKeyResolver } from '../../delegation/did-key-resolver.js';
 import { createAttestationVerifier, createCapabilityVerifier, verifyCard, type EntityCard, type VerifyCardDeps } from '../index.js';
 import { codedAs } from '../../__tests__/utils/refusal-coding.js';
 import { RefusalError } from '../../utils/refusal.js';
+import type { RefusalCode } from '../../refusal-codes.js';
 import type { BitstringRevocationChecker } from '../revocation.js';
-import { DAY_MS, capabilityCredential, iso, jwtCredential, kybCredential, kycCredential, unsignedCredential } from './attestation-helpers.js';
+import {
+  ATTESTATION_V1,
+  DAY_MS,
+  VC_V2,
+  capabilityCredential,
+  iso,
+  jwtCredential,
+  kybCredential,
+  kycCredential,
+  unsignedCredential,
+} from './attestation-helpers.js';
 import { identity } from './signed-chain-helpers.js';
 
 const didResolver = createDidKeyResolver();
@@ -29,12 +44,17 @@ const CARD: EntityCard = {
   principal: PERSON,
   attestations: [{ type: 'KYBCredential', vc: KYB }],
 };
+const HUMAN: EntityCard = { id: PERSON, entityType: 'human', name: 'Dana' };
+const REVOCATION = { statusListCredential: 'https://example.com/status/cards', statusListIndex: '7' };
 
-/** Seams that verify the Card's accountability and check its attestations with the library verifier. */
+/** The requirement of a KYB credential about the responsible party, from `issuers`. */
+const kybOfParty = (issuers: readonly string[] = [issuer.did]) => ({ type: 'KYBCredential', subject: 'responsibleParty', issuers }) as const;
+
+/** Seams that verify the Card's accountability and check its attestations with the library verifier, requiring a KYB of its responsible party. */
 const deps = (overrides: Partial<VerifyCardDeps> = {}): VerifyCardDeps => ({
   accountabilityVerifier: async () => ({ verified: true }),
   attestationVerifier: createAttestationVerifier({ didResolver }),
-  trustedIssuers: [issuer.did],
+  requireAttestations: [kybOfParty()],
   ...overrides,
 });
 
@@ -52,9 +72,10 @@ describe('verifyCard, with the library attestation verifier', () => {
         claims: { id: ORG, provider: 'kyb.example' },
       },
     ]);
+    expect(result.requiredAttestations).toEqual([{ ...kybOfParty(), met: true }]);
   });
 
-  it('does not count a credential about the responsible party when accountability did not verify it, nor ask the verifier', async () => {
+  it('does not count a credential about the responsible party when accountability refused it, nor ask the verifier', async () => {
     const attestationVerifier = vi.fn(createAttestationVerifier({ didResolver }));
     const result = await verifyCard(CARD, deps({ accountabilityVerifier: async () => false, attestationVerifier }));
     expect(result.ok).toBe(false);
@@ -66,65 +87,142 @@ describe('verifyCard, with the library attestation verifier', () => {
         issuer: issuer.did,
         subject: ORG,
         expiresAt: KYB.validUntil,
-        reason: `the credential is about "${ORG}", which is not a party the Card is bound to`,
+        reason: "the credential is about the Card's responsibleParty, which the Card does not bind: the accountability check refused it as claim_unverified",
         ...codedAs('attestation_subject_mismatch'),
       },
     ]);
     expect(attestationVerifier).not.toHaveBeenCalled();
   });
 
-  it('does not count a credential about a party the Card names nowhere, though it is ok without one', async () => {
+  it.each<[string, Partial<VerifyCardDeps>, RefusalCode, string]>([
+    ['whose answer it could not read', { accountabilityVerifier: async () => ({ verified: 'yes' }) as never }, 'runtime_error', 'the accountability check refused it as runtime_error'],
+    ['that did not answer in time', { accountabilityVerifier: () => new Promise(() => {}), dependencyTimeoutMs: 20 }, 'deadline_exceeded', 'the accountability check refused it as deadline_exceeded'],
+    ['that it was given no verifier for', { accountabilityVerifier: undefined }, 'configuration_error', 'the accountability check refused it as configuration_error'],
+  ])('gives a credential about the responsible party the code of an accountability check %s, never a copied one', async (_name, overrides, code, why) => {
+    const attestationVerifier = vi.fn(createAttestationVerifier({ didResolver }));
+    const result = await verifyCard(CARD, deps({ attestationVerifier, ...overrides }));
+    const reason = `the credential is about the Card's responsibleParty, whose binding to the Card was not decided: ${why}`;
+    expect(result.attestations[0]).toMatchObject({ verified: false, subject: ORG, reason, ...codedAs(code) });
+    expect(result.requiredAttestations?.[0]).toMatchObject({ met: false, ...codedAs(code) });
+    expect(result).toMatchObject({ ok: false, ...codedAs(code) });
+    expect(attestationVerifier).not.toHaveBeenCalled();
+  });
+
+  it('gives a credential about the responsible party the code of a revocation check that could not read the Card status', async () => {
+    const unreadable: BitstringRevocationChecker = async () => {
+      throw new Error('status host down');
+    };
+    const result = await verifyCard({ ...CARD, revocation: REVOCATION }, deps({ statusListChecker: unreadable }));
+    expect(result.attestations[0]).toMatchObject({
+      verified: false,
+      reason: "the credential is about the Card's responsibleParty, whose binding to the Card was not decided: the Card's revocation check refused the Card as status_unavailable",
+      ...codedAs('status_unavailable'),
+    });
+    expect(result).toMatchObject({ ok: false, ...codedAs('status_unavailable') });
+  });
+
+  it('does not count a credential about a party the Card names nowhere, though it is ok without a requirement', async () => {
+    const { responsibleParty: _rp, ...unaccountable } = CARD;
+    const result = await verifyCard(unaccountable, deps({ requireAttestations: undefined }));
+    expect(result.ok).toBe(true);
+    expect(result.attestations[0]).toMatchObject({
+      verified: false,
+      reason: `the credential is about "${ORG}", which is neither the Card's id nor its responsibleParty`,
+      ...codedAs('attestation_subject_mismatch'),
+    });
+  });
+
+  it('refuses a Card that names no responsible party, where the KYB of one is required', async () => {
     const { responsibleParty: _rp, ...unaccountable } = CARD;
     const result = await verifyCard(unaccountable, deps());
-    expect(result.ok).toBe(true);
-    expect(result.attestations[0]).toMatchObject({ verified: false, ...codedAs('attestation_subject_mismatch') });
+    expect(result).toMatchObject({ ok: false, ...codedAs('attestation_required') });
+    expect(result.requiredAttestations?.[0]).toMatchObject({ reason: 'the Card names no responsibleParty, whose KYBCredential it requires' });
   });
 
   it('does not count a credential about the responsible party once the Card is revoked, though accountability verified it', async () => {
     const revoked: BitstringRevocationChecker = async () => ({ revoked: true, fresh: true, code: 'delegation_revoked' });
-    const card: EntityCard = { ...CARD, revocation: { statusListCredential: 'https://example.com/status/cards', statusListIndex: '7' } };
-    const result = await verifyCard(card, deps({ statusListChecker: revoked }));
+    const result = await verifyCard({ ...CARD, revocation: REVOCATION }, deps({ statusListChecker: revoked }));
     expect(result).toMatchObject({ ok: false, code: 'delegation_revoked' });
-    expect(result.attestations[0]).toMatchObject({ subject: ORG, verified: false, ...codedAs('attestation_subject_mismatch') });
+    expect(result.attestations[0]).toMatchObject({
+      subject: ORG,
+      verified: false,
+      reason: "the credential is about the Card's responsibleParty, which the Card does not bind: the Card's revocation check refused the Card as delegation_revoked",
+      ...codedAs('attestation_subject_mismatch'),
+    });
   });
 
   it('still counts a credential about the Entity itself on a revoked Card, which ok refuses', async () => {
     const revoked: BitstringRevocationChecker = async () => ({ revoked: true, fresh: true, code: 'delegation_revoked' });
-    const card: EntityCard = {
-      ...CARD,
-      attestations: [{ type: 'KYBCredential', vc: kybCredential(issuer, ENTITY) }],
-      revocation: { statusListCredential: 'https://example.com/status/cards', statusListIndex: '7' },
-    };
-    const result = await verifyCard(card, deps({ statusListChecker: revoked }));
-    expect(result.ok).toBe(false);
+    const card: EntityCard = { ...CARD, attestations: [{ type: 'KYBCredential', vc: kybCredential(issuer, ENTITY) }], revocation: REVOCATION };
+    const result = await verifyCard(card, deps({ statusListChecker: revoked, requireAttestations: [{ type: 'KYBCredential', subject: 'entity', issuers: [issuer.did] }] }));
+    expect(result).toMatchObject({ ok: false, code: 'delegation_revoked' });
     expect(result.attestations[0]).toMatchObject({ subject: ENTITY, verified: true });
+    expect(result.requiredAttestations?.[0]?.met).toBe(true);
   });
 
   it('never counts a credential about the principal, which nothing on the Card verifies', async () => {
     const card: EntityCard = { ...CARD, attestations: [{ type: 'KYCCredential', vc: kycCredential(issuer, PERSON) }] };
-    const result = await verifyCard(card, deps());
-    expect(result.ok).toBe(true);
+    const result = await verifyCard(card, deps({ requireAttestations: [{ type: 'KYCCredential', subject: 'responsibleParty', issuers: [issuer.did] }] }));
     expect(result.attestations[0]).toMatchObject({ subject: PERSON, verified: false, ...codedAs('attestation_subject_mismatch') });
+    expect(result).toMatchObject({ ok: false, ...codedAs('attestation_required') });
   });
 
   it('does not count a credential copied from another Card', async () => {
     const card: EntityCard = { ...CARD, attestations: [{ type: 'KYBCredential', vc: kybCredential(issuer, 'did:web:other.example') }] };
-    expect((await verifyCard(card, deps())).attestations[0]).toMatchObject({ verified: false, ...codedAs('attestation_subject_mismatch') });
+    const result = await verifyCard(card, deps());
+    expect(result.attestations[0]).toMatchObject({ verified: false, ...codedAs('attestation_subject_mismatch') });
+    expect(result).toMatchObject({ ok: false, ...codedAs('attestation_required') });
+    expect(result.requiredAttestations?.[0]).toMatchObject({ reason: 'the Card carries no KYBCredential about the responsibleParty' });
   });
 
-  it('verifies a KYC credential about the Entity itself, reporting its level', async () => {
-    const human: EntityCard = { id: PERSON, entityType: 'human', name: 'Dana', attestations: [{ type: 'KYCCredential', vc: kycCredential(issuer, PERSON, 'IAL3') }] };
-    const result = await verifyCard(human, deps());
+  it('verifies a KYC credential about a human Entity itself, reporting its level', async () => {
+    const human: EntityCard = { ...HUMAN, attestations: [{ type: 'KYCCredential', vc: kycCredential(issuer, PERSON, 'IAL3') }] };
+    const result = await verifyCard(human, deps({ requireAttestations: [{ type: 'KYCCredential', subject: 'entity', issuers: [issuer.did] }] }));
+    expect(result.ok).toBe(true);
     expect(result.attestations[0]).toMatchObject({ verified: true, subject: PERSON, claims: { verificationLevel: 'IAL3' } });
   });
 
-  it('reports an expired credential as attestation_expired, with when it expired, without asking the verifier', async () => {
-    const attestationVerifier = vi.fn(createAttestationVerifier({ didResolver }));
-    const expired = kybCredential(issuer, ORG, { validUntil: iso(-DAY_MS) });
-    const result = await verifyCard({ ...CARD, attestations: [{ type: 'KYBCredential', vc: expired }] }, deps({ attestationVerifier }));
+  it('does not count a KYC credential about an Entity that is not a person, nor a KYB one about a human Entity', async () => {
+    const agentKyc: EntityCard = { ...CARD, attestations: [{ type: 'KYCCredential', vc: kycCredential(issuer, ENTITY) }] };
+    const humanKyb: EntityCard = { ...HUMAN, attestations: [{ type: 'KYBCredential', vc: kybCredential(issuer, PERSON) }] };
+    const [agent, human] = await Promise.all([verifyCard(agentKyc, deps()), verifyCard(humanKyb, deps())]);
+    expect(agent.attestations[0]).toMatchObject({
+      verified: false,
+      reason: "the credential is a KYCCredential, about a person, and the Card's entityType is agent",
+      ...codedAs('attestation_subject_mismatch'),
+    });
+    expect(human.attestations[0]).toMatchObject({
+      verified: false,
+      reason: "the credential is a KYBCredential, about an organisation, and the Card's entityType is human",
+      ...codedAs('attestation_subject_mismatch'),
+    });
+  });
+
+  it('reports no expiresAt for a credential that states no end, and counts it while its verifier finds it valid', async () => {
+    const { validUntil: _end, ...unending } = unsignedCredential(issuer, { type: 'KYBCredential', subject: ORG });
+    const card: EntityCard = { ...CARD, attestations: [{ type: 'KYBCredential', vc: { ...unending, proof: { type: 'DataIntegrityProof' } } }] };
+    const result = await verifyCard(card, deps({ attestationVerifier: async () => true }));
     expect(result.ok).toBe(true);
+    expect(result.attestations[0]).toMatchObject({ verified: true, issuer: issuer.did, subject: ORG });
+    expect(result.attestations[0]).not.toHaveProperty('expiresAt');
+  });
+
+  it('reports an expired credential as attestation_expired, as its verifier finds it', async () => {
+    const expired = kybCredential(issuer, ORG, { validUntil: iso(-DAY_MS) });
+    const result = await verifyCard({ ...CARD, attestations: [{ type: 'KYBCredential', vc: expired }] }, deps());
     expect(result.attestations[0]).toMatchObject({ verified: false, expiresAt: expired.validUntil, ...codedAs('attestation_expired') });
-    expect(attestationVerifier).not.toHaveBeenCalled();
+    expect(result).toMatchObject({ ok: false, ...codedAs('attestation_expired') });
+  });
+
+  it('reads the window at the verifier clock alone, never at one of its own', async () => {
+    const past = kybCredential(issuer, ORG, { validFrom: iso(-10 * DAY_MS), validUntil: iso(-DAY_MS) });
+    const card: EntityCard = { ...CARD, attestations: [{ type: 'KYBCredential', vc: past }, { type: 'KYBCredential', vc: KYB }] };
+    const then = createAttestationVerifier({ didResolver, now: () => Date.now() - 2 * DAY_MS });
+    const later = createAttestationVerifier({ didResolver, now: () => Date.now() + 40 * DAY_MS });
+    const [atThen, atLater] = await Promise.all([verifyCard(card, deps({ attestationVerifier: then })), verifyCard(card, deps({ attestationVerifier: later }))]);
+    expect(atThen.attestations.map((entry) => entry.code)).toEqual([undefined, 'attestation_not_yet_valid']);
+    expect(atThen.attestations[0]?.verified).toBe(true);
+    expect(atLater.attestations.map((entry) => entry.code)).toEqual(['attestation_expired', 'attestation_expired']);
   });
 
   it('reports a credential it cannot read as attestation_malformed, stating nothing of it', async () => {
@@ -137,6 +235,7 @@ describe('verifyCard, with the library attestation verifier', () => {
         ...codedAs('attestation_malformed'),
       },
     ]);
+    expect(result).toMatchObject({ ok: false, ...codedAs('attestation_malformed') });
   });
 
   it('reports a credential whose own type is not its label as attestation_malformed', async () => {
@@ -144,15 +243,103 @@ describe('verifyCard, with the library attestation verifier', () => {
     expect(result.attestations[0]).toMatchObject({ verified: false, ...codedAs('attestation_malformed') });
   });
 
-  it('reports a credential from an issuer it does not trust as untrusted_issuer, and leaves the Card ok', async () => {
-    const result = await verifyCard(CARD, deps({ trustedIssuers: ['did:web:example.com'] }));
+  it('counts a credential of two kinds as neither, so one credential never meets a requirement of each', async () => {
+    const both = kybCredential(issuer, ORG, { type: ['VerifiableCredential', 'KYCCredential', 'KYBCredential'] });
+    const card: EntityCard = { ...CARD, attestations: [{ type: 'KYBCredential', vc: both }, { type: 'KYCCredential', vc: both }] };
+    const attestationVerifier = vi.fn(createAttestationVerifier({ didResolver }));
+    const requireAttestations = [kybOfParty(), { type: 'KYCCredential', subject: 'responsibleParty', issuers: [issuer.did] }] as const;
+    const result = await verifyCard(card, deps({ attestationVerifier, requireAttestations }));
+    for (const entry of result.attestations) {
+      expect(entry).toMatchObject({
+        verified: false,
+        reason: "the credential's type lists more than one kind, KYCCredential and KYBCredential, where a credential is of one kind",
+        ...codedAs('attestation_malformed'),
+      });
+    }
+    expect(result.requiredAttestations?.map(({ met }) => met)).toEqual([false, false]);
+    expect(attestationVerifier).not.toHaveBeenCalled();
+  });
+
+  it('reports a credential that does not list the attestation context as attestation_malformed', async () => {
+    const result = await verifyCard({ ...CARD, attestations: [{ type: 'KYBCredential', vc: kybCredential(issuer, ORG, { '@context': [VC_V2] }) }] }, deps());
+    expect(result.attestations[0]).toMatchObject({
+      verified: false,
+      reason: expect.stringContaining(`first and ${ATTESTATION_V1}, which defines KYBCredential`),
+      ...codedAs('attestation_malformed'),
+    });
+  });
+
+  it('trusts an attestation only from an issuer a requirement of its kind names, never from trustedIssuers', async () => {
+    const attestationVerifier = vi.fn(createAttestationVerifier({ didResolver }));
+    const result = await verifyCard(CARD, deps({ trustedIssuers: [issuer.did], attestationVerifier, requireAttestations: [kybOfParty(['did:web:kyb.example'])] }));
+    expect(result.attestations[0]).toMatchObject({
+      verified: false,
+      reason: `the credential's issuer "${issuer.did}" is not one a requirement of KYBCredential names`,
+      ...codedAs('untrusted_issuer'),
+    });
+    expect(result).toMatchObject({ ok: false, ...codedAs('attestation_required') });
+    expect(result.requiredAttestations?.[0]).toMatchObject({ reason: 'no KYBCredential about the responsibleParty is from an issuer the requirement names' });
+    expect(attestationVerifier).not.toHaveBeenCalled();
+  });
+
+  it('trusts no issuer for a kind no requirement names, leaving the Card ok and asking nothing', async () => {
+    const attestationVerifier = vi.fn(createAttestationVerifier({ didResolver }));
+    const result = await verifyCard(CARD, deps({ trustedIssuers: [issuer.did], attestationVerifier, requireAttestations: undefined }));
     expect(result.ok).toBe(true);
     expect(result).not.toHaveProperty('code');
-    expect(result.attestations[0]).toMatchObject({ verified: false, ...codedAs('untrusted_issuer') });
+    expect(result.attestations[0]).toMatchObject({
+      verified: false,
+      reason: 'the relying party requires no KYBCredential, so trusts no issuer of one',
+      ...codedAs('untrusted_issuer'),
+    });
+    expect(attestationVerifier).not.toHaveBeenCalled();
+  });
+
+  it('trusts no issuer for a kind no requirement names, though a requirement of another kind names that issuer', async () => {
+    const attestationVerifier = vi.fn(createAttestationVerifier({ didResolver }));
+    const card: EntityCard = { ...CARD, attestations: [{ type: 'KYCCredential', vc: kycCredential(issuer, ORG) }, { type: 'KYBCredential', vc: KYB }] };
+    const result = await verifyCard(card, deps({ attestationVerifier }));
+    expect(result.attestations[0]).toMatchObject({
+      verified: false,
+      reason: 'the relying party requires no KYCCredential, so trusts no issuer of one',
+      ...codedAs('untrusted_issuer'),
+    });
+    expect(result.attestations[1]).toMatchObject({ verified: true });
+    expect(result.ok).toBe(true);
+    expect(attestationVerifier).toHaveBeenCalledTimes(1);
+  });
+
+  it('gives the verifier, as trustedIssuers, the issuers each requirement of the kind names', async () => {
+    const seen: (readonly string[])[] = [];
+    const attestationVerifier = vi.fn(async (_attestation: unknown, ctx: { trustedIssuers: readonly string[] }) => {
+      seen.push(ctx.trustedIssuers);
+      return true;
+    });
+    const requireAttestations = [kybOfParty(['did:web:kyb.example', issuer.did]), { type: 'KYBCredential', subject: 'entity', issuers: ['did:web:other.example'] }] as const;
+    await verifyCard(CARD, deps({ trustedIssuers: ['did:web:capabilities.example'], attestationVerifier, requireAttestations }));
+    expect(seen).toEqual([['did:web:kyb.example', issuer.did, 'did:web:other.example']]);
+  });
+
+  it('trusts an issuer only as normalizeDid spells it, whatever spelling the requirement uses', async () => {
+    const credential = (iss: string) => ({ ...unsignedCredential(issuer, { type: 'KYBCredential', subject: ORG, members: { issuer: iss, '@context': [VC_V2, ATTESTATION_V1] } }), proof: { type: 'DataIntegrityProof' } });
+    const card: EntityCard = { ...CARD, attestations: [{ type: 'KYBCredential', vc: credential('did:web:KYB.example') }, { type: 'KYBCredential', vc: credential('did:web:kyb.example') }] };
+    const attestationVerifier = vi.fn(async () => true);
+    const result = await verifyCard(card, deps({ attestationVerifier, requireAttestations: [kybOfParty(['did:web:Kyb.Example'])] }));
+    expect(result.attestations[0]).toMatchObject({
+      verified: false,
+      reason: 'the credential spells its issuer "did:web:KYB.example", and an issuer is trusted only as "did:web:kyb.example"',
+      ...codedAs('untrusted_issuer'),
+    });
+    expect(result.attestations[1]).toMatchObject({ verified: true, issuer: 'did:web:kyb.example' });
+    expect(result.ok).toBe(true);
+    expect(attestationVerifier).toHaveBeenCalledTimes(1);
   });
 
   it('verifies a credential issued as a VC-JWT, reporting what its claims state', async () => {
-    const jwt = jwtCredential(issuer, unsignedCredential(issuer, { type: 'KYBCredential', subject: ORG, claims: { provider: 'kyb.example' } }));
+    const jwt = jwtCredential(
+      issuer,
+      unsignedCredential(issuer, { type: 'KYBCredential', subject: ORG, claims: { provider: 'kyb.example' }, members: { '@context': [VC_V2, ATTESTATION_V1] } }),
+    );
     const result = await verifyCard({ ...CARD, attestations: [{ type: 'KYBCredential', vc: jwt }] }, deps());
     expect(result.ok).toBe(true);
     expect(result.attestations[0]).toMatchObject({ type: 'KYBCredential', verified: true, issuer: issuer.did, subject: ORG, claims: { id: ORG, provider: 'kyb.example' } });
@@ -182,7 +369,7 @@ describe('verifyCard, with the library attestation verifier', () => {
       throw new RefusalError('did_unavailable', 'the issuer registry is down');
     };
     const result = await verifyCard(CARD, deps({ attestationVerifier }));
-    expect(result.ok).toBe(true);
+    expect(result).toMatchObject({ ok: false, ...codedAs('did_unavailable') });
     expect(result.attestations[0]).toMatchObject({
       verified: false,
       reason: 'the attestation verifier threw: the issuer registry is down',

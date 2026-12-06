@@ -214,16 +214,26 @@ describe('verifyCard', () => {
     expect({ ok: result.ok, ...pick(result) }).toEqual({ ok: false, ...coded(code) });
   });
 
+  const requireKyb: VerifyCardDeps['requireAttestations'] = [{ type: 'KYBCredential', subject: 'responsibleParty', issuers: [kyb.issuer.did] }];
+
   it.each<[string, Partial<VerifyCardDeps>, RefusalCode]>([
-    ['no verifier checks', { attestationVerifier: undefined }, 'configuration_error'],
     ['its verifier answers no', { attestationVerifier: async () => false }, 'claim_unverified'],
     ['its verifier answers no, with a code', { attestationVerifier: async () => ({ verified: false, code: 'attestation_revoked' }) }, 'attestation_revoked'],
     ['its verifier never answers', { attestationVerifier: never, dependencyTimeoutMs: 20 }, 'deadline_exceeded'],
-  ])('codes an attestation %s, and leaves the Card ok (SPEC-ENTITY-CARD §4.1.2)', async (_name, overrides, code) => {
+  ])('codes an attestation %s, and refuses the Card that requires it with that code (SPEC-ENTITY-CARD §4.1.2)', async (_name, overrides, code) => {
+    const result = await verifyCard(card, { ...passing, requireAttestations: requireKyb, ...overrides });
+    expect({ ok: result.ok, ...pick(result) }).toEqual({ ok: false, ...coded(code) });
+    expect(result.attestations).toEqual([expect.objectContaining({ type: 'KYBCredential', verified: false, ...coded(code) })]);
+  });
+
+  it.each<[string, Partial<VerifyCardDeps>]>([
+    ['with a verifier', {}],
+    ['with no verifier', { attestationVerifier: undefined }],
+  ])('codes an attestation of a kind no requirement names untrusted_issuer, %s, and leaves the Card ok (SPEC-ENTITY-CARD §4.1.2)', async (_name, overrides) => {
     const result = await verifyCard(card, { ...passing, ...overrides });
     expect(result.ok).toBe(true);
     expect(result).not.toHaveProperty('code');
-    expect(result.attestations).toEqual([expect.objectContaining({ type: 'KYBCredential', verified: false, ...coded(code) })]);
+    expect(result.attestations).toEqual([expect.objectContaining({ type: 'KYBCredential', verified: false, ...coded('untrusted_issuer') })]);
   });
 
   it('codes the revocation it reports as the checker coded it', async () => {

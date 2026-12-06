@@ -1,14 +1,20 @@
 kind: Added
 body: |-
     **`verifyCard` takes `requireAttestations`, the attestations a relying
-    party requires.** Pass `[{ type: 'KYCCredential', minLevel: 'IAL2' }]`,
-    or `[{ type: 'KYBCredential' }]`, and the Card is `ok` only when an
-    attestation of that kind verified, at that level or above. Otherwise it
-    is refused with the code of one of that kind that did not verify, a
-    transient one first, or the new code `attestation_required` when none
-    did, and `requiredAttestations` reports each requirement. The level is
-    not changed. A requirement of a kind this version does not define makes
-    `verifyCard` reject with a `TypeError`. See UPGRADING.md, "Attestations
-    are checked against their own credential, and refuse the Card only
-    where required".
+    party requires.** Pass `[{ type: 'KYCCredential', subject: 'entity',
+    issuers: ['did:web:kyc.example'], minLevel: 'IAL2' }]`, and the Card is
+    `ok` only when a `KYCCredential` about the Entity, from one of those
+    issuers, verified at that level or above; `subject: 'responsibleParty'`
+    requires the credential of the Card's responsible party instead.
+    Otherwise it is refused with the code of an attestation that would have
+    met the requirement had it verified, a transient one first, or the new
+    code `attestation_required` when none would, and `requiredAttestations`
+    reports each requirement. The level is not changed. The issuers the
+    requirements of a kind name are the only ones trusted for it. A
+    requirement without an `attestationVerifier`, or with a member missing,
+    another member, or a value it cannot take, makes `verifyCard` reject
+    with a `TypeError`. A met requirement speaks for a caller only when the
+    caller's proof verified and its DID is the Card's `id`. See
+    UPGRADING.md, "Attestations are checked against their own credential,
+    and refuse the Card only where required".
 time: 2026-12-05T00:10:00.000000-06:00

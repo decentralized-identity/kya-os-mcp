@@ -120,16 +120,19 @@ export const REFUSAL_CODES = Object.freeze({
   /**
    * An Entity Card attestation's credential is not one of the kind its `type` names: it is not a
    * credential the verifier reads, as an object or a compact JWT, its own `type` does not list the
-   * attestation's, it names no issuer DID or not exactly one subject with an `id`, it carries no
-   * proof, a time it states is not a date, a member its kind requires is missing or not one the
-   * kind allows, or a status entry it states is not one a checker reads.
+   * attestation's or lists another attestation kind too, its `@context` does not list a base
+   * context first and the attestation context, it names no issuer DID or not exactly one subject
+   * with an `id`, it carries no proof, a time it states is not a date, a member its kind requires is
+   * missing or not one the kind allows, or a status entry it states is not one a checker reads.
    */
   attestation_malformed: 'attestation_malformed',
   /**
    * An Entity Card attestation's credential is about a party the Card is not bound to: neither the
-   * Entity itself, the Card's `id`, nor, for a kind that may be about it, the Card's
-   * `responsibleParty` once the accountability check has verified it. A credential copied from
-   * another Card is refused with this code.
+   * Entity itself, the Card's `id`, where its kind may be about an Entity of the Card's
+   * `entityType`, nor the Card's `responsibleParty` once the accountability check has verified it
+   * and while the Card's credential is not revoked. A credential copied from another Card is refused
+   * with this code. One about a responsible party whose binding a check could not decide carries
+   * that check's code instead.
    */
   attestation_subject_mismatch: 'attestation_subject_mismatch',
   /** An Entity Card attestation's credential, or a capability's, is past an end it states. */
@@ -139,15 +142,17 @@ export const REFUSAL_CODES = Object.freeze({
   /** An Entity Card attestation's credential, or a capability's, is revoked: its status bit is set. */
   attestation_revoked: 'attestation_revoked',
   /**
-   * An Entity Card attestation's credential, or a capability's, is issued by a DID the verifier's
-   * `trustedIssuers` does not list.
+   * An Entity Card attestation's credential, or a capability's, is issued by a DID the verifier does
+   * not trust, or by one it trusts but spelled otherwise than `normalizeDid` writes it. A capability
+   * credential's issuers are the verifier's `trustedIssuers`; an attestation's are those the
+   * relying party's requirements of its kind name, so one of a kind it does not require has none.
    */
   untrusted_issuer: 'untrusted_issuer',
   /**
    * An Entity Card lacks an attestation its relying party requires (`requireAttestations`): it
-   * carries none of the kind required, or each of that kind that verified is below the identity
-   * assurance level required. A required kind whose attestations did not verify is refused with the
-   * code of one of them instead.
+   * carries none of the kind required about the party required from an issuer the requirement
+   * names at the identity assurance level required, verified or not. A requirement that an
+   * attestation would have met had it verified is refused with the code of one of those instead.
    */
   attestation_required: 'attestation_required',
   /**

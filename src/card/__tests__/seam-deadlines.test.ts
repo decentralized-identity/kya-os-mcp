@@ -121,13 +121,14 @@ describe.each(DEADLINES)('%s', (_label, option, ms, stated) => {
   });
 
   describe('verifyCard', () => {
+    const kyb = issuedKyb('did:web:acme.example');
     const card: EntityCard = {
       id: 'did:web:example.com:agents:acme',
       entityType: 'agent',
       name: 'Acme',
       capabilities: ['handshake'],
       responsibleParty: 'did:web:acme.example',
-      attestations: [{ type: 'KYBCredential', vc: issuedKyb('did:web:acme.example').vc }],
+      attestations: [{ type: 'KYBCredential', vc: kyb.vc }],
       revocation: { statusListIndex: '7', statusListCredential: 'https://acme.example/status/cards' },
     };
     /** Seams that verify every claim of {@link card}, so each test hangs one of them alone. */
@@ -135,6 +136,7 @@ describe.each(DEADLINES)('%s', (_label, option, ms, stated) => {
       capabilityVerifier: async (capabilities) => ({ verified: capabilities.map((c) => (typeof c === 'string' ? c : c.name)), unverified: [] }),
       accountabilityVerifier: async () => ({ verified: true, fresh: true }),
       attestationVerifier: async () => true,
+      requireAttestations: [{ type: 'KYBCredential', subject: 'responsibleParty', issuers: [kyb.issuer.did] }],
       proof: {},
       request: { method: 'tools/call', params: {} },
       proofVerifier: async () => ({ ok: true, did: 'did:web:example.com:agents:acme', level: 'L3', reasons: [] }),
@@ -158,9 +160,9 @@ describe.each(DEADLINES)('%s', (_label, option, ms, stated) => {
       expect(result).toMatchObject({ ok: false, accountability: { verified: false } });
     });
 
-    it('finds an attestation unverified when the attestation verifier has not answered by the deadline', async () => {
+    it('finds an attestation unverified when the attestation verifier has not answered by the deadline, refusing the Card that requires it', async () => {
       const result = await settledAt(ms, (never) => verifyCard(card, { ...answering, attestationVerifier: never }));
-      expect(result).toMatchObject({ ok: true, attestations: [{ type: 'KYBCredential', verified: false, ...LATE }] });
+      expect(result).toMatchObject({ ok: false, ...LATE, attestations: [{ type: 'KYBCredential', verified: false, ...LATE }] });
     });
 
     it('finds the proof unverified, saying who did not answer, when the proof verifier has not answered by the deadline', async () => {
@@ -189,12 +191,15 @@ describe.each(DEADLINES)('%s', (_label, option, ms, stated) => {
       },
     );
 
-    it('reports an attestation whose verifier throws as runtime_error, and refuses nothing for a kind not required', async () => {
-      const throwing = async (): Promise<never> => {
+    it('reports an attestation whose verifier throws as runtime_error, refusing the Card that requires it, and asks nothing of a kind not required', async () => {
+      const throwing = vi.fn(async (): Promise<never> => {
         throw new Error('attestationVerifier offline');
-      };
-      const result = await verifyCard(card, { ...answering, attestationVerifier: throwing });
-      expect(result).toMatchObject({ ok: true, attestations: [{ type: 'KYBCredential', verified: false, ...codedAs('runtime_error') }] });
+      });
+      const required = await verifyCard(card, { ...answering, attestationVerifier: throwing });
+      expect(required).toMatchObject({ ok: false, ...codedAs('runtime_error'), attestations: [{ type: 'KYBCredential', verified: false, ...codedAs('runtime_error') }] });
+      const notRequired = await verifyCard(card, { ...answering, attestationVerifier: throwing, requireAttestations: undefined });
+      expect(notRequired).toMatchObject({ ok: true, attestations: [{ type: 'KYBCredential', verified: false, ...codedAs('untrusted_issuer') }] });
+      expect(throwing).toHaveBeenCalledTimes(1);
     });
 
     it('reads an answer that is the text of a missed deadline as an answer it cannot read, not as a missed deadline', async () => {

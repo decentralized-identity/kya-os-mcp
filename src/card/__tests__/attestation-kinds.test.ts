@@ -4,7 +4,8 @@
  * Verifier does not recognise is neither counted nor held against the Card, so a kind a later
  * version or a profile adds does not get a Card that carries it refused whole by a Verifier that
  * predates it; and since an attestation of a kind not required does not refuse the Card, one of a
- * known kind that does not verify is reported with its code and leaves `ok` as it is.
+ * known kind that is not required is reported untrusted, since the relying party names no issuer for
+ * it, and leaves `ok` as it is.
  */
 import { readFileSync } from 'node:fs';
 import Ajv2020, { type AnySchema } from 'ajv/dist/2020.js';
@@ -25,7 +26,9 @@ const PUBLISHED = JSON.parse(
 const conforms = new Ajv2020({ allErrors: true, strict: false, validateFormats: false }).compile(PUBLISHED);
 
 const BASE: EntityCard = { id: 'did:web:example.com:agents:planner', entityType: 'agent', name: 'Planner' };
-const KYB: Attestation = { type: 'KYBCredential', vc: issuedKyb(BASE.id).vc };
+const ISSUED = issuedKyb(BASE.id);
+const KYB: Attestation = { type: 'KYBCredential', vc: ISSUED.vc };
+const REQUIRE_KYB = [{ type: 'KYBCredential', subject: 'entity', issuers: [ISSUED.issuer.did] }] as const;
 const NEW_KIND: Attestation = {
   type: 'AgentDeploymentCredential',
   vc: { type: ['VerifiableCredential', 'AgentDeploymentCredential'] },
@@ -79,6 +82,7 @@ describe('attestation kinds (SPEC-ENTITY-CARD §4.1.2)', () => {
           seen.push(attestation.type);
           return true;
         },
+        requireAttestations: REQUIRE_KYB,
       },
     );
     expect(seen).toEqual(['KYBCredential']);
@@ -89,11 +93,23 @@ describe('attestation kinds (SPEC-ENTITY-CARD §4.1.2)', () => {
     ]);
   });
 
-  it('leaves the Card ok when a recognised kind does not verify, reporting its code', async () => {
-    const res = await verifyCard({ ...BASE, attestations: [NEW_KIND, KYB] }, { attestationVerifier: async () => false });
+  it('leaves the Card ok with a recognised kind not required, reporting it untrusted without asking the verifier', async () => {
+    let asked = false;
+    const attestationVerifier = async () => {
+      asked = true;
+      return true;
+    };
+    const res = await verifyCard({ ...BASE, attestations: [NEW_KIND, KYB] }, { attestationVerifier });
     expect(res.ok).toBe(true);
     expect(res).not.toHaveProperty('code');
-    expect(res.attestations[1]).toMatchObject({ type: 'KYBCredential', verified: false, code: 'claim_unverified', transient: false });
+    expect(res.attestations[1]).toMatchObject({
+      type: 'KYBCredential',
+      verified: false,
+      reason: 'the relying party requires no KYBCredential, so trusts no issuer of one',
+      code: 'untrusted_issuer',
+      transient: false,
+    });
+    expect(asked).toBe(false);
   });
 
   it('leaves the level as it would be without any attestation', async () => {
@@ -101,7 +117,11 @@ describe('attestation kinds (SPEC-ENTITY-CARD §4.1.2)', () => {
     const deps = { capabilityVerifier: async () => ({ verified: ['plan'], unverified: [], fresh: true }) };
     const without = await verifyCard(card, deps);
     for (const answer of [true, false]) {
-      const withKinds = await verifyCard({ ...card, attestations: [NEW_KIND, KYB] }, { ...deps, attestationVerifier: async () => answer });
+      const withKinds = await verifyCard(
+        { ...card, attestations: [NEW_KIND, KYB] },
+        { ...deps, attestationVerifier: async () => answer, requireAttestations: REQUIRE_KYB },
+      );
+      expect(withKinds.attestations[1]?.verified).toBe(answer);
       expect(withKinds.conformanceLevel).toBe(without.conformanceLevel);
       expect(withKinds.verifiedCapabilities).toEqual(without.verifiedCapabilities);
     }

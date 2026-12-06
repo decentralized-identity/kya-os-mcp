@@ -1,19 +1,25 @@
 kind: Changed
 body: |-
     **`verifyCard` checks each attestation against its own credential, and
-    no attestation changes the level, nor `ok` unless its kind is
-    required.** It reads the credential,
-    holds it to its label, its kind, a party the Card is bound to and its
-    window, and only then asks the `attestationVerifier`, with the
-    credential's own subject as `subjectDid`. Each entry of `attestations`
-    is a `CardAttestationResult`, with the credential's `issuer`, `subject`
-    and `expiresAt`, its `claims` once verified, and the `code`, `transient`
-    and `reason` of why it did not verify. An attestation of a kind this
-    version does not define is reported with `recognized: false` and not
-    checked, and `Attestation['type']` is now a `string`. An
-    `attestationVerifier` that throws costs only its entry, reported with
-    `runtime_error`, where `verifyCard` used to reject. The new refusal
-    codes are `attestation_malformed`, `attestation_subject_mismatch`,
+    no attestation changes the level, nor `ok` unless a requirement needs
+    it.** It reads the credential, holds it to its label, one kind, the
+    attestation context, a party the Card is bound to that its kind can be
+    about, and the issuers the requirements of its kind name, and only then
+    asks the `attestationVerifier`, with the credential's own subject as
+    `subjectDid` and those issuers as `trustedIssuers`. `trustedIssuers` is
+    now for capability credentials only: an attestation of a kind no
+    requirement names is reported `untrusted_issuer` and not passed to the
+    `attestationVerifier`. Each entry of `attestations` is a
+    `CardAttestationResult`, with the credential's `issuer`, `subject` and
+    `expiresAt`, its `claims` once verified, and the `code`, `transient` and
+    `reason` of why it did not verify. A credential about the responsible
+    party takes the code of an accountability or revocation check that
+    could not decide. An attestation of a kind this version does not define
+    is reported with `recognized: false` and not checked, and
+    `Attestation['type']` is now a `string`. An `attestationVerifier` that
+    throws costs only its entry, reported with `runtime_error`, where
+    `verifyCard` used to reject. The new refusal codes are
+    `attestation_malformed`, `attestation_subject_mismatch`,
     `attestation_expired`, `attestation_not_yet_valid`,
     `attestation_revoked` and `untrusted_issuer`. See UPGRADING.md,
     "Attestations are checked against their own credential, and refuse the

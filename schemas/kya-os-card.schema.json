@@ -61,7 +61,7 @@
     "attestations": {
       "type": "array",
       "items": { "$ref": "#/$defs/Attestation" },
-      "description": "Signed credentials about the entity or its verified responsibleParty, each with the type it states for itself: KYCCredential (a person's KYC) and KYBCredential (an organisation's KYB) in this version. Each is verified on the trusted-issuer + signature + validity + status path; one that does not verify is reported with its code, and refuses the Card only where the relying party requires its kind (SPEC-ENTITY-CARD section 4.1.2). A KYC or KYB credential asserts the fact of the check, and for KYC its level, never raw PII."
+      "description": "Signed credentials about the entity or its verified responsibleParty, each with the type it states for itself: KYCCredential (a person's KYC) and KYBCredential (an organisation's KYB) in this version. Each is trusted only from an issuer the relying party's requirement of its kind names, and verified on the signature + validity + status path; one that does not verify, or of a kind no requirement names, is reported with its code, and refuses the Card only where a requirement needs it (SPEC-ENTITY-CARD section 4.1.2). A KYC or KYB credential asserts the fact of the check, and for KYC its level, never raw PII."
     },
     "didDocument": {
       "type": "string",
@@ -131,11 +131,11 @@
           "type": "string",
           "minLength": 1,
           "examples": ["KYCCredential", "KYBCredential"],
-          "description": "The attestation's kind: the type its credential states for itself, one of the credential's own `type` values. This version defines KYCCredential and KYBCredential. A verifier holds the credential to this type, and neither counts nor refuses the Card for a kind it does not recognise (SPEC-ENTITY-CARD section 4.1.2)."
+          "description": "The attestation's kind: the type its credential states for itself, one of the credential's own `type` values. This version defines KYCCredential and KYBCredential, and a credential lists one of them, not both. A verifier holds the credential to this type, and neither counts nor refuses the Card for a kind it does not recognise (SPEC-ENTITY-CARD section 4.1.2)."
         },
         "vc": {
           "type": ["string", "object"],
-          "description": "The signed credential: an object secured by an embedded proof, or a compact JWT. It names its own issuer and its one subject, which a verifier reads from it. A KYCCredential's credentialSubject is { id: <the person's DID>, verificationLevel: 'IAL1'|'IAL2'|'IAL3', provider }, and a KYBCredential's { id: <the organisation's DID>, provider }; each subject is the Entity or its responsibleParty (SPEC.md section 6.10)."
+          "description": "The signed credential: an object secured by an embedded proof, or a compact JWT. It names its own issuer and its one subject, which a verifier reads from it, and its @context lists a base context first and https://kya-os.org/ns/attestation/v1 (SPEC-ENTITY-CARD section 14.3). A KYCCredential's credentialSubject is { id: <the person's DID>, verificationLevel: 'IAL1'|'IAL2'|'IAL3', provider }, and a KYBCredential's { id: <the organisation's DID>, provider }; each subject is the Entity, a KYCCredential only for a human Entity and a KYBCredential only for another, or its responsibleParty (SPEC.md section 6.10)."
         },
         "subject": {
           "type": "string",

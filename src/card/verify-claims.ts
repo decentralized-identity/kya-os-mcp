@@ -8,21 +8,17 @@
  * revocation claim is read in `./verify-revocation`.
  */
 
-import { capabilityNames, isKnownAttestationType, type EntityCard } from './schema.js';
-import type { CapabilityCheckResult, CardAttestationResult, VerifyCardDeps, VerifyCardResult } from './verify.js';
-import {
-  ATTESTATION_KIND_RULES,
-  attestationParties,
-  expectationRefusal,
-  expiresAtOf,
-  readCredential,
-} from './attestation-credential.js';
+import { ATTESTATION_CONTEXT, KNOWN_ATTESTATION_TYPES, capabilityNames, isKnownAttestationType, type EntityCard, type KnownAttestationType } from './schema.js';
+import type { AttestationVerifier, CapabilityCheckResult, CardAttestationResult, VerifyCardDeps, VerifyCardResult } from './verify.js';
+import { ATTESTATION_KIND_RULES, expectationRefusal, expiresAtOf, readCredential } from './attestation-credential.js';
+import { issuersTrustedFor, type AttestationRequirement, type CheckedAttestation } from './attestation-requirements.js';
+import { sameDid, untrustedIssuerReason } from './same-did.js';
 import type { ProofAssurance, ProofVerifyResult } from './proof/index.js';
 import { describeValue } from '../utils/describe-value.js';
 import { answerWithinDeadline, DeadlineExceededError } from '../utils/deadline.js';
 import { coded, refusalCodeOf, type Coded } from '../utils/refusal.js';
 import { thrownReason } from '../utils/thrown-words.js';
-import { isRefusalCode } from '../refusal-codes.js';
+import { isRefusalCode, isTransientRefusal, type RefusalCode } from '../refusal-codes.js';
 import { sanitizeForMessage } from '../utils/message-text.js';
 import { WRAPPED_REASON_LENGTH } from '../utils/revocation-answer.js';
 
@@ -86,7 +82,7 @@ async function unlessUnanswered<T>(who: string, unanswered: T, ask: () => T | Pr
 const UNANSWERED: unique symbol = Symbol('unanswered');
 
 /** A claim of the Card as the result reports it, with the code of why when it did not verify. */
-interface CheckedClaim<T> {
+export interface CheckedClaim<T> {
   reported: T;
   refusal?: Coded;
 }
@@ -161,50 +157,113 @@ function readAccountability(answer: unknown): AccountabilityRead {
   }
 }
 
-/** Why an attestation is unverified when no verifier was supplied to check it. */
-const NO_ATTESTATION_VERIFIER = 'no attestationVerifier was supplied to check the credential';
+/**
+ * Whether the Card binds its `responsibleParty`, as its accountability and revocation checks found:
+ * it does once the accountability check verified the party, and only while the Card's credential
+ * is not revoked. When it does not, `why` says which check refused, and `undecided` carries that
+ * check's refusal when the check could not decide, its code transient or `configuration_error`, so
+ * nothing is known of the party; a check that decided, such as one that answered no, leaves the
+ * party unbound.
+ */
+export type ResponsiblePartyBinding = { readonly bound: true } | { readonly bound: false; readonly why: string; readonly undecided?: Coded };
+
+/** Whether `code` says a check could not decide, and so says nothing of the Entity (SPEC-ENTITY-CARD §4.1.2). */
+const undecided = (code: RefusalCode): boolean => isTransientRefusal(code) || code === 'configuration_error';
 
 /**
- * Hold each attestation to the Card and recompute it via the injected seam (SPEC-ENTITY-CARD
- * §4.1.2). One of a kind this version does not define is neither read nor passed to the seam, and is
- * reported with `recognized: false`. One of a kind it defines has its credential read
- * (`./attestation-credential`) and held to the Card first: the credential must list the
- * attestation's `type` as its own, and keep the rule of that kind, be about a party the Card is bound
- * to, the Entity or the `responsibleParty` while `responsiblePartyBound`, and be inside its window
- * at the verifier's now. Only one that keeps these rules is passed to the seam, which decides its
- * issuer, its proof and its status. Each is reported with what its credential states and, when it
- * did not verify, the code of why: the rule it broke, `configuration_error` when no verifier is
- * supplied, `deadline_exceeded` when the verifier has not answered in time, the code its verdict
- * gives, `claim_unverified` when that gives none, and `runtime_error` when its answer could not be
- * read or it threw, or the code a thrown refusal carries. None refuses the Card, so a verifier that
- * throws costs only the attestation it was asked about.
+ * Whether the Card binds its `responsibleParty` ({@link ResponsiblePartyBinding}), from `party`, its
+ * accountability as `checkAccountability` found it, and `revocation`, its revocation as
+ * `checkCardRevocation` did. A Card that names no `responsibleParty` binds none.
+ */
+export function responsiblePartyBinding(
+  party: CheckedClaim<unknown> | undefined,
+  revocation: { readonly revoked: boolean } & Partial<Coded>,
+): ResponsiblePartyBinding {
+  if (party === undefined) return { bound: false, why: 'the Card names no responsibleParty' };
+  const refused: { why: string; refusal: Coded } | undefined = party.refusal
+    ? { why: `the accountability check refused it as ${party.refusal.code}`, refusal: party.refusal }
+    : revocation.revoked && revocation.code !== undefined
+      ? { why: `the Card's revocation check refused the Card as ${revocation.code}`, refusal: coded(revocation.code) }
+      : undefined;
+  if (refused === undefined) return { bound: true };
+  return undecided(refused.refusal.code) ? { bound: false, why: refused.why, undecided: refused.refusal } : { bound: false, why: refused.why };
+}
+
+/**
+ * Why a credential of kind `type` about `subject` does not count for `card`, or `undefined` when it
+ * does: it counts for the Entity, the Card's `id`, when its kind may be about an Entity of the
+ * Card's `entityType`, and for the Card's `responsibleParty` while the Card binds it. One about the
+ * responsible party whose binding was not decided carries the code of why, so a check that could
+ * not decide never reads as a copied credential; any other is `attestation_subject_mismatch`.
+ */
+function subjectRefusal(type: KnownAttestationType, subject: string, card: EntityCard, binding: ResponsiblePartyBinding): (Coded & { reason: string }) | undefined {
+  const rule = ATTESTATION_KIND_RULES[type];
+  const isEntity = sameDid(subject, card.id);
+  if (isEntity && rule.aboutEntity(card.entityType)) return undefined;
+  if (card.responsibleParty !== undefined && sameDid(subject, card.responsibleParty)) {
+    if (binding.bound) return undefined;
+    if (binding.undecided) {
+      return { reason: `the credential is about the Card's responsibleParty, whose binding to the Card was not decided: ${binding.why}`, ...binding.undecided };
+    }
+    return { reason: `the credential is about the Card's responsibleParty, which the Card does not bind: ${binding.why}`, ...coded('attestation_subject_mismatch') };
+  }
+  const reason = isEntity
+    ? `the credential is a ${type}, about ${rule.about}, and the Card's entityType is ${card.entityType}`
+    : `the credential is about ${describeValue(subject)}, which is neither the Card's id nor its responsibleParty`;
+  return { reason, ...coded('attestation_subject_mismatch') };
+}
+
+/**
+ * Hold each attestation to the Card and to the relying party's requirements, and recompute it via
+ * the injected seam (SPEC-ENTITY-CARD §4.1.2). One of a kind this version does not define is neither
+ * read nor passed to the seam, and is reported with `recognized: false`. One of a kind it defines
+ * has its credential read (`./attestation-credential`) and held, in this order, to the rules of
+ * §4.1.2 a Verifier applies before any network: it lists the attestation's `type` as its own and no
+ * other kind, lists {@link ATTESTATION_CONTEXT} after a base context, and keeps the rule of its kind;
+ * it is about a party the Card is bound to ({@link subjectRefusal}); and its issuer is one a
+ * requirement of its kind names, spelled as `normalizeDid` writes it, so that an attestation of a
+ * kind no requirement names is trusted for nothing. Only one that keeps these rules is passed to the
+ * seam, with those issuers as `trustedIssuers`, which decides its window, its proof and its status.
+ * Each is reported with what its credential states and, when it did not verify, the code of why: the
+ * rule it broke, `deadline_exceeded` when the verifier has not answered in time, the code its
+ * verdict gives, `claim_unverified` when that gives none, and `runtime_error` when its answer could
+ * not be read or it threw, or the code a thrown refusal carries. None refuses the Card, so a
+ * verifier that throws costs only the attestation it was asked about. `verifyCard` requires an
+ * `attestationVerifier` whenever a requirement names an issuer, so the seam is there whenever one
+ * reaches it.
  */
 export async function checkAttestations(
   card: EntityCard,
   deps: VerifyCardDeps,
-  trustedIssuers: readonly string[],
-  responsiblePartyBound: boolean,
+  requirements: readonly AttestationRequirement[] | undefined,
+  binding: ResponsiblePartyBinding,
   timeoutMs: number,
-): Promise<CardAttestationResult[]> {
-  const verifier = deps.attestationVerifier;
-  const nowMs = Date.now();
+): Promise<CheckedAttestation[]> {
+  const verifier = deps.attestationVerifier as AttestationVerifier;
   return Promise.all(
-    (card.attestations ?? []).map(async (attestation): Promise<CardAttestationResult> => {
+    (card.attestations ?? []).map(async (attestation): Promise<CheckedAttestation> => {
       const { type } = attestation;
-      if (!isKnownAttestationType(type)) return { type, verified: false, recognized: false };
+      if (!isKnownAttestationType(type)) return { report: { type, verified: false, recognized: false } };
       const reading = readCredential(attestation.vc);
-      if ('refused' in reading) return unverifiedAttestation(type, {}, reading.refused);
+      if ('refused' in reading) return { report: unverifiedAttestation(type, {}, reading.refused) };
       const { stated } = reading;
       const expiresAt = expiresAtOf(stated);
       const stating: StatedParties = { issuer: stated.issuer, subject: stated.subject, ...(expiresAt === undefined ? {} : { expiresAt }) };
+      const unverified = (why: Coded & { reason?: string }): CheckedAttestation => ({ report: unverifiedAttestation(type, stating, why), claims: stated.claims });
       const broken = expectationRefusal(stated, {
         type,
-        parties: attestationParties(type, card, responsiblePartyBound),
+        exclusiveOf: KNOWN_ATTESTATION_TYPES,
+        context: ATTESTATION_CONTEXT,
         claimsRefusal: ATTESTATION_KIND_RULES[type].claimsRefusal,
-        nowMs,
       });
-      if (broken) return unverifiedAttestation(type, stating, broken);
-      if (!verifier) return unverifiedAttestation(type, stating, { reason: NO_ATTESTATION_VERIFIER, ...coded('configuration_error') });
+      if (broken) return unverified(broken);
+      const unbound = subjectRefusal(type, stated.subject, card, binding);
+      if (unbound) return unverified(unbound);
+      const trustedIssuers = issuersTrustedFor(requirements, type);
+      const untrusted = trustedIssuers.length === 0
+        ? `the relying party requires no ${type}, so trusts no issuer of one`
+        : untrustedIssuerReason(trustedIssuers, stated.issuer, `a requirement of ${type} names`);
+      if (untrusted !== undefined) return unverified({ reason: untrusted, ...coded('untrusted_issuer') });
       let answer: unknown;
       try {
         answer = await unlessUnanswered<unknown>('the attestation verifier', UNANSWERED, () =>
@@ -217,12 +276,12 @@ export async function checkAttestations(
           tag: '[kya-os]',
           maxLength: WRAPPED_REASON_LENGTH,
         });
-        return unverifiedAttestation(type, stating, { reason, ...coded(refusalCodeOf(error, 'runtime_error')) });
+        return unverified({ reason, ...coded(refusalCodeOf(error, 'runtime_error')) });
       }
       const verdict = readAttestationAnswer(answer);
       return verdict.verified
-        ? { type, verified: true, ...stating, claims: stated.claims }
-        : unverifiedAttestation(type, stating, verdict);
+        ? { report: { type, verified: true, ...stating, claims: stated.claims }, claims: stated.claims }
+        : unverified(verdict);
     }),
   );
 }

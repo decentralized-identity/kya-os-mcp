@@ -17,6 +17,7 @@ import {
   type CardProofVerifier,
   type AccountabilityVerifier,
   type RevocationChecker,
+  type VerifyCardDeps,
 } from '../index.js';
 import { kybCredential, kycCredential } from './attestation-helpers.js';
 import { identity } from './signed-chain-helpers.js';
@@ -118,49 +119,56 @@ describe('verifyCard', () => {
 
   describe('attestations', () => {
     const issuer = identity();
+    const PERSON = 'did:web:example.com:people:dana';
     const attested: EntityCard = {
       id: 'did:web:example.com:agents:kyc',
       entityType: 'agent',
       name: 'KYC Agent',
-      responsibleParty: 'did:web:example.com',
+      responsibleParty: PERSON,
       attestations: [
-        { type: 'KYCCredential', vc: kycCredential(issuer, 'did:web:example.com:agents:kyc') },
-        { type: 'KYBCredential', vc: kybCredential(issuer, 'did:web:example.com') },
+        { type: 'KYCCredential', vc: kycCredential(issuer, PERSON) },
+        { type: 'KYBCredential', vc: kybCredential(issuer, 'did:web:example.com:agents:kyc') },
       ],
     };
     const accountable = { accountabilityVerifier: async () => true };
+    const requireBoth: VerifyCardDeps['requireAttestations'] = [
+      { type: 'KYCCredential', subject: 'responsibleParty', issuers: [issuer.did] },
+      { type: 'KYBCredential', subject: 'entity', issuers: [issuer.did] },
+    ];
 
-    it('reports every attestation unverified, coded configuration_error, and the card ok, without an attestationVerifier', async () => {
+    it('reports every attestation untrusted, and the card ok, when the relying party requires none', async () => {
       const res = await verifyCard(attested, accountable);
       expect(res.attestations).toEqual([
-        expect.objectContaining({ type: 'KYCCredential', issuer: issuer.did, subject: attested.id, verified: false, code: 'configuration_error' }),
-        expect.objectContaining({ type: 'KYBCredential', issuer: issuer.did, subject: 'did:web:example.com', verified: false, code: 'configuration_error' }),
+        expect.objectContaining({ type: 'KYCCredential', issuer: issuer.did, subject: PERSON, verified: false, code: 'untrusted_issuer' }),
+        expect.objectContaining({ type: 'KYBCredential', issuer: issuer.did, subject: attested.id, verified: false, code: 'untrusted_issuer' }),
       ]);
       expect(res.ok).toBe(true);
     });
 
-    it('asks about each attestation with the subject its credential states, and reports its claims once verified', async () => {
-      const seen: string[] = [];
+    it('asks about each required attestation with the subject its credential states and the issuers its requirements name, and reports its claims once verified', async () => {
+      const seen: [string, readonly string[]][] = [];
       const res = await verifyCard(attested, {
         ...accountable,
+        requireAttestations: requireBoth,
         attestationVerifier: async (_attestation, ctx) => {
-          seen.push(ctx.subjectDid);
+          seen.push([ctx.subjectDid, ctx.trustedIssuers]);
           return { verified: true };
         },
       });
-      expect(seen).toEqual([attested.id, 'did:web:example.com']);
+      expect(seen).toEqual([[PERSON, [issuer.did]], [attested.id, [issuer.did]]]);
       expect(res.attestations.every((a) => a.verified)).toBe(true);
-      expect(res.attestations[0]?.claims).toEqual({ id: attested.id, verificationLevel: 'IAL2', provider: 'kyc.example' });
+      expect(res.attestations[0]?.claims).toEqual({ id: PERSON, verificationLevel: 'IAL2', provider: 'kyc.example' });
       expect(res.ok).toBe(true);
     });
 
-    it('stays ok when an attestation fails, reporting that one alone unverified', async () => {
+    it('refuses the card with the code of a required attestation that failed, reporting that one alone unverified', async () => {
       const res = await verifyCard(attested, {
         ...accountable,
+        requireAttestations: requireBoth,
         attestationVerifier: async (attestation) => attestation.type === 'KYCCredential',
       });
       expect(res.attestations.map((a) => [a.verified, a.code])).toEqual([[true, undefined], [false, 'claim_unverified']]);
-      expect(res.ok).toBe(true);
+      expect(res).toMatchObject({ ok: false, code: 'claim_unverified' });
     });
   });
 });

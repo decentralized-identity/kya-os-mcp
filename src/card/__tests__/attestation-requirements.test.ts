@@ -1,8 +1,11 @@
 /**
  * `requireAttestations`: no attestation refuses a Card by itself, and one the relying party requires
- * does (SPEC-ENTITY-CARD §4.1.2). The Card is `ok` only when, for each requirement, an attestation of
- * its kind verified, at its `minLevel` or above; otherwise it is refused with the code of one of that
- * kind that did not verify, a transient one first, or `attestation_required`. The level never moves.
+ * does (SPEC-ENTITY-CARD §4.1.2). A requirement names a kind, whose credential it asks for, the
+ * issuers it trusts for it and, for a KYC credential, the lowest level it takes. The Card is `ok`
+ * only when, for each requirement, an attestation of its kind about that party, from one of those
+ * issuers, verified, at its `minLevel` or above; otherwise it is refused with the code of one that
+ * would have met it had it verified, a transient one first, or `attestation_required`. The level
+ * never moves.
  */
 import { describe, expect, it } from 'vitest';
 import { createDidKeyResolver } from '../../delegation/did-key-resolver.js';
@@ -13,91 +16,144 @@ import { identity } from './signed-chain-helpers.js';
 
 const didResolver = createDidKeyResolver();
 const issuer = identity();
+const other = identity();
 const PERSON = 'did:web:example.com:people:dana';
+const GUARDIAN = 'did:web:example.com:people:sam';
 const ORG = 'did:web:example.com';
+const AGENT = 'did:web:example.com:agents:pay';
 
 /** A person's Card carrying `attestations`. */
 const human = (...attestations: EntityCard['attestations'] & object): EntityCard => ({ id: PERSON, entityType: 'human', name: 'Dana', attestations });
-const kyc = (level: string, members?: Record<string, unknown>) => ({ type: 'KYCCredential', vc: kycCredential(issuer, PERSON, level, members) });
+const kyc = (level: string, members?: Record<string, unknown>, subject = PERSON, by = issuer) => ({ type: 'KYCCredential', vc: kycCredential(by, subject, level, members) });
 const expired = () => kyc('IAL3', { validUntil: iso(-DAY_MS) });
+/** A requirement of a KYC credential about the Entity from `issuer`, with `extra` members. */
+const kycOfEntity = (extra: Record<string, unknown> = {}) => ({ type: 'KYCCredential', subject: 'entity', issuers: [issuer.did], ...extra });
+/** The level the stub verifiers below read from an attestation's credential. */
+const levelOf = (attestation: { vc: unknown }): string => (attestation.vc as { credentialSubject: { verificationLevel: string } }).credentialSubject.verificationLevel;
 
 const deps = (requireAttestations: unknown, overrides: Partial<VerifyCardDeps> = {}): VerifyCardDeps => ({
   attestationVerifier: createAttestationVerifier({ didResolver }),
-  trustedIssuers: [issuer.did],
   requireAttestations: requireAttestations as VerifyCardDeps['requireAttestations'],
   ...overrides,
 });
 
 describe('verifyCard with requireAttestations', () => {
-  it('is ok when a required KYC credential verified at the level required or above', async () => {
+  it('is ok when a required KYC credential verified at the level required or above, reporting the requirement met', async () => {
     for (const level of ['IAL2', 'IAL3']) {
-      const result = await verifyCard(human(kyc(level)), deps([{ type: 'KYCCredential', minLevel: 'IAL2' }]));
+      const result = await verifyCard(human(kyc(level)), deps([kycOfEntity({ minLevel: 'IAL2' })]));
       expect(result.ok).toBe(true);
       expect(result).not.toHaveProperty('code');
-      expect(result.requiredAttestations).toEqual([{ type: 'KYCCredential', minLevel: 'IAL2', met: true }]);
+      expect(result.requiredAttestations).toEqual([{ type: 'KYCCredential', subject: 'entity', issuers: [issuer.did], minLevel: 'IAL2', met: true }]);
     }
   });
 
   it('is ok when one attestation of the kind verified, though another did not', async () => {
-    const result = await verifyCard(human(expired(), kyc('IAL2')), deps([{ type: 'KYCCredential' }]));
+    const result = await verifyCard(human(expired(), kyc('IAL2')), deps([kycOfEntity()]));
     expect(result.ok).toBe(true);
     expect(result.attestations.map((entry) => entry.verified)).toEqual([false, true]);
   });
 
   it('refuses a Card that carries none of the kind required as attestation_required', async () => {
-    const result = await verifyCard(human(), deps([{ type: 'KYCCredential', minLevel: 'IAL2' }]));
+    const result = await verifyCard(human(), deps([kycOfEntity({ minLevel: 'IAL2' })]));
     expect(result).toMatchObject({ ok: false, ...codedAs('attestation_required') });
     expect(result.requiredAttestations).toEqual([
-      { type: 'KYCCredential', minLevel: 'IAL2', met: false, reason: 'the Card carries no KYCCredential', ...codedAs('attestation_required') },
+      {
+        type: 'KYCCredential',
+        subject: 'entity',
+        issuers: [issuer.did],
+        minLevel: 'IAL2',
+        met: false,
+        reason: 'the Card carries no KYCCredential about the Entity',
+        ...codedAs('attestation_required'),
+      },
     ]);
   });
 
   it('refuses a Card whose verified KYC credential is below the level required as attestation_required', async () => {
-    const result = await verifyCard(human(kyc('IAL1')), deps([{ type: 'KYCCredential', minLevel: 'IAL2' }]));
+    const result = await verifyCard(human(kyc('IAL1')), deps([kycOfEntity({ minLevel: 'IAL2' })]));
     expect(result).toMatchObject({ ok: false, ...codedAs('attestation_required') });
-    expect(result.requiredAttestations?.[0]?.reason).toBe('no KYCCredential at IAL2 or above verified: each KYCCredential that verified is below IAL2');
+    expect(result.requiredAttestations?.[0]).toMatchObject({ reason: 'each KYCCredential about the Entity from an issuer the requirement names states a level below IAL2' });
   });
 
-  it('refuses with the code of an attestation of the kind that did not verify, naming which', async () => {
-    const result = await verifyCard(human(expired()), deps([{ type: 'KYCCredential' }]));
+  it('refuses with the code of an attestation that would have met it, naming which', async () => {
+    const result = await verifyCard(human(expired()), deps([kycOfEntity()]));
     expect(result).toMatchObject({ ok: false, ...codedAs('attestation_expired') });
     expect(result.requiredAttestations?.[0]).toMatchObject({
       met: false,
-      reason: 'no KYCCredential verified: attestation 0 was refused as attestation_expired',
+      reason: 'no KYCCredential about the Entity verified: attestation 0 was refused as attestation_expired',
       ...codedAs('attestation_expired'),
     });
   });
 
   it('refuses with a transient code first, since asking again may meet the requirement', async () => {
-    const answers: AttestationVerifier = async (attestation) => {
-      const level = (attestation.vc as { credentialSubject: { verificationLevel: string } }).credentialSubject.verificationLevel;
-      return level === 'IAL2' ? { verified: false, code: 'did_unavailable' } : { verified: false, code: 'invalid_proof' };
-    };
-    const result = await verifyCard(human(kyc('IAL3'), kyc('IAL2')), deps([{ type: 'KYCCredential' }], { attestationVerifier: answers }));
+    const answers: AttestationVerifier = async (attestation) =>
+      levelOf(attestation) === 'IAL2' ? { verified: false, code: 'did_unavailable' } : { verified: false, code: 'invalid_proof' };
+    const result = await verifyCard(human(kyc('IAL3'), kyc('IAL2')), deps([kycOfEntity()], { attestationVerifier: answers }));
     expect(result).toMatchObject({ ok: false, ...codedAs('did_unavailable') });
-    expect(result.requiredAttestations?.[0]?.reason).toBe('no KYCCredential verified: attestation 1 was refused as did_unavailable');
+    expect(result.requiredAttestations?.[0]).toMatchObject({ reason: 'no KYCCredential about the Entity verified: attestation 1 was refused as did_unavailable' });
+  });
+
+  it('never refuses as transient for an attestation whose stated level could not meet the requirement', async () => {
+    const answers: AttestationVerifier = async (attestation) =>
+      levelOf(attestation) === 'IAL1' ? { verified: false, code: 'did_unavailable' } : { verified: false, code: 'invalid_proof' };
+    const below = await verifyCard(human(kyc('IAL1'), kyc('IAL3')), deps([kycOfEntity({ minLevel: 'IAL3' })], { attestationVerifier: answers }));
+    expect(below).toMatchObject({ ok: false, ...codedAs('invalid_proof') });
+    expect(below.requiredAttestations?.[0]).toMatchObject({ reason: 'no KYCCredential at IAL3 or above about the Entity verified: attestation 1 was refused as invalid_proof' });
+    const alone = await verifyCard(human(kyc('IAL1')), deps([kycOfEntity({ minLevel: 'IAL3' })], { attestationVerifier: answers }));
+    expect(alone).toMatchObject({ ok: false, ...codedAs('attestation_required') });
+    expect(alone.requiredAttestations?.[0]).toMatchObject({ reason: 'each KYCCredential about the Entity from an issuer the requirement names states a level below IAL3' });
   });
 
   it('refuses as runtime_error, transient, when the verifier of a required kind throws', async () => {
     const throwing: AttestationVerifier = async () => {
       throw new Error('attestationVerifier offline');
     };
-    const result = await verifyCard(human(kyc('IAL3')), deps([{ type: 'KYCCredential' }], { attestationVerifier: throwing }));
+    const result = await verifyCard(human(kyc('IAL3')), deps([kycOfEntity()], { attestationVerifier: throwing }));
     expect(result).toMatchObject({ ok: false, ...codedAs('runtime_error') });
     expect(result.transient).toBe(true);
   });
 
-  it('refuses for a required KYB credential, which takes no level', async () => {
-    const org: EntityCard = { id: ORG, entityType: 'organization', name: 'Example' };
-    expect(await verifyCard(org, deps([{ type: 'KYBCredential' }]))).toMatchObject({ ok: false, ...codedAs('attestation_required') });
-    const verified = await verifyCard({ ...org, attestations: [{ type: 'KYBCredential', vc: kybCredential(issuer, ORG) }] }, deps([{ type: 'KYBCredential' }]));
-    expect(verified).toMatchObject({ ok: true, requiredAttestations: [{ type: 'KYBCredential', met: true }] });
+  it('meets a requirement only with a credential about the party it names', async () => {
+    const card: EntityCard = { ...human(kyc('IAL2', {}, GUARDIAN)), responsibleParty: GUARDIAN };
+    const accountable = { accountabilityVerifier: async () => ({ verified: true }) };
+    const ofEntity = await verifyCard(card, deps([kycOfEntity()], accountable));
+    expect(ofEntity).toMatchObject({ ok: false, ...codedAs('attestation_required') });
+    expect(ofEntity.requiredAttestations?.[0]).toMatchObject({ reason: 'the Card carries no KYCCredential about the Entity' });
+    const ofParty = await verifyCard(card, deps([kycOfEntity({ subject: 'responsibleParty' })], accountable));
+    expect(ofParty).toMatchObject({ ok: true, requiredAttestations: [{ subject: 'responsibleParty', met: true }] });
+  });
+
+  it('meets a requirement only with a credential from an issuer it names, though another requirement of the kind names its issuer', async () => {
+    const result = await verifyCard(human(kyc('IAL2')), deps([kycOfEntity({ issuers: [other.did] }), kycOfEntity()]));
+    expect(result.attestations[0]).toMatchObject({ verified: true });
+    expect(result.requiredAttestations?.map(({ met }) => met)).toEqual([false, true]);
+    expect(result).toMatchObject({ ok: false, ...codedAs('attestation_required') });
+    expect(result.requiredAttestations?.[0]).toMatchObject({ reason: 'no KYCCredential about the Entity is from an issuer the requirement names' });
+  });
+
+  it('refuses a requirement of the Entity a kind cannot be about, naming why', async () => {
+    const agent: EntityCard = { id: AGENT, entityType: 'agent', name: 'Pay', attestations: [kyc('IAL3', {}, AGENT)] };
+    const result = await verifyCard(agent, deps([kycOfEntity()]));
+    expect(result).toMatchObject({ ok: false, ...codedAs('attestation_required') });
+    expect(result.requiredAttestations?.[0]).toMatchObject({ reason: "a KYCCredential is about a person, and the Card's entityType is agent" });
+  });
+
+  it('refuses for a required KYB credential of the responsible party, which takes no level', async () => {
+    const agent: EntityCard = { id: AGENT, entityType: 'agent', name: 'Pay', responsibleParty: ORG };
+    const require = [{ type: 'KYBCredential', subject: 'responsibleParty', issuers: [issuer.did] }];
+    const accountable = { accountabilityVerifier: async () => ({ verified: true }) };
+    expect(await verifyCard(agent, deps(require, accountable))).toMatchObject({ ok: false, ...codedAs('attestation_required') });
+    const verified = await verifyCard({ ...agent, attestations: [{ type: 'KYBCredential', vc: kybCredential(issuer, ORG) }] }, deps(require, accountable));
+    expect(verified).toMatchObject({ ok: true, requiredAttestations: [{ type: 'KYBCredential', subject: 'responsibleParty', met: true }] });
   });
 
   it('reports each requirement in order, and gives the Card the code of the first not transient', async () => {
     const answers: AttestationVerifier = async () => ({ verified: false, code: 'deadline_exceeded' });
-    const result = await verifyCard(human(kyc('IAL2')), deps([{ type: 'KYCCredential' }, { type: 'KYBCredential' }], { attestationVerifier: answers }));
-    expect(result.requiredAttestations?.map(({ type, met, code }) => ({ type, met, code }))).toEqual([
+    const result = await verifyCard(
+      human(kyc('IAL2')),
+      deps([kycOfEntity(), { type: 'KYBCredential', subject: 'responsibleParty', issuers: [issuer.did] }], { attestationVerifier: answers }),
+    );
+    expect(result.requiredAttestations?.map((requirement) => ({ type: requirement.type, met: requirement.met, code: requirement.met ? undefined : requirement.code }))).toEqual([
       { type: 'KYCCredential', met: false, code: 'deadline_exceeded' },
       { type: 'KYBCredential', met: false, code: 'attestation_required' },
     ]);
@@ -106,7 +162,7 @@ describe('verifyCard with requireAttestations', () => {
 
   it('puts the accountability refusal first, and never moves the level', async () => {
     const agent: EntityCard = {
-      id: 'did:web:example.com:agents:pay',
+      id: AGENT,
       entityType: 'agent',
       name: 'Pay',
       responsibleParty: ORG,
@@ -114,24 +170,44 @@ describe('verifyCard with requireAttestations', () => {
     };
     const capabilityVerifier = async () => ({ verified: ['plan'], unverified: [] });
     const without = await verifyCard(agent, { capabilityVerifier, accountabilityVerifier: async () => true });
-    const refused = await verifyCard(agent, { capabilityVerifier, accountabilityVerifier: async () => false, requireAttestations: [{ type: 'KYBCredential' }] });
+    const refused = await verifyCard(agent, {
+      capabilityVerifier,
+      accountabilityVerifier: async () => false,
+      attestationVerifier: createAttestationVerifier({ didResolver }),
+      requireAttestations: [{ type: 'KYBCredential', subject: 'responsibleParty', issuers: [issuer.did] }],
+    });
     expect(refused).toMatchObject({ ok: false, ...codedAs('claim_unverified'), conformanceLevel: without.conformanceLevel });
   });
 
-  it('requires nothing, and reports no requirement, without the option; an empty list requires nothing', async () => {
+  it('requires nothing, and reports no requirement, without the option; an empty list requires nothing, and no verifier', async () => {
     const plain = await verifyCard(human(expired()), deps(undefined));
     expect(plain.ok).toBe(true);
     expect(plain).not.toHaveProperty('requiredAttestations');
-    expect(await verifyCard(human(), deps([]))).toMatchObject({ ok: true, requiredAttestations: [] });
+    expect(await verifyCard(human(), { requireAttestations: [] })).toMatchObject({ ok: true, requiredAttestations: [] });
   });
 
+  it('rejects with a TypeError for a requirement given without an attestationVerifier to check it', async () => {
+    await expect(verifyCard(human(kyc('IAL3')), { requireAttestations: [kycOfEntity()] as never })).rejects.toThrow(
+      new TypeError('[kya-os] VerifyCardDeps.requireAttestations needs an attestationVerifier, such as createAttestationVerifier, to check the credentials it requires'),
+    );
+  });
+
+  const misspelt: unknown = { ...kycOfEntity(), level: 'IAL3' };
+  const { issuers: _issuers, ...noIssuers } = kycOfEntity();
+  const { subject: _subject, ...noSubject } = kycOfEntity();
   it.each<[string, unknown, string]>([
-    ['a value that is not an array', { type: 'KYCCredential' }, 'requireAttestations must be an array of requirements, not of type object'],
+    ['a value that is not an array', kycOfEntity(), 'requireAttestations must be an array of requirements, not of type object'],
     ['an entry that is not an object', ['KYCCredential'], 'requireAttestations[0] must be an object, not "KYCCredential"'],
-    ['a kind this version does not define', [{ type: 'IdentityVerification' }], 'requireAttestations[0].type must be one of KYCCredential, KYBCredential, not "IdentityVerification"'],
-    ['a level for a KYB credential', [{ type: 'KYBCredential', minLevel: 'IAL2' }], 'requireAttestations[0].minLevel is taken only by a KYCCredential, since a KYBCredential states no level'],
-    ['a level that is not one', [{ type: 'KYCCredential', minLevel: 'loa3' }], 'requireAttestations[0].minLevel must be one of IAL1, IAL2, IAL3, not "loa3"'],
-    ['a misspelt member, which would otherwise read as no level', [{ type: 'KYCCredential', level: 'IAL3' }], 'requireAttestations[0] has the member "level", where a requirement has only type and minLevel'],
+    ['a misspelt member, which would otherwise read as no level', [misspelt], 'requireAttestations[0] has the member "level", where a requirement has only type, subject, issuers and minLevel'],
+    ['a kind this version does not define', [{ ...kycOfEntity(), type: 'IdentityVerification' }], 'requireAttestations[0].type must be one of KYCCredential, KYBCredential, not "IdentityVerification"'],
+    ['no subject', [noSubject], 'requireAttestations[0].subject must be one of entity, responsibleParty, not of type undefined'],
+    ['a subject that is not one', [{ ...kycOfEntity(), subject: 'principal' }], 'requireAttestations[0].subject must be one of entity, responsibleParty, not "principal"'],
+    ['no issuers', [noIssuers], 'requireAttestations[0].issuers must name at least one issuer DID the relying party trusts, not of type undefined'],
+    ['no issuer among its issuers', [{ ...kycOfEntity(), issuers: [] }], 'requireAttestations[0].issuers must name at least one issuer DID the relying party trusts, not an empty array'],
+    ['an issuer that is not a DID', [{ ...kycOfEntity(), issuers: [issuer.did, 'https://kyc.example'] }], 'requireAttestations[0].issuers[1] must be a DID, not "https://kyc.example"'],
+    ['a level for a KYB credential', [{ type: 'KYBCredential', subject: 'responsibleParty', issuers: [issuer.did], minLevel: 'IAL2' }], 'requireAttestations[0].minLevel is taken only by a KYCCredential, since a KYBCredential states no level'],
+    ['a level that is not one', [kycOfEntity({ minLevel: 'loa3' })], 'requireAttestations[0].minLevel must be one of IAL1, IAL2, IAL3, not "loa3"'],
+    ['a second requirement it cannot take', [kycOfEntity(), { ...kycOfEntity(), issuers: ['kyc'] }], 'requireAttestations[1].issuers[0] must be a DID, not "kyc"'],
   ])('rejects with a TypeError for %s, before asking anything', async (_name, requireAttestations, words) => {
     let asked = false;
     const attestationVerifier: AttestationVerifier = async () => {

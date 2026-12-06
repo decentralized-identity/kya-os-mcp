@@ -110,6 +110,41 @@ export const IDENTITY_ASSURANCE_LEVELS = ['IAL1', 'IAL2', 'IAL3'] as const;
 export type IdentityAssuranceLevel = (typeof IDENTITY_ASSURANCE_LEVELS)[number];
 
 /**
+ * Whose credential a relying party's requirement asks for (SPEC-ENTITY-CARD §4.1.2): `entity`, the
+ * Entity itself, whose DID is the Card's `id`; or `responsibleParty`, the Card's `responsibleParty`,
+ * once the accountability check has verified it and while the Card's credential is not revoked.
+ */
+export const ATTESTATION_SUBJECTS = ['entity', 'responsibleParty'] as const;
+export type AttestationSubject = (typeof ATTESTATION_SUBJECTS)[number];
+
+/**
+ * The URL of the JSON-LD context that defines the attestation kinds of this version and the members
+ * of their subjects (SPEC-ENTITY-CARD §4.1.2, §14.3). A `KYCCredential` or `KYBCredential` lists it
+ * in its `@context`, after the base context of its data model. Under the base context of VC Data
+ * Model 2.0 a type no context defines means only what its issuer meant, so two issuers' credentials
+ * that share a type name could mean different things; listing this context gives each kind one
+ * IRI. A Verifier compares the URL, and needs no JSON-LD processing to do so.
+ */
+export const ATTESTATION_CONTEXT = 'https://kya-os.org/ns/attestation/v1';
+
+/**
+ * The JSON-LD context document {@link ATTESTATION_CONTEXT} names, as SPEC-ENTITY-CARD §14.3 states
+ * it: each kind and each member of a kind's subject is an IRI under the context's URL, and each
+ * term is protected, so no context listed after it can give one another meaning. A host that runs
+ * JSON-LD processing can load it from here rather than from the network.
+ */
+export const ATTESTATION_CONTEXT_DOCUMENT = Object.freeze({
+  '@context': Object.freeze({
+    '@version': 1.1,
+    '@protected': true,
+    KYCCredential: `${ATTESTATION_CONTEXT}#KYCCredential`,
+    KYBCredential: `${ATTESTATION_CONTEXT}#KYBCredential`,
+    verificationLevel: `${ATTESTATION_CONTEXT}#verificationLevel`,
+    provider: `${ATTESTATION_CONTEXT}#provider`,
+  }),
+});
+
+/**
  * An attestation: a signed credential `vc`, and its `type`, the type that credential states for
  * itself (SPEC-ENTITY-CARD §4.1.2). Who issued the credential and whom it is about are read from
  * the credential, never from the Card.

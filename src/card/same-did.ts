@@ -4,6 +4,8 @@
  * module, and not exported from the package.
  */
 
+import { describeValue } from '../utils/describe-value.js';
+
 /**
  * Canonicalize a DID for identity comparison. For `did:web` the DNS host is case-INsensitive, so it
  * is lowercased, and every `:`-separated segment is percent-decoded and RE-encoded, so two spellings
@@ -30,4 +32,33 @@ export function sameDid(a: string, b: string): boolean {
   } catch {
     return false;
   }
+}
+
+/**
+ * Whether `trusted`, a list of DIDs, trusts `issuer`, a credential's issuer as the credential
+ * spells it: `trusted` when `issuer` is the same DID as an entry ({@link sameDid}) and is spelled as
+ * {@link normalizeDid} writes it; `misspelt` when it is the same DID as an entry spelled another
+ * way; and `untrusted` otherwise, and for a `trusted` that is not an array. One did:web DID has many
+ * spellings that compare equal, its host in any case or its letters percent-encoded, and a resolver
+ * reads each as a DID of its own, so a Verifier that trusted every spelling could be made to
+ * resolve one trusted DID once per spelling. Trusting one spelling only, a Verifier resolves each
+ * DID it trusts at most once, however many spellings a Card's credentials use. An entry of
+ * `trusted` may be spelled any way.
+ */
+export function issuerTrust(trusted: unknown, issuer: string): 'trusted' | 'misspelt' | 'untrusted' {
+  if (!Array.isArray(trusted) || !trusted.some((entry) => typeof entry === 'string' && sameDid(entry, issuer))) return 'untrusted';
+  return normalizeDid(issuer) === issuer ? 'trusted' : 'misspelt';
+}
+
+/**
+ * Why `issuer`, a credential's issuer as it spells it, is not one `trusted` trusts, as
+ * {@link issuerTrust} decides, or `undefined` when it is: `listed` says what lists the issuers
+ * trusted, as in "is not one trustedIssuers lists".
+ */
+export function untrustedIssuerReason(trusted: unknown, issuer: string, listed: string): string | undefined {
+  const trust = issuerTrust(trusted, issuer);
+  if (trust === 'trusted') return undefined;
+  return trust === 'misspelt'
+    ? `the credential spells its issuer ${describeValue(issuer)}, and an issuer is trusted only as ${describeValue(normalizeDid(issuer))}`
+    : `the credential's issuer ${describeValue(issuer)} is not one ${listed}`;
 }

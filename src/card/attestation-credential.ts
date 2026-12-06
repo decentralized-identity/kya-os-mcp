@@ -27,7 +27,7 @@ import { refusal, type Refusal } from '../utils/refusal.js';
 import { DEFAULT_MAX_CLOCK_SKEW_MS, windowBreach } from '../utils/validity-window.js';
 import { parseVCJWT } from '../delegation/utils.js';
 import { sameDid } from './same-did.js';
-import { IDENTITY_ASSURANCE_LEVELS, type KnownAttestationType } from './schema.js';
+import { IDENTITY_ASSURANCE_LEVELS, type EntityType, type KnownAttestationType } from './schema.js';
 
 /** The type of the credential that attests a capability (SPEC-ENTITY-CARD §9.2). */
 export const CAPABILITY_ATTESTATION_CREDENTIAL_TYPE = 'CapabilityAttestationCredential';
@@ -46,6 +46,8 @@ export interface WindowBound {
 
 /** What a credential states, as {@link readCredential} reads it. None of it is verified. */
 export interface StatedCredential {
+  /** The entries of its `@context`, in order: none when it states none, and one when it states one that is not an array. */
+  readonly contexts: readonly unknown[];
   /** The types it lists for itself. */
   readonly types: readonly string[];
   /** The DID of its issuer. */
@@ -179,8 +181,10 @@ function readCredentialMembers(credential: Record<string, unknown>, secured: Sec
   const end = bounds.ends.reduce<WindowBound | undefined>((soonest, bound) => (soonest === undefined || bound.ms < soonest.ms ? bound : soonest), undefined);
   const start = bounds.starts.reduce<WindowBound | undefined>((latest, bound) => (latest === undefined || bound.ms > latest.ms ? bound : latest), undefined);
 
+  const context: unknown = credential['@context'];
   return {
     stated: {
+      contexts: Array.isArray(context) ? [...(context as unknown[])] : context === undefined ? [] : [context],
       types,
       issuer,
       subject,
@@ -238,31 +242,59 @@ export function expiresAtOf(stated: StatedCredential): string | undefined {
 export interface CredentialExpectation {
   /** The type the credential must list for itself: the attestation's `type`, or the capability credential's. */
   readonly type: string;
-  /** The parties the credential may be about, as DIDs. */
-  readonly parties: readonly string[];
+  /** Types of which the credential may list only `type`: the attestation kinds, so that one credential is of one kind. */
+  readonly exclusiveOf?: readonly string[];
+  /** A context the credential's `@context` must list, after the base context of its data model. */
+  readonly context?: string;
   /** Why the members of its subject break the rule of its kind, or `undefined` when they keep it. */
   readonly claimsRefusal?: (claims: Readonly<Record<string, unknown>>) => string | undefined;
-  /** The verifier's now, in epoch milliseconds. */
-  readonly nowMs: number;
+  /** The parties the credential may be about, as DIDs; any party when left out. */
+  readonly parties?: readonly string[];
 }
 
 /**
+ * The base contexts of the Verifiable Credentials data models, one of which a credential lists
+ * first in its `@context`: VC Data Model 2.0's, and 1.1's, whose VC-JWT form a credential may take.
+ */
+export const VC_BASE_CONTEXTS: readonly string[] = ['https://www.w3.org/ns/credentials/v2', 'https://www.w3.org/2018/credentials/v1'];
+
+/**
  * Why `stated` is not a credential the Card may carry as `expectation` says, or `undefined` when it
- * is, asked in this order: it does not list the type (`attestation_malformed`), the members of its
- * subject break its kind's rule (`attestation_malformed`), it is about none of the parties
- * (`attestation_subject_mismatch`), or `nowMs` is past its end or before its start
- * (`attestation_expired`, `attestation_not_yet_valid`).
+ * is, asked in this order, each refused as `attestation_malformed` but the last: it does not list
+ * the type; it lists another type of `exclusiveOf`; its `@context` does not list a base context
+ * first, or does not list `context`; the members of its subject break its kind's rule; or it is
+ * about none of the parties (`attestation_subject_mismatch`).
  */
 export function expectationRefusal(stated: StatedCredential, expectation: CredentialExpectation): (Refusal & { readonly reason: string }) | undefined {
-  if (!stated.types.includes(expectation.type)) {
-    return refusal('attestation_malformed', `the credential's type ${describeValue(stated.types)} does not list ${describeValue(expectation.type)}`);
+  const { type, exclusiveOf, context, parties } = expectation;
+  if (!stated.types.includes(type)) {
+    return refusal('attestation_malformed', `the credential's type ${describeValue(stated.types)} does not list ${describeValue(type)}`);
+  }
+  const kinds = exclusiveOf === undefined ? [] : stated.types.filter((listed, at) => exclusiveOf.includes(listed) && stated.types.indexOf(listed) === at);
+  if (kinds.length > 1) {
+    return refusal('attestation_malformed', `the credential's type lists more than one kind, ${kinds.join(' and ')}, where a credential is of one kind`);
+  }
+  if (context !== undefined && !(VC_BASE_CONTEXTS.includes(stated.contexts[0] as string) && stated.contexts.includes(context))) {
+    return refusal(
+      'attestation_malformed',
+      `the credential's @context does not list a base context, ${VC_BASE_CONTEXTS.join(' or ')}, first and ${context}, which defines ${type}`,
+    );
   }
   const broken = expectation.claimsRefusal?.(stated.claims);
   if (broken !== undefined) return refusal('attestation_malformed', broken);
-  if (!expectation.parties.some((party) => sameDid(party, stated.subject))) {
-    return refusal('attestation_subject_mismatch', `the credential is about ${describeValue(stated.subject)}, which is not a party the Card is bound to`);
+  if (parties !== undefined && !parties.some((party) => sameDid(party, stated.subject))) {
+    return refusal('attestation_subject_mismatch', `the credential is about ${describeValue(stated.subject)}, which is not the party it was expected to be about`);
   }
-  const breach = windowBreach(stated.start?.ms, stated.end?.ms, expectation.nowMs, DEFAULT_MAX_CLOCK_SKEW_MS);
+  return undefined;
+}
+
+/**
+ * Why `stated` is not valid at `nowMs`, in epoch milliseconds, or `undefined` when it is: `nowMs`
+ * is past its end (`attestation_expired`) or before its start (`attestation_not_yet_valid`), each
+ * held with the default clock tolerance.
+ */
+export function windowRefusal(stated: StatedCredential, nowMs: number): (Refusal & { readonly reason: string }) | undefined {
+  const breach = windowBreach(stated.start?.ms, stated.end?.ms, nowMs, DEFAULT_MAX_CLOCK_SKEW_MS);
   if (breach === 'expired' && stated.end) {
     return refusal('attestation_expired', `the credential expired: its ${stated.end.member} ${describeValue(stated.end.stated)} is in the past`);
   }
@@ -274,27 +306,37 @@ export function expectationRefusal(stated: StatedCredential, expectation: Creden
 
 /**
  * The rule of each attestation kind this version defines (SPEC-ENTITY-CARD §4.1.2, SPEC.md §6.10):
- * whether its credential may be about the Card's verified responsible party as well as the Entity
- * itself, and what the members of its subject must hold: a KYC credential's `verificationLevel` is
- * one of {@link IDENTITY_ASSURANCE_LEVELS}, and either kind's `provider`, when stated, a non-empty
- * string. Its subject may state other members.
+ * what it is about, and so whether it may be about the Entity, given the Card's `entityType`, and
+ * what the members of its subject must hold: a KYC credential's `verificationLevel` is one of
+ * {@link IDENTITY_ASSURANCE_LEVELS}, and either kind's `provider`, when stated, a non-empty string.
+ * Its subject may state other members. Either kind may be about the Card's `responsibleParty`
+ * while the Card binds it, since the Card does not say what that party is.
  */
 export interface AttestationKindRule {
-  /** Whether the credential may be about the Card's `responsibleParty`, once the accountability check verified it. */
-  readonly aboutResponsibleParty: boolean;
+  /** What a credential of the kind is about, as the reason a credential is refused names it. */
+  readonly about: string;
+  /** Whether a credential of the kind may be about an Entity of `entityType`: one that is not what the kind is about may not. */
+  readonly aboutEntity: (entityType: EntityType) => boolean;
   /** Why the members of the credential's subject break the kind's rule, or `undefined`. */
-  readonly claimsRefusal?: (claims: Readonly<Record<string, unknown>>) => string | undefined;
+  readonly claimsRefusal: (claims: Readonly<Record<string, unknown>>) => string | undefined;
 }
 
 export const ATTESTATION_KIND_RULES: Readonly<Record<KnownAttestationType, AttestationKindRule>> = Object.freeze({
+  // A KYC check is of a person, and only a human Entity is one.
   KYCCredential: {
-    aboutResponsibleParty: true,
+    about: 'a person',
+    aboutEntity: (entityType) => entityType === 'human',
     claimsRefusal: (claims) =>
       (IDENTITY_ASSURANCE_LEVELS as readonly unknown[]).includes(claims.verificationLevel)
         ? providerRefusal('KYCCredential', claims)
         : `a KYCCredential states its verificationLevel as one of ${IDENTITY_ASSURANCE_LEVELS.join(', ')}, not ${describeValue(claims.verificationLevel)}`,
   },
-  KYBCredential: { aboutResponsibleParty: true, claimsRefusal: (claims) => providerRefusal('KYBCredential', claims) },
+  // A KYB check is of an organisation, and a human Entity is a person, not one.
+  KYBCredential: {
+    about: 'an organisation',
+    aboutEntity: (entityType) => entityType !== 'human',
+    claimsRefusal: (claims) => providerRefusal('KYBCredential', claims),
+  },
 });
 
 /** Why a KYC or KYB credential's `provider`, which it may leave out, is not a non-empty string. */
@@ -303,21 +345,6 @@ function providerRefusal(kind: KnownAttestationType, claims: Readonly<Record<str
   return provider === undefined || (typeof provider === 'string' && provider.length > 0)
     ? undefined
     : `a ${kind} states its provider, when it states one, as a non-empty string, not ${describeValue(provider)}`;
-}
-
-/**
- * The parties a credential of attestation kind `kind` may be about on `card`: the Entity, and, when
- * the kind allows it, the Card's `responsibleParty` while the Card binds it (`responsiblePartyBound`:
- * the accountability check verified it and the Card's credential is not revoked). The Card's
- * `principal` is never one: nothing binds it to the Card.
- */
-export function attestationParties(
-  kind: KnownAttestationType,
-  card: { readonly id: string; readonly responsibleParty?: string },
-  responsiblePartyBound: boolean,
-): string[] {
-  const bound = ATTESTATION_KIND_RULES[kind].aboutResponsibleParty && responsiblePartyBound && card.responsibleParty !== undefined;
-  return bound ? [card.id, card.responsibleParty as string] : [card.id];
 }
 
 /** Why the members of a capability credential's subject break its rule: it must name `name` as its `capability`. */

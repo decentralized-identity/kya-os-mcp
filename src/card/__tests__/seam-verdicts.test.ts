@@ -5,7 +5,8 @@
  * string, a capability on a name in an array of strings, a responsible party on `true` or an
  * object whose `verified` is `true`, and a capability or accountability check is fresh on `true`.
  * An attestation verifies on `true` or an object whose `verified` is `true`.
- * Any other answer leaves the claim unverified, and `verifyCard` does not throw for it.
+ * Any other answer leaves the claim unverified, and `verifyCard` does not throw for it; an
+ * attestation a requirement needs then refuses the Card with its code.
  */
 
 import { describe, expect, it } from 'vitest';
@@ -13,13 +14,14 @@ import { revokedProxy } from '../../__tests__/utils/verdict-answers.js';
 import { verifyCard, type EntityCard, type VerifyCardDeps } from '../index.js';
 import { issuedKyb } from './attestation-helpers.js';
 
+const ISSUED = issuedKyb('did:web:acme.example');
 const CARD: EntityCard = {
   id: 'did:web:example.com:agents:acme',
   entityType: 'agent',
   name: 'Acme',
   capabilities: ['handshake'],
   responsibleParty: 'did:web:acme.example',
-  attestations: [{ type: 'KYBCredential', vc: issuedKyb('did:web:acme.example').vc }],
+  attestations: [{ type: 'KYBCredential', vc: ISSUED.vc }],
 };
 
 /** Seams that verify every claim of {@link CARD} at L3, so each test changes one answer alone. */
@@ -27,6 +29,7 @@ const ANSWERING: VerifyCardDeps = {
   capabilityVerifier: async () => ({ verified: ['handshake'], unverified: [], fresh: true }),
   accountabilityVerifier: async () => ({ verified: true, fresh: true }),
   attestationVerifier: async () => true,
+  requireAttestations: [{ type: 'KYBCredential', subject: 'responsibleParty', issuers: [ISSUED.issuer.did] }],
   proof: {},
   request: { method: 'tools/call', params: {} },
   proofVerifier: async () => ({ ok: true, did: CARD.id, level: 'L3', reasons: [] }),
@@ -66,9 +69,9 @@ describe('an attestation verifier whose answer is not a verdict', () => {
     ['undefined', undefined, "the attestation verifier's answer (of type undefined) is neither a boolean nor an object"],
     ['null', null, "the attestation verifier's answer (of type null) is neither a boolean nor an object"],
     ['one whose verified throws', throwingOn('verified'), "the attestation verifier's answer threw when it was read"],
-  ])('leaves the attestation unverified on %s, coded runtime_error, and the Card ok', async (_label, answer, reason) => {
+  ])('leaves the attestation unverified on %s, coded runtime_error, and the Card that requires it refused as such', async (_label, answer, reason) => {
     const result = await withAnswer('attestationVerifier', answer);
-    expect(result.ok).toBe(true);
+    expect(result).toMatchObject({ ok: false, code: 'runtime_error', transient: true });
     expect(result.attestations).toEqual([
       expect.objectContaining({ type: 'KYBCredential', verified: false, code: 'runtime_error', transient: true, reason }),
     ]);

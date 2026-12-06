@@ -8,6 +8,7 @@
  */
 import { describe, expect, it, vi } from 'vitest';
 import { createDidKeyResolver } from '../../delegation/did-key-resolver.js';
+import { createDidWebResolver } from '../../delegation/did-web-resolver.js';
 import type { DIDDocument, DIDResolver } from '../../delegation/vc-verifier.types.js';
 import {
   createAttestationVerifier,
@@ -18,7 +19,7 @@ import {
 import { createRevocationChecker, type BitstringRevocationChecker } from '../revocation.js';
 import { createStatusListProofVerifier } from '../status-list-proof.js';
 import type { Attestation, Capability } from '../schema.js';
-import type { AttestationVerdict } from '../verify.js';
+import { verifyCard, type AttestationVerdict } from '../verify.js';
 import { codedAs } from '../../__tests__/utils/refusal-coding.js';
 import {
   DAY_MS,
@@ -115,7 +116,7 @@ describe('createAttestationVerifier', () => {
     expect(await verdictOf({ type: 'KYBCredential', vc: copied }, ORG)).toEqual({
       verified: false,
       code: 'attestation_subject_mismatch',
-      reason: 'the credential is about "did:web:other.example", which is not a party the Card is bound to',
+      reason: 'the credential is about "did:web:other.example", which is not the party it was expected to be about',
     });
   });
 
@@ -449,6 +450,52 @@ describe('issuer lookups that run at once', () => {
     expect(resolver.asked).toBe(1);
     expect(await verify(kyb, context)).toEqual({ verified: true });
     expect(resolver.asked).toBe(2);
+  });
+
+  it('resolve a did:web issuer once, however its credentials spell it, trusting only the spelling normalizeDid writes', async () => {
+    const issuerDid = 'did:web:example.com';
+    /** A real did:web resolver over a host that serves the issuer's document, and the URLs it fetched. */
+    const fetching = () => {
+      const urls: string[] = [];
+      const document = { '@context': ['https://www.w3.org/ns/did/v1'], id: issuerDid, verificationMethod: [], assertionMethod: [] };
+      const fetch = async (url: string | URL): Promise<Response> => {
+        urls.push(String(url));
+        return new Response(JSON.stringify(document), { status: 200, headers: { 'content-type': 'application/json' } });
+      };
+      return { urls, resolver: createDidWebResolver({ fetch, allowPrivateNetworkHosts: false } as never) };
+    };
+    // Each of the first five letters of the host in either case, and one percent-encoded letter.
+    const spellings = Array.from({ length: 32 }, (_, mask) => `did:web:${[...'examp'].map((c, i) => ((mask >> i) & 1 ? c.toUpperCase() : c)).join('')}le.com`);
+    spellings.push('did:web:%65xample.com');
+    const attestationFrom = (iss: string): Attestation => ({
+      type: 'KYCCredential',
+      vc: signEddsaJcs2022(
+        unsignedCredential(issuer, { type: 'KYCCredential', subject: PERSON, claims: { verificationLevel: 'IAL3' }, members: { issuer: iss } }),
+        issuer,
+        { verificationMethod: `${iss}#key-1` },
+      ),
+    });
+    const misspelt = (iss: string) => ({
+      verified: false,
+      code: 'untrusted_issuer',
+      reason: `the credential spells its issuer "${iss}", and an issuer is trusted only as "${issuerDid}"`,
+    });
+
+    const viaCard = fetching();
+    const card = { id: PERSON, entityType: 'human' as const, name: 'Dana', attestations: spellings.map(attestationFrom) };
+    const result = await verifyCard(card, {
+      attestationVerifier: createAttestationVerifier({ didResolver: viaCard.resolver }),
+      requireAttestations: [{ type: 'KYCCredential', subject: 'entity', issuers: ['did:web:EXAMPLE.com'] }],
+    });
+    expect(result.attestations.slice(1)).toEqual(spellings.slice(1).map((iss) => expect.objectContaining({ ...misspelt(iss), transient: false })));
+    expect(result.attestations[0]).toMatchObject({ verified: false, issuer: issuerDid, code: 'key_not_authorized' });
+    expect(viaCard.urls).toEqual(['https://example.com/.well-known/did.json']);
+
+    const direct = fetching();
+    const verify = createAttestationVerifier({ didResolver: direct.resolver });
+    const answers = await Promise.all(spellings.map((iss) => verify(attestationFrom(iss), { subjectDid: PERSON, trustedIssuers: ['did:web:Example.COM'] })));
+    expect(answers.slice(1)).toEqual(spellings.slice(1).map(misspelt));
+    expect(direct.urls).toHaveLength(1);
   });
 
   it('read why a resolution failed from the resolver given', async () => {

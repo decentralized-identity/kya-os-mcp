@@ -7,11 +7,13 @@
  *
  * Each credential is checked in this order, and the first rule it breaks is its verdict, with the
  * code of that rule: it is read (`./attestation-credential`); it lists the type it is expected to
- * be, keeps the rule of its kind, is about the party it is expected to be about, and is inside its
- * window at the verifier's clock; its issuer is on `trustedIssuers` (`untrusted_issuer`); its proof
- * verifies under a key its issuer's DID document lists under `assertionMethod`; and each status
- * entry it states is read and not revoked (`attestation_revoked`). A status is read only once the
- * proof has verified, so a credential that merely names an issuer costs no status read.
+ * be, and for an attestation no other kind and the attestation context, keeps the rule of its kind,
+ * and is about the party it is expected to be about; its issuer is one `trustedIssuers` trusts,
+ * spelled as `normalizeDid` writes it (`untrusted_issuer`); it is inside its window at the
+ * verifier's clock; its proof verifies under a key its issuer's DID document lists under
+ * `assertionMethod`; and each status entry it states is read and not revoked
+ * (`attestation_revoked`). Only an issuer it trusts is resolved, and a status is read only once the
+ * proof has verified, so a credential that merely names an issuer costs no resolution and no read.
  *
  * Two proofs are checked. A credential as an object carries a `DataIntegrityProof` with the
  * `eddsa-jcs-2022` cryptosuite, as a delegation hop does (`./data-integrity`); a credential as a
@@ -40,6 +42,7 @@ import {
   capabilityClaimsRefusal,
   expectationRefusal,
   readCredential,
+  windowRefusal,
   type CredentialExpectation,
   type StatedCredential,
 } from './attestation-credential.js';
@@ -47,8 +50,8 @@ import { checkEddsaJcs2022Proof, signEddsaJcs2022, type EddsaJcs2022Proof } from
 import type { ProofSigner } from './proof/types.js';
 import { checkWithinDeadline } from './revocation-deadline.js';
 import type { BitstringRevocationChecker, RevocationStatusEntry } from './revocation.js';
-import { sameDid } from './same-did.js';
-import { isKnownAttestationType } from './schema.js';
+import { untrustedIssuerReason } from './same-did.js';
+import { ATTESTATION_CONTEXT, KNOWN_ATTESTATION_TYPES, isKnownAttestationType } from './schema.js';
 import type { AttestationVerdict, AttestationVerifier, CapabilityCheckResult, CapabilityVerifier } from './verify.js';
 
 /** Options of {@link createAttestationVerifier} and {@link createCapabilityVerifier}. */
@@ -126,9 +129,10 @@ function checkedOptions(options: CardCredentialVerifierOptions, factory: string)
 /**
  * `resolver`, with resolutions of one DID that run at once sharing one call, so a Card that carries
  * many credentials naming one issuer costs one resolution of it, whatever resolver the host gives.
- * Only a credential whose issuer is trusted is resolved, so a Card costs at most one resolution per
- * issuer `trustedIssuers` lists. It keeps nothing once a resolution settles, or once `timeoutMs` has
- * passed without one, so a resolver that hangs holds up no later resolution.
+ * Only a credential whose issuer is trusted, and spelled as `normalizeDid` writes it, is resolved,
+ * so a Card costs at most one resolution per DID `trustedIssuers` lists. It keeps nothing once a
+ * resolution settles, or once `timeoutMs` has passed without one, so a resolver that hangs holds up
+ * no later resolution, and its timer does not keep a process alive.
  */
 function coalescing(resolver: DIDResolver, timeoutMs: number): DIDResolver {
   const loading = new Map<string, Promise<DIDDocument | null>>();
@@ -145,6 +149,7 @@ function coalescing(resolver: DIDResolver, timeoutMs: number): DIDResolver {
       if (loading.get(did) === shared) loading.delete(did);
     };
     const deadline = setTimeout(drop, timeoutMs);
+    (deadline as { unref?: () => void }).unref?.();
     const shared = started.finally(() => {
       clearTimeout(deadline);
       drop();
@@ -157,18 +162,23 @@ function coalescing(resolver: DIDResolver, timeoutMs: number): DIDResolver {
 }
 
 /**
- * Check one credential, `vc`, as the module says: read, held to `expectation` at the clock's now,
- * its issuer on `trustedIssuers`, its proof, then its status. Never throws.
+ * Check one credential, `vc`, as the module says: read, held to `expectation`, its issuer one
+ * `trustedIssuers` trusts, inside its window at the clock's now, its proof, then its status. Never
+ * throws.
  */
 async function checkCredential(
   vc: unknown,
-  expectation: Omit<CredentialExpectation, 'nowMs'>,
+  expectation: CredentialExpectation,
   trustedIssuers: unknown,
   options: CheckedOptions,
 ): Promise<CredentialVerdict> {
   const reading = readCredential(vc);
   if ('refused' in reading) return refusedCredential(reading.refused.code, reading.refused.reason);
   const { stated } = reading;
+  const broken = expectationRefusal(stated, expectation);
+  if (broken) return refusedCredential(broken.code, broken.reason);
+  const untrusted = untrustedIssuerReason(trustedIssuers, stated.issuer, 'trustedIssuers lists');
+  if (untrusted !== undefined) return refusedCredential('untrusted_issuer', untrusted);
   let nowMs: unknown;
   try {
     nowMs = options.now();
@@ -178,11 +188,8 @@ async function checkCredential(
   if (typeof nowMs !== 'number' || !Number.isFinite(nowMs)) {
     return refusedCredential('configuration_error', `the clock (now) gave ${describeValue(nowMs)}, which is not a time`);
   }
-  const broken = expectationRefusal(stated, { ...expectation, nowMs });
-  if (broken) return refusedCredential(broken.code, broken.reason);
-  if (!Array.isArray(trustedIssuers) || !trustedIssuers.some((trusted) => typeof trusted === 'string' && sameDid(trusted, stated.issuer))) {
-    return refusedCredential('untrusted_issuer', `the credential's issuer ${describeValue(stated.issuer)} is not one trustedIssuers lists`);
-  }
+  const outside = windowRefusal(stated, nowMs);
+  if (outside) return refusedCredential(outside.code, outside.reason);
   const proof = await checkProof(stated, options);
   if (!proof.verified) return proof;
   return checkStatus(stated, options);
@@ -260,16 +267,17 @@ function statusRefusalCode(code: RefusalCode | undefined): RefusalCode {
 /**
  * Build the library's {@link AttestationVerifier}, for `verifyCard`'s `attestationVerifier`. It
  * checks the credential of an attestation of a kind this version defines (a `KYCCredential` or a
- * `KYBCredential`) as the module says, holding it to be about `ctx.subjectDid` and issued by one of
- * `ctx.trustedIssuers`, and answers an {@link AttestationVerdict}: `{ verified: true }`, or
+ * `KYBCredential`) as the module says, holding it to list that kind and no other, to list
+ * {@link ATTESTATION_CONTEXT} in its `@context`, to be about `ctx.subjectDid` and to be issued by
+ * one of `ctx.trustedIssuers`, and answers an {@link AttestationVerdict}: `{ verified: true }`, or
  * `{ verified: false, code, reason }` naming the first rule it broke. An attestation of any other
  * kind does not verify (`claim_unverified`), and neither does one asked with a `ctx` that names no
  * subject DID (`configuration_error`); `verifyCard` asks about neither. It never throws, and keeps
  * no cache, so each call reads the issuer's DID document and the status list anew unless the
  * resolver or the checker given caches; calls that run at once share one resolution of an issuer.
  *
- * `verifyCard` gives it the same `trustedIssuers` as the capability verifier. To trust other issuers
- * for KYC and KYB, wrap it: `(attestation, ctx) => verifier(attestation, { ...ctx, trustedIssuers })`.
+ * `verifyCard` gives it, as `trustedIssuers`, the issuers the requirements of the attestation's kind
+ * name (`requireAttestations`), never the capability verifier's.
  * @throws TypeError when an option is not one it can use.
  */
 export function createAttestationVerifier(options: CardCredentialVerifierOptions): AttestationVerifier {
@@ -285,7 +293,13 @@ export function createAttestationVerifier(options: CardCredentialVerifierOptions
     }
     const verdict = await checkCredential(
       attestation.vc,
-      { type, parties: [subjectDid], claimsRefusal: ATTESTATION_KIND_RULES[type].claimsRefusal },
+      {
+        type,
+        exclusiveOf: KNOWN_ATTESTATION_TYPES,
+        context: ATTESTATION_CONTEXT,
+        claimsRefusal: ATTESTATION_KIND_RULES[type].claimsRefusal,
+        parties: [subjectDid],
+      },
       trustedIssuers,
       checked,
     );

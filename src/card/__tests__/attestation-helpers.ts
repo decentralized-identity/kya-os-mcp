@@ -19,6 +19,9 @@ export function iso(offsetMs: number): string {
 /** The VC 2.0 base context. */
 export const VC_V2 = 'https://www.w3.org/ns/credentials/v2';
 
+/** The context a KYC or KYB credential lists after the base context, written out rather than imported. */
+export const ATTESTATION_V1 = 'https://kya-os.org/ns/attestation/v1';
+
 /** What a credential states: its type after `VerifiableCredential`, its subject, and any members to add or replace. */
 export interface CredentialOptions {
   type: string;
@@ -29,10 +32,13 @@ export interface CredentialOptions {
   members?: Record<string, unknown>;
 }
 
-/** The unsigned credential `options` describes, issued by `issuer`, valid from a day ago to thirty days on. */
+/**
+ * The unsigned credential `options` describes, issued by `issuer`, valid from a day ago to thirty
+ * days on, listing the attestation context when it is a KYC or KYB credential.
+ */
 export function unsignedCredential(issuer: TestIdentity, options: CredentialOptions): Record<string, unknown> {
   return {
-    '@context': [VC_V2],
+    '@context': ['KYCCredential', 'KYBCredential'].includes(options.type) ? [VC_V2, ATTESTATION_V1] : [VC_V2],
     type: ['VerifiableCredential', options.type],
     issuer: issuer.did,
     validFrom: iso(-DAY_MS),
@@ -47,12 +53,12 @@ export function signedCredential(issuer: TestIdentity, options: CredentialOption
   return signEddsaJcs2022(unsignedCredential(issuer, options), signer);
 }
 
-/** A person's KYC credential about `subject`, at `level`. */
+/** A person's KYC credential about `subject`, at `level`, listing the attestation context. */
 export function kycCredential(issuer: TestIdentity, subject: string, level: unknown = 'IAL2', members?: Record<string, unknown>): Record<string, unknown> {
   return signedCredential(issuer, { type: 'KYCCredential', subject, claims: { verificationLevel: level, provider: 'kyc.example' }, members });
 }
 
-/** An organisation's KYB credential about `subject`. */
+/** An organisation's KYB credential about `subject`, listing the attestation context. */
 export function kybCredential(issuer: TestIdentity, subject: string, members?: Record<string, unknown>): Record<string, unknown> {
   return signedCredential(issuer, { type: 'KYBCredential', subject, claims: { provider: 'kyb.example' }, members });
 }

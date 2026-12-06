@@ -40,7 +40,7 @@ import {
 } from './verify-revocation.js';
 import type { ProofAssurance, ProofVerifyResult } from './proof/index.js';
 import { sameDid } from './same-did.js';
-import { checkAccountability, checkAttestations, checkCapabilities, recomputeProof } from './verify-claims.js';
+import { checkAccountability, checkAttestations, checkCapabilities, recomputeProof, responsiblePartyBinding } from './verify-claims.js';
 import { assertTrustedRootIssuers } from '../delegation/root-admission.js';
 import {
   assertAttestationRequirements,
@@ -81,8 +81,9 @@ export type CapabilityVerifier = (
 
 /**
  * An attestation verifier's verdict on one attestation. `verified` is `true` only when its
- * credential's issuer is on `trustedIssuers`, its proof verifies under that issuer's key and its
- * status, when it states one, is read and not revoked. One that did not verify may say why: `code`,
+ * credential's issuer is on `trustedIssuers`, it is inside its window, its proof verifies under that
+ * issuer's key and its status, when it states one, is read and not revoked. One that did not verify
+ * may say why: `code`,
  * a code of `REFUSAL_CODES` (`claim_unverified` when it gives none, or gives a value that is not
  * one), and `reason`, text for people, carried bounded and stripped of control characters.
  */
@@ -93,11 +94,13 @@ export interface AttestationVerdict {
 }
 
 /**
- * Verifies a single attestation's credential: its issuer is on `trustedIssuers`, its proof verifies
- * under that issuer's key, and its status, when it states one, is not revoked. `verifyCard` asks it
- * only about an attestation of a kind this version defines whose credential it has read and held to
- * the Card (SPEC-ENTITY-CARD §4.1.2): its own type is the attestation's `type`, it is about
- * `ctx.subjectDid`, a party the Card is bound to, and it is inside its window. It answers an
+ * Verifies a single attestation's credential: its issuer is on `trustedIssuers`, it is inside its
+ * window at the verifier's clock, its proof verifies under that issuer's key, and its status, when it
+ * states one, is not revoked. `verifyCard` asks it only about an attestation of a kind this version
+ * defines whose credential it has read and held to the Card and to the relying party's requirements
+ * (SPEC-ENTITY-CARD §4.1.2): its own type is the attestation's `type` and no other kind, it lists the
+ * attestation context, it is about `ctx.subjectDid`, a party the Card is bound to, and its issuer is
+ * one a requirement of its kind names, as are all of `ctx.trustedIssuers`. It answers an
  * {@link AttestationVerdict}, or a bare boolean, the DEPRECATED form, read as `{ verified }`; only a
  * literal `true` or `{ verified: true }` verifies. One that throws does not verify that attestation,
  * which is reported with `runtime_error`, or the code a thrown refusal carries, and `verifyCard`
@@ -194,22 +197,29 @@ export interface VerifyCardDeps {
   capabilityVerifier?: CapabilityVerifier;
   /**
    * Verifies an attestation's credential (a KYC or KYB credential), e.g. `createAttestationVerifier`.
-   * If omitted, each attestation of a kind this version defines is reported unverified with the code
-   * `configuration_error`. It is asked only about one of such a kind ({@link KNOWN_ATTESTATION_TYPES})
-   * whose credential `verifyCard` has read and held to the Card. An attestation that does not verify
-   * is reported with its code, and refuses the Card only when `requireAttestations` requires its
-   * kind (SPEC-ENTITY-CARD §4.1.2).
+   * Required when `requireAttestations` requires anything. It is asked only about one of a kind this
+   * version defines ({@link KNOWN_ATTESTATION_TYPES}) whose credential `verifyCard` has read and held
+   * to the Card, and whose issuer a requirement of its kind names. An attestation that does not
+   * verify is reported with its code, and refuses the Card only when a requirement needs it
+   * (SPEC-ENTITY-CARD §4.1.2).
    */
   attestationVerifier?: AttestationVerifier;
   /**
-   * The attestations the relying party requires, such as `[{ type: 'KYCCredential', minLevel: 'IAL2' }]`.
-   * The Card is then `ok` only when, for each, an attestation of its kind verified, at `minLevel` or
-   * above where it names one; otherwise it is refused with the code of an attestation of that kind
-   * that did not verify, a transient one first, or `attestation_required` when none did, and
-   * `requiredAttestations` says which requirement was not met. The level is not changed. Each
-   * requirement names a kind of {@link KNOWN_ATTESTATION_TYPES}, `minLevel` only for a
-   * `KYCCredential`, and no other member; any other value makes `verifyCard` reject with a
-   * `TypeError`. Without it, no attestation refuses the Card.
+   * The attestations the relying party requires, such as
+   * `[{ type: 'KYCCredential', subject: 'entity', minLevel: 'IAL2', issuers: ['did:web:kyc.example'] }]`.
+   * Each names a kind of {@link KNOWN_ATTESTATION_TYPES}; whose credential it asks for, as `subject`:
+   * the Entity's, or the Card's `responsibleParty`'s while the Card binds it; as `issuers`, the DIDs
+   * of the issuers it trusts for it; and, for a `KYCCredential` only, `minLevel`. The Card is then
+   * `ok` only when, for each, an attestation of its kind about that party, from one of those issuers,
+   * verified, at `minLevel` or above where it names one; otherwise it is refused with the code of an
+   * attestation that would have met it had it verified, a transient one first, or
+   * `attestation_required` when none would, and `requiredAttestations` says which requirement was
+   * not met and why. The level is not changed. The issuers the requirements of a kind name are the
+   * only ones trusted for that kind: `trustedIssuers` never is, and an attestation of a kind no
+   * requirement names is reported `untrusted_issuer`, with nothing resolved for it. A requirement
+   * with a member missing, another member, or a value it cannot take, and any requirement without an
+   * `attestationVerifier`, make `verifyCard` reject with a `TypeError`. Without it, no attestation
+   * refuses the Card.
    */
   requireAttestations?: readonly AttestationRequirement[];
   /** Verifies the accountability edge (delegationRef → responsibleParty, leaf-invoker join). */
@@ -239,7 +249,11 @@ export interface VerifyCardDeps {
   statusListChecker?: BitstringRevocationChecker;
   /** True iff the caller independently proved CIMD L1 key possession (private_key_jwt ↔ jwks_uri). */
   cimdKeyProven?: boolean;
-  /** Trusted issuer allowlist. Default: `DEFAULT_TRUSTED_ISSUERS`. */
+  /**
+   * The issuers trusted for capability credentials, given to the capability and accountability
+   * verifiers. Default: `DEFAULT_TRUSTED_ISSUERS`. It is not trusted for attestations: a KYC or KYB
+   * credential is trusted only from the issuers a requirement of its kind names (`requireAttestations`).
+   */
   trustedIssuers?: readonly string[];
   /**
    * The DIDs the verifier pins as roots, as `verifyRequestDelegation`'s `trustedRootIssuers` names
@@ -294,6 +308,9 @@ export interface VerifyCardResult extends RefusalCoding {
   /**
    * Present when `requireAttestations` was given: one entry per requirement, in its order, saying
    * whether it was met and, when not, the code and reason of why ({@link AttestationRequirementResult}).
+   * A met requirement says the Card's Entity or responsible party passed the check. A Card is public
+   * and any caller can present it, so a met requirement speaks for the caller only when `proof`
+   * verified and its `did` is the Card's `id` (SPEC-ENTITY-CARD §4.1.2).
    */
   requiredAttestations?: AttestationRequirementResult[];
   /** Present when a proof was recomputed: the live holder-of-key verdict. */
@@ -331,6 +348,11 @@ export async function verifyCard(card: EntityCard, deps: VerifyCardDeps): Promis
   assertTrustedRootIssuers(deps.trustedRootIssuers, 'VerifyCardDeps.');
   const requirements: unknown = deps.requireAttestations;
   assertAttestationRequirements(requirements, 'VerifyCardDeps.');
+  if (requirements !== undefined && requirements.length > 0 && typeof deps.attestationVerifier !== 'function') {
+    throw new TypeError(
+      '[kya-os] VerifyCardDeps.requireAttestations needs an attestationVerifier, such as createAttestationVerifier, to check the credentials it requires',
+    );
+  }
   const check = await checkCapabilities(card, deps, trustedIssuers, timeoutMs);
   const proof = await recomputeProof(deps, timeoutMs);
   const proofDid = proof?.ok ? proof.did : undefined;
@@ -343,9 +365,10 @@ export async function verifyCard(card: EntityCard, deps: VerifyCardDeps): Promis
   const revocation = await checkCardRevocation(card, deps.statusListChecker, verifiedRoot(accountability, deps.trustedRootIssuers), timeoutMs);
   // An attestation may be about the responsible party only while the Card binds it: once the
   // accountability check verified it, and only while the Card's credential is not revoked.
-  const responsiblePartyBound = accountability?.verified === true && !revocation.revoked;
-  const attestations = await checkAttestations(card, deps, trustedIssuers, responsiblePartyBound, timeoutMs);
-  const required = requirements === undefined ? undefined : checkAttestationRequirements(requirements, attestations);
+  const binding = responsiblePartyBinding(party, revocation);
+  const checked = await checkAttestations(card, deps, requirements, binding, timeoutMs);
+  const attestations = checked.map(({ report }) => report);
+  const required = requirements === undefined ? undefined : checkAttestationRequirements(requirements, checked, card);
 
   // The Card is ok exactly when neither its accountability nor its revocation was refused and every
   // attestation the relying party requires verified, and each refusal carries its code. Any other

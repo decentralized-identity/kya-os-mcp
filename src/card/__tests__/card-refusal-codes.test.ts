@@ -39,6 +39,14 @@ const [root, leaf] = chain;
 /** A dependency that never answers. */
 const never = <T>(): Promise<T> => new Promise<T>(() => undefined);
 
+/**
+ * Status list checkers that answer at once, for the tests that give every dependency a short
+ * deadline: an answer settled before the deadline's timer is set never misses it, however slow the
+ * host, so only the dependency that never answers runs out of time.
+ */
+const unrevoked = async () => ({ revoked: false as const, fresh: true });
+const revoked = async () => ({ revoked: true as const, fresh: true });
+
 /** The code and transient flag of `code`. */
 const coded = (code: RefusalCode) => ({ code, transient: isTransientRefusal(code) });
 
@@ -219,7 +227,7 @@ describe('verifyCard', () => {
   it.each<[string, Partial<VerifyCardDeps>, RefusalCode]>([
     ['its verifier answers no', { attestationVerifier: async () => false }, 'claim_unverified'],
     ['its verifier answers no, with a code', { attestationVerifier: async () => ({ verified: false, code: 'attestation_revoked' }) }, 'attestation_revoked'],
-    ['its verifier never answers', { attestationVerifier: never, dependencyTimeoutMs: 20 }, 'deadline_exceeded'],
+    ['its verifier never answers', { attestationVerifier: never, statusListChecker: unrevoked, dependencyTimeoutMs: 20 }, 'deadline_exceeded'],
   ])('codes an attestation %s, and refuses the Card that requires it with that code (SPEC-ENTITY-CARD §4.1.2)', async (_name, overrides, code) => {
     const result = await verifyCard(card, { ...passing, requireAttestations: requireKyb, ...overrides });
     expect({ ok: result.ok, ...pick(result) }).toEqual({ ok: false, ...coded(code) });
@@ -267,7 +275,7 @@ describe('verifyCard', () => {
   });
 
   it('codes a Card refused for several claims by the first that is not transient, else by the first', async () => {
-    const late = await verifyCard(card, { ...passing, accountabilityVerifier: never, statusListChecker: checkerOf([7]), dependencyTimeoutMs: 20 });
+    const late = await verifyCard(card, { ...passing, accountabilityVerifier: never, statusListChecker: revoked, dependencyTimeoutMs: 20 });
     expect(pick(late)).toEqual(coded('delegation_revoked'));
     const both = await verifyCard(card, { ...passing, accountabilityVerifier: never, statusListChecker: never, dependencyTimeoutMs: 20 });
     expect(pick(both)).toEqual(coded('deadline_exceeded'));

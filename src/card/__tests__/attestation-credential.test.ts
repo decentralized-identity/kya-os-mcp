@@ -400,7 +400,7 @@ describe('ATTESTATION_KIND_RULES, what each kind is about', () => {
 
 describe('ATTESTATION_CONTEXT_DOCUMENT, the attestation context', () => {
   it('is the document SPEC-ENTITY-CARD §14.3 states, byte for byte as JSON', () => {
-    const spec = readFileSync(new URL('../../../SPEC-ENTITY-CARD.md', import.meta.url), 'utf8');
+    const spec = readFileSync(new URL('../../../SPEC-ENTITY-CARD.md', import.meta.url), 'utf8').replace(/\r\n/g, '\n');
     const section = spec.slice(spec.indexOf('### 14.3 '), spec.indexOf('### 14.4 '));
     const stated = /```json\n([\s\S]*?)\n```/.exec(section)?.[1];
     expect(stated).toBeDefined();

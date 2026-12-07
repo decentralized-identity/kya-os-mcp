@@ -190,7 +190,8 @@ It admits any non-empty `type`, and keeps an attestation's `subject` and `issuer
 
 The new refusal codes are `attestation_malformed`, `attestation_subject_mismatch`, `attestation_expired`, `attestation_not_yet_valid`, `attestation_revoked`, `attestation_suspended`, `untrusted_issuer` and `attestation_required`; none is transient.
 `RefusalCode` gains them, so a `Record<RefusalCode, string>` or an exhaustive `switch` over `RefusalCode` no longer compiles until it names them.
-`Attestation['type']` is now a `string`, so code that assigns it to the old union `'IdentityVerification' | 'CapabilityAttestation'`, or that switches over the two old kinds with no `default`, no longer compiles.
+`Attestation['type']` is now a `string`, so code that assigns it to the old union `'IdentityVerification' | 'CapabilityAttestation'`, or a function that returns from a `switch` over the two old kinds with no `default`, no longer compiles.
+A `switch` that does not return from each case still compiles, and now matches no attestation of the new kinds, so search for the two old names as well.
 Neither old kind counts for anything now, so remove that code, or give the `switch` a `default`.
 For the same reason `AttestationSchema.shape.type` is a `ZodString`, with no `options`; read the kinds this version defines from `KNOWN_ATTESTATION_TYPES`.
 
@@ -200,11 +201,13 @@ What to do, where it applies to you:
   Issue a `KYCCredential` whose `credentialSubject` is `{ id, verificationLevel, provider? }`, stating the identity assurance level the check met, or a `KYBCredential` whose `credentialSubject` is `{ id, provider? }`.
   Make `id` the Entity's DID or its responsible party's, never the principal's, and put it on the Card as `{ type: 'KYCCredential', vc }` or `{ type: 'KYBCredential', vc }`, without `subject` or `issuer`.
   List `https://www.w3.org/ns/credentials/v2` first and `https://kya-os.org/ns/attestation/v1` second in its `@context`, list `VerifiableCredential` and one kind in its `type`, state its window as `validFrom` and `validUntil`, and spell your DID as its `issuer` in normal form, a `did:web` host in lower case.
-  A VC Data Model 1.1 credential lists `https://www.w3.org/2018/credentials/v1` first instead, states `issuanceDate` and `expirationDate`, and as a JWT goes in a VC-JWT's `vc` claim; a 2.0 credential as a JWT is the payload itself.
+  A VC Data Model 1.1 credential lists `https://www.w3.org/2018/credentials/v1` first instead, states `issuanceDate` and `expirationDate`, and as a JWT goes in a VC-JWT's `vc` claim; a 2.0 credential as a JWT is the payload itself, and states its `issuer`, which VC Data Model 2.0 requires, so a JWT's `iss` alone, which names the issuer of a 1.1 VC-JWT, does not name it (`attestation_malformed`).
+  Write each date with its offset from UTC, a 1.1 date too, although 1.1 lets a date leave it out: one without it is `attestation_malformed`.
   A 1.1 credential as an object should also list after the attestation context `https://www.w3.org/ns/credentials/status/v1` when it states a `BitstringStatusListEntry`, then `https://w3id.org/security/data-integrity/v2`, and `signCardCredential` adds each to one that does not.
   State a proof's `created`, when you state one, as an RFC 3339 date-time with its offset from UTC, the `dateTimeStamp` VC Data Integrity requires: any other is refused as `invalid_proof` before your DID is resolved, and `signCardCredential` refuses to sign with one.
+  Make the proof's `verificationMethod` your DID, as the credential's `issuer` spells it, then `#` and the key's fragment, with no path or query, and state no `previousProof`: a member of a proof chain is not one proof, and either is refused before your DID is resolved.
   Sign the `@context` you state: a credential whose proof states an `@context` other than the credential's own, such as one with a context appended after it was signed, is refused as `attestation_malformed`, and `signCardCredential` signs the whole `@context`.
-  Sign a JWT with the `alg` `EdDSA`, or `Ed25519`, the name RFC 9864 registers for the same signature, and give it no `kid` or one of your own DID; any other is refused before your DID is resolved.
+  Sign a JWT with the `alg` `EdDSA`, or `Ed25519`, the name RFC 9864 registers for the same signature, give it no `kid`, or one written as a `verificationMethod` is or as `#` and the key's fragment alone, and state neither `crit` nor `b64` in its header, which RFC 7797 forbids a JWT; any other is refused before your DID is resolved.
   Give each status entry a `type`, and a `BitstringStatusListEntry` its `statusPurpose`; a verifier reads only a `BitstringStatusListEntry` of the purpose `revocation` or `suspension`, and refuses a credential with another entry as `configuration_error`, which it cannot show holds.
   A verifier on an earlier release refuses a Card that carries either kind, since its schema admits only the two old ones, so carry them only for verifiers that have upgraded.
 - **You issue capability credentials.**
@@ -213,6 +216,8 @@ What to do, where it applies to you:
 - **You verify Cards.**
   Pass `attestationVerifier: createAttestationVerifier({ didResolver, statusListChecker })` and `capabilityVerifier: createCapabilityVerifier({ didResolver, statusListChecker })`, with the issuers you trust for capability credentials as `trustedIssuers`.
   A credential that states a status needs the `statusListChecker`, and is reported `configuration_error` without one.
+  Build it with `verifyStatusList`, which reads each list only from its keeper: both factories throw a `TypeError` for a `createRevocationChecker` without it, as `statusListChecker` or `suspensionChecker`, since that checker reads whatever list the entry's URL serves, and a list nobody signed would show a revoked credential as clear.
+  A checker you write yourself is taken as it is, and must hold each list to its keeper (SPEC.md §6.6) itself.
   One that states a `suspension` entry, as Bitstring Status List v1.0 lets an issuer pause a credential it may later restore, also needs a `suspensionChecker`, such as `createRevocationChecker` given `statusPurpose: 'suspension'` and the same `verifyStatusList`; a set bit is `attestation_suspended`.
   An entry of purpose `refresh` or `message` is not read.
   An entry that states no `type`, or a `BitstringStatusListEntry` that states no `statusPurpose`, is `attestation_malformed`, and its issuer is not resolved.
@@ -245,7 +250,7 @@ What to do, where it applies to you:
   It is now asked only about a credential that a requirement of `requireAttestations` asks for: without one, `verifyCard` never calls it, and reports every attestation `checked: false`.
   To have it check a Card's KYC or KYB credential without refusing a Card that carries none, state a requirement with `required: false`.
   It is asked only about a credential `verifyCard` has read, held to the Card and found from an issuer that requirement names for its subject, which it receives as `ctx.trustedIssuers`.
-  It answers an `AttestationVerdict`, `{ verified, code?, reason? }`, and no longer a boolean: one that answers a boolean no longer compiles, and a boolean answer is refused as `configuration_error`.
+  It answers an `AttestationVerdict`, `{ verified, code?, reason? }`, and no longer a boolean: one that answers a boolean no longer compiles, and a boolean answer is refused as `configuration_error`, as is a verdict whose `verified` is `true` and that states a `code`, which contradicts itself.
   A verdict is an object, so a refusal is truthy: a verifier composed as `(await inner(attestation, ctx)) && other` would answer `true` for `inner`'s refusal and pass a forgery, which is why a boolean is never read.
   Read `verdict.verified === true`, and never test a verdict itself: `async (a, ctx) => { const verdict = await inner(a, ctx); return verdict.verified ? await sanctionsCheck(ctx.subjectDid) : verdict; }`, where `sanctionsCheck` answers a verdict too.
   Since `verifyCard` asks it only under a requirement, which is new in this release, a verifier that answers a boolean is never asked until you state one.

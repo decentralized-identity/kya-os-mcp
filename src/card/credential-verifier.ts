@@ -29,11 +29,13 @@
  *
  * Two proofs are checked. A credential as an object carries a `DataIntegrityProof` with the
  * `eddsa-jcs-2022` cryptosuite, as a delegation hop does (`./data-integrity`); a credential as a
- * compact JWT is secured by its EdDSA JWS signature (`../delegation/vc-jwt-signature`). Both forms
+ * compact JWT is secured by its Ed25519 JWS signature (`../delegation/vc-jwt-signature`). Both forms
  * code a proof that does not verify as a delegation credential's is coded: `invalid_proof` for a
- * proof of another kind, a JWT `alg` other than `EdDSA`, or a signature that does not verify,
- * `key_not_authorized` for a key of another DID, a key its issuer does not list under
- * `assertionMethod`, or a proof made for another purpose, and
+ * proof of another kind, one that states `previousProof`, a JWT `alg` other than `EdDSA` and
+ * `Ed25519`, a JWT header that states `crit` or `b64`, or a signature that does not verify,
+ * `key_not_authorized` for a key of another DID or one not named as SPEC-ENTITY-CARD §4.1.2 rule 5
+ * writes it, a key its issuer does not list under `assertionMethod`, or a proof made for another
+ * purpose, and
  * `did_invalid` for a listed key that is not a usable Ed25519 key. An issuer DID document that
  * could not be read is refused with the code of why, `did_unavailable` and `deadline_exceeded`
  * among them, which say the verifier could not decide, never that the credential is bad.

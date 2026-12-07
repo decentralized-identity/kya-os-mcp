@@ -123,7 +123,9 @@ export const REFUSAL_CODES = Object.freeze({
    * attestation's or lists another attestation kind too, its `@context` does not list a base
    * context first and the attestation context, it names no issuer DID or not exactly one subject
    * with an `id`, it carries no proof, a time it states is not a date, a member its kind requires is
-   * missing or not one the kind allows, or a status entry it states is not one a checker reads.
+   * missing or not one the kind allows, or a status entry it states states no `type`, or is a
+   * `BitstringStatusListEntry` with no string `statusPurpose`. An entry of a type or purpose the
+   * verifier has no checker for is `configuration_error`, not this.
    */
   attestation_malformed: 'attestation_malformed',
   /**
@@ -154,7 +156,8 @@ export const REFUSAL_CODES = Object.freeze({
    * An Entity Card attestation's credential, or a capability's, is issued by a DID the verifier does
    * not trust, or by one it trusts but spelled otherwise than `didNormalForm` writes it. A capability
    * credential's issuers are the verifier's `trustedIssuers`; an attestation's are those the
-   * relying party's requirements of its kind name, so one of a kind it does not require has none.
+   * relying party's requirements of its kind name for the party it is about. An attestation no
+   * requirement asks for is not checked, and carries no code.
    */
   untrusted_issuer: 'untrusted_issuer',
   /**

@@ -3,18 +3,19 @@ body: |-
     **`createAttestationVerifier` and `createCapabilityVerifier` verify the
     credentials a Card carries.** Pass them to `verifyCard` as
     `attestationVerifier` and `capabilityVerifier`. Each checks a VC Data
-    Model 2.0 or 1.1 credential, signed with `eddsa-jcs-2022` or as a
-    VC-JWT under `EdDSA` or RFC 9864's `Ed25519`, in the order
-    SPEC-ENTITY-CARD §4.1.2 gives, answers with
-    the code of the first rule it broke, and shares one resolution of an
-    issuer among the credentials it checks at once. A set bit in a
-    `revocation` status entry is `attestation_revoked`, and in a
-    `suspension` entry, read with the new `suspensionChecker`,
-    `attestation_suspended`. `signCardCredential` signs a credential as
-    its issuer. `ATTESTATION_CONTEXT`, `CAPABILITY_CONTEXT` and their
-    documents give the two contexts. An `attestationVerifier` answers an
-    `AttestationVerdict`, `{ verified, code?, reason? }`, and a boolean
-    answer is `configuration_error`. See UPGRADING.md, "Attestations
-    are checked against their own credential, and refuse the Card only
-    where required".
+    Model 2.0 or 1.1 credential, signed with `eddsa-jcs-2022` or as a VC-JWT
+    under `EdDSA` or RFC 9864's `Ed25519`, in the order SPEC-ENTITY-CARD
+    §4.1.2 gives, answers with the code of the first rule it broke, and
+    shares one resolution of an issuer among the credentials it checks at
+    once. A set bit in a `revocation` status entry is `attestation_revoked`,
+    and in a `suspension` entry, read with the new `suspensionChecker`,
+    `attestation_suspended`. A status checker must read each list only from
+    its keeper, so a `createRevocationChecker` with no `verifyStatusList`
+    makes either factory throw a `TypeError`. `signCardCredential` signs a
+    credential as its issuer. `ATTESTATION_CONTEXT`, `CAPABILITY_CONTEXT`
+    and their documents give the two contexts. An `attestationVerifier`
+    answers an `AttestationVerdict`, `{ verified, code?, reason? }`, and a
+    boolean answer, or one whose `verified` is `true` beside a `code`, is
+    `configuration_error`. See UPGRADING.md, "Attestations are checked
+    against their own credential, and refuse the Card only where required".
 time: 2026-12-04T00:40:02.000000-06:00

@@ -507,6 +507,8 @@ const transient = (code: string): boolean => TRANSIENT_CODES.has(code);
 
 const VERIFIED: EntityCardAttestationReport = { recognized: true, checked: true, verified: true };
 const NOT_CHECKED: EntityCardAttestationReport = { recognized: true, checked: false, verified: false };
+/** An attestation of a kind this version does not define: not checked, with no code. */
+const UNRECOGNIZED: EntityCardAttestationReport = { recognized: false, checked: false, verified: false };
 const refused = (code: string): EntityCardAttestationReport => ({ recognized: true, checked: true, verified: false, code, transient: transient(code) });
 const met = (forCaller = false): EntityCardRequirementReport => ({ met: true, forCaller });
 const notMet = (code: string): EntityCardRequirementReport => ({ met: false, code, transient: transient(code) });
@@ -1008,6 +1010,66 @@ async function decisionVectors(): Promise<ConformanceVector[]> {
   ];
 }
 
+/** A kind of attestation this version does not define, and the context that would define it. */
+const MEMBERSHIP = 'ExampleMembershipCredential';
+const MEMBERSHIP_CONTEXT = 'https://example.com/contexts/membership/v1';
+
+/**
+ * Not checked (§4.1.2): an attestation of a kind this version does not define is reported
+ * `recognized: false` and not checked, with no code and nothing resolved for it, whatever the Card
+ * carries beside it and whatever the relying party requires. Each credential here is from
+ * {@link UNSERVED_WEB_ISSUER}, whose DID document no vector serves, so a verifier that resolved its
+ * issuer would report `did_unavailable`, and each requirement beside it names that issuer too.
+ */
+function unrecognizedVectors(): ConformanceVector[] {
+  const membership = signed(
+    unsignedCredential({
+      kind: MEMBERSHIP,
+      issuer: KYB_ISSUER,
+      issuerDid: UNSERVED_WEB_ISSUER,
+      subject: { id: ENTITY_DID, memberOf: 'Example Guild' },
+      contexts: [VC_V2, MEMBERSHIP_CONTEXT],
+    }),
+    KYB_ISSUER,
+    UNSERVED_WEB_ISSUER_KEY,
+  );
+  const identityVerification = signed(
+    unsignedCredential({
+      kind: 'IdentityVerification',
+      issuer: KYB_ISSUER,
+      issuerDid: UNSERVED_WEB_ISSUER,
+      subject: { id: PERSON.did, verificationLevel: 'IAL2', provider: 'Example KYC' },
+    }),
+    KYB_ISSUER,
+    UNSERVED_WEB_ISSUER_KEY,
+  );
+  return [
+    vector('attestation-unknown-kind-alone',
+      'An agent\'s Card whose one attestation is of the kind ExampleMembershipCredential, from did:web:kyb.example, whose DID document the vector does not serve, the relying party stating no requirement',
+      'Not checked: an attestation of a kind this version does not define is reported recognized false and not checked, with no code, and its issuer is not resolved; it refuses nothing, so the Card is accepted',
+      {
+        card: card(AGENT, [[MEMBERSHIP, membership]]),
+        expected: { attestations: [UNRECOGNIZED] },
+      }),
+    vector('attestation-unknown-kind-beside-met',
+      'The same ExampleMembershipCredential attestation, then a KYB credential of the Entity that meets a required KYB requirement naming both the trusted KYB issuer and did:web:kyb.example',
+      'Not checked: a kind this version does not define is never checked, even where a requirement of another kind trusts its issuer, so it is reported recognized false with no code, and the KYB credential beside it verifies and meets the requirement',
+      {
+        card: card(AGENT, [[MEMBERSHIP, membership], [KYB, objectCredential(kyb())]]),
+        requireAttestations: [{ ...kybOfEntity(), issuers: [KYB_ISSUER.did, UNSERVED_WEB_ISSUER] }],
+        expected: { attestations: [UNRECOGNIZED, VERIFIED], requiredAttestations: [met()] },
+      }),
+    vector('attestation-legacy-identity-verification',
+      'A human\'s Card carrying an attestation of the kind IdentityVerification, which identity/card/v1.2.0 admitted, with the deprecated subject and issuer labels, its credential from did:web:kyb.example, beside a KYC requirement the Card need not meet that names that issuer',
+      'Not checked: IdentityVerification is not a kind this version defines, so it is reported recognized false and not checked, with no code, and never counts as a KYC credential; the requirement has no candidate, so it is attestation_required, and the Card is accepted',
+      {
+        card: { ...HUMAN, attestations: [{ type: 'IdentityVerification', subject: PERSON.did, issuer: UNSERVED_WEB_ISSUER, vc: identityVerification }] },
+        requireAttestations: [{ ...kycOfEntity(false), issuers: [UNSERVED_WEB_ISSUER] }],
+        expected: { attestations: [UNRECOGNIZED], requiredAttestations: [notMet('attestation_required')] },
+      }),
+  ];
+}
+
 /**
  * Valid KYC and KYB credentials, as objects and as JWTs, in both data models, and a VC Data Model
  * 1.1 one as an object that lists no data integrity context.
@@ -1060,6 +1122,7 @@ export async function cardAttestationVectorFile(): Promise<VectorFile> {
       ...statusVectors(),
       ...capabilityVectors(),
       ...(await decisionVectors()),
+      ...unrecognizedVectors(),
       ...validVectors(),
     ],
   };

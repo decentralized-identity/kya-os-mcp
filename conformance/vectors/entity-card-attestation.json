@@ -6357,6 +6357,258 @@
       }
     },
     {
+      "id": "entity-card/attestation-unknown-kind-alone",
+      "category": "entity-card",
+      "description": "An agent's Card whose one attestation is of the kind ExampleMembershipCredential, from did:web:kyb.example, whose DID document the vector does not serve, the relying party stating no requirement",
+      "expected": "pass",
+      "reason": "Not checked: an attestation of a kind this version does not define is reported recognized false and not checked, with no code, and its issuer is not resolved; it refuses nothing, so the Card is accepted",
+      "input": {
+        "card": {
+          "id": "did:web:example.com:agents:acme-pay",
+          "entityType": "agent",
+          "name": "Acme Pay Agent",
+          "kid": "did:web:example.com:agents:acme-pay#key-1",
+          "proofProfile": "org.kya-os/proof.v1",
+          "attestations": [
+            {
+              "type": "ExampleMembershipCredential",
+              "vc": {
+                "@context": [
+                  "https://www.w3.org/ns/credentials/v2",
+                  "https://example.com/contexts/membership/v1"
+                ],
+                "type": [
+                  "VerifiableCredential",
+                  "ExampleMembershipCredential"
+                ],
+                "issuer": "did:web:kyb.example",
+                "validFrom": "2026-01-01T00:00:00Z",
+                "validUntil": "2027-01-01T00:00:00Z",
+                "credentialSubject": {
+                  "id": "did:web:example.com:agents:acme-pay",
+                  "memberOf": "Example Guild"
+                },
+                "proof": {
+                  "type": "DataIntegrityProof",
+                  "cryptosuite": "eddsa-jcs-2022",
+                  "created": "2026-01-01T00:00:00Z",
+                  "verificationMethod": "did:web:kyb.example#key-1",
+                  "proofPurpose": "assertionMethod",
+                  "@context": [
+                    "https://www.w3.org/ns/credentials/v2",
+                    "https://example.com/contexts/membership/v1"
+                  ],
+                  "proofValue": "z5H3TtfyHxfqk1V4gPCo9Wg4vamezEdwURmveFxfyfEoUxhvZ6ttX9WTDvMxRqwzNgjy8nFggAPC4DQG5FUKoumSt"
+                }
+              }
+            }
+          ]
+        },
+        "nowMs": 1782820800000,
+        "expected": {
+          "attestations": [
+            {
+              "recognized": false,
+              "checked": false,
+              "verified": false
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "entity-card/attestation-unknown-kind-beside-met",
+      "category": "entity-card",
+      "description": "The same ExampleMembershipCredential attestation, then a KYB credential of the Entity that meets a required KYB requirement naming both the trusted KYB issuer and did:web:kyb.example",
+      "expected": "pass",
+      "reason": "Not checked: a kind this version does not define is never checked, even where a requirement of another kind trusts its issuer, so it is reported recognized false with no code, and the KYB credential beside it verifies and meets the requirement",
+      "input": {
+        "card": {
+          "id": "did:web:example.com:agents:acme-pay",
+          "entityType": "agent",
+          "name": "Acme Pay Agent",
+          "kid": "did:web:example.com:agents:acme-pay#key-1",
+          "proofProfile": "org.kya-os/proof.v1",
+          "attestations": [
+            {
+              "type": "ExampleMembershipCredential",
+              "vc": {
+                "@context": [
+                  "https://www.w3.org/ns/credentials/v2",
+                  "https://example.com/contexts/membership/v1"
+                ],
+                "type": [
+                  "VerifiableCredential",
+                  "ExampleMembershipCredential"
+                ],
+                "issuer": "did:web:kyb.example",
+                "validFrom": "2026-01-01T00:00:00Z",
+                "validUntil": "2027-01-01T00:00:00Z",
+                "credentialSubject": {
+                  "id": "did:web:example.com:agents:acme-pay",
+                  "memberOf": "Example Guild"
+                },
+                "proof": {
+                  "type": "DataIntegrityProof",
+                  "cryptosuite": "eddsa-jcs-2022",
+                  "created": "2026-01-01T00:00:00Z",
+                  "verificationMethod": "did:web:kyb.example#key-1",
+                  "proofPurpose": "assertionMethod",
+                  "@context": [
+                    "https://www.w3.org/ns/credentials/v2",
+                    "https://example.com/contexts/membership/v1"
+                  ],
+                  "proofValue": "z5H3TtfyHxfqk1V4gPCo9Wg4vamezEdwURmveFxfyfEoUxhvZ6ttX9WTDvMxRqwzNgjy8nFggAPC4DQG5FUKoumSt"
+                }
+              }
+            },
+            {
+              "type": "KYBCredential",
+              "vc": {
+                "@context": [
+                  "https://www.w3.org/ns/credentials/v2",
+                  "https://kya-os.org/ns/attestation/v1"
+                ],
+                "type": [
+                  "VerifiableCredential",
+                  "KYBCredential"
+                ],
+                "issuer": "did:key:z6Mkfy5141yWewXMBeeYJDigtRJuy3mucY1dnYpCL28C3d5i",
+                "validFrom": "2026-01-01T00:00:00Z",
+                "validUntil": "2027-01-01T00:00:00Z",
+                "credentialSubject": {
+                  "id": "did:web:example.com:agents:acme-pay",
+                  "provider": "Example KYB"
+                },
+                "proof": {
+                  "type": "DataIntegrityProof",
+                  "cryptosuite": "eddsa-jcs-2022",
+                  "created": "2026-01-01T00:00:00Z",
+                  "verificationMethod": "did:key:z6Mkfy5141yWewXMBeeYJDigtRJuy3mucY1dnYpCL28C3d5i#z6Mkfy5141yWewXMBeeYJDigtRJuy3mucY1dnYpCL28C3d5i",
+                  "proofPurpose": "assertionMethod",
+                  "@context": [
+                    "https://www.w3.org/ns/credentials/v2",
+                    "https://kya-os.org/ns/attestation/v1"
+                  ],
+                  "proofValue": "z2pGcMEQ12YSuYyCD7Psifk11QRgm3eKfz25LyzUNPQ7XU6qYzMpeJQQoCSigxAkKX9L9mDTRNj2fguEkKwjMPYKa"
+                }
+              }
+            }
+          ]
+        },
+        "requireAttestations": [
+          {
+            "type": "KYBCredential",
+            "subject": "entity",
+            "issuers": [
+              "did:key:z6Mkfy5141yWewXMBeeYJDigtRJuy3mucY1dnYpCL28C3d5i",
+              "did:web:kyb.example"
+            ]
+          }
+        ],
+        "nowMs": 1782820800000,
+        "expected": {
+          "attestations": [
+            {
+              "recognized": false,
+              "checked": false,
+              "verified": false
+            },
+            {
+              "recognized": true,
+              "checked": true,
+              "verified": true
+            }
+          ],
+          "requiredAttestations": [
+            {
+              "met": true,
+              "forCaller": false
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "entity-card/attestation-legacy-identity-verification",
+      "category": "entity-card",
+      "description": "A human's Card carrying an attestation of the kind IdentityVerification, which identity/card/v1.2.0 admitted, with the deprecated subject and issuer labels, its credential from did:web:kyb.example, beside a KYC requirement the Card need not meet that names that issuer",
+      "expected": "pass",
+      "reason": "Not checked: IdentityVerification is not a kind this version defines, so it is reported recognized false and not checked, with no code, and never counts as a KYC credential; the requirement has no candidate, so it is attestation_required, and the Card is accepted",
+      "input": {
+        "card": {
+          "id": "did:key:z6MkttPQ8BuhwQD7qa7Fpk458D33YdVqiD6z6Q3E5kL5UTfB",
+          "entityType": "human",
+          "name": "Alice",
+          "attestations": [
+            {
+              "type": "IdentityVerification",
+              "subject": "did:key:z6MkttPQ8BuhwQD7qa7Fpk458D33YdVqiD6z6Q3E5kL5UTfB",
+              "issuer": "did:web:kyb.example",
+              "vc": {
+                "@context": [
+                  "https://www.w3.org/ns/credentials/v2",
+                  "https://kya-os.org/ns/attestation/v1"
+                ],
+                "type": [
+                  "VerifiableCredential",
+                  "IdentityVerification"
+                ],
+                "issuer": "did:web:kyb.example",
+                "validFrom": "2026-01-01T00:00:00Z",
+                "validUntil": "2027-01-01T00:00:00Z",
+                "credentialSubject": {
+                  "id": "did:key:z6MkttPQ8BuhwQD7qa7Fpk458D33YdVqiD6z6Q3E5kL5UTfB",
+                  "verificationLevel": "IAL2",
+                  "provider": "Example KYC"
+                },
+                "proof": {
+                  "type": "DataIntegrityProof",
+                  "cryptosuite": "eddsa-jcs-2022",
+                  "created": "2026-01-01T00:00:00Z",
+                  "verificationMethod": "did:web:kyb.example#key-1",
+                  "proofPurpose": "assertionMethod",
+                  "@context": [
+                    "https://www.w3.org/ns/credentials/v2",
+                    "https://kya-os.org/ns/attestation/v1"
+                  ],
+                  "proofValue": "z23W5bkGWyc7a7ynMdC5AUrbM1iEMVCGnsqWhAJ7gTNSzh1tM8iPEjfF4kqK9RgzXb5hrFVCebq8zrjXb8SpUmHYB"
+                }
+              }
+            }
+          ]
+        },
+        "requireAttestations": [
+          {
+            "type": "KYCCredential",
+            "subject": "entity",
+            "issuers": [
+              "did:web:kyb.example"
+            ],
+            "minLevel": "IAL2",
+            "required": false
+          }
+        ],
+        "nowMs": 1782820800000,
+        "expected": {
+          "attestations": [
+            {
+              "recognized": false,
+              "checked": false,
+              "verified": false
+            }
+          ],
+          "requiredAttestations": [
+            {
+              "met": false,
+              "code": "attestation_required",
+              "transient": false
+            }
+          ]
+        }
+      }
+    },
+    {
       "id": "entity-card/attestation-kyb-object-v2",
       "category": "entity-card",
       "description": "An agent's KYB credential of VC Data Model 2.0, as an object with an eddsa-jcs-2022 proof",

@@ -118,6 +118,10 @@ const CASES = [
   'attestation-responsible-party-unbound',
   'attestation-responsible-party-undecided',
   'attestation-responsible-party-not-named',
+  // Not checked: kinds this version does not define
+  'attestation-unknown-kind-alone',
+  'attestation-unknown-kind-beside-met',
+  'attestation-legacy-identity-verification',
   // Valid credentials, as objects and as JWTs, in both data models
   'attestation-kyb-object-v2',
   'attestation-kyb-object-v1',

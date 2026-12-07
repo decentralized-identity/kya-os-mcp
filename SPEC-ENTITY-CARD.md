@@ -274,7 +274,7 @@ A later version or a profile may define more, and the schema admits any non-empt
 The `principal` is never such a party, since nothing on the Card verifies it.
 A credential about any other party, such as one copied from another Card, MUST NOT count.
 A check that decided the Card does not bind its `responsibleParty`, as one that found the Card revoked does, settles it, and a credential about the party is `attestation_subject_mismatch`.
-When no check decided so and one could not decide, its code transient or `configuration_error`, a credential about the `responsibleParty` is refused with that check's code, since asking again may bind the party.
+When no check decided so and one could not decide, its code transient or `configuration_error`, a credential about the `responsibleParty` is refused with that check's code, since asking again may bind the party. When both could not decide, it is refused with the first of their codes, the accountability check's then the revocation check's, that is not transient, else the accountability check's, as §11.1 step 6 chooses a Card's code: the party is bound only once both checks decide, and asking again does not decide a check that could not for want of configuration.
 
 **Not checked.** A Verifier checks an attestation only where its relying party asks for it.
 It MUST NOT check, and MUST report as not checked, with no code and nothing resolved for it, an attestation of a kind it does not recognise, one of a kind no requirement names (**Required kinds**), and one whose credential, once it keeps rules 1 and 2 below, is about the Card's `id` or its `responsibleParty` where no requirement of its kind names that party.
@@ -309,10 +309,10 @@ It MUST NOT take a requirement without the means to check the attestations it re
 **Deciding a requirement.** Once it has checked the Card's attestations, a Verifier decides each requirement by the first of these steps that applies:
 
 1. **No party.** Its `subject` is `responsibleParty`, and the Card names none, or a check decided that the Card does not bind it (**Subject**): it is not met, with `attestation_required`.
-2. **Binding not decided.** Its `subject` is `responsibleParty`, and the check of whether the Card binds it could not decide: it is not met, with that check's code.
+2. **Binding not decided.** Its `subject` is `responsibleParty`, and the checks of whether the Card binds it could not decide: it is not met, with the code **Subject** gives.
 3. **No possible kind.** The party it names is the Entity, or a `responsibleParty` that is the Card's own `id`, and its kind cannot be about an Entity of the Card's `entityType` (**About**): it is not met, with `attestation_required`.
 4. **Met.** An attestation of its kind on the Card verified, about its party, from one of its issuers spelled in normal form (rule 4), at its `minLevel` or above where it names one: it is met.
-5. **Not met.** Otherwise it is not met. A candidate is an attestation of its kind that was checked, did not verify, and could have met it: as far as its credential could be read, it is about the requirement's party, from one of its issuers spelled in normal form (rule 4), so that an issuer refused for its spelling is no candidate, and, where the requirement names a `minLevel`, at that level or above, a credential that could not be read to state its subject, its issuer or such a level being one that could have. The requirement's code is that of the first candidate in the Card's order whose code is transient, since asking again may meet the requirement; else of the first candidate whose credential was read to be about the party, from one of its issuers, and, where the requirement names a `minLevel`, at that level or above; else of the first candidate; and `attestation_required` when there is none.
+5. **Not met.** Otherwise it is not met. A candidate is an attestation of its kind that was checked, did not verify, and could have met it: as far as its credential could be read, it is about the requirement's party, from one of its issuers spelled in normal form (rule 4), so that an issuer refused for its spelling is no candidate, and, where the requirement names a `minLevel`, at that level or above, a credential that could not be read to state its subject, its issuer or such a level being one that could have. A credential that breaks rule 1 could not be read to state any of them; one that keeps rule 1 was read to state its subject and its issuer, and its level where its subject's `verificationLevel` is a level the table names, whichever later rule it broke. The requirement's code is that of the first candidate in the Card's order whose code is transient, since asking again may meet the requirement; else of the first candidate whose credential was read to be about the party, from one of its issuers, and, where the requirement names a `minLevel`, at that level or above; else of the first candidate; and `attestation_required` when there is none.
 
 Steps 1 and 2 hold a requirement of the `responsibleParty` to the binding even where the Card names its own `id` as its `responsibleParty`, and an attestation about that DID counts for the Entity whether or not the Card binds it.
 A Verifier MUST refuse a Card that does not meet a requirement whose `required` is not `false`, with the code step 1, 2, 3 or 5 gives it (§11.1 step 6).
@@ -1121,8 +1121,8 @@ than erroring open.
 5. **Attestations** - check each `card.attestations[]` of a kind the Verifier recognises as §4.1.2
    says, the `responsibleParty` counting as a party the Card is bound to only when step 3 verified
    it and step 4 did not find the Card revoked; a credential about
-   the `responsibleParty` takes the code of step 3 or 4 when that step could not decide and neither
-   decided that the Card does not bind the party. Each kind is
+   the `responsibleParty` takes the code §4.1.2 **Subject** gives when step 3 or 4 could not decide
+   and neither decided that the Card does not bind the party. Each kind is
    trusted only from the issuers the relying party's requirements of that kind name for the party
    the attestation is about. Report each with its code. One the relying party does not ask for,
    of a kind the Verifier does not recognise, of a kind no requirement names, or about a party no

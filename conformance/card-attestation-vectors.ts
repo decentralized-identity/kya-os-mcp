@@ -498,17 +498,24 @@ const kycOfEntity = (required?: boolean): EntityCardRequirement => ({
   ...(required === undefined ? {} : { required }),
 });
 
-const VERIFIED: EntityCardAttestationReport = { checked: true, verified: true };
-const NOT_CHECKED: EntityCardAttestationReport = { checked: false, verified: false };
-const refused = (code: string): EntityCardAttestationReport => ({ checked: true, verified: false, code });
+/**
+ * The codes that say a verifier could not decide, since a dependency failed and asking again may
+ * succeed (SPEC-ENTITY-CARD.md §4.1.2): each is reported `transient`, and every other code not.
+ */
+const TRANSIENT_CODES: ReadonlySet<string> = new Set(['did_unavailable', 'status_unavailable', 'deadline_exceeded']);
+const transient = (code: string): boolean => TRANSIENT_CODES.has(code);
+
+const VERIFIED: EntityCardAttestationReport = { recognized: true, checked: true, verified: true };
+const NOT_CHECKED: EntityCardAttestationReport = { recognized: true, checked: false, verified: false };
+const refused = (code: string): EntityCardAttestationReport => ({ recognized: true, checked: true, verified: false, code, transient: transient(code) });
 const met = (forCaller = false): EntityCardRequirementReport => ({ met: true, forCaller });
-const notMet = (code: string): EntityCardRequirementReport => ({ met: false, code });
+const notMet = (code: string): EntityCardRequirementReport => ({ met: false, code, transient: transient(code) });
 
 // ── Vectors ─────────────────────────────────────────────────────────────────────────────────────
 
 /**
  * An `entity-card` vector at the verifier's clock {@link T0_MS}. It expects `fail` exactly when
- * `expected` names the code the Card is refused with.
+ * `expected` names the code the Card is refused with, and states whether that code is transient.
  */
 function vector(
   id: string,
@@ -516,7 +523,8 @@ function vector(
   reason: string,
   input: Omit<EntityCardInput, 'expected' | 'nowMs'> & { expected: EntityCardExpectation },
 ): ConformanceVector {
-  const { expected, ...rest } = input;
+  const { expected: stated, ...rest } = input;
+  const expected = stated.code === undefined ? stated : { ...stated, transient: transient(stated.code) };
   return {
     id: `entity-card/${id}`,
     category: 'entity-card',

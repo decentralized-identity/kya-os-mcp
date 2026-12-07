@@ -96,11 +96,13 @@ async function dispatch(
  * Where `report`, what an adapter says its implementation reports of an
  * `entity-card` vector's Card, differs from `expected`, what the vector says
  * it reports, or `undefined` when it does not. `attestations` and `code` are
- * compared always, an absent `code` meaning none; `requiredAttestations` and
- * `verifiedCapabilities` when `expected` gives them. Each attestation is
- * compared in whether it was checked, whether it verified and its code; each
- * requirement in whether it was met and, when met, whether it speaks for the
- * caller, or, when not, its code.
+ * compared always, an absent `code` meaning none; `requiredAttestations`,
+ * `verifiedCapabilities` and the Card's `transient` when `expected` gives
+ * them. Each attestation is compared in whether its kind was recognized,
+ * whether it was checked, whether it verified and its code, and in whether
+ * that code is transient where `expected` says; each requirement in whether
+ * it was met and, when met, whether it speaks for the caller, or, when not,
+ * its code and, where `expected` says, whether that code is transient.
  */
 export function entityCardReportMismatch(
   report: EntityCardReport,
@@ -116,9 +118,11 @@ export function entityCardReportMismatch(
   expected.attestations.forEach((wanted, index) => {
     if (index >= attestations.length) return;
     const got = attestations[index] as Partial<Record<string, unknown>> | null;
+    differ(`attestation ${index} recognized`, wanted.recognized, got?.['recognized']);
     differ(`attestation ${index} checked`, wanted.checked, got?.['checked']);
     differ(`attestation ${index} verified`, wanted.verified, got?.['verified']);
     differ(`attestation ${index} code`, wanted.code, got?.['code']);
+    if (wanted.transient !== undefined) differ(`attestation ${index} transient`, wanted.transient, got?.['transient']);
   });
   if (expected.requiredAttestations !== undefined) {
     const requirements: unknown[] = Array.isArray(report.requiredAttestations) ? report.requiredAttestations : [];
@@ -128,7 +132,10 @@ export function entityCardReportMismatch(
       const got = requirements[index] as Partial<Record<string, unknown>> | null;
       differ(`requirement ${index} met`, wanted.met, got?.['met']);
       if (wanted.met && got?.['met'] === true) differ(`requirement ${index} forCaller`, wanted.forCaller, got['forCaller']);
-      if (!wanted.met && got?.['met'] === false) differ(`requirement ${index} code`, wanted.code, got['code']);
+      if (!wanted.met && got?.['met'] === false) {
+        differ(`requirement ${index} code`, wanted.code, got['code']);
+        if (wanted.transient !== undefined) differ(`requirement ${index} transient`, wanted.transient, got['transient']);
+      }
     });
   }
   if (expected.verifiedCapabilities !== undefined) {
@@ -136,6 +143,7 @@ export function entityCardReportMismatch(
     differ('verified capabilities', expected.verifiedCapabilities.join(', '), capabilities.join(', '));
   }
   differ('Card code', expected.code, report.code);
+  if (expected.transient !== undefined) differ('Card transient', expected.transient, report.transient);
   return differences.length === 0 ? undefined : differences.join('; ');
 }
 

@@ -1,6 +1,6 @@
 {
   "suiteVersion": "1.17.0",
-  "vectorSetHash": "sha256:d9ac43cc19c1a6c60dec75f6e0961996978b8a5c395388816f04b99b19026817",
+  "vectorSetHash": "sha256:d1fc521cd1a920414dbdf8ba23c57a4d7902e17ce9c6359968956b183474ec95",
   "vectorCount": 343,
   "files": [
     [
@@ -45,7 +45,7 @@
     ],
     [
       "entity-card-attestation.json",
-      "22f8c0559c43ddd3cc0bc10afae2f64354aa9b9f020addc841007dea67590655"
+      "8576f445ed694259b3b3562c6a0eebc734d9742563c3593198c91982eabce8b2"
     ],
     [
       "entity-card-webvh.json",

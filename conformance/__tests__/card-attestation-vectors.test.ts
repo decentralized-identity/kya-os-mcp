@@ -256,13 +256,37 @@ describe('the runner on the attestation vectors', () => {
     const vectors = await attestationVectors();
     const adapter = new ChangedReport(vectorOf(vectors, id), (report) => ({
       ...report,
-      attestations: [{ checked: true, verified: false, code: 'attestation_suspended' }],
+      attestations: [{ recognized: true, checked: true, verified: false, code: 'attestation_suspended', transient: false }],
     }));
     const report = await runConformance(adapter, vectors);
     const failed = report.results.filter(({ ok }) => !ok);
     expect(failed.map((result) => result.id)).toEqual([id]);
     expect(failed[0]!.actual).toBe('pass');
     expect(failed[0]!.detail).toBe('another report of the Card: attestation 0 code: expected attestation_revoked, got attestation_suspended');
+  });
+
+  it('fails a vector whose attestation of a kind this version defines the adapter reports unrecognized, and only that one', async () => {
+    const id = 'entity-card/attestation-kyb-object-v2';
+    const vectors = await attestationVectors();
+    const adapter = new ChangedReport(vectorOf(vectors, id), (report) => ({
+      ...report,
+      attestations: report.attestations.map((entry) => ({ ...entry, recognized: false })),
+    }));
+    const report = await runConformance(adapter, vectors);
+    expect(report.results.filter(({ ok }) => !ok).map((result) => [result.id, result.detail])).toEqual([
+      [id, 'another report of the Card: attestation 0 recognized: expected true, got false'],
+    ]);
+  });
+
+  it('fails a vector whose Card the adapter refuses with its code but says the code is not transient, and only that one', async () => {
+    const id = 'entity-card/attestation-required-transient-first';
+    const vectors = await attestationVectors();
+    expect(inputOf(vectorOf(vectors, id)).expected).toMatchObject({ code: 'status_unavailable', transient: true });
+    const adapter = new ChangedReport(vectorOf(vectors, id), (report) => ({ ...report, transient: false }));
+    const report = await runConformance(adapter, vectors);
+    expect(report.results.filter(({ ok }) => !ok).map((result) => [result.id, result.detail])).toEqual([
+      [id, 'another report of the Card: Card transient: expected true, got false'],
+    ]);
   });
 
   it('fails a vector whose met requirement the adapter says does not speak for the caller', async () => {

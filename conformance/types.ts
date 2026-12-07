@@ -423,12 +423,15 @@ export interface EntityCardReport {
   verifiedCapabilities: string[];
   /** The code a refused Card carries (§11.1); absent for a Card the verifier accepts. */
   code?: string;
+  /** For a refused Card, whether its code is transient, so the verifier could not decide (§4.1.2). */
+  transient?: boolean;
 }
 
 /**
  * What an `entity-card` vector says a verifier reports of its Card. The runner compares
- * `attestations` and `code` always, an absent `code` meaning the report has none, and
- * `requiredAttestations` and `verifiedCapabilities` when they are given.
+ * `attestations` and `code` always, an absent `code` meaning the report has none, each
+ * attestation's `recognized`, `checked`, `verified` and `code` always and its `transient` when it
+ * is given, and `requiredAttestations`, `verifiedCapabilities` and `transient` when they are given.
  */
 export interface EntityCardExpectation {
   /** One entry per attestation on the Card, in the Card's order. */
@@ -442,23 +445,33 @@ export interface EntityCardExpectation {
   verifiedCapabilities?: string[];
   /** The code a refused Card carries (§11.1); absent for a Card the verifier accepts. */
   code?: string;
+  /** For a refused Card, whether its code is transient; given where `code` is. */
+  transient?: boolean;
 }
 
 /** What a verifier reports of one attestation on the Card. */
 export interface EntityCardAttestationReport {
+  /**
+   * Whether its kind is one this version defines (§4.1.2): `false` for any other, which is not
+   * checked, has no code and has nothing resolved for it.
+   */
+  recognized: boolean;
   /** Whether the verifier checked it: `false` for one no requirement asks for, which has no code. */
   checked: boolean;
   /** Whether it verified. */
   verified: boolean;
   /** For one checked that did not verify, the code of the first rule of §4.1.2 its credential broke. */
   code?: string;
+  /** For one with a code, whether that code is transient, so the verifier could not decide. */
+  transient?: boolean;
 }
 
 /**
  * How a verifier decides one requirement: met, with whether it speaks for the caller, or not met,
- * with the code the first step of "Deciding a requirement" that applies gives it.
+ * with the code the first step of "Deciding a requirement" that applies gives it and whether that
+ * code is transient.
  */
-export type EntityCardRequirementReport = { met: true; forCaller: boolean } | { met: false; code: string };
+export type EntityCardRequirementReport = { met: true; forCaller: boolean } | { met: false; code: string; transient?: boolean };
 
 export interface AuditIntegrityInput {
   event: unknown;

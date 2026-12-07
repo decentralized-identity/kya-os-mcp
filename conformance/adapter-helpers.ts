@@ -205,16 +205,18 @@ export function statusListCheckers(
 
 /**
  * `result`, what `verifyCard` reports of a Card, as the plain report an `entity-card` vector holds
- * a verifier to: each attestation checked or not, verified or not, and its code; each requirement
- * met or not, speaking for the caller or not, or its code; the capabilities whose credentials
- * verified; and the Card's code.
+ * a verifier to: each attestation recognized or not, checked or not, verified or not, and its code
+ * and whether that is transient; each requirement met or not, speaking for the caller or not, or
+ * its code and whether that is transient; the capabilities whose credentials verified; and the
+ * Card's code and whether that is transient.
  */
 export function entityCardReportOf(result: VerifyCardResult): EntityCardReport {
   return {
     attestations: result.attestations.map((entry) => ({
+      recognized: entry.recognized !== false,
       checked: entry.checked !== false,
       verified: entry.verified,
-      ...(entry.code !== undefined ? { code: entry.code } : {}),
+      ...(entry.code !== undefined ? { code: entry.code, transient: entry.transient === true } : {}),
     })),
     ...(result.requiredAttestations !== undefined
       ? {
@@ -222,11 +224,11 @@ export function entityCardReportOf(result: VerifyCardResult): EntityCardReport {
             (requirement): EntityCardRequirementReport =>
               requirement.met
                 ? { met: true, forCaller: requirement.forCaller }
-                : { met: false, code: requirement.code },
+                : { met: false, code: requirement.code, transient: requirement.transient === true },
           ),
         }
       : {}),
     verifiedCapabilities: [...result.verifiedCapabilities],
-    ...(result.code !== undefined ? { code: result.code } : {}),
+    ...(result.code !== undefined ? { code: result.code, transient: result.transient === true } : {}),
   };
 }

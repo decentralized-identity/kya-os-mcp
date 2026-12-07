@@ -64,15 +64,18 @@
         "expected": {
           "attestations": [
             {
+              "recognized": true,
               "checked": true,
               "verified": false,
-              "code": "attestation_malformed"
+              "code": "attestation_malformed",
+              "transient": false
             }
           ],
           "requiredAttestations": [
             {
               "met": false,
-              "code": "attestation_malformed"
+              "code": "attestation_malformed",
+              "transient": false
             }
           ]
         }
@@ -112,15 +115,18 @@
         "expected": {
           "attestations": [
             {
+              "recognized": true,
               "checked": true,
               "verified": false,
-              "code": "attestation_malformed"
+              "code": "attestation_malformed",
+              "transient": false
             }
           ],
           "requiredAttestations": [
             {
               "met": false,
-              "code": "attestation_malformed"
+              "code": "attestation_malformed",
+              "transient": false
             }
           ]
         }
@@ -160,15 +166,18 @@
         "expected": {
           "attestations": [
             {
+              "recognized": true,
               "checked": true,
               "verified": false,
-              "code": "attestation_malformed"
+              "code": "attestation_malformed",
+              "transient": false
             }
           ],
           "requiredAttestations": [
             {
               "met": false,
-              "code": "attestation_malformed"
+              "code": "attestation_malformed",
+              "transient": false
             }
           ]
         }
@@ -208,15 +217,18 @@
         "expected": {
           "attestations": [
             {
+              "recognized": true,
               "checked": true,
               "verified": false,
-              "code": "attestation_malformed"
+              "code": "attestation_malformed",
+              "transient": false
             }
           ],
           "requiredAttestations": [
             {
               "met": false,
-              "code": "attestation_malformed"
+              "code": "attestation_malformed",
+              "transient": false
             }
           ]
         }
@@ -256,15 +268,18 @@
         "expected": {
           "attestations": [
             {
+              "recognized": true,
               "checked": true,
               "verified": false,
-              "code": "attestation_malformed"
+              "code": "attestation_malformed",
+              "transient": false
             }
           ],
           "requiredAttestations": [
             {
               "met": false,
-              "code": "attestation_malformed"
+              "code": "attestation_malformed",
+              "transient": false
             }
           ]
         }
@@ -304,15 +319,18 @@
         "expected": {
           "attestations": [
             {
+              "recognized": true,
               "checked": true,
               "verified": false,
-              "code": "attestation_malformed"
+              "code": "attestation_malformed",
+              "transient": false
             }
           ],
           "requiredAttestations": [
             {
               "met": false,
-              "code": "attestation_malformed"
+              "code": "attestation_malformed",
+              "transient": false
             }
           ]
         }
@@ -381,15 +399,18 @@
         "expected": {
           "attestations": [
             {
+              "recognized": true,
               "checked": true,
               "verified": false,
-              "code": "attestation_malformed"
+              "code": "attestation_malformed",
+              "transient": false
             }
           ],
           "requiredAttestations": [
             {
               "met": false,
-              "code": "attestation_malformed"
+              "code": "attestation_malformed",
+              "transient": false
             }
           ]
         }
@@ -458,15 +479,18 @@
         "expected": {
           "attestations": [
             {
+              "recognized": true,
               "checked": true,
               "verified": false,
-              "code": "attestation_malformed"
+              "code": "attestation_malformed",
+              "transient": false
             }
           ],
           "requiredAttestations": [
             {
               "met": false,
-              "code": "attestation_malformed"
+              "code": "attestation_malformed",
+              "transient": false
             }
           ]
         }
@@ -535,15 +559,18 @@
         "expected": {
           "attestations": [
             {
+              "recognized": true,
               "checked": true,
               "verified": false,
-              "code": "attestation_malformed"
+              "code": "attestation_malformed",
+              "transient": false
             }
           ],
           "requiredAttestations": [
             {
               "met": false,
-              "code": "attestation_malformed"
+              "code": "attestation_malformed",
+              "transient": false
             }
           ]
         }
@@ -674,15 +701,18 @@
         "expected": {
           "attestations": [
             {
+              "recognized": true,
               "checked": true,
               "verified": false,
-              "code": "attestation_malformed"
+              "code": "attestation_malformed",
+              "transient": false
             }
           ],
           "requiredAttestations": [
             {
               "met": false,
-              "code": "attestation_malformed"
+              "code": "attestation_malformed",
+              "transient": false
             }
           ]
         }
@@ -818,15 +848,18 @@
         "expected": {
           "attestations": [
             {
+              "recognized": true,
               "checked": true,
               "verified": false,
-              "code": "attestation_malformed"
+              "code": "attestation_malformed",
+              "transient": false
             }
           ],
           "requiredAttestations": [
             {
               "met": false,
-              "code": "attestation_malformed"
+              "code": "attestation_malformed",
+              "transient": false
             }
           ]
         }
@@ -963,15 +996,18 @@
         "expected": {
           "attestations": [
             {
+              "recognized": true,
               "checked": true,
               "verified": false,
-              "code": "attestation_malformed"
+              "code": "attestation_malformed",
+              "transient": false
             }
           ],
           "requiredAttestations": [
             {
               "met": false,
-              "code": "attestation_malformed"
+              "code": "attestation_malformed",
+              "transient": false
             }
           ]
         }
@@ -1108,15 +1144,18 @@
         "expected": {
           "attestations": [
             {
+              "recognized": true,
               "checked": true,
               "verified": false,
-              "code": "attestation_malformed"
+              "code": "attestation_malformed",
+              "transient": false
             }
           ],
           "requiredAttestations": [
             {
               "met": false,
-              "code": "attestation_malformed"
+              "code": "attestation_malformed",
+              "transient": false
             }
           ]
         }
@@ -1183,15 +1222,18 @@
         "expected": {
           "attestations": [
             {
+              "recognized": true,
               "checked": true,
               "verified": false,
-              "code": "attestation_malformed"
+              "code": "attestation_malformed",
+              "transient": false
             }
           ],
           "requiredAttestations": [
             {
               "met": false,
-              "code": "attestation_malformed"
+              "code": "attestation_malformed",
+              "transient": false
             }
           ]
         }
@@ -1259,15 +1301,18 @@
         "expected": {
           "attestations": [
             {
+              "recognized": true,
               "checked": true,
               "verified": false,
-              "code": "attestation_malformed"
+              "code": "attestation_malformed",
+              "transient": false
             }
           ],
           "requiredAttestations": [
             {
               "met": false,
-              "code": "attestation_malformed"
+              "code": "attestation_malformed",
+              "transient": false
             }
           ]
         }
@@ -1335,15 +1380,18 @@
         "expected": {
           "attestations": [
             {
+              "recognized": true,
               "checked": true,
               "verified": false,
-              "code": "attestation_malformed"
+              "code": "attestation_malformed",
+              "transient": false
             }
           ],
           "requiredAttestations": [
             {
               "met": false,
-              "code": "attestation_malformed"
+              "code": "attestation_malformed",
+              "transient": false
             }
           ]
         }
@@ -1412,15 +1460,18 @@
         "expected": {
           "attestations": [
             {
+              "recognized": true,
               "checked": true,
               "verified": false,
-              "code": "attestation_malformed"
+              "code": "attestation_malformed",
+              "transient": false
             }
           ],
           "requiredAttestations": [
             {
               "met": false,
-              "code": "attestation_malformed"
+              "code": "attestation_malformed",
+              "transient": false
             }
           ]
         }
@@ -1490,15 +1541,18 @@
         "expected": {
           "attestations": [
             {
+              "recognized": true,
               "checked": true,
               "verified": false,
-              "code": "attestation_malformed"
+              "code": "attestation_malformed",
+              "transient": false
             }
           ],
           "requiredAttestations": [
             {
               "met": false,
-              "code": "attestation_malformed"
+              "code": "attestation_malformed",
+              "transient": false
             }
           ]
         }
@@ -1565,15 +1619,18 @@
         "expected": {
           "attestations": [
             {
+              "recognized": true,
               "checked": true,
               "verified": false,
-              "code": "attestation_malformed"
+              "code": "attestation_malformed",
+              "transient": false
             }
           ],
           "requiredAttestations": [
             {
               "met": false,
-              "code": "attestation_malformed"
+              "code": "attestation_malformed",
+              "transient": false
             }
           ]
         }
@@ -1641,15 +1698,18 @@
         "expected": {
           "attestations": [
             {
+              "recognized": true,
               "checked": true,
               "verified": false,
-              "code": "attestation_subject_mismatch"
+              "code": "attestation_subject_mismatch",
+              "transient": false
             }
           ],
           "requiredAttestations": [
             {
               "met": false,
-              "code": "attestation_required"
+              "code": "attestation_required",
+              "transient": false
             }
           ]
         }
@@ -1718,15 +1778,18 @@
         "expected": {
           "attestations": [
             {
+              "recognized": true,
               "checked": true,
               "verified": false,
-              "code": "attestation_subject_mismatch"
+              "code": "attestation_subject_mismatch",
+              "transient": false
             }
           ],
           "requiredAttestations": [
             {
               "met": false,
-              "code": "attestation_required"
+              "code": "attestation_required",
+              "transient": false
             }
           ]
         }
@@ -1903,19 +1966,23 @@
         "expected": {
           "attestations": [
             {
+              "recognized": true,
               "checked": true,
               "verified": false,
-              "code": "untrusted_issuer"
+              "code": "untrusted_issuer",
+              "transient": false
             }
           ],
           "requiredAttestations": [
             {
               "met": false,
-              "code": "attestation_required"
+              "code": "attestation_required",
+              "transient": false
             },
             {
               "met": false,
-              "code": "attestation_required"
+              "code": "attestation_required",
+              "transient": false
             }
           ]
         }
@@ -1983,15 +2050,18 @@
         "expected": {
           "attestations": [
             {
+              "recognized": true,
               "checked": true,
               "verified": false,
-              "code": "untrusted_issuer"
+              "code": "untrusted_issuer",
+              "transient": false
             }
           ],
           "requiredAttestations": [
             {
               "met": false,
-              "code": "attestation_required"
+              "code": "attestation_required",
+              "transient": false
             }
           ]
         }
@@ -2059,15 +2129,18 @@
         "expected": {
           "attestations": [
             {
+              "recognized": true,
               "checked": true,
               "verified": false,
-              "code": "untrusted_issuer"
+              "code": "untrusted_issuer",
+              "transient": false
             }
           ],
           "requiredAttestations": [
             {
               "met": false,
-              "code": "attestation_required"
+              "code": "attestation_required",
+              "transient": false
             }
           ]
         }
@@ -2135,15 +2208,18 @@
         "expected": {
           "attestations": [
             {
+              "recognized": true,
               "checked": true,
               "verified": false,
-              "code": "key_not_authorized"
+              "code": "key_not_authorized",
+              "transient": false
             }
           ],
           "requiredAttestations": [
             {
               "met": false,
-              "code": "key_not_authorized"
+              "code": "key_not_authorized",
+              "transient": false
             }
           ]
         }
@@ -2211,15 +2287,18 @@
         "expected": {
           "attestations": [
             {
+              "recognized": true,
               "checked": true,
               "verified": false,
-              "code": "invalid_proof"
+              "code": "invalid_proof",
+              "transient": false
             }
           ],
           "requiredAttestations": [
             {
               "met": false,
-              "code": "invalid_proof"
+              "code": "invalid_proof",
+              "transient": false
             }
           ]
         }
@@ -2287,15 +2366,18 @@
         "expected": {
           "attestations": [
             {
+              "recognized": true,
               "checked": true,
               "verified": false,
-              "code": "key_not_authorized"
+              "code": "key_not_authorized",
+              "transient": false
             }
           ],
           "requiredAttestations": [
             {
               "met": false,
-              "code": "key_not_authorized"
+              "code": "key_not_authorized",
+              "transient": false
             }
           ]
         }
@@ -2362,15 +2444,18 @@
         "expected": {
           "attestations": [
             {
+              "recognized": true,
               "checked": true,
               "verified": false,
-              "code": "key_not_authorized"
+              "code": "key_not_authorized",
+              "transient": false
             }
           ],
           "requiredAttestations": [
             {
               "met": false,
-              "code": "key_not_authorized"
+              "code": "key_not_authorized",
+              "transient": false
             }
           ]
         }
@@ -2438,15 +2523,18 @@
         "expected": {
           "attestations": [
             {
+              "recognized": true,
               "checked": true,
               "verified": false,
-              "code": "key_not_authorized"
+              "code": "key_not_authorized",
+              "transient": false
             }
           ],
           "requiredAttestations": [
             {
               "met": false,
-              "code": "key_not_authorized"
+              "code": "key_not_authorized",
+              "transient": false
             }
           ]
         }
@@ -2486,15 +2574,18 @@
         "expected": {
           "attestations": [
             {
+              "recognized": true,
               "checked": true,
               "verified": false,
-              "code": "invalid_proof"
+              "code": "invalid_proof",
+              "transient": false
             }
           ],
           "requiredAttestations": [
             {
               "met": false,
-              "code": "invalid_proof"
+              "code": "invalid_proof",
+              "transient": false
             }
           ]
         }
@@ -2534,15 +2625,18 @@
         "expected": {
           "attestations": [
             {
+              "recognized": true,
               "checked": true,
               "verified": false,
-              "code": "invalid_proof"
+              "code": "invalid_proof",
+              "transient": false
             }
           ],
           "requiredAttestations": [
             {
               "met": false,
-              "code": "invalid_proof"
+              "code": "invalid_proof",
+              "transient": false
             }
           ]
         }
@@ -2582,15 +2676,18 @@
         "expected": {
           "attestations": [
             {
+              "recognized": true,
               "checked": true,
               "verified": false,
-              "code": "key_not_authorized"
+              "code": "key_not_authorized",
+              "transient": false
             }
           ],
           "requiredAttestations": [
             {
               "met": false,
-              "code": "key_not_authorized"
+              "code": "key_not_authorized",
+              "transient": false
             }
           ]
         }
@@ -2658,15 +2755,18 @@
         "expected": {
           "attestations": [
             {
+              "recognized": true,
               "checked": true,
               "verified": false,
-              "code": "invalid_proof"
+              "code": "invalid_proof",
+              "transient": false
             }
           ],
           "requiredAttestations": [
             {
               "met": false,
-              "code": "invalid_proof"
+              "code": "invalid_proof",
+              "transient": false
             }
           ]
         }
@@ -2734,15 +2834,18 @@
         "expected": {
           "attestations": [
             {
+              "recognized": true,
               "checked": true,
               "verified": false,
-              "code": "key_not_authorized"
+              "code": "key_not_authorized",
+              "transient": false
             }
           ],
           "requiredAttestations": [
             {
               "met": false,
-              "code": "key_not_authorized"
+              "code": "key_not_authorized",
+              "transient": false
             }
           ]
         }
@@ -2810,15 +2913,18 @@
         "expected": {
           "attestations": [
             {
+              "recognized": true,
               "checked": true,
               "verified": false,
-              "code": "key_not_authorized"
+              "code": "key_not_authorized",
+              "transient": false
             }
           ],
           "requiredAttestations": [
             {
               "met": false,
-              "code": "key_not_authorized"
+              "code": "key_not_authorized",
+              "transient": false
             }
           ]
         }
@@ -2886,15 +2992,18 @@
         "expected": {
           "attestations": [
             {
+              "recognized": true,
               "checked": true,
               "verified": false,
-              "code": "invalid_proof"
+              "code": "invalid_proof",
+              "transient": false
             }
           ],
           "requiredAttestations": [
             {
               "met": false,
-              "code": "invalid_proof"
+              "code": "invalid_proof",
+              "transient": false
             }
           ]
         }
@@ -2962,15 +3071,18 @@
         "expected": {
           "attestations": [
             {
+              "recognized": true,
               "checked": true,
               "verified": false,
-              "code": "attestation_expired"
+              "code": "attestation_expired",
+              "transient": false
             }
           ],
           "requiredAttestations": [
             {
               "met": false,
-              "code": "attestation_expired"
+              "code": "attestation_expired",
+              "transient": false
             }
           ]
         }
@@ -3038,15 +3150,18 @@
         "expected": {
           "attestations": [
             {
+              "recognized": true,
               "checked": true,
               "verified": false,
-              "code": "attestation_not_yet_valid"
+              "code": "attestation_not_yet_valid",
+              "transient": false
             }
           ],
           "requiredAttestations": [
             {
               "met": false,
-              "code": "attestation_not_yet_valid"
+              "code": "attestation_not_yet_valid",
+              "transient": false
             }
           ]
         }
@@ -3116,15 +3231,18 @@
         "expected": {
           "attestations": [
             {
+              "recognized": true,
               "checked": true,
               "verified": false,
-              "code": "attestation_expired"
+              "code": "attestation_expired",
+              "transient": false
             }
           ],
           "requiredAttestations": [
             {
               "met": false,
-              "code": "attestation_expired"
+              "code": "attestation_expired",
+              "transient": false
             }
           ]
         }
@@ -3194,15 +3312,18 @@
         "expected": {
           "attestations": [
             {
+              "recognized": true,
               "checked": true,
               "verified": false,
-              "code": "attestation_not_yet_valid"
+              "code": "attestation_not_yet_valid",
+              "transient": false
             }
           ],
           "requiredAttestations": [
             {
               "met": false,
-              "code": "attestation_not_yet_valid"
+              "code": "attestation_not_yet_valid",
+              "transient": false
             }
           ]
         }
@@ -3271,15 +3392,18 @@
         "expected": {
           "attestations": [
             {
+              "recognized": true,
               "checked": true,
               "verified": false,
-              "code": "attestation_expired"
+              "code": "attestation_expired",
+              "transient": false
             }
           ],
           "requiredAttestations": [
             {
               "met": false,
-              "code": "attestation_expired"
+              "code": "attestation_expired",
+              "transient": false
             }
           ]
         }
@@ -3416,15 +3540,18 @@
         "expected": {
           "attestations": [
             {
+              "recognized": true,
               "checked": true,
               "verified": false,
-              "code": "attestation_revoked"
+              "code": "attestation_revoked",
+              "transient": false
             }
           ],
           "requiredAttestations": [
             {
               "met": false,
-              "code": "attestation_revoked"
+              "code": "attestation_revoked",
+              "transient": false
             }
           ]
         }
@@ -3561,15 +3688,18 @@
         "expected": {
           "attestations": [
             {
+              "recognized": true,
               "checked": true,
               "verified": false,
-              "code": "attestation_suspended"
+              "code": "attestation_suspended",
+              "transient": false
             }
           ],
           "requiredAttestations": [
             {
               "met": false,
-              "code": "attestation_suspended"
+              "code": "attestation_suspended",
+              "transient": false
             }
           ]
         }
@@ -3714,6 +3844,7 @@
         "expected": {
           "attestations": [
             {
+              "recognized": true,
               "checked": true,
               "verified": true
             }
@@ -3857,6 +3988,7 @@
         "expected": {
           "attestations": [
             {
+              "recognized": true,
               "checked": true,
               "verified": true
             }
@@ -4011,6 +4143,7 @@
         "expected": {
           "attestations": [
             {
+              "recognized": true,
               "checked": true,
               "verified": true
             }
@@ -4093,15 +4226,18 @@
         "expected": {
           "attestations": [
             {
+              "recognized": true,
               "checked": true,
               "verified": false,
-              "code": "configuration_error"
+              "code": "configuration_error",
+              "transient": false
             }
           ],
           "requiredAttestations": [
             {
               "met": false,
-              "code": "configuration_error"
+              "code": "configuration_error",
+              "transient": false
             }
           ]
         }
@@ -4353,18 +4489,22 @@
         "expected": {
           "attestations": [
             {
+              "recognized": true,
               "checked": true,
               "verified": false,
-              "code": "untrusted_issuer"
+              "code": "untrusted_issuer",
+              "transient": false
             }
           ],
           "requiredAttestations": [
             {
               "met": false,
-              "code": "attestation_required"
+              "code": "attestation_required",
+              "transient": false
             }
           ],
-          "code": "attestation_required"
+          "code": "attestation_required",
+          "transient": false
         }
       }
     },
@@ -4430,15 +4570,18 @@
         "expected": {
           "attestations": [
             {
+              "recognized": true,
               "checked": true,
               "verified": false,
-              "code": "untrusted_issuer"
+              "code": "untrusted_issuer",
+              "transient": false
             }
           ],
           "requiredAttestations": [
             {
               "met": false,
-              "code": "attestation_required"
+              "code": "attestation_required",
+              "transient": false
             }
           ]
         }
@@ -4606,23 +4749,29 @@
         "expected": {
           "attestations": [
             {
+              "recognized": true,
               "checked": true,
               "verified": false,
-              "code": "attestation_expired"
+              "code": "attestation_expired",
+              "transient": false
             },
             {
+              "recognized": true,
               "checked": true,
               "verified": false,
-              "code": "status_unavailable"
+              "code": "status_unavailable",
+              "transient": true
             }
           ],
           "requiredAttestations": [
             {
               "met": false,
-              "code": "status_unavailable"
+              "code": "status_unavailable",
+              "transient": true
             }
           ],
-          "code": "status_unavailable"
+          "code": "status_unavailable",
+          "transient": true
         }
       }
     },
@@ -4789,20 +4938,25 @@
         "expected": {
           "attestations": [
             {
+              "recognized": true,
               "checked": true,
               "verified": false,
-              "code": "attestation_expired"
+              "code": "attestation_expired",
+              "transient": false
             },
             {
+              "recognized": true,
               "checked": true,
               "verified": false,
-              "code": "status_unavailable"
+              "code": "status_unavailable",
+              "transient": true
             }
           ],
           "requiredAttestations": [
             {
               "met": false,
-              "code": "status_unavailable"
+              "code": "status_unavailable",
+              "transient": true
             }
           ]
         }
@@ -4902,20 +5056,25 @@
         "expected": {
           "attestations": [
             {
+              "recognized": true,
               "checked": true,
               "verified": false,
-              "code": "attestation_malformed"
+              "code": "attestation_malformed",
+              "transient": false
             },
             {
+              "recognized": true,
               "checked": true,
               "verified": false,
-              "code": "attestation_expired"
+              "code": "attestation_expired",
+              "transient": false
             }
           ],
           "requiredAttestations": [
             {
               "met": false,
-              "code": "attestation_expired"
+              "code": "attestation_expired",
+              "transient": false
             }
           ]
         }
@@ -4982,6 +5141,7 @@
         "expected": {
           "attestations": [
             {
+              "recognized": true,
               "checked": true,
               "verified": true
             }
@@ -4989,7 +5149,8 @@
           "requiredAttestations": [
             {
               "met": false,
-              "code": "attestation_required"
+              "code": "attestation_required",
+              "transient": false
             }
           ]
         }
@@ -5088,10 +5249,12 @@
         "expected": {
           "attestations": [
             {
+              "recognized": true,
               "checked": true,
               "verified": true
             },
             {
+              "recognized": true,
               "checked": false,
               "verified": false
             }
@@ -5299,10 +5462,12 @@
         "expected": {
           "attestations": [
             {
+              "recognized": true,
               "checked": true,
               "verified": true
             },
             {
+              "recognized": true,
               "checked": false,
               "verified": false
             }
@@ -5419,6 +5584,7 @@
         "expected": {
           "attestations": [
             {
+              "recognized": true,
               "checked": true,
               "verified": true
             }
@@ -5535,6 +5701,7 @@
         "expected": {
           "attestations": [
             {
+              "recognized": true,
               "checked": true,
               "verified": true
             }
@@ -5710,6 +5877,7 @@
         "expected": {
           "attestations": [
             {
+              "recognized": true,
               "checked": true,
               "verified": true
             }
@@ -5885,18 +6053,22 @@
         "expected": {
           "attestations": [
             {
+              "recognized": true,
               "checked": true,
               "verified": false,
-              "code": "attestation_subject_mismatch"
+              "code": "attestation_subject_mismatch",
+              "transient": false
             }
           ],
           "requiredAttestations": [
             {
               "met": false,
-              "code": "attestation_required"
+              "code": "attestation_required",
+              "transient": false
             }
           ],
-          "code": "claim_unverified"
+          "code": "claim_unverified",
+          "transient": false
         }
       }
     },
@@ -6128,18 +6300,22 @@
         "expected": {
           "attestations": [
             {
+              "recognized": true,
               "checked": true,
               "verified": false,
-              "code": "status_unavailable"
+              "code": "status_unavailable",
+              "transient": true
             }
           ],
           "requiredAttestations": [
             {
               "met": false,
-              "code": "status_unavailable"
+              "code": "status_unavailable",
+              "transient": true
             }
           ],
-          "code": "status_unavailable"
+          "code": "status_unavailable",
+          "transient": true
         }
       }
     },
@@ -6173,7 +6349,8 @@
           "requiredAttestations": [
             {
               "met": false,
-              "code": "attestation_required"
+              "code": "attestation_required",
+              "transient": false
             }
           ]
         }
@@ -6240,6 +6417,7 @@
         "expected": {
           "attestations": [
             {
+              "recognized": true,
               "checked": true,
               "verified": true
             }
@@ -6316,6 +6494,7 @@
         "expected": {
           "attestations": [
             {
+              "recognized": true,
               "checked": true,
               "verified": true
             }
@@ -6362,6 +6541,7 @@
         "expected": {
           "attestations": [
             {
+              "recognized": true,
               "checked": true,
               "verified": true
             }
@@ -6408,6 +6588,7 @@
         "expected": {
           "attestations": [
             {
+              "recognized": true,
               "checked": true,
               "verified": true
             }
@@ -6482,6 +6663,7 @@
         "expected": {
           "attestations": [
             {
+              "recognized": true,
               "checked": true,
               "verified": true
             }
@@ -6558,6 +6740,7 @@
         "expected": {
           "attestations": [
             {
+              "recognized": true,
               "checked": true,
               "verified": true
             }
@@ -6603,6 +6786,7 @@
         "expected": {
           "attestations": [
             {
+              "recognized": true,
               "checked": true,
               "verified": true
             }
@@ -6648,6 +6832,7 @@
         "expected": {
           "attestations": [
             {
+              "recognized": true,
               "checked": true,
               "verified": true
             }
@@ -6722,6 +6907,7 @@
         "expected": {
           "attestations": [
             {
+              "recognized": true,
               "checked": true,
               "verified": true
             }

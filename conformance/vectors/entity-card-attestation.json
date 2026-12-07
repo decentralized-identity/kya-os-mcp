@@ -471,11 +471,11 @@
       }
     },
     {
-      "id": "entity-card/attestation-number-not-finite",
+      "id": "entity-card/attestation-number-not-safe-integer",
       "category": "entity-card",
-      "description": "A KYB credential whose subject states a headcount written 1e400, a number too large to be finite, beside the members a verifier reads",
+      "description": "A KYB credential whose subject was given, after its issuer signed it, a headcount of 9007199254740992, which is 2^53, the least integer above 2^53 - 1, beside the members a verifier reads",
       "expected": "pass",
-      "reason": "Rule 1: a credential as an object has an RFC 8785 form, so it holds no number that is not finite; this one has none, and is attestation_malformed before its issuer is resolved or its proof read, though its subject states members a verifier does not read",
+      "reason": "Rule 1: a credential as an object has an RFC 8785 form, so it holds no number that is not a safe integer; this one has none, and is attestation_malformed before its issuer is resolved or its proof read, though its subject states members a verifier does not read",
       "input": {
         "card": {
           "id": "did:web:example.com:agents:acme-pay",
@@ -501,7 +501,7 @@
                 "credentialSubject": {
                   "id": "did:web:example.com:agents:acme-pay",
                   "provider": "Example KYB",
-                  "headcount": 1e400
+                  "headcount": 9007199254740992
                 },
                 "proof": {
                   "type": "DataIntegrityProof",
@@ -1868,9 +1868,9 @@
     {
       "id": "entity-card/attestation-jwt-alg-not-eddsa",
       "category": "entity-card",
-      "description": "A VC Data Model 2.0 KYB credential as a JWT whose header states the alg Ed25519, signed by the trusted KYB issuer's Ed25519 key",
+      "description": "A VC Data Model 2.0 KYB credential as a JWT whose header states the alg ES256, signed by the trusted KYB issuer's Ed25519 key",
       "expected": "pass",
-      "reason": "Rule 5: a credential as a JWT is signed with the alg EdDSA, and another alg is invalid_proof, though the signature is one an EdDSA JWT of the same key would carry",
+      "reason": "Rule 5: a credential as a JWT is signed with the alg EdDSA, and another alg is invalid_proof, checked before the signature, though the signature is one an EdDSA JWT of the same key would carry",
       "input": {
         "card": {
           "id": "did:web:example.com:agents:acme-pay",
@@ -1881,7 +1881,7 @@
           "attestations": [
             {
               "type": "KYBCredential",
-              "vc": "eyJhbGciOiJFZDI1NTE5IiwidHlwIjoidmMrand0Iiwia2lkIjoiZGlkOmtleTp6Nk1rZnk1MTQxeVdld1hNQmVlWUpEaWd0Ukp1eTNtdWNZMWRuWXBDTDI4QzNkNWkjejZNa2Z5NTE0MXlXZXdYTUJlZVlKRGlndFJKdXkzbXVjWTFkbllwQ0wyOEMzZDVpIn0.eyJAY29udGV4dCI6WyJodHRwczovL3d3dy53My5vcmcvbnMvY3JlZGVudGlhbHMvdjIiLCJodHRwczovL2t5YS1vcy5vcmcvbnMvYXR0ZXN0YXRpb24vdjEiXSwidHlwZSI6WyJWZXJpZmlhYmxlQ3JlZGVudGlhbCIsIktZQkNyZWRlbnRpYWwiXSwiaXNzdWVyIjoiZGlkOmtleTp6Nk1rZnk1MTQxeVdld1hNQmVlWUpEaWd0Ukp1eTNtdWNZMWRuWXBDTDI4QzNkNWkiLCJ2YWxpZEZyb20iOiIyMDI2LTAxLTAxVDAwOjAwOjAwWiIsInZhbGlkVW50aWwiOiIyMDI3LTAxLTAxVDAwOjAwOjAwWiIsImNyZWRlbnRpYWxTdWJqZWN0Ijp7ImlkIjoiZGlkOndlYjpleGFtcGxlLmNvbTphZ2VudHM6YWNtZS1wYXkiLCJwcm92aWRlciI6IkV4YW1wbGUgS1lCIn19.hiRBFNgGDxxa_cmZrwV7GHErraCLXUTFZTabCpgRV0gzDgetohctQTD1XZlsmivcmhvY1bcHJqpQ-Xv40lwXCg"
+              "vc": "eyJhbGciOiJFUzI1NiIsInR5cCI6InZjK2p3dCIsImtpZCI6ImRpZDprZXk6ejZNa2Z5NTE0MXlXZXdYTUJlZVlKRGlndFJKdXkzbXVjWTFkbllwQ0wyOEMzZDVpI3o2TWtmeTUxNDF5V2V3WE1CZWVZSkRpZ3RSSnV5M211Y1kxZG5ZcENMMjhDM2Q1aSJ9.eyJAY29udGV4dCI6WyJodHRwczovL3d3dy53My5vcmcvbnMvY3JlZGVudGlhbHMvdjIiLCJodHRwczovL2t5YS1vcy5vcmcvbnMvYXR0ZXN0YXRpb24vdjEiXSwidHlwZSI6WyJWZXJpZmlhYmxlQ3JlZGVudGlhbCIsIktZQkNyZWRlbnRpYWwiXSwiaXNzdWVyIjoiZGlkOmtleTp6Nk1rZnk1MTQxeVdld1hNQmVlWUpEaWd0Ukp1eTNtdWNZMWRuWXBDTDI4QzNkNWkiLCJ2YWxpZEZyb20iOiIyMDI2LTAxLTAxVDAwOjAwOjAwWiIsInZhbGlkVW50aWwiOiIyMDI3LTAxLTAxVDAwOjAwOjAwWiIsImNyZWRlbnRpYWxTdWJqZWN0Ijp7ImlkIjoiZGlkOndlYjpleGFtcGxlLmNvbTphZ2VudHM6YWNtZS1wYXkiLCJwcm92aWRlciI6IkV4YW1wbGUgS1lCIn19.VeRDhIwgovyyvNb3YSc7RBgoXwydoaj7aWp4Q6cL_UjVSmE9JFCUmKGx_O5NiNuN_uv5SiZSxEjMhlykjGdIAA"
             }
           ]
         },

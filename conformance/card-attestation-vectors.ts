@@ -22,7 +22,6 @@ import { buildCardProof, ed25519SignerFromJwk, KYA_OS_CARD_PROOF_META_KEY, type 
 import { base58Encode } from '../src/utils/base58.js';
 import { AGENT_A, AUDIENCE, DELEGATION_CHAIN, ENTITY_DID, ENTITY_KEY, KID, NONCE, OWNER, REQUEST, RESOURCE, T0_MS } from './card-fixtures.js';
 import { fixedParty, type KeyedParty } from './crypto-kit.js';
-import type { NumberAsWritten } from './numbers-as-written.js';
 import type {
   CardProofInput,
   ConformanceVector,
@@ -38,15 +37,6 @@ import { SUITE_VERSION, writeVectorFile } from './vector-files.js';
 
 /** The file this generator writes. */
 export const CARD_ATTESTATION_VECTOR_FILE = 'entity-card-attestation.json';
-
-/**
- * The number the file holds as written: `1e400`, which every JSON parser reads as a number too
- * large to be finite, as `JSON.parse` reads it as `Infinity`, and which `JSON.stringify` would
- * write as `null`. It is the `headcount` of {@link NOT_FINITE}'s subject.
- */
-export const CARD_ATTESTATION_NUMBERS_AS_WRITTEN: readonly NumberAsWritten[] = [
-  { member: 'headcount', value: Infinity, text: '1e400' },
-];
 
 // ── Contexts and kinds, as SPEC-ENTITY-CARD.md §4.1.2, §9.2 and §14.3 name them ─────────────────
 const VC_V2 = 'https://www.w3.org/ns/credentials/v2';
@@ -402,13 +392,19 @@ function withoutMember(record: Record<string, unknown>, name: string): Record<st
 }
 
 /**
- * A KYB credential its issuer signed, whose subject was then given a `headcount` the file writes as
- * `1e400` ({@link CARD_ATTESTATION_NUMBERS_AS_WRITTEN}): a number that is not finite, so the
- * credential has no RFC 8785 form, and no proof could have signed it.
+ * 2^53, the least integer above 2^53 - 1, so not a safe integer, and no RFC 8785 form holds it
+ * (SPEC.md §7.8). Binary64 holds it exactly and `JSON.stringify` writes it digit for digit,
+ * 9007199254740992, so every JSON parser reads the file's text as this one integer.
  */
-const NOT_FINITE: Record<string, unknown> = (() => {
+export const UNSAFE_INTEGER = 2 ** 53;
+
+/**
+ * A KYB credential its issuer signed, whose subject was then given a `headcount` of
+ * {@link UNSAFE_INTEGER}: the credential has no RFC 8785 form, so no proof could have signed it.
+ */
+const NOT_SAFE_INTEGER: Record<string, unknown> = (() => {
   const credential = objectCredential(kyb());
-  return { ...credential, credentialSubject: { ...(credential.credentialSubject as Record<string, unknown>), headcount: Infinity } };
+  return { ...credential, credentialSubject: { ...(credential.credentialSubject as Record<string, unknown>), headcount: UNSAFE_INTEGER } };
 })();
 
 // ── Cards ───────────────────────────────────────────────────────────────────────────────────────
@@ -566,10 +562,10 @@ function wellFormedVectors(): ConformanceVector[] {
       'A VC Data Model 1.1 KYB credential as an object that states an expirationDate and no issuanceDate',
       'Rule 1: VC Data Model 1.1 requires issuanceDate, which only a VC-JWT may state as its nbf, so this one is attestation_malformed',
       [KYB, signed(withoutMember(unsignedCredential(kyb({ model: '1.1' })), 'issuanceDate'), KYB_ISSUER)], 'attestation_malformed'),
-    ruleVector('attestation-number-not-finite',
-      'A KYB credential whose subject states a headcount written 1e400, a number too large to be finite, beside the members a verifier reads',
-      'Rule 1: a credential as an object has an RFC 8785 form, so it holds no number that is not finite; this one has none, and is attestation_malformed before its issuer is resolved or its proof read, though its subject states members a verifier does not read',
-      [KYB, NOT_FINITE], 'attestation_malformed'),
+    ruleVector('attestation-number-not-safe-integer',
+      'A KYB credential whose subject was given, after its issuer signed it, a headcount of 9007199254740992, which is 2^53, the least integer above 2^53 - 1, beside the members a verifier reads',
+      'Rule 1: a credential as an object has an RFC 8785 form, so it holds no number that is not a safe integer; this one has none, and is attestation_malformed before its issuer is resolved or its proof read, though its subject states members a verifier does not read',
+      [KYB, NOT_SAFE_INTEGER], 'attestation_malformed'),
     ruleVector('attestation-status-not-objects',
       'A KYB credential whose credentialStatus is the URL of its issuer\'s revocation list, a string, not an entry',
       'Rule 1: a credentialStatus is an object or an array of objects, so this one is attestation_malformed, before any list is read',
@@ -665,9 +661,9 @@ function proofVectors(): ConformanceVector[] {
       'Rule 5: a proof made for another purpose than assertionMethod is key_not_authorized, though its signature verifies under the issuer\'s key',
       [KYB, signed(unsignedCredential(kyb()), KYB_ISSUER, KYB_ISSUER.kid, (proof) => ({ ...proof, proofPurpose: 'authentication' }))], 'key_not_authorized'),
     ruleVector('attestation-jwt-alg-not-eddsa',
-      'A VC Data Model 2.0 KYB credential as a JWT whose header states the alg Ed25519, signed by the trusted KYB issuer\'s Ed25519 key',
-      'Rule 5: a credential as a JWT is signed with the alg EdDSA, and another alg is invalid_proof, though the signature is one an EdDSA JWT of the same key would carry',
-      [KYB, compactJwt({ alg: 'Ed25519', typ: 'vc+jwt', kid: KYB_ISSUER.kid }, unsignedCredential(kyb()), KYB_ISSUER)], 'invalid_proof'),
+      'A VC Data Model 2.0 KYB credential as a JWT whose header states the alg ES256, signed by the trusted KYB issuer\'s Ed25519 key',
+      'Rule 5: a credential as a JWT is signed with the alg EdDSA, and another alg is invalid_proof, checked before the signature, though the signature is one an EdDSA JWT of the same key would carry',
+      [KYB, compactJwt({ alg: 'ES256', typ: 'vc+jwt', kid: KYB_ISSUER.kid }, unsignedCredential(kyb()), KYB_ISSUER)], 'invalid_proof'),
   ];
 }
 
@@ -938,5 +934,5 @@ export async function cardAttestationVectorFile(): Promise<VectorFile> {
 }
 
 if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) {
-  writeVectorFile(await cardAttestationVectorFile(), CARD_ATTESTATION_VECTOR_FILE, CARD_ATTESTATION_NUMBERS_AS_WRITTEN);
+  writeVectorFile(await cardAttestationVectorFile(), CARD_ATTESTATION_VECTOR_FILE);
 }

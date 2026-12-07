@@ -13,12 +13,7 @@ import { join } from 'node:path';
 import { gunzipSync } from 'node:zlib';
 import { describe, expect, it } from 'vitest';
 import { entityCardReportOf } from '../adapter-helpers.js';
-import {
-  CARD_ATTESTATION_NUMBERS_AS_WRITTEN,
-  CARD_ATTESTATION_VECTOR_FILE,
-  cardAttestationVectorFile,
-  gzipFixed,
-} from '../card-attestation-vectors.js';
+import { CARD_ATTESTATION_VECTOR_FILE, UNSAFE_INTEGER, cardAttestationVectorFile, gzipFixed } from '../card-attestation-vectors.js';
 import { VECTORS_DIR, loadVectors } from '../loader.js';
 import { vectorFileText } from '../numbers-as-written.js';
 import { ReferenceConformanceAdapter, entityCardReport } from '../reference-adapter.js';
@@ -45,7 +40,7 @@ const CASES = [
   'attestation-jwt-sub-not-subject',
   'attestation-v2-expiration-date',
   'attestation-v1-no-issuance-date',
-  'attestation-number-not-finite',
+  'attestation-number-not-safe-integer',
   'attestation-status-not-objects',
   // Rule 2
   'attestation-type-other-kind',
@@ -111,18 +106,18 @@ const CASES = [
 describe('the committed Entity Card attestation vector file', () => {
   it('is what its generator writes, on every run', async () => {
     const committed = readFileSync(join(VECTORS_DIR, CARD_ATTESTATION_VECTOR_FILE), 'utf8').replace(/\r\n/g, '\n');
-    const written = async (): Promise<string> =>
-      vectorFileText(await cardAttestationVectorFile(), CARD_ATTESTATION_VECTOR_FILE, CARD_ATTESTATION_NUMBERS_AS_WRITTEN);
-    expect(await written()).toBe(committed);
-    expect(await written()).toBe(committed);
+    expect(vectorFileText(await cardAttestationVectorFile(), CARD_ATTESTATION_VECTOR_FILE, [])).toBe(committed);
+    expect(vectorFileText(await cardAttestationVectorFile(), CARD_ATTESTATION_VECTOR_FILE, [])).toBe(committed);
   });
 
-  it('holds 1e400 as written, which reads as a number that is not finite', async () => {
+  it('holds its number with no RFC 8785 form as an integer every JSON parser reads as written', async () => {
     const committed = readFileSync(join(VECTORS_DIR, CARD_ATTESTATION_VECTOR_FILE), 'utf8');
-    expect(committed.match(/"headcount": 1e400\n/g)).toHaveLength(1);
-    const vector = (await attestationVectors()).find(({ id }) => id === 'entity-card/attestation-number-not-finite')!;
+    expect(committed.match(/"headcount": 9007199254740992\n/g)).toHaveLength(1);
+    const vector = (await attestationVectors()).find(({ id }) => id === 'entity-card/attestation-number-not-safe-integer')!;
     const [{ vc }] = (inputOf(vector).card as { attestations: [{ vc: { credentialSubject: { headcount: number } } }] }).attestations;
-    expect(vc.credentialSubject.headcount).toBe(Infinity);
+    expect(vc.credentialSubject.headcount).toBe(UNSAFE_INTEGER);
+    expect(BigInt(vc.credentialSubject.headcount)).toBe(2n ** 53n);
+    expect(Number.isSafeInteger(vc.credentialSubject.headcount)).toBe(false);
   });
 
   it('holds each case of SPEC-ENTITY-CARD.md §4.1.2 in a vector of its own', async () => {

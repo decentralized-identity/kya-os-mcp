@@ -6,7 +6,10 @@
  * a {@link ConformanceReport}. A vector PASSES the suite when the adapter's
  * outcome equals `expected` — so a `fail` vector (a tampered proof, broken chain,
  * revoked credential, malformed DID) passes the suite only when the
- * implementation correctly REJECTS it.
+ * implementation correctly REJECTS it. An `entity-card` vector whose input
+ * states `expected` (suite 1.17.0 or later) also needs the adapter's `report` of
+ * the Card, on either outcome, to match it: the runner holds the report, so an
+ * adapter cannot pass such a vector by its outcome alone.
  *
  * The runner is implementation-agnostic: it never imports `@kya-os/mcp`. To run
  * the reference implementation, pass {@link ./reference-adapter}; a third party
@@ -22,7 +25,9 @@ import type {
   DelegationChainInput,
   DidResolutionInput,
   DidWebvhResolutionInput,
+  EntityCardExpectation,
   EntityCardInput,
+  EntityCardReport,
   ExpectedOutcome,
   NegotiationInput,
   SignedProofInput,
@@ -46,7 +51,11 @@ export interface ConformanceReport {
   passed: number;
   failed: number;
   results: VectorRunResult[];
-  /** True iff every vector's actual outcome matched its expected outcome. */
+  /**
+   * True iff every vector passed: its actual outcome matched its expected outcome,
+   * and, for an `entity-card` vector that states what a verifier reports of its
+   * Card, the adapter's report matched that.
+   */
   allMatched: boolean;
 }
 
@@ -84,6 +93,70 @@ async function dispatch(
 }
 
 /**
+ * Where `report`, what an adapter says its implementation reports of an
+ * `entity-card` vector's Card, differs from `expected`, what the vector says
+ * it reports, or `undefined` when it does not. `attestations` and `code` are
+ * compared always, an absent `code` meaning none; `requiredAttestations` and
+ * `verifiedCapabilities` when `expected` gives them. Each attestation is
+ * compared in whether it was checked, whether it verified and its code; each
+ * requirement in whether it was met and, when met, whether it speaks for the
+ * caller, or, when not, its code.
+ */
+export function entityCardReportMismatch(
+  report: EntityCardReport,
+  expected: EntityCardExpectation,
+): string | undefined {
+  const differences: string[] = [];
+  const differ = (what: string, wanted: unknown, got: unknown): void => {
+    if (wanted !== got) differences.push(`${what}: expected ${String(wanted)}, got ${String(got)}`);
+  };
+  // A report an adapter builds may hold anything, so each member is read as it may be.
+  const attestations: unknown[] = Array.isArray(report.attestations) ? report.attestations : [];
+  differ('attestations reported', expected.attestations.length, attestations.length);
+  expected.attestations.forEach((wanted, index) => {
+    if (index >= attestations.length) return;
+    const got = attestations[index] as Partial<Record<string, unknown>> | null;
+    differ(`attestation ${index} checked`, wanted.checked, got?.['checked']);
+    differ(`attestation ${index} verified`, wanted.verified, got?.['verified']);
+    differ(`attestation ${index} code`, wanted.code, got?.['code']);
+  });
+  if (expected.requiredAttestations !== undefined) {
+    const requirements: unknown[] = Array.isArray(report.requiredAttestations) ? report.requiredAttestations : [];
+    differ('requirements reported', expected.requiredAttestations.length, requirements.length);
+    expected.requiredAttestations.forEach((wanted, index) => {
+      if (index >= requirements.length) return;
+      const got = requirements[index] as Partial<Record<string, unknown>> | null;
+      differ(`requirement ${index} met`, wanted.met, got?.['met']);
+      if (wanted.met && got?.['met'] === true) differ(`requirement ${index} forCaller`, wanted.forCaller, got['forCaller']);
+      if (!wanted.met && got?.['met'] === false) differ(`requirement ${index} code`, wanted.code, got['code']);
+    });
+  }
+  if (expected.verifiedCapabilities !== undefined) {
+    const capabilities = Array.isArray(report.verifiedCapabilities) ? report.verifiedCapabilities : [];
+    differ('verified capabilities', expected.verifiedCapabilities.join(', '), capabilities.join(', '));
+  }
+  differ('Card code', expected.code, report.code);
+  return differences.length === 0 ? undefined : differences.join('; ');
+}
+
+/**
+ * Why `result` fails `vector` although its outcome is the vector's `expected`,
+ * or `undefined` when it does not: an `entity-card` vector whose input states
+ * `expected` needs a `report` that matches it.
+ */
+function reportMismatch(vector: ConformanceVector, result: AdapterResult): string | undefined {
+  if (vector.category !== 'entity-card') return undefined;
+  const expected = (vector.input as EntityCardInput).expected;
+  if (expected === undefined) return undefined;
+  const report: unknown = result.report;
+  if (typeof report !== 'object' || report === null) {
+    return 'no report of the Card: this vector states what a verifier reports of it, so the adapter must return its report (AdapterResult.report) on either outcome';
+  }
+  const mismatch = entityCardReportMismatch(report as EntityCardReport, expected);
+  return mismatch === undefined ? undefined : `another report of the Card: ${mismatch}`;
+}
+
+/**
  * Run every vector through the adapter and aggregate the report.
  *
  * A thrown error from an adapter method is recorded as `actual: 'error'` and
@@ -97,17 +170,23 @@ export async function runConformance(
   const results: VectorRunResult[] = [];
 
   for (const vector of vectors) {
+    let result: AdapterResult | undefined;
     let actual: ExpectedOutcome | 'error';
     let detail: string | undefined;
     try {
-      const result = await dispatch(adapter, vector);
+      result = await dispatch(adapter, vector);
       actual = result.outcome;
       detail = result.detail;
     } catch (error) {
       actual = 'error';
       detail = `adapter threw: ${error instanceof Error ? error.message : String(error)}`;
     }
-    const ok = actual === vector.expected;
+    let ok = actual === vector.expected;
+    const mismatch = ok && result !== undefined ? reportMismatch(vector, result) : undefined;
+    if (mismatch !== undefined) {
+      ok = false;
+      detail = mismatch;
+    }
     results.push({
       id: vector.id,
       category: vector.category,

@@ -26,11 +26,11 @@ import type {
   CardProofInput,
   ConformanceVector,
   EntityCardAccountabilityInput,
-  EntityCardAttestationExpectation,
+  EntityCardAttestationReport,
   EntityCardExpectation,
   EntityCardInput,
   EntityCardRequirement,
-  EntityCardRequirementExpectation,
+  EntityCardRequirementReport,
   VectorFile,
 } from './types.js';
 import { SUITE_VERSION, writeVectorFile } from './vector-files.js';
@@ -423,11 +423,11 @@ const kycOfEntity = (required?: boolean): EntityCardRequirement => ({
   ...(required === undefined ? {} : { required }),
 });
 
-const VERIFIED: EntityCardAttestationExpectation = { checked: true, verified: true };
-const NOT_CHECKED: EntityCardAttestationExpectation = { checked: false, verified: false };
-const refused = (code: string): EntityCardAttestationExpectation => ({ checked: true, verified: false, code });
-const met = (forCaller = false): EntityCardRequirementExpectation => ({ met: true, forCaller });
-const notMet = (code: string): EntityCardRequirementExpectation => ({ met: false, code });
+const VERIFIED: EntityCardAttestationReport = { checked: true, verified: true };
+const NOT_CHECKED: EntityCardAttestationReport = { checked: false, verified: false };
+const refused = (code: string): EntityCardAttestationReport => ({ checked: true, verified: false, code });
+const met = (forCaller = false): EntityCardRequirementReport => ({ met: true, forCaller });
+const notMet = (code: string): EntityCardRequirementReport => ({ met: false, code });
 
 // ── Vectors ─────────────────────────────────────────────────────────────────────────────────────
 

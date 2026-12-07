@@ -34,7 +34,8 @@ import type { DIDResolver } from '../src/delegation/vc-verifier.types.js';
 import type {
   Ed25519PublicJwkLike,
   EntityCardAccountabilityInput,
-  EntityCardExpectation,
+  EntityCardReport,
+  EntityCardRequirementReport,
 } from './types.js';
 
 /**
@@ -203,39 +204,29 @@ export function statusListCheckers(
 }
 
 /**
- * Where `result`, what `verifyCard` reports of a Card, differs from `expected`, what an
- * `entity-card` vector says a verifier reports of it, or `undefined` when it does not: an
- * attestation checked or not, verified or not, or with another code; a requirement met or not,
- * speaking for the caller or not, or with another code; another list of verified capabilities; or
- * another code for the Card. Only the members `expected` gives are compared.
+ * `result`, what `verifyCard` reports of a Card, as the plain report an `entity-card` vector holds
+ * a verifier to: each attestation checked or not, verified or not, and its code; each requirement
+ * met or not, speaking for the caller or not, or its code; the capabilities whose credentials
+ * verified; and the Card's code.
  */
-export function entityCardMismatch(result: VerifyCardResult, expected: EntityCardExpectation): string | undefined {
-  const differences: string[] = [];
-  const differ = (what: string, wanted: unknown, got: unknown): void => {
-    if (wanted !== got) differences.push(`${what}: expected ${String(wanted)}, got ${String(got)}`);
+export function entityCardReportOf(result: VerifyCardResult): EntityCardReport {
+  return {
+    attestations: result.attestations.map((entry) => ({
+      checked: entry.checked !== false,
+      verified: entry.verified,
+      ...(entry.code !== undefined ? { code: entry.code } : {}),
+    })),
+    ...(result.requiredAttestations !== undefined
+      ? {
+          requiredAttestations: result.requiredAttestations.map(
+            (requirement): EntityCardRequirementReport =>
+              requirement.met
+                ? { met: true, forCaller: requirement.forCaller }
+                : { met: false, code: requirement.code },
+          ),
+        }
+      : {}),
+    verifiedCapabilities: [...result.verifiedCapabilities],
+    ...(result.code !== undefined ? { code: result.code } : {}),
   };
-  differ('attestations reported', expected.attestations.length, result.attestations.length);
-  expected.attestations.forEach((wanted, index) => {
-    const got = result.attestations[index];
-    if (got === undefined) return;
-    differ(`attestation ${index} checked`, wanted.checked, got.checked !== false);
-    differ(`attestation ${index} verified`, wanted.verified, got.verified);
-    differ(`attestation ${index} code`, wanted.code, got.code);
-  });
-  if (expected.requiredAttestations !== undefined) {
-    const requirements = result.requiredAttestations ?? [];
-    differ('requirements reported', expected.requiredAttestations.length, requirements.length);
-    expected.requiredAttestations.forEach((wanted, index) => {
-      const got = requirements[index];
-      if (got === undefined) return;
-      differ(`requirement ${index} met`, wanted.met, got.met);
-      if (wanted.met && got.met) differ(`requirement ${index} forCaller`, wanted.forCaller, got.forCaller);
-      if (!wanted.met && !got.met) differ(`requirement ${index} code`, wanted.code, got.code);
-    });
-  }
-  if (expected.verifiedCapabilities !== undefined) {
-    differ('verified capabilities', expected.verifiedCapabilities.join(', '), result.verifiedCapabilities.join(', '));
-  }
-  differ('Card code', expected.code, result.code);
-  return differences.length === 0 ? undefined : differences.join('; ');
 }

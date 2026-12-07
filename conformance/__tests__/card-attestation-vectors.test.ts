@@ -2,21 +2,23 @@
  * The Entity Card attestation vectors (suite 1.17.0) hold SPEC-ENTITY-CARD.md §4.1.2 one case at a
  * time: each rule of its **Checks**, each step of **Deciding a requirement**, and the capability
  * context of §9.2. They are generated from fixed test keys at a fixed time, so the committed file is
- * exactly what `pnpm run conformance:generate:card-attestation` writes. The runner sees only
- * whether the Card was accepted; here the reference's whole report is held to what each vector
- * states, a refused Card's included, and each status list to the bits it was made with.
+ * exactly what `pnpm run conformance:generate:card-attestation` writes. The runner holds an
+ * adapter's report of each Card to what its vector states, a refused Card's included, so an
+ * adapter passes none of them by its outcome alone; here each status list is also held to the bits
+ * it was made with.
  */
 
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { gunzipSync } from 'node:zlib';
 import { describe, expect, it } from 'vitest';
-import { entityCardMismatch } from '../adapter-helpers.js';
+import { entityCardReportOf } from '../adapter-helpers.js';
 import { CARD_ATTESTATION_VECTOR_FILE, cardAttestationVectorFile, gzipFixed } from '../card-attestation-vectors.js';
 import { VECTORS_DIR, loadVectors } from '../loader.js';
 import { vectorFileText } from '../numbers-as-written.js';
 import { ReferenceConformanceAdapter, entityCardReport } from '../reference-adapter.js';
-import type { ConformanceVector, EntityCardExpectation, EntityCardInput } from '../types.js';
+import { entityCardReportMismatch, runConformance } from '../runner.js';
+import type { AdapterResult, ConformanceVector, EntityCardExpectation, EntityCardInput, EntityCardReport } from '../types.js';
 
 /** The vectors of the file, as the loader reads them. */
 async function attestationVectors(): Promise<ConformanceVector[]> {
@@ -104,36 +106,104 @@ describe('the committed Entity Card attestation vector file', () => {
   });
 });
 
+/** The reference, with `change` made to what it reports of the Card of `vector`, one of those it is run on. */
+class ChangedReport extends ReferenceConformanceAdapter {
+  constructor(
+    private readonly vector: ConformanceVector,
+    private readonly change: (report: EntityCardReport) => EntityCardReport,
+  ) {
+    super();
+  }
+
+  override async verifyEntityCard(input: EntityCardInput): Promise<AdapterResult> {
+    const result = await super.verifyEntityCard(input);
+    return input === this.vector.input && result.report !== undefined ? { ...result, report: this.change(result.report) } : result;
+  }
+}
+
+/** The vector `id` among `vectors`. */
+const vectorOf = (vectors: ConformanceVector[], id: string): ConformanceVector => vectors.find((vector) => vector.id === id)!;
+
+/** The vectors of the file the runner fails `adapter` on, by id. */
+async function failedBy(adapter: ReferenceConformanceAdapter, vectors: ConformanceVector[]): Promise<string[]> {
+  const report = await runConformance(adapter, vectors);
+  return report.results.filter(({ ok }) => !ok).map(({ id }) => id);
+}
+
 describe('the reference verifier on the attestation vectors', () => {
   it('reports what each vector states, and refuses a Card exactly when the vector expects fail', async () => {
     for (const vector of await attestationVectors()) {
       const input = inputOf(vector);
-      const report = await entityCardReport(input);
-      expect(entityCardMismatch(report, input.expected), vector.id).toBeUndefined();
-      expect(report.ok, vector.id).toBe(vector.expected === 'pass');
-      expect(report.code, vector.id).toBe(input.expected.code);
+      const result = await entityCardReport(input);
+      expect(entityCardReportMismatch(entityCardReportOf(result), input.expected), vector.id).toBeUndefined();
+      expect(result.ok, vector.id).toBe(vector.expected === 'pass');
+      expect(result.code, vector.id).toBe(input.expected.code);
     }
   });
 
-  it('fails a Card it accepts when its report differs from the vector in one code', async () => {
-    const vector = (await attestationVectors()).find(({ id }) => id === 'entity-card/attestation-revoked')!;
-    const input = inputOf(vector);
-    const adapter = new ReferenceConformanceAdapter();
-    expect((await adapter.verifyEntityCard(input)).outcome).toBe('pass');
-    const another: EntityCardInput = {
-      ...input,
-      expected: { ...input.expected, attestations: [{ checked: true, verified: false, code: 'attestation_suspended' }] },
-    };
-    const result = await adapter.verifyEntityCard(another);
-    expect(result.outcome).toBe('fail');
-    expect(result.detail).toContain('attestation 0 code: expected attestation_suspended, got attestation_revoked');
+  it('passes every vector of the file in the runner', async () => {
+    const vectors = await attestationVectors();
+    expect(await failedBy(new ReferenceConformanceAdapter(), vectors)).toEqual([]);
+  });
+});
+
+describe('the runner on the attestation vectors', () => {
+  it('fails every vector for an adapter that accepts every Card and reports nothing of it', async () => {
+    class AlwaysPass extends ReferenceConformanceAdapter {
+      override async verifyEntityCard(): Promise<AdapterResult> {
+        return { outcome: 'pass' };
+      }
+    }
+    const vectors = await attestationVectors();
+    const report = await runConformance(new AlwaysPass(), vectors);
+    expect(report.passed).toBe(0);
+    expect(report.failed).toBe(vectors.length);
   });
 
-  it('fails a Card it accepts when a requirement it meets is said not to speak for the caller', async () => {
-    const vector = (await attestationVectors()).find(({ id }) => id === 'entity-card/attestation-for-caller')!;
-    const input = inputOf(vector);
-    const another: EntityCardInput = { ...input, expected: { ...input.expected, requiredAttestations: [{ met: true, forCaller: false }] } };
-    expect((await new ReferenceConformanceAdapter().verifyEntityCard(another)).outcome).toBe('fail');
+  it('fails every vector for an adapter whose outcome is right but that reports nothing of the Card', async () => {
+    class OutcomeOnly extends ReferenceConformanceAdapter {
+      override async verifyEntityCard(input: EntityCardInput): Promise<AdapterResult> {
+        const { outcome, detail } = await super.verifyEntityCard(input);
+        return { outcome, ...(detail !== undefined ? { detail } : {}) };
+      }
+    }
+    const vectors = await attestationVectors();
+    const report = await runConformance(new OutcomeOnly(), vectors);
+    expect(report.passed).toBe(0);
+    expect(report.results.every(({ actual, expected }) => actual === expected)).toBe(true);
+    expect(report.results[0]!.detail).toContain('no report of the Card');
+  });
+
+  it('fails a vector whose Card the adapter refuses with another code, and only that one', async () => {
+    const id = 'entity-card/attestation-required-none-could-meet';
+    const vectors = await attestationVectors();
+    expect(vectorOf(vectors, id).expected).toBe('fail');
+    const adapter = new ChangedReport(vectorOf(vectors, id), (report) => ({ ...report, code: 'invalid_proof' }));
+    const report = await runConformance(adapter, vectors);
+    expect(report.results.filter(({ ok }) => !ok).map((result) => [result.id, result.detail])).toEqual([
+      [id, 'another report of the Card: Card code: expected attestation_required, got invalid_proof'],
+    ]);
+  });
+
+  it('fails a vector whose Card the adapter accepts with another code for an attestation, and only that one', async () => {
+    const id = 'entity-card/attestation-revoked';
+    const vectors = await attestationVectors();
+    const adapter = new ChangedReport(vectorOf(vectors, id), (report) => ({
+      ...report,
+      attestations: [{ checked: true, verified: false, code: 'attestation_suspended' }],
+    }));
+    const report = await runConformance(adapter, vectors);
+    const failed = report.results.filter(({ ok }) => !ok);
+    expect(failed.map((result) => result.id)).toEqual([id]);
+    expect(failed[0]!.actual).toBe('pass');
+    expect(failed[0]!.detail).toBe('another report of the Card: attestation 0 code: expected attestation_revoked, got attestation_suspended');
+  });
+
+  it('fails a vector whose met requirement the adapter says does not speak for the caller', async () => {
+    const id = 'entity-card/attestation-for-caller';
+    const vectors = await attestationVectors();
+    const adapter = new ChangedReport(vectorOf(vectors, id), (report) => ({ ...report, requiredAttestations: [{ met: true, forCaller: false }] }));
+    expect(await failedBy(adapter, vectors)).toEqual([id]);
   });
 });
 

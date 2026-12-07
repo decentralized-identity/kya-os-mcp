@@ -79,6 +79,12 @@ export interface AdapterResult {
   outcome: ExpectedOutcome;
   /** Optional human-readable reason (especially useful on rejection). */
   detail?: string;
+  /**
+   * For an `entity-card` vector (suite 1.17.0 or later): what the implementation reports of the
+   * Card, on either outcome. An `entity-card` vector whose input states `expected` passes only
+   * when this is given and matches it ({@link EntityCardInput.expected}); others ignore it.
+   */
+  report?: EntityCardReport;
 }
 
 // ── Category-specific input shapes ────────────────────────────────────────────
@@ -378,8 +384,10 @@ export interface EntityCardInput {
   callerProof?: CardProofInput;
   /**
    * OPTIONAL (suite 1.17.0 or later): what the verifier must report of the Card's attestations,
-   * requirements and capability credentials. Present, a Card the verifier accepts passes only when
-   * its report matches this in every member given; a refused Card fails whatever it reports.
+   * requirements and capability credentials, and the code of a Card it refuses. Present, the runner
+   * passes the vector only when the adapter's outcome is the vector's `expected` and its `report`
+   * is given and matches this in every member given, a refused Card's included; an adapter that
+   * gives no `report` fails it.
    */
   expected?: EntityCardExpectation;
 }
@@ -402,14 +410,31 @@ export interface EntityCardRequirement {
 }
 
 /**
- * What a verifier reports of a Card's attestations (SPEC-ENTITY-CARD.md §4.1.2, "Refusing the
- * Card" and "Deciding a requirement"), suite 1.17.0 or later.
+ * What a verifier reports of a Card (SPEC-ENTITY-CARD.md §4.1.2, "Refusing the Card" and "Deciding
+ * a requirement"; §9.2; §11.1), suite 1.17.0 or later: plain JSON, which an adapter builds from its
+ * implementation's own result and returns as {@link AdapterResult.report}, on either outcome.
+ */
+export interface EntityCardReport {
+  /** One entry per attestation on the Card, in the Card's order. */
+  attestations: EntityCardAttestationReport[];
+  /** One entry per requirement the verifier was given, in their order; given when it was given any. */
+  requiredAttestations?: EntityCardRequirementReport[];
+  /** The names of the capabilities whose credentials verified (§9.2), in the Card's order. */
+  verifiedCapabilities: string[];
+  /** The code a refused Card carries (§11.1); absent for a Card the verifier accepts. */
+  code?: string;
+}
+
+/**
+ * What an `entity-card` vector says a verifier reports of its Card. The runner compares
+ * `attestations` and `code` always, an absent `code` meaning the report has none, and
+ * `requiredAttestations` and `verifiedCapabilities` when they are given.
  */
 export interface EntityCardExpectation {
   /** One entry per attestation on the Card, in the Card's order. */
-  attestations: EntityCardAttestationExpectation[];
+  attestations: EntityCardAttestationReport[];
   /** One entry per requirement of `requireAttestations`, in its order; given when it is. */
-  requiredAttestations?: EntityCardRequirementExpectation[];
+  requiredAttestations?: EntityCardRequirementReport[];
   /**
    * The names of the capabilities whose credentials verified (§9.2), in the Card's order; given
    * where the vector checks them.
@@ -420,7 +445,7 @@ export interface EntityCardExpectation {
 }
 
 /** What a verifier reports of one attestation on the Card. */
-export interface EntityCardAttestationExpectation {
+export interface EntityCardAttestationReport {
   /** Whether the verifier checked it: `false` for one no requirement asks for, which has no code. */
   checked: boolean;
   /** Whether it verified. */
@@ -433,7 +458,7 @@ export interface EntityCardAttestationExpectation {
  * How a verifier decides one requirement: met, with whether it speaks for the caller, or not met,
  * with the code the first step of "Deciding a requirement" that applies gives it.
  */
-export type EntityCardRequirementExpectation = { met: true; forCaller: boolean } | { met: false; code: string };
+export type EntityCardRequirementReport = { met: true; forCaller: boolean } | { met: false; code: string };
 
 export interface AuditIntegrityInput {
   event: unknown;

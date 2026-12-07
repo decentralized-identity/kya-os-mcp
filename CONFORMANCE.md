@@ -717,8 +717,9 @@ Its thirty-one vectors hold each check of SPEC-ENTITY-CARD.md §5.5 one at a tim
 The four files are generated deterministically, from test-only keys whose seeds are the SHA-256 of their labels, at fixed times in 2026, by `pnpm run conformance:generate:webvh`, which writes no other file; the other vector files change only their `version`.
 The Python cross-language check reads every `did-webvh-resolution` vector with `webvh_log.py`, holds each negative to the reason it was made for, holds a vector that serves the did:web document of the DID's location, which lists the key, to failing without that document being read, resolves the did:webvh issuers of `delegation-chain-webvh.json` from their logs and checks each delegation's signature under the key its issuer lists, and checks both `card-proof-webvh.json` proofs.
 Suite 1.17.0 adds the fifty vectors of `entity-card-attestation.json`, for 320 vectors total (SPEC-ENTITY-CARD.md §4.1.2, §9.2).
-They are `entity-card` vectors, so the suite adds no adapter method: the `entity-card` input gains five optional members, `requireAttestations`, `statusLists`, `nowMs`, `callerProof` and `expected`, which [the `entity-card` section](#entity-card--the-typed-card-parsecard--verifycard) describes.
-An adapter written for suite 1.16.0 or earlier still type-checks against `conformance/types.ts`, and fails most of the file's vectors until it reads those members, since each states what a verifier reports of the Card as well as whether it accepts it.
+They are `entity-card` vectors, so the suite adds no adapter method: the `entity-card` input gains five optional members, `requireAttestations`, `statusLists`, `nowMs`, `callerProof` and `expected`, and `AdapterResult` gains an optional `report`, which [the `entity-card` section](#entity-card--the-typed-card-parsecard--verifycard) describes.
+Every vector of the file states `expected`, and the runner passes one only when the adapter's outcome is the vector's and its `report` of the Card matches `expected`, a refused Card's `code` included.
+An adapter written for suite 1.16.0 or earlier still type-checks against `conformance/types.ts`, and fails every vector of the file, since it returns no `report`; so does an adapter that accepts every Card, and one that refuses a Card with another code than the vector's fails that vector.
 Twenty-six hold the seven rules of **Checks** one case at a time, each credential breaking one rule and keeping the others, under a requirement the Card need not meet, so the Card is accepted and the attestation and the requirement are each held to their code.
 Rule 1 has four: `base-context-not-first`, `jwt-payload-v1-credential`, a VC Data Model 1.1 credential as a JWT's payload, and `jwt-signature-padded` and `jwt-signature-spare-bits`, a JWT whose signature is written with padding or with its spare bits set, whose bytes verify.
 Rule 2 has four: `type-other-kind`, `type-two-kinds`, `context-not-second`, a context listed between the base context and the attestation context, and `kyc-level-not-a-level`.
@@ -730,7 +731,8 @@ Rule 7 has `revoked` and `suspended`, a bit set in the issuer's revocation and s
 `capability-credential-context` and `capability-credential-no-context` hold a capability credential to the context of §9.2: the first verifies, and the second, signed without the capability context, does not, though its Card is accepted with the capability self-declared.
 Fourteen hold **Deciding a requirement**: a requirement none could meet, which is `attestation_required` and not the code of the attestation that could not meet it; one whose candidates are an expired credential and then one whose status cannot be read, which takes the transient `status_unavailable`; one whose first candidate could not be read and whose second is expired, which takes `attestation_expired`; a verified KYC credential below the requirement's level; an attestation of a kind no requirement names, and one about a party no requirement of its kind names, each reported not checked with no code; a met requirement held with a caller's proof by the Card's own DID, which speaks for the caller, and by another DID, which does not; and the responsible party's credential, met while the Card binds the party, `attestation_subject_mismatch` and `attestation_required` once its accountability is refused, `status_unavailable` for both while the Card's revocation list cannot be read, and `attestation_required` where the Card names no responsible party.
 The other eight are valid KYC and KYB credentials, as objects with an `eddsa-jcs-2022` proof and as JWTs, of VC Data Model 2.0 and 1.1, each meeting its requirement.
-Four expect `fail`, `attestation-required-none-could-meet`, `attestation-required-transient-first`, `attestation-responsible-party-unbound` and `attestation-responsible-party-undecided`, since their Card is refused; the runner sees only the refusal, and their `expected` states the rest, the Card's `code` among it, for an implementer's own tests to hold, as `conformance/__tests__/card-attestation-vectors.test.ts` holds the reference to every vector's.
+Four expect `fail`, `attestation-required-none-could-meet`, `attestation-required-transient-first`, `attestation-responsible-party-unbound` and `attestation-responsible-party-undecided`, since their Card is refused, and the runner holds the refusal to the Card's `code` and to the rest of `expected`, as it holds every vector of the file.
+`conformance/__tests__/card-attestation-vectors.test.ts` holds the reference to every vector, and the runner to failing every vector for an adapter that reports nothing of the Card, and a vector for an adapter that reports another code.
 Every issuer is a did:key, resolved from the DID itself, or a DID refused before it would be resolved, and every status list is served from the vector and signed by the issuer that keeps it, so no vector reads a network.
 `entity-card-attestation.json` is generated deterministically, by `pnpm run conformance:generate:card-attestation`, which writes no other file; the other vector files change only their `version`.
 The Python cross-language check does not read it.
@@ -842,7 +844,7 @@ It also adds `signed-proof-request-binding.json`, which a verifier that does not
 Suite 1.14.0 adds `card-proof/no-params`, which a verifier that hashes the empty `params` a call is left with once `_meta` is removed fails, and `card-proof/no-params-legacy-form`, which a verifier that accepts only the covered request fails.
 Suite 1.15.0 adds `signed-proof-response-proof.json`, which a verifier that does not hold a response proof to the request proof its caller sent fails, and which a verifier that predates it fails too: it rejects the response proofs that name a request proof, and those that name no session.
 Suite 1.16.0 adds `did-webvh-resolution.json`, which a verifier that resolves no did:webvh DID fails, and its `bad-scid`, `broken-hash-chain`, `bad-entry-proof`, `update-key-not-in-force` and `rollback` vectors, which a verifier that reads a did:webvh log's last entry without checking the log, or without remembering the versions it has seen, fails.
-Suite 1.17.0 adds `entity-card-attestation.json`, which a verifier that reports an attestation's code or decides a requirement otherwise than SPEC-ENTITY-CARD.md §4.1.2 says, or verifies a capability credential that lacks the capability context, fails, and which an adapter written for an earlier suite fails too, since it does not read the members the file adds to the `entity-card` input.
+Suite 1.17.0 adds `entity-card-attestation.json`, which a verifier that reports an attestation's code, decides a requirement or refuses a Card otherwise than SPEC-ENTITY-CARD.md §4.1.2 says, or verifies a capability credential that lacks the capability context, fails, and which an adapter written for an earlier suite fails too, since it returns no `report` of the Card for the runner to hold to each vector's `expected`.
 The SIGNED public suite manifest published by the Conformance Attestation Program is a separate artifact built on this committed one.
 
 ### Running the harness against YOUR implementation
@@ -865,7 +867,7 @@ const myAdapter: ConformanceAdapter = {
   async resolveDidWeb(input)          { /* ... */ },
   async resolveDidWebvh(input)        { /* did:webvh from its log, SPEC-ENTITY-CARD.md §5.5 */ },
   async verifyCardProof(input)        { /* org.kya-os/proof.v1 holder-of-key proof */ },
-  async verifyEntityCard(input)       { /* parseCard + verifyCard, with its attestations from suite 1.17.0 */ },
+  async verifyEntityCard(input)       { /* parseCard + verifyCard; from suite 1.17.0, also its report of the Card */ },
   async verifyAuditIntegrity(input)   { /* JCS event digest + RFC 9162 proofs */ },
 };
 
@@ -876,7 +878,9 @@ process.exit(report.allMatched ? 0 : 1);
 
 **Adapter contract.** Every method takes a vector's `input` and returns
 `{ outcome: "pass" | "fail", detail? }`, where `pass` means your implementation
-ACCEPTED the artifact and `fail` means it REJECTED it. Methods MUST be
+ACCEPTED the artifact and `fail` means it REJECTED it. From suite 1.17.0,
+`verifyEntityCard` also returns `report`, what your implementation reports of the
+Card, on either outcome (see the `entity-card` section). Methods MUST be
 **fail-closed**: any error, malformed input, or unmet security property maps to
 `{ outcome: "fail" }` — never throw. The runner records a thrown error as a
 harness failure, not a rejection. The reference adapter
@@ -961,8 +965,11 @@ Without `statusLists` the verifier has no status-list checker, so a credential o
 `nowMs` is the verifier's clock, in epoch milliseconds, which each credential's window and each list's are read against.
 `callerProof` is the caller's `org.kya-os/proof.v1` proof, given as a `card-proof` vector's input gives one, and a met requirement speaks for the caller only when it verifies and its DID is the Card's `id`.
 `expected` states what the verifier reports: `attestations`, one `{ checked, verified, code? }` for each attestation in the Card's order, `checked` false for one no requirement asks for, which has no code; `requiredAttestations`, one `{ met: true, forCaller }` or `{ met: false, code }` for each requirement in its order; `verifiedCapabilities`, where a vector checks them; and `code`, the code a refused Card carries.
-A vector whose `expected` states no `code` expects `pass`, and `verifyEntityCard` MUST pass it only when it accepts the Card and reports what `expected` states, so a verifier that accepts the Card with another code for one attestation fails it; a vector whose `expected` states a `code` expects `fail`.
-An adapter wires its attestation and capability verifiers to a resolver that resolves a did:key from the DID itself, its status-list checkers to the vector's lists, each list held to its proof, and its clock to `nowMs`, and compares its report with `expected`; the reference adapter's `verifyEntityCard` does so through `createAttestationVerifier`, `createCapabilityVerifier` and `createRevocationChecker`.
+A vector whose `expected` states no `code` expects `pass`, and one whose `expected` states a `code` expects `fail`.
+`verifyEntityCard` returns, on either outcome, `report`, what its implementation reports of the Card as an `EntityCardReport` (`conformance/types.ts`): `attestations`; `requiredAttestations`, when it was given requirements; `verifiedCapabilities`; and `code`, when it refuses the Card; each entry in the shape `expected` gives it.
+The runner, not the adapter, compares the two: it passes a vector that states `expected` only when the outcome is the vector's and `report` matches `expected` in `attestations` and `code`, an absent `code` meaning none, and in `requiredAttestations` and `verifiedCapabilities` where `expected` gives them, a refused Card's included.
+An adapter that returns no `report` fails each such vector, as does one that accepts the Card with another code for one attestation, or refuses it with another code.
+An adapter wires its attestation and capability verifiers to a resolver that resolves a did:key from the DID itself, its status-list checkers to the vector's lists, each list held to its proof, and its clock to `nowMs`, and returns what its verifier reports; the reference adapter's `verifyEntityCard` does so through `createAttestationVerifier`, `createCapabilityVerifier` and `createRevocationChecker`, and builds its `report` with `entityCardReportOf`.
 
 ### Card conformance ↔ the L1/L2/L3 ladder
 

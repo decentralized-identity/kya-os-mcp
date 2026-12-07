@@ -94,7 +94,7 @@ import {
   didOfKid,
   didWebUrl,
   didWebvhUrls,
-  entityCardMismatch,
+  entityCardReportOf,
   isUsableEd25519Document,
   listsAssertionKey,
   makeAccountabilityVerifier,
@@ -500,15 +500,16 @@ export class ReferenceConformanceAdapter implements ConformanceAdapter {
   }
 
   /**
-   * `pass` when the reference accepts the Card and, where the vector states what a verifier
-   * reports of the Card's attestations, requirements and capability credentials, reports that.
+   * `pass` when the reference accepts the Card, with what it reports of the Card on either outcome,
+   * which the runner holds to the vector's `expected` where it states one.
    */
   async verifyEntityCard(input: EntityCardInput): Promise<AdapterResult> {
     try {
       const result = await entityCardReport(input);
-      if (!result.ok) return fail(`card rejected (level ${result.conformanceLevel})`);
-      const mismatch = input.expected === undefined ? undefined : entityCardMismatch(result, input.expected);
-      return mismatch === undefined ? PASS : fail(`card accepted with another report: ${mismatch}`);
+      const report = entityCardReportOf(result);
+      return result.ok
+        ? { outcome: 'pass', report }
+        : { outcome: 'fail', detail: `card rejected (level ${result.conformanceLevel})`, report };
     } catch (error) {
       return fail(`verifyEntityCard rejected: ${asMessage(error)}`);
     }

@@ -18,8 +18,12 @@
  * bit is clear (`attestation_revoked`, `attestation_suspended`), while an entry of purpose
  * `refresh` or `message`, which says nothing of whether the credential holds, is not read. Only an
  * issuer it trusts is resolved, and a status is read only once the proof has verified, so a
- * credential that merely names an issuer costs no resolution and no read.
- * Credentials checked at once share one resolution of an issuer, and the capability verifier checks
+ * credential that merely names an issuer costs no resolution and no read. A proof is checked for
+ * what it can be checked for without the issuer's DID document before that document is resolved,
+ * so a proof that cannot verify is never refused as a resolution that failed. The check of one
+ * credential waits on its dependencies, its resolution and its status reads, for
+ * `dependencyTimeoutMs` in all.
+ * Credentials one verifier checks at once share one resolution of an issuer, and the capability verifier checks
  * a credential once however many times the capabilities it is asked about carry it, as `verifyCard`
  * asks its attestation verifier once about each, so copies of one credential cost what one does.
  *
@@ -27,8 +31,9 @@
  * `eddsa-jcs-2022` cryptosuite, as a delegation hop does (`./data-integrity`); a credential as a
  * compact JWT is secured by its EdDSA JWS signature (`../delegation/vc-jwt-signature`). Both forms
  * code a proof that does not verify as a delegation credential's is coded: `invalid_proof` for a
- * proof of another kind or a signature that does not verify, `key_not_authorized` for a key its
- * issuer does not list under `assertionMethod` or a proof made for another purpose, and
+ * proof of another kind, a JWT `alg` other than `EdDSA`, or a signature that does not verify,
+ * `key_not_authorized` for a key of another DID, a key its issuer does not list under
+ * `assertionMethod`, or a proof made for another purpose, and
  * `did_invalid` for a listed key that is not a usable Ed25519 key. An issuer DID document that
  * could not be read is refused with the code of why, `did_unavailable` and `deadline_exceeded`
  * among them, which say the verifier could not decide, never that the credential is bad.
@@ -50,6 +55,7 @@ import {
   capabilityClaimsRefusal,
   expectationRefusal,
   readCredential,
+  VC_1_1_CONTEXT,
   windowRefusal,
   type CredentialExpectation,
   type StatedCredential,
@@ -74,9 +80,9 @@ export interface CardCredentialVerifierOptions {
    * Reads each status entry a credential states, e.g. `createRevocationChecker` given
    * `verifyStatusList`. It is asked with the credential's issuer as `credentialIssuer`, so a checker
    * that verifies the list reads it only from that issuer, or from the one its `statusListIssuers`
-   * binds the URL to. Without it, a credential that states a status is not verified
+   * binds the URL to. Without it, a credential that states a revocation entry is not verified
    * (`configuration_error`), since nothing shows it is not revoked; one that states none needs none.
-   * It reads each entry of purpose `revocation`, and each that states no purpose.
+   * It reads each entry of purpose `revocation`.
    */
   statusListChecker?: BitstringRevocationChecker;
   /**
@@ -88,10 +94,11 @@ export interface CardCredentialVerifierOptions {
    */
   suspensionChecker?: BitstringRevocationChecker;
   /**
-   * How long, in milliseconds, each issuer DID resolution and each status read may take: a number
-   * greater than 0 and at most 2,147,483,647. Default 5,000. Any other value throws a `TypeError`
-   * naming the option. `verifyCard` gives the verifier its own `dependencyTimeoutMs` as a whole, so
-   * a verifier whose credentials state a status needs that one to cover a resolution and a read.
+   * How long, in milliseconds, the check of one credential may wait on its dependencies, its
+   * issuer's DID resolution and each of its status reads together: a number greater than 0 and at
+   * most 2,147,483,647. Default 5,000. Any other value throws a `TypeError` naming the option.
+   * `verifyCard` gives each call of the verifier its own `dependencyTimeoutMs`, and a call checks
+   * its credentials at once, so set `verifyCard`'s to at least this one.
    */
   dependencyTimeoutMs?: number;
   /** The clock each credential's window is read against, in epoch milliseconds. Default `Date.now`. */
@@ -153,7 +160,10 @@ function checkedOptions(options: CardCredentialVerifierOptions, factory: string)
  * `resolver`, with resolutions of one DID that run at once sharing one call, so a Card that carries
  * many credentials naming one issuer costs one resolution of it, whatever resolver the host gives.
  * Only a credential whose issuer is trusted, and spelled as `didNormalForm` writes it, is resolved,
- * so a Card costs at most one resolution per DID `trustedIssuers` lists. It keeps nothing once a
+ * so the credentials one verifier checks at once cost at most one resolution of each DID it trusts.
+ * Each verifier has its own, and `verifyCard` asks its capability and attestation verifiers one
+ * after the other, so an issuer trusted by both is resolved by each, unless the resolver given
+ * caches, as `createDidWebResolver` does. It keeps nothing once a
  * resolution settles, or once `timeoutMs` has passed without one, so a resolver that hangs holds up
  * no later resolution, and its timer does not keep a process alive.
  */
@@ -185,9 +195,28 @@ function coalescing(resolver: DIDResolver, timeoutMs: number): DIDResolver {
 }
 
 /**
+ * The milliseconds left of a credential's check, which may wait `timeoutMs` in all on its
+ * dependencies, its issuer's resolution and its status reads together, or `undefined` once none
+ * is left. One budget for the whole check, rather than one for each wait, keeps the check inside
+ * `timeoutMs` however many status entries the credential states.
+ */
+function waitBudget(timeoutMs: number): () => number | undefined {
+  const endsAt = Date.now() + timeoutMs;
+  return () => {
+    const left = endsAt - Date.now();
+    return left > 0 ? left : undefined;
+  };
+}
+
+/** The verdict of a credential whose check ran out its budget before `what`. */
+function outOfTime(timeoutMs: number, what: string): CredentialVerdict {
+  return refusedCredential('deadline_exceeded', `the credential's check used its ${timeoutMs} ms (dependencyTimeoutMs) before ${what}`);
+}
+
+/**
  * Check one credential, `vc`, as the module says: read, held to `expectation`, its issuer one
- * `trustedIssuers` trusts, its proof, inside its window at the clock's now, then its status. Never
- * throws.
+ * `trustedIssuers` trusts, its proof, inside its window at the clock's now, then its status, its
+ * issuer's resolution and its status reads within one `dependencyTimeoutMs` together. Never throws.
  */
 async function checkCredential(
   vc: unknown,
@@ -202,9 +231,10 @@ async function checkCredential(
   if (broken) return refusedCredential(broken.code, broken.reason);
   const untrusted = untrustedIssuerReason(trustedIssuers, stated.issuer, 'trustedIssuers lists');
   if (untrusted !== undefined) return refusedCredential('untrusted_issuer', untrusted);
+  const left = waitBudget(options.timeoutMs);
   // The proof before the window: a credential its issuer did not sign is reported as one, never
   // as an issuer's credential that has expired.
-  const proof = await checkProof(stated, options);
+  const proof = await checkProof(stated, options, options.timeoutMs);
   if (!proof.verified) return proof;
   let nowMs: unknown;
   try {
@@ -217,20 +247,33 @@ async function checkCredential(
   }
   const outside = windowRefusal(stated, nowMs);
   if (outside) return refusedCredential(outside.code, outside.reason);
-  return checkStatus(stated, options);
+  return checkStatus(stated, options, left);
 }
 
-/** Whether `stated`'s proof verifies under a key its issuer lists under `assertionMethod`. Never throws. */
-async function checkProof(stated: StatedCredential, options: CheckedOptions): Promise<CredentialVerdict> {
+/**
+ * Whether `stated`'s proof verifies under a key its issuer lists under `assertionMethod`, its
+ * issuer's DID document read within `timeoutMs`. What can be checked without that document is
+ * checked first, so a proof that cannot verify is refused for what it is, never as a resolution
+ * that failed: for a JWT, its `alg` and the DID its `kid` names, as `checkEddsaJcs2022Proof` checks
+ * an object's proof type, purpose, key DID and signature form before it resolves. Never throws.
+ */
+async function checkProof(stated: StatedCredential, options: CheckedOptions, timeoutMs: number): Promise<CredentialVerdict> {
   const { secured } = stated;
   if (secured.form === 'jwt') {
-    const signature = await checkVcJwtSignature(secured.jwt, stated.issuer, secured.kid, options.didResolver, options.timeoutMs);
+    if (secured.alg !== 'EdDSA') {
+      return refusedCredential('invalid_proof', `the credential's JWT is signed with the alg ${describeValue(secured.alg)}, not "EdDSA"`);
+    }
+    const { kid } = secured;
+    if (kid !== undefined && !kid.startsWith('#') && kid.split('#')[0] !== stated.issuer) {
+      return refusedCredential('key_not_authorized', `the JWT kid ${describeValue(kid)} is not a key of the issuer ${describeValue(stated.issuer)}`);
+    }
+    const signature = await checkVcJwtSignature(secured.jwt, stated.issuer, kid, options.didResolver, timeoutMs);
     return signature.valid
       ? verifiedCredential
       : refusedCredential(signature.code, signature.reason ?? "the credential's JWT signature does not verify");
   }
   try {
-    const proof = await checkEddsaJcs2022Proof(secured.document, options.didResolver, ASSERTION_METHOD, options.timeoutMs);
+    const proof = await checkEddsaJcs2022Proof(secured.document, options.didResolver, ASSERTION_METHOD, timeoutMs);
     return proof.valid ? verifiedCredential : refusedCredential(proof.code, `the credential's proof does not verify: ${proof.reason}`);
   } catch (error) {
     // Only a refusal of the issuer's DID document, coded by why, or a deadline reaches here.
@@ -241,41 +284,21 @@ async function checkProof(stated: StatedCredential, options: CheckedOptions): Pr
 }
 
 /**
- * How a status entry is read, by the `statusPurpose` it states, of those Bitstring Status List
- * v1.0 defines: one of `revocation`, or one that states none, as the library's checker reads it, by
- * `statusListChecker`, and one of `suspension` by `suspensionChecker`. One of `refresh` or `message`
- * says nothing of whether the credential holds, so it is not read. Any other purpose is no reading.
+ * Whether each status entry `stated` states of purpose `revocation` or `suspension` is read, within
+ * what `left` says is left of the check's wait, and its bit is clear, with whether every one was
+ * read live as `fresh` when any was read. An entry of purpose `refresh` or `message` says nothing of
+ * whether the credential holds, so it is not read; reading the credential held each entry to one of
+ * the four purposes. Which checker reads each entry is settled before any list is read: a
+ * `revocation` entry by `statusListChecker` and a `suspension` one by `suspensionChecker`, and one
+ * with no checker to read it is `configuration_error`. A status checker's refusal of an entry it does
+ * not read (`delegation_malformed`) is `attestation_malformed`, and a set bit (`delegation_revoked`,
+ * or a revocation the checker gave no code for) is `attestation_revoked` for a revocation entry and
+ * `attestation_suspended` for a suspension entry; every other code it gives is kept. Never throws.
  */
-type StatusReading = 'revocation' | 'suspension' | 'not read';
-
-function statusReadingOf(purpose: unknown): StatusReading | undefined {
-  if (purpose === undefined || purpose === 'revocation') return 'revocation';
-  if (purpose === 'suspension') return 'suspension';
-  if (purpose === 'refresh' || purpose === 'message') return 'not read';
-  return undefined;
-}
-
-/**
- * Whether each status entry `stated` states of purpose `revocation` or `suspension` is read and its
- * bit is clear, with whether every one was read live as `fresh` when any was read. Each entry's
- * purpose and checker are settled before any list is read: an entry of a purpose this version does
- * not define is `attestation_malformed`, and one with no checker to read it `configuration_error`.
- * A status checker's refusal of an entry it does not read (`delegation_malformed`) is
- * `attestation_malformed`, and a set bit (`delegation_revoked`, or a revocation the checker gave no
- * code for) is `attestation_revoked` for a revocation entry and `attestation_suspended` for a
- * suspension entry; every other code it gives is kept. Never throws.
- */
-async function checkStatus(stated: StatedCredential, options: CheckedOptions): Promise<CredentialVerdict> {
+async function checkStatus(stated: StatedCredential, options: CheckedOptions, left: () => number | undefined): Promise<CredentialVerdict> {
   const reads: { entry: Record<string, unknown>; purpose: 'revocation' | 'suspension'; checker: BitstringRevocationChecker }[] = [];
-  for (const entry of stated.statusEntries) {
-    const purpose = statusReadingOf(entry.statusPurpose);
-    if (purpose === undefined) {
-      return refusedCredential(
-        'attestation_malformed',
-        `the credential states a status entry whose statusPurpose ${describeValue(entry.statusPurpose)} is none of "revocation", "suspension", "refresh" and "message"`,
-      );
-    }
-    if (purpose === 'not read') continue;
+  for (const { entry, purpose } of stated.statusEntries) {
+    if (purpose === 'refresh' || purpose === 'message') continue;
     const checker = purpose === 'suspension' ? options.suspensionChecker : options.statusListChecker;
     if (!checker) {
       return refusedCredential(
@@ -290,9 +313,11 @@ async function checkStatus(stated: StatedCredential, options: CheckedOptions): P
   if (reads.length === 0) return verifiedCredential;
   let fresh = true;
   for (const { entry, purpose, checker } of reads) {
+    const timeoutMs = left();
+    if (timeoutMs === undefined) return outOfTime(options.timeoutMs, 'its status was read');
     let asked: Awaited<ReturnType<typeof checkWithinDeadline>>;
     try {
-      asked = await checkWithinDeadline(checker, entry as RevocationStatusEntry, { credentialIssuer: stated.issuer }, options.timeoutMs);
+      asked = await checkWithinDeadline(checker, entry as RevocationStatusEntry, { credentialIssuer: stated.issuer }, timeoutMs);
     } catch (error) {
       return refusedCredential(refusalCodeOf(error, 'status_unavailable'), "the credential's status could not be read: the status list checker threw");
     }
@@ -454,10 +479,18 @@ function freshest(freshness: readonly (boolean | undefined)[]): boolean | undefi
   return freshness.includes(false) ? false : undefined;
 }
 
+/** The context that maps the terms of a `DataIntegrityProof` (W3C VC Data Integrity 1.0 §2.4.2). */
+const DATA_INTEGRITY_CONTEXT = 'https://w3id.org/security/data-integrity/v2';
+
 /**
  * Sign a credential a Card carries, a KYC, KYB or capability credential, as its issuer, the issuing
  * side of {@link createAttestationVerifier} and {@link createCapabilityVerifier}: a
- * `DataIntegrityProof` of the `eddsa-jcs-2022` cryptosuite made for `assertionMethod`.
+ * `DataIntegrityProof` of the `eddsa-jcs-2022` cryptosuite made for `assertionMethod`, which
+ * states, and so signs, the credential's whole `@context`. A VC Data Model 1.1 credential, whose
+ * base context does not define the proof's terms, is signed with
+ * `https://w3id.org/security/data-integrity/v2` listed last in its `@context` when it does not
+ * list it already, as VC Data Integrity 1.0 §2.4.2 asks of a document whose contexts do not map the
+ * proof's terms (SPEC-ENTITY-CARD §4.1.2, **Context**).
  * `signer.kid` must be a verification method of the credential's `issuer` that its DID document
  * lists under `assertionMethod`; any {@link ProofSigner} with `signRaw` works.
  */
@@ -466,5 +499,16 @@ export function signCardCredential<T extends Record<string, unknown>>(
   signer: ProofSigner,
   options: { created?: string } = {},
 ): Promise<T & { proof: EddsaJcs2022Proof }> {
-  return signEddsaJcs2022(credential, signer, { proofPurpose: ASSERTION_METHOD, created: options.created });
+  return signEddsaJcs2022(withDataIntegrityContext(credential), signer, { proofPurpose: ASSERTION_METHOD, created: options.created });
+}
+
+/**
+ * `credential`, with {@link DATA_INTEGRITY_CONTEXT} listed last in its `@context` when it is a VC
+ * Data Model 1.1 credential, whose `@context` is an array that lists the 1.1 base context first, and
+ * does not list it already; any other credential as it is.
+ */
+function withDataIntegrityContext<T extends Record<string, unknown>>(credential: T): T {
+  const context: unknown = credential['@context'];
+  if (!Array.isArray(context) || context[0] !== VC_1_1_CONTEXT || context.includes(DATA_INTEGRITY_CONTEXT)) return credential;
+  return { ...credential, '@context': [...(context as unknown[]), DATA_INTEGRITY_CONTEXT] };
 }

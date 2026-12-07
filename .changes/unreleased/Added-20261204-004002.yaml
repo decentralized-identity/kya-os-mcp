@@ -7,18 +7,26 @@ body: |-
     for a Verifiable Credential of VC Data Model 2.0 or 1.1, with that
     model's window members, signed with `eddsa-jcs-2022` or as an EdDSA
     VC-JWT in that model's form,
-    and answers with the code of the first rule it broke; the attestation
+    and answers with the code of the first rule it broke. It refuses a
+    credential whose proof signs an `@context` other than the one it
+    states, a status entry that is not a `BitstringStatusListEntry` of one
+    of the four purposes, and a JWT of another `alg` than `EdDSA` or whose
+    `kid` names another DID, each before it resolves the issuer, and gives
+    the check of one credential, its resolution and status reads together,
+    one `dependencyTimeoutMs`. The attestation
     verifier also holds a credential to one kind and to the attestation
     context and reads the window at its own clock, and the capability
     verifier holds one to the capability context. Each trusts an issuer
     only as the credential spells it in normal form, a `did:web` host, or
-    a `did:webvh` DID's after its SCID, in lower case, and credentials checked at once share one resolution of
-    their issuer, whatever resolver is given, so a Card costs at most one
-    resolution per trusted issuer. The capability verifier checks a
+    a `did:webvh` DID's after its SCID, in lower case, and the credentials
+    one verifier checks at once share one resolution of their issuer,
+    whatever resolver is given, so they cost at most one resolution of
+    each trusted issuer. The capability verifier checks a
     credential once per capability in a call, and `verifyCard` asks its
     attestation verifier once per attestation, however many copies a Card
     carries. `signCardCredential` signs a KYC, KYB or capability credential
-    as its issuer. Each reads a credential's `revocation` status entries
+    as its issuer, its whole `@context` with it, and lists the data
+    integrity context in a VC Data Model 1.1 credential that does not. Each reads a credential's `revocation` status entries
     with `statusListChecker` and its `suspension` entries with
     `suspensionChecker`, refusing a set bit as `attestation_revoked` or
     `attestation_suspended`, and does not read a `refresh` or `message`

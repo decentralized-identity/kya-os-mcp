@@ -18,7 +18,7 @@ import {
 import { ATTESTATION_CONTEXT, ATTESTATION_CONTEXT_DOCUMENT, CAPABILITY_CONTEXT, CAPABILITY_CONTEXT_DOCUMENT, KNOWN_ATTESTATION_TYPES } from '../schema.js';
 import { ENTITY_TYPES } from '../verify.js';
 import { codedAs } from '../../__tests__/utils/refusal-coding.js';
-import { DAY_MS, VC_V1, VC_V2, asVc11, capabilityCredential, iso, jwtCredential, kycCredential, unsignedCredential } from './attestation-helpers.js';
+import { DAY_MS, VC_V1, VC_V2, asVc11, capabilityCredential, iso, jwtCredential, kycCredential, resigned, unsignedCredential } from './attestation-helpers.js';
 import { identity } from './signed-chain-helpers.js';
 
 const issuer = identity();
@@ -87,10 +87,20 @@ describe('readCredential, a credential as an object', () => {
     expect(read).toMatchObject({ issuer: issuer.did, subject: ORG, types: ['VerifiableCredential'] });
   });
 
+  it('reads a credential whose proof states the @context it states, or none', () => {
+    const contexts = [VC_V2, ATTESTATION_CONTEXT];
+    expect(stated(credential({ '@context': contexts, proof: { type: 'DataIntegrityProof', '@context': [...contexts] } })).contexts).toEqual(contexts);
+    expect(stated(credential({ '@context': contexts, proof: { type: 'DataIntegrityProof' } })).contexts).toEqual(contexts);
+  });
+
   it('reads one status entry or each of an array', () => {
-    const entry = { type: 'BitstringStatusListEntry', statusListIndex: '7', statusListCredential: 'https://kyb.example/status' };
-    expect(stated(credential({ credentialStatus: entry })).statusEntries).toEqual([entry]);
-    expect(stated(credential({ credentialStatus: [entry, entry] })).statusEntries).toEqual([entry, entry]);
+    const entry = { type: 'BitstringStatusListEntry', statusPurpose: 'revocation', statusListIndex: '7', statusListCredential: 'https://kyb.example/status' };
+    const suspension = { ...entry, statusPurpose: 'suspension' };
+    expect(stated(credential({ credentialStatus: entry })).statusEntries).toEqual([{ entry, purpose: 'revocation' }]);
+    expect(stated(credential({ credentialStatus: [entry, suspension] })).statusEntries).toEqual([
+      { entry, purpose: 'revocation' },
+      { entry: suspension, purpose: 'suspension' },
+    ]);
   });
 
   it('decides its window by the latest start and the earliest end, its proof.expires among the ends', () => {
@@ -146,6 +156,36 @@ describe('readCredential, a credential as an object', () => {
     ['a subject whose id is a DID URL', credential({ credentialSubject: { id: `${ORG}#key-1` } }), `the credential's subject has no DID as its id ("${ORG}#key-1")`],
     ['a credentialStatus that is a string', credential({ credentialStatus: 'revoked' }), "the credential's credentialStatus is neither an object nor an array of objects"],
     ['a credentialStatus array that holds a string', credential({ credentialStatus: [{ type: 'BitstringStatusListEntry' }, 'revoked'] }), "the credential's credentialStatus is neither an object nor an array of objects"],
+    [
+      'a status entry of another type',
+      credential({ credentialStatus: { type: 'StatusList2021Entry', statusPurpose: 'revocation' } }),
+      'the credential states a status entry whose type ("StatusList2021Entry") is not "BitstringStatusListEntry"',
+    ],
+    [
+      'a status entry that states no type',
+      credential({ credentialStatus: [{ type: 'BitstringStatusListEntry', statusPurpose: 'revocation' }, { statusPurpose: 'suspension' }] }),
+      'the credential states a status entry whose type (of type undefined) is not "BitstringStatusListEntry"',
+    ],
+    [
+      'a status entry that states no statusPurpose',
+      credential({ credentialStatus: { type: 'BitstringStatusListEntry' } }),
+      'the credential states a status entry whose statusPurpose (of type undefined) is none of "revocation", "suspension", "refresh" and "message"',
+    ],
+    [
+      'a status entry of a purpose Bitstring Status List does not define',
+      credential({ credentialStatus: { type: 'BitstringStatusListEntry', statusPurpose: 'revocation suspension' } }),
+      'the credential states a status entry whose statusPurpose ("revocation suspension") is none of "revocation", "suspension", "refresh" and "message"',
+    ],
+    [
+      'a proof that signs an @context the credential appended to',
+      credential({ '@context': [VC_V2, ATTESTATION_CONTEXT], proof: { type: 'DataIntegrityProof', '@context': [VC_V2] } }),
+      "the credential's proof signs an @context other than the one the credential states, so a context the credential lists is not signed",
+    ],
+    [
+      'a proof that signs the @context the credential states in another order',
+      credential({ '@context': [VC_V2, ATTESTATION_CONTEXT], proof: { type: 'DataIntegrityProof', '@context': [ATTESTATION_CONTEXT, VC_V2] } }),
+      "the credential's proof signs an @context other than the one the credential states, so a context the credential lists is not signed",
+    ],
     ['a number that is not finite', JSON.parse(JSON.stringify(credential()).replace('"credentialSubject":{', '"credentialSubject":{"x":1e400,')), 'the credential has no RFC 8785 form, which its proof would sign (non-finite number)'],
     ['an integer past the safe range', credential({ evidence: 2 ** 60 }), 'the credential has no RFC 8785 form, which its proof would sign (unsafe integer)'],
     ['a string that is not well-formed Unicode', credential({ name: 'a\uD800' }), 'the credential has no RFC 8785 form, which its proof would sign (string with lone surrogate)'],
@@ -229,7 +269,7 @@ describe('readCredential, a credential as a compact JWT', () => {
 
   it('reads a JWT with no kid, leaving the key to the issuer DID document', () => {
     const read = stated(jwtCredential(issuer, unsigned, { header: { kid: undefined } }));
-    expect(read.secured).toEqual({ form: 'jwt', jwt: expect.any(String) });
+    expect(read.secured).toEqual({ form: 'jwt', jwt: expect.any(String), alg: 'EdDSA' });
   });
 
   it.each<[string, () => string, RegExp]>([
@@ -366,7 +406,7 @@ describe('expectationRefusal', () => {
   it('accepts the context right after the base context of either data model, other contexts after it', () => {
     for (const vc of [
       kycCredential(issuer, PERSON, 'IAL2'),
-      asVc11(kycCredential(issuer, PERSON, 'IAL2')),
+      resigned(asVc11(kycCredential(issuer, PERSON, 'IAL2')), issuer),
       kycCredential(issuer, PERSON, 'IAL2', { '@context': [VC_V2, ATTESTATION_CONTEXT, 'https://w3id.org/security/data-integrity/v2', { extra: 'https://example.com/extra#' }] }),
     ]) {
       expect(expectationRefusal(stated(vc), expecting(attestation))).toBeUndefined();
@@ -379,7 +419,7 @@ describe('expectationRefusal', () => {
     ['the attestation context of another version', [VC_V2, 'https://kya-os.org/ns/attestation/v2']],
     ['another context between the base context and the attestation context, which could give its terms another meaning', [VC_V2, 'https://example.com/kyc/v1', ATTESTATION_CONTEXT]],
   ])('refuses a credential whose @context is %s', (_name, context) => {
-    const vc = { ...kycCredential(issuer, PERSON, 'IAL2'), '@context': context };
+    const vc = kycCredential(issuer, PERSON, 'IAL2', { '@context': context });
     expect(expectationRefusal(stated(vc), expecting(attestation))).toEqual({
       valid: false,
       reason: `the credential's @context does not list ${ATTESTATION_CONTEXT}, which defines KYCCredential, right after its base context`,

@@ -189,7 +189,8 @@ It admits any non-empty `type`, and keeps an attestation's `subject` and `issuer
 | `Attestation['type']` | `'IdentityVerification' \| 'CapabilityAttestation'` | `string`; `KNOWN_ATTESTATION_TYPES` and `isKnownAttestationType` name the kinds this version defines |
 
 The new refusal codes are `attestation_malformed`, `attestation_subject_mismatch`, `attestation_expired`, `attestation_not_yet_valid`, `attestation_revoked`, `attestation_suspended`, `untrusted_issuer` and `attestation_required`; none is transient.
-`Attestation['type']` is now a `string`, so an exhaustive `switch` over the two old kinds needs a `default` to compile.
+`Attestation['type']` is now a `string`, so code that assigns it to the old union `'IdentityVerification' | 'CapabilityAttestation'`, or that switches over the two old kinds with no `default`, no longer compiles.
+Neither old kind counts for anything now, so remove that code, or give the `switch` a `default`.
 
 What to do, where it applies to you:
 
@@ -198,6 +199,10 @@ What to do, where it applies to you:
   Make `id` the Entity's DID or its responsible party's, never the principal's, and put it on the Card as `{ type: 'KYCCredential', vc }` or `{ type: 'KYBCredential', vc }`, without `subject` or `issuer`.
   List `https://www.w3.org/ns/credentials/v2` first and `https://kya-os.org/ns/attestation/v1` second in its `@context`, list `VerifiableCredential` and one kind in its `type`, state its window as `validFrom` and `validUntil`, and spell your DID as its `issuer` in normal form, a `did:web` host in lower case.
   A VC Data Model 1.1 credential lists `https://www.w3.org/2018/credentials/v1` first instead, states `issuanceDate` and `expirationDate`, and as a JWT goes in a VC-JWT's `vc` claim; a 2.0 credential as a JWT is the payload itself.
+  A 1.1 credential as an object should also list `https://w3id.org/security/data-integrity/v2` after the attestation context, and `signCardCredential` adds it to one that does not.
+  Sign the `@context` you state: a credential whose proof states an `@context` other than the credential's own, such as one with a context appended after it was signed, is refused as `attestation_malformed`, and `signCardCredential` signs the whole `@context`.
+  Sign a JWT with the `alg` `EdDSA`, and give it no `kid` or one of your own DID; any other is refused before your DID is resolved.
+  Make each status entry a `BitstringStatusListEntry` that states its `statusPurpose`.
   A verifier on an earlier release refuses a Card that carries either kind, since its schema admits only the two old ones, so carry them only for verifiers that have upgraded.
 - **You issue capability credentials.**
   List `https://kya-os.org/ns/capability/v1` second in a `CapabilityAttestationCredential`'s `@context`, right after its base context, as SPEC-ENTITY-CARD §9.2 now requires; `createCapabilityVerifier` refuses one that does not, and `CAPABILITY_CONTEXT_DOCUMENT` is that context's document.
@@ -206,7 +211,8 @@ What to do, where it applies to you:
   Pass `attestationVerifier: createAttestationVerifier({ didResolver, statusListChecker })` and `capabilityVerifier: createCapabilityVerifier({ didResolver, statusListChecker })`, with the issuers you trust for capability credentials as `trustedIssuers`.
   A credential that states a status needs the `statusListChecker`, and is reported `configuration_error` without one.
   One that states a `suspension` entry, as Bitstring Status List v1.0 lets an issuer pause a credential it may later restore, also needs a `suspensionChecker`, such as `createRevocationChecker` given `statusPurpose: 'suspension'` and the same `verifyStatusList`; a set bit is `attestation_suspended`.
-  An entry of purpose `refresh` or `message` is not read, and one of any other purpose is `attestation_malformed`.
+  An entry of purpose `refresh` or `message` is not read; an entry that is not a `BitstringStatusListEntry`, or that states no `statusPurpose` or one Bitstring Status List v1.0 does not define, is `attestation_malformed`, and its issuer is not resolved.
+  Each verifier gives the check of one credential, the resolution of its issuer and each read of its status together, its `dependencyTimeoutMs`, 5 seconds by default; give `verifyCard` at least as long ([Deadlines](#a-dependency-that-can-take-longer-than-5-seconds-to-answer)).
   Name the issuers you trust for KYC and KYB in your requirements, below; `trustedIssuers` does not reach attestations.
 - **You require a verified KYC or KYB credential, or relied on `ok: false` for a Card whose KYC or KYB did not verify.**
   Say so to `verifyCard`, and gate on `ok` and on whether each met requirement speaks for the caller:
@@ -1959,9 +1965,8 @@ It must be a number greater than 0 and at most 2,147,483,647, the longest delay 
 Any other value, such as `0`, a negative number, `NaN`, `Infinity`, a numeric string or `null`, throws a `TypeError` that names the option where the verifier is built, and nothing is converted.
 
 Two deadlines nest when `verifyCard` asks an `attestationVerifier` or `capabilityVerifier` from `createAttestationVerifier` or `createCapabilityVerifier`.
-The verifier gives each issuer resolution and each status read its own `dependencyTimeoutMs`, 5 seconds by default, and `verifyCard` gives the whole call its `dependencyTimeoutMs`, also 5 seconds by default.
-A credential that states a status needs a resolution and then a read inside the outer deadline, so with both at their defaults, a slow issuer host and a slow status host together can run out the outer one first, and the attestation is refused as `deadline_exceeded`.
-Where your credentials state a status, set `verifyCard`'s `dependencyTimeoutMs` to at least twice the verifier's, for example 10,000 with the verifier left at 5,000.
+The verifier gives the check of each credential one `dependencyTimeoutMs`, 5 seconds by default, for the resolution of its issuer and each read of its status together, and checks the credentials of one call at once; `verifyCard` gives each call of a verifier its own `dependencyTimeoutMs`, also 5 seconds by default.
+Set `verifyCard`'s `dependencyTimeoutMs` to at least the verifiers', so that its deadline does not end a check the verifier still has time for.
 
 | Entry point | The waits its `dependencyTimeoutMs` sets |
 | --- | --- |
@@ -1971,7 +1976,7 @@ Where your credentials state a status, set `verifyCard`'s `dependencyTimeoutMs` 
 | the dependencies of `verifyRequestDelegation` and `requireDelegation` | `resolveDelegationChain`, `verifyHopProof` and `checkRevocation`; the first rejects with the `TypeError`, the second throws it when the guard is built |
 | the context of `evaluateDelegationChain`, and a new third argument of `evaluateRevocationChain`, `{ dependencyTimeoutMs }` | each answer of the revocation checker; each rejects with the `TypeError` |
 | the dependencies of `verifyCard` | `capabilityVerifier`, `accountabilityVerifier`, `attestationVerifier`, `proofVerifier` and `statusListChecker`, each call as a whole; it rejects with the `TypeError` |
-| `createAttestationVerifier` and `createCapabilityVerifier` | each resolution of an issuer's DID, and each read of a credential's status |
+| `createAttestationVerifier` and `createCapabilityVerifier` | the check of one credential: the resolution of its issuer's DID and each read of its status together |
 | the dependencies of `verifyCardProof` and `requireProof` | `resolveKey`, `resolveDidKeys` and `consumeNonceIfFresh`; the first rejects with the `TypeError`, the second throws it when the guard is built |
 | `createRevocationChecker` | one check, its list read and its `verifyStatusList` together |
 | `createDelegationProofVerifier` and `createStatusListProofVerifier` | the DID resolver |

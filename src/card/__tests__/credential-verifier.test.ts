@@ -25,7 +25,9 @@ import {
   ATTESTATION_V1,
   CAPABILITY_V1,
   DAY_MS,
+  VC_V1,
   VC_V2,
+  asVc11,
   capabilityCredential,
   iso,
   jwtCredential,
@@ -96,6 +98,24 @@ describe('createAttestationVerifier', () => {
     } as never);
     expect(vc.proof).toMatchObject({ cryptosuite: 'eddsa-jcs-2022', proofPurpose: 'assertionMethod', verificationMethod: issuer.method });
     expect(await verdictOf({ type: 'KYBCredential', vc }, ORG)).toEqual({ verified: true });
+  });
+
+  it('signs a VC Data Model 1.1 credential with the data integrity context listed last, and any other as it is', async () => {
+    const signer = {
+      kid: issuer.method,
+      alg: 'EdDSA',
+      signRaw: async (data: Uint8Array) => (await import('node:crypto')).sign(null, data, issuer.privateKey).toString('base64url'),
+    } as never;
+    const DATA_INTEGRITY = 'https://w3id.org/security/data-integrity/v2';
+    const v11 = asVc11(unsignedCredential(issuer, { type: 'KYBCredential', subject: ORG }));
+    const signed11 = await signCardCredential(v11, signer);
+    expect(signed11['@context']).toEqual([VC_V1, ATTESTATION_V1, DATA_INTEGRITY]);
+    expect((signed11.proof as Record<string, unknown>)['@context']).toEqual([VC_V1, ATTESTATION_V1, DATA_INTEGRITY]);
+    expect(await verdictOf({ type: 'KYBCredential', vc: signed11 }, ORG)).toEqual({ verified: true });
+    const listed = { ...v11, '@context': [VC_V1, ATTESTATION_V1, DATA_INTEGRITY] };
+    expect((await signCardCredential(listed, signer))['@context']).toEqual([VC_V1, ATTESTATION_V1, DATA_INTEGRITY]);
+    const v2 = unsignedCredential(issuer, { type: 'KYBCredential', subject: ORG });
+    expect((await signCardCredential(v2, signer))['@context']).toEqual([VC_V2, ATTESTATION_V1]);
   });
 
   it('refuses a kind it does not check as claim_unverified', async () => {
@@ -246,6 +266,47 @@ describe('createAttestationVerifier', () => {
     expect(await kyb({ ...kybCredential(issuer, ORG), proof: purposeless })).toEqual(refusedAs('key_not_authorized'));
   });
 
+  it('refuses a JWT it can never verify, for its alg or its kid, before it resolves the issuer, so an issuer that is down changes nothing', async () => {
+    const unsigned = unsignedCredential(issuer, { type: 'KYBCredential', subject: ORG });
+    const resolve = vi.fn(async (): Promise<DIDDocument | null> => {
+      throw new Error('ECONNRESET');
+    });
+    const down = { didResolver: { resolve } };
+    for (const [header, code] of [
+      [{ alg: 'ES256' }, 'invalid_proof'],
+      [{ alg: 'none' }, 'invalid_proof'],
+      [{ alg: undefined }, 'invalid_proof'],
+      [{ kid: identity().method }, 'key_not_authorized'],
+      [{ kid: '' }, 'key_not_authorized'],
+    ] as const) {
+      expect(await verdictOf({ type: 'KYBCredential', vc: jwtCredential(issuer, unsigned, { header }) }, ORG, down), JSON.stringify(header)).toEqual(
+        refusedAs(code),
+      );
+    }
+    expect(resolve).not.toHaveBeenCalled();
+    // A kid of the issuer's, as a DID URL or the fragment of one, is left to the issuer's DID document.
+    for (const kid of [issuer.method, `#${issuer.method.split('#')[1]}`]) {
+      expect(await verdictOf({ type: 'KYBCredential', vc: jwtCredential(issuer, unsigned, { header: { kid } }) }, ORG, down)).toEqual(
+        refusedAs('did_unavailable'),
+      );
+    }
+  });
+
+  it('refuses a credential whose proof signs an @context other than the one it states, so an appended context is never read as signed', async () => {
+    // Signed with the base context alone, then the attestation context appended: the proof states, and signs, the first.
+    const signedWithout = kycCredential(issuer, PERSON, 'IAL3', { '@context': [VC_V2] });
+    const appended = { ...signedWithout, '@context': [VC_V2, ATTESTATION_V1] };
+    const resolve = vi.fn(didResolver.resolve.bind(didResolver));
+    expect(await verdictOf({ type: 'KYCCredential', vc: appended }, PERSON, { didResolver: { resolve } })).toEqual({
+      verified: false,
+      code: 'attestation_malformed',
+      reason: "the credential's proof signs an @context other than the one the credential states, so a context the credential lists is not signed",
+    });
+    expect(resolve).not.toHaveBeenCalled();
+    // The same credential signed with the context it states verifies.
+    expect(await verdictOf({ type: 'KYCCredential', vc: kycCredential(issuer, PERSON, 'IAL3') }, PERSON)).toEqual({ verified: true });
+  });
+
   it('refuses a proof that is not one eddsa-jcs-2022 proof as invalid_proof', async () => {
     const vc = kybCredential(issuer, ORG);
     const proof = vc.proof as Record<string, unknown>;
@@ -332,6 +393,33 @@ describe('createAttestationVerifier', () => {
       expect(checker).not.toHaveBeenCalled();
       await verdictOf({ type: 'KYBCredential', vc: withStatus }, ORG, { statusListChecker: checker });
       expect(checker).toHaveBeenCalledWith(ENTRY, { credentialIssuer: issuer.did });
+    });
+
+    it.each<[string, Record<string, unknown>]>([
+      ['states no statusPurpose', { type: 'BitstringStatusListEntry', statusListIndex: '7', statusListCredential: STATUS_URL }],
+      ['is of another type', { ...ENTRY, type: 'StatusList2021Entry' }],
+      ['states no type', { statusPurpose: 'revocation', statusListIndex: '7', statusListCredential: STATUS_URL }],
+    ])('is refused as attestation_malformed, before its issuer is resolved or a list read, when an entry %s', async (_name, entry) => {
+      const resolve = vi.fn(didResolver.resolve.bind(didResolver));
+      const checker = vi.fn(checkerOf());
+      const vc = kybCredential(issuer, ORG, { credentialStatus: [ENTRY, entry] });
+      expect(await verdictOf({ type: 'KYBCredential', vc }, ORG, { didResolver: { resolve }, statusListChecker: checker })).toEqual(
+        refusedAs('attestation_malformed'),
+      );
+      expect(resolve).not.toHaveBeenCalled();
+      expect(checker).not.toHaveBeenCalled();
+    });
+
+    it('waits dependencyTimeoutMs in all on one credential, its resolution and each status read together', async () => {
+      const after = <T>(ms: number, answer: () => Promise<T> | T): Promise<T> =>
+        new Promise<T>((resolve, reject) => setTimeout(() => Promise.resolve().then(answer).then(resolve, reject), ms));
+      const slowResolver: DIDResolver = { resolve: (did) => after(60, () => didResolver.resolve(did)) };
+      const slowChecker: BitstringRevocationChecker = () => after(60, () => ({ revoked: false, fresh: true }));
+      const vc = kybCredential(issuer, ORG, { credentialStatus: [ENTRY, { ...ENTRY, statusListIndex: '9' }] });
+      const options = { didResolver: slowResolver, statusListChecker: slowChecker };
+      // Each wait fits in 150 ms; the three together, 180 ms, do not.
+      expect(await verdictOf({ type: 'KYBCredential', vc }, ORG, { ...options, dependencyTimeoutMs: 150 })).toEqual(refusedAs('deadline_exceeded'));
+      expect(await verdictOf({ type: 'KYBCredential', vc }, ORG, { ...options, dependencyTimeoutMs: 600 })).toEqual({ verified: true });
     });
 
     it('reads each entry of an array of entries', async () => {
@@ -476,6 +564,10 @@ describe('createCapabilityVerifier', () => {
     ['is from an untrusted issuer', () => capabilityCredential(identity(), ENTITY, 'payments.transfer')],
     ['is forged', () => signedCredential(issuer, { type: 'CapabilityAttestationCredential', subject: ENTITY, claims: { capability: 'payments.transfer' } }, identity())],
     ['lists no capability context', () => capabilityCredential(issuer, ENTITY, 'payments.transfer', { '@context': [VC_V2] })],
+    [
+      'lists the capability context its issuer did not sign, appended after signing',
+      () => ({ ...capabilityCredential(issuer, ENTITY, 'payments.transfer', { '@context': [VC_V2] }), '@context': [VC_V2, CAPABILITY_V1] }),
+    ],
     ['lists the attestation context in its place', () => capabilityCredential(issuer, ENTITY, 'payments.transfer', { '@context': [VC_V2, ATTESTATION_V1] })],
     ['lists the capability context after another', () => capabilityCredential(issuer, ENTITY, 'payments.transfer', { '@context': [VC_V2, 'https://example.com/ns/v1', CAPABILITY_V1] })],
   ])('leaves a capability unverified when its one credential %s', async (_name, vc) => {

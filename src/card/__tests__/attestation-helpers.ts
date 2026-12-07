@@ -84,6 +84,12 @@ export function capabilityCredential(
   return signedCredential(issuer, { type: 'CapabilityAttestationCredential', subject, claims: { capability }, members });
 }
 
+/** `credential` signed again by `signer`, its old proof dropped, so a member changed since it was signed is signed too. */
+export function resigned(credential: Record<string, unknown>, signer: TestIdentity): Record<string, unknown> {
+  const { proof: _dropped, ...unsigned } = credential;
+  return signEddsaJcs2022(unsigned, signer);
+}
+
 const base64url = (value: unknown): string => Buffer.from(JSON.stringify(value)).toString('base64url');
 
 /**

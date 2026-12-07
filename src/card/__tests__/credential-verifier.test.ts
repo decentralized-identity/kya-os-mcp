@@ -605,6 +605,23 @@ describe('createAttestationVerifier', () => {
     expect(() => createAttestationVerifier(options as CardCredentialVerifierOptions)).toThrow(new TypeError(`[kya-os] ${message}`));
   });
 
+  it('throws a TypeError for a createRevocationChecker with no verifyStatusList, which would read a list nobody signed, and takes one with it or a checker of the host\'s own', async () => {
+    const unauthenticated = createRevocationChecker({ fetch: serve(statusList(issuer, [7])) });
+    const words = (factory: string, name: string): string =>
+      `[kya-os] ${factory}: ${name} is a createRevocationChecker with no verifyStatusList, which reads a status list whoever serves it at the entry's URL, so a list nobody signed could show a revoked credential as clear; give it verifyStatusList, which reads each list only from its keeper (SPEC.md §6.6)`;
+    for (const name of ['statusListChecker', 'suspensionChecker'] as const) {
+      expect(() => createAttestationVerifier({ didResolver, [name]: unauthenticated })).toThrow(new TypeError(words('createAttestationVerifier', name)));
+      expect(() => createCapabilityVerifier({ didResolver, [name]: unauthenticated })).toThrow(new TypeError(words('createCapabilityVerifier', name)));
+      expect(() => createAttestationVerifier({ didResolver, [name]: createRevocationChecker({ fetch: serve(statusList(issuer)), statusPurpose: 'suspension', verifyStatusList: createStatusListProofVerifier({ didResolver }) }) })).not.toThrow();
+    }
+    // The checker built with verifyStatusList reads the same list, signed by the issuer, and finds the credential revoked.
+    const revoked = kybCredential(issuer, ORG, { credentialStatus: ENTRY });
+    expect(await verdictOf({ type: 'KYBCredential', vc: revoked }, ORG, { statusListChecker: checkerOf([7]) })).toEqual(refusedAs('attestation_revoked'));
+    // A checker the host writes is its own to hold to each list's keeper.
+    const own: BitstringRevocationChecker = async () => ({ revoked: false, fresh: true });
+    expect(() => createAttestationVerifier({ didResolver, statusListChecker: own })).not.toThrow();
+  });
+
   it('refuses as configuration_error, and does not throw, when asked with no subject DID', async () => {
     const verifier = createAttestationVerifier({ didResolver });
     const attestation: Attestation = { type: 'KYBCredential', vc: kybCredential(issuer, ORG) };

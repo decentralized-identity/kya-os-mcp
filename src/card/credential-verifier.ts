@@ -68,6 +68,7 @@ import type { ProofSigner } from './proof/types.js';
 import { askOncePerCopy } from './once-per-copy.js';
 import { checkWithinDeadline } from './revocation-deadline.js';
 import type { BitstringRevocationChecker, RevocationStatusEntry } from './revocation.js';
+import { readsUnauthenticatedStatusLists } from './status-checker-mark.js';
 import { untrustedIssuerReason } from './same-did.js';
 import { ATTESTATION_CONTEXT, CAPABILITY_CONTEXT, KNOWN_ATTESTATION_TYPES, isKnownAttestationType } from './schema.js';
 import type { AttestationVerdict, AttestationVerifier, CapabilityCheckResult, CapabilityVerifier } from './verify.js';
@@ -85,7 +86,10 @@ export interface CardCredentialVerifierOptions {
    * that verifies the list reads it only from that issuer, or from the one its `statusListIssuers`
    * binds the URL to. Without it, a credential that states a revocation entry is not verified
    * (`configuration_error`), since nothing shows it is not revoked; one that states none needs none.
-   * It reads each entry of purpose `revocation`.
+   * It reads each entry of purpose `revocation`. It must read each list only from its keeper
+   * (SPEC.md §6.6), so one `createRevocationChecker` built with no `verifyStatusList`, which
+   * authenticates no list, throws a `TypeError`; a checker of your own must hold each list to its
+   * keeper itself.
    */
   statusListChecker?: BitstringRevocationChecker;
   /**
@@ -93,7 +97,8 @@ export interface CardCredentialVerifierOptions {
    * given `statusPurpose: 'suspension'` and `verifyStatusList`, asked as `statusListChecker` is. A set
    * bit refuses the credential as `attestation_suspended`. Without it, a credential that states a
    * suspension entry is not verified (`configuration_error`), since nothing shows it is not
-   * suspended; one that states none needs none.
+   * suspended; one that states none needs none. It is held to its lists' keepers as
+   * `statusListChecker` is.
    */
   suspensionChecker?: BitstringRevocationChecker;
   /**
@@ -131,7 +136,9 @@ function refusedCredential(code: RefusalCode, reason: string): CredentialVerdict
 
 /**
  * The options checked: `didResolver` must have a `resolve` method, `statusListChecker`,
- * `suspensionChecker` and `now`, when given, must be functions, and `dependencyTimeoutMs` must be one a verifier can wait.
+ * `suspensionChecker` and `now`, when given, must be functions, neither checker one
+ * `createRevocationChecker` built with no `verifyStatusList`, and `dependencyTimeoutMs` must be one
+ * a verifier can wait.
  * @throws TypeError naming the option that is not one it can use.
  */
 function checkedOptions(options: CardCredentialVerifierOptions, factory: string): CheckedOptions {
@@ -145,6 +152,13 @@ function checkedOptions(options: CardCredentialVerifierOptions, factory: string)
   }
   if (suspensionChecker !== undefined && typeof suspensionChecker !== 'function') {
     throw new TypeError(`[kya-os] ${factory}: suspensionChecker (${describeOptionValue(suspensionChecker)}) is not a function`);
+  }
+  for (const [name, checker] of [['statusListChecker', statusListChecker], ['suspensionChecker', suspensionChecker]] as const) {
+    if (readsUnauthenticatedStatusLists(checker)) {
+      throw new TypeError(
+        `[kya-os] ${factory}: ${name} is a createRevocationChecker with no verifyStatusList, which reads a status list whoever serves it at the entry's URL, so a list nobody signed could show a revoked credential as clear; give it verifyStatusList, which reads each list only from its keeper (SPEC.md §6.6)`,
+      );
+    }
   }
   if (now !== undefined && typeof now !== 'function') {
     throw new TypeError(`[kya-os] ${factory}: now (${describeOptionValue(now)}) is not a function`);

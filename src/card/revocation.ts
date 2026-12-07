@@ -63,6 +63,7 @@ import { acceptStatusListValidity } from '../utils/statuslist-validity.js';
 import { clockSkewOption } from '../utils/validity-window.js';
 import type { SafeFetch } from '../utils/safe-fetch.js';
 import type { BitstringStatusListEntry } from './schema.js';
+import { markUnauthenticated } from './status-checker-mark.js';
 import type { StatusListProofVerifier } from './status-list-proof.js';
 import type { RefusalCoding } from '../delegation/vc-verifier.types.js';
 
@@ -266,7 +267,8 @@ function failedClosed(code: RefusalCode, reason?: string): RevocationStatus & Co
  * accept it, as a condition the operator judges, or say where to name that DID when the
  * configuration cannot be printed whole within {@link CHECKER_REASON_LENGTH}.
  * Without `verifyStatusList` nothing about the list is authenticated, so only its `statusPurpose`
- * is checked and the bits are read as before.
+ * is checked and the bits are read as before, and `createAttestationVerifier` and
+ * `createCapabilityVerifier` refuse the checker with a `TypeError`.
  *
  * Whoever presents an entry chooses the URL it names, and so the document read there, which may be
  * any JSON the verifier can reach. A verdict about the list reaches the presenter only once the
@@ -342,10 +344,12 @@ export function createRevocationChecker(
     }
   };
   // The list read and its proof check share one deadline, and a miss fails closed as a throw does.
-  return (entry, context) =>
+  const checker: BitstringRevocationChecker = (entry, context) =>
     answerWithinDeadline('the status list read', () => read(entry, context), timeoutMs).catch(() =>
       failedClosed('deadline_exceeded'),
     );
+  if (deps.verifyStatusList === undefined) markUnauthenticated(checker);
+  return checker;
 }
 
 /**

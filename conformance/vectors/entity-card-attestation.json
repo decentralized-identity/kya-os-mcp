@@ -4429,6 +4429,254 @@
       }
     },
     {
+      "id": "entity-card/capability-credential-untrusted-issuer",
+      "category": "entity-card",
+      "description": "A capability credential for payments.transfer, with the capability context, from an issuer the verifier does not trust, signed under that issuer's own key",
+      "expected": "pass",
+      "reason": "SPEC-ENTITY-CARD.md §9.2 and §9.5: a capability credential counts only from an issuer the verifier trusts, so this one is untrusted_issuer and payments.transfer stays self-declared; the Card is still accepted, at L1",
+      "input": {
+        "card": {
+          "id": "did:web:example.com:agents:acme-pay",
+          "entityType": "agent",
+          "name": "Acme Pay Agent",
+          "kid": "did:web:example.com:agents:acme-pay#key-1",
+          "proofProfile": "org.kya-os/proof.v1",
+          "capabilities": [
+            {
+              "name": "payments.transfer",
+              "attestations": [
+                {
+                  "vc": {
+                    "@context": [
+                      "https://www.w3.org/ns/credentials/v2",
+                      "https://kya-os.org/ns/capability/v1"
+                    ],
+                    "type": [
+                      "VerifiableCredential",
+                      "CapabilityAttestationCredential"
+                    ],
+                    "issuer": "did:key:z6MkercGTJVb3pJSwagC1HLQdtXBiwLUKaEpwiqTKuAuLvqj",
+                    "validFrom": "2026-01-01T00:00:00Z",
+                    "validUntil": "2027-01-01T00:00:00Z",
+                    "credentialSubject": {
+                      "id": "did:web:example.com:agents:acme-pay",
+                      "capability": "payments.transfer"
+                    },
+                    "proof": {
+                      "type": "DataIntegrityProof",
+                      "cryptosuite": "eddsa-jcs-2022",
+                      "created": "2026-01-01T00:00:00Z",
+                      "verificationMethod": "did:key:z6MkercGTJVb3pJSwagC1HLQdtXBiwLUKaEpwiqTKuAuLvqj#z6MkercGTJVb3pJSwagC1HLQdtXBiwLUKaEpwiqTKuAuLvqj",
+                      "proofPurpose": "assertionMethod",
+                      "@context": [
+                        "https://www.w3.org/ns/credentials/v2",
+                        "https://kya-os.org/ns/capability/v1"
+                      ],
+                      "proofValue": "z5gPpMyi6egp9rNZGZa646vZCUcyW95oAtCiqLWGNVJ1EW7udAFqZrv8xevk8fvZqNs6VYWtpQT9DQcC6M8FWQHkh"
+                    }
+                  }
+                }
+              ]
+            }
+          ]
+        },
+        "trustedIssuers": [
+          "did:key:z6MktR7bRZbf9D5A9gNG47kHMdPcDcBep2gVRgZHMmL47uyF"
+        ],
+        "nowMs": 1782820800000,
+        "expected": {
+          "attestations": [],
+          "verifiedCapabilities": []
+        }
+      }
+    },
+    {
+      "id": "entity-card/capability-credential-other-entity",
+      "category": "entity-card",
+      "description": "A capability credential for payments.transfer from the trusted issuer, about another Entity than the Card's",
+      "expected": "pass",
+      "reason": "SPEC-ENTITY-CARD.md §9.2: a capability credential's credentialSubject.id is the Card's id, so one copied from another Entity's Card does not verify, and payments.transfer stays self-declared",
+      "input": {
+        "card": {
+          "id": "did:web:example.com:agents:acme-pay",
+          "entityType": "agent",
+          "name": "Acme Pay Agent",
+          "kid": "did:web:example.com:agents:acme-pay#key-1",
+          "proofProfile": "org.kya-os/proof.v1",
+          "capabilities": [
+            {
+              "name": "payments.transfer",
+              "attestations": [
+                {
+                  "vc": {
+                    "@context": [
+                      "https://www.w3.org/ns/credentials/v2",
+                      "https://kya-os.org/ns/capability/v1"
+                    ],
+                    "type": [
+                      "VerifiableCredential",
+                      "CapabilityAttestationCredential"
+                    ],
+                    "issuer": "did:key:z6MktR7bRZbf9D5A9gNG47kHMdPcDcBep2gVRgZHMmL47uyF",
+                    "validFrom": "2026-01-01T00:00:00Z",
+                    "validUntil": "2027-01-01T00:00:00Z",
+                    "credentialSubject": {
+                      "id": "did:web:example.com:agents:other-agent",
+                      "capability": "payments.transfer"
+                    },
+                    "proof": {
+                      "type": "DataIntegrityProof",
+                      "cryptosuite": "eddsa-jcs-2022",
+                      "created": "2026-01-01T00:00:00Z",
+                      "verificationMethod": "did:key:z6MktR7bRZbf9D5A9gNG47kHMdPcDcBep2gVRgZHMmL47uyF#z6MktR7bRZbf9D5A9gNG47kHMdPcDcBep2gVRgZHMmL47uyF",
+                      "proofPurpose": "assertionMethod",
+                      "@context": [
+                        "https://www.w3.org/ns/credentials/v2",
+                        "https://kya-os.org/ns/capability/v1"
+                      ],
+                      "proofValue": "z2GSaUKaLrv4PcdF2HpPtxxg7PriSoxWqzN9dG5Y3NyAoLSSwwoeXxFPLg4cPYFNB8xBXQfjAJk8RtGfPb7HmkQg5"
+                    }
+                  }
+                }
+              ]
+            }
+          ]
+        },
+        "trustedIssuers": [
+          "did:key:z6MktR7bRZbf9D5A9gNG47kHMdPcDcBep2gVRgZHMmL47uyF"
+        ],
+        "nowMs": 1782820800000,
+        "expected": {
+          "attestations": [],
+          "verifiedCapabilities": []
+        }
+      }
+    },
+    {
+      "id": "entity-card/capability-credential-other-capability",
+      "category": "entity-card",
+      "description": "A credential from the trusted issuer about the Entity that attests the capability payments.refund, listed for payments.transfer",
+      "expected": "pass",
+      "reason": "SPEC-ENTITY-CARD.md §9.2: a capability credential attests the capability it is listed for, so this one does not verify for payments.transfer, which stays self-declared",
+      "input": {
+        "card": {
+          "id": "did:web:example.com:agents:acme-pay",
+          "entityType": "agent",
+          "name": "Acme Pay Agent",
+          "kid": "did:web:example.com:agents:acme-pay#key-1",
+          "proofProfile": "org.kya-os/proof.v1",
+          "capabilities": [
+            {
+              "name": "payments.transfer",
+              "attestations": [
+                {
+                  "vc": {
+                    "@context": [
+                      "https://www.w3.org/ns/credentials/v2",
+                      "https://kya-os.org/ns/capability/v1"
+                    ],
+                    "type": [
+                      "VerifiableCredential",
+                      "CapabilityAttestationCredential"
+                    ],
+                    "issuer": "did:key:z6MktR7bRZbf9D5A9gNG47kHMdPcDcBep2gVRgZHMmL47uyF",
+                    "validFrom": "2026-01-01T00:00:00Z",
+                    "validUntil": "2027-01-01T00:00:00Z",
+                    "credentialSubject": {
+                      "id": "did:web:example.com:agents:acme-pay",
+                      "capability": "payments.refund"
+                    },
+                    "proof": {
+                      "type": "DataIntegrityProof",
+                      "cryptosuite": "eddsa-jcs-2022",
+                      "created": "2026-01-01T00:00:00Z",
+                      "verificationMethod": "did:key:z6MktR7bRZbf9D5A9gNG47kHMdPcDcBep2gVRgZHMmL47uyF#z6MktR7bRZbf9D5A9gNG47kHMdPcDcBep2gVRgZHMmL47uyF",
+                      "proofPurpose": "assertionMethod",
+                      "@context": [
+                        "https://www.w3.org/ns/credentials/v2",
+                        "https://kya-os.org/ns/capability/v1"
+                      ],
+                      "proofValue": "z4VEyRjATV6BWDb4nLwLzCnNxp3N5b3Q7euEa6w77ABoZvLBGpk1xZncdMEgG6BA4cMSuTWXykEo35saYxNBqe7Bj"
+                    }
+                  }
+                }
+              ]
+            }
+          ]
+        },
+        "trustedIssuers": [
+          "did:key:z6MktR7bRZbf9D5A9gNG47kHMdPcDcBep2gVRgZHMmL47uyF"
+        ],
+        "nowMs": 1782820800000,
+        "expected": {
+          "attestations": [],
+          "verifiedCapabilities": []
+        }
+      }
+    },
+    {
+      "id": "entity-card/capability-credential-expired",
+      "category": "entity-card",
+      "description": "A capability credential for payments.transfer from the trusted issuer whose validUntil is before the verifier's clock",
+      "expected": "pass",
+      "reason": "SPEC-ENTITY-CARD.md §9.2 holds a capability credential to §4.1.2 rule 6, so this one is attestation_expired, and payments.transfer stays self-declared",
+      "input": {
+        "card": {
+          "id": "did:web:example.com:agents:acme-pay",
+          "entityType": "agent",
+          "name": "Acme Pay Agent",
+          "kid": "did:web:example.com:agents:acme-pay#key-1",
+          "proofProfile": "org.kya-os/proof.v1",
+          "capabilities": [
+            {
+              "name": "payments.transfer",
+              "attestations": [
+                {
+                  "vc": {
+                    "@context": [
+                      "https://www.w3.org/ns/credentials/v2",
+                      "https://kya-os.org/ns/capability/v1"
+                    ],
+                    "type": [
+                      "VerifiableCredential",
+                      "CapabilityAttestationCredential"
+                    ],
+                    "issuer": "did:key:z6MktR7bRZbf9D5A9gNG47kHMdPcDcBep2gVRgZHMmL47uyF",
+                    "validFrom": "2026-01-01T00:00:00Z",
+                    "validUntil": "2026-06-01T00:00:00Z",
+                    "credentialSubject": {
+                      "id": "did:web:example.com:agents:acme-pay",
+                      "capability": "payments.transfer"
+                    },
+                    "proof": {
+                      "type": "DataIntegrityProof",
+                      "cryptosuite": "eddsa-jcs-2022",
+                      "created": "2026-01-01T00:00:00Z",
+                      "verificationMethod": "did:key:z6MktR7bRZbf9D5A9gNG47kHMdPcDcBep2gVRgZHMmL47uyF#z6MktR7bRZbf9D5A9gNG47kHMdPcDcBep2gVRgZHMmL47uyF",
+                      "proofPurpose": "assertionMethod",
+                      "@context": [
+                        "https://www.w3.org/ns/credentials/v2",
+                        "https://kya-os.org/ns/capability/v1"
+                      ],
+                      "proofValue": "z57QGdKAPBoG4uhrAaLL2n2eC8mtnButRZ9QQschNGhHyNWBv9RUkz7nsiRnmisXMYuxpUPmjtGz77mikrk4nhqPR"
+                    }
+                  }
+                }
+              ]
+            }
+          ]
+        },
+        "trustedIssuers": [
+          "did:key:z6MktR7bRZbf9D5A9gNG47kHMdPcDcBep2gVRgZHMmL47uyF"
+        ],
+        "nowMs": 1782820800000,
+        "expected": {
+          "attestations": [],
+          "verifiedCapabilities": []
+        }
+      }
+    },
+    {
       "id": "entity-card/attestation-required-none-could-meet",
       "category": "entity-card",
       "description": "A required KYB credential of the Entity, the Card carrying one from an issuer the requirement does not name",

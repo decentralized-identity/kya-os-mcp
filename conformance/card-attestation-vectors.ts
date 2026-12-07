@@ -384,17 +384,21 @@ const kyc = (changes: Partial<CredentialSpec> = {}): CredentialSpec => ({
 const partyKyb = (): CredentialSpec => ({ kind: KYB, issuer: PARTY_KYB_ISSUER, subject: { id: OWNER, provider: 'Example KYB' } });
 
 /** A capability credential that `payments.transfer` is the Entity's, listing `contexts`. */
-function capabilityCredential(contexts: string[]): Record<string, unknown> {
+function capabilityCredential(
+  contexts: string[],
+  changes: { issuer?: KeyedParty; subject?: Record<string, unknown>; end?: string } = {},
+): Record<string, unknown> {
+  const issuer = changes.issuer ?? CAPABILITY_ISSUER;
   return signed(
     {
       '@context': contexts,
       type: ['VerifiableCredential', 'CapabilityAttestationCredential'],
-      issuer: CAPABILITY_ISSUER.did,
+      issuer: issuer.did,
       validFrom: VALID_FROM,
-      validUntil: VALID_UNTIL,
-      credentialSubject: { id: ENTITY_DID, capability: 'payments.transfer' },
+      validUntil: changes.end ?? VALID_UNTIL,
+      credentialSubject: changes.subject ?? { id: ENTITY_DID, capability: 'payments.transfer' },
     },
-    CAPABILITY_ISSUER,
+    issuer,
   );
 }
 
@@ -871,6 +875,22 @@ function capabilityVectors(): ConformanceVector[] {
       'The same capability credential signed without the capability context, which was appended to its @context after signing, its proof\'s @context as signed',
       'SPEC-ENTITY-CARD.md §9.2 holds a capability credential to §4.1.2 rule 1: its proof states another @context than the credential, so the capability context is not signed and the credential is attestation_malformed; payments.transfer stays self-declared, and the Card is still accepted, at L1',
       { ...capabilityCredential([VC_V2]), '@context': [VC_V2, CAPABILITY_CONTEXT] }, []),
+    capabilityVector('capability-credential-untrusted-issuer',
+      'A capability credential for payments.transfer, with the capability context, from an issuer the verifier does not trust, signed under that issuer\'s own key',
+      'SPEC-ENTITY-CARD.md §9.2 and §9.5: a capability credential counts only from an issuer the verifier trusts, so this one is untrusted_issuer and payments.transfer stays self-declared; the Card is still accepted, at L1',
+      capabilityCredential([VC_V2, CAPABILITY_CONTEXT], { issuer: FORGER }), []),
+    capabilityVector('capability-credential-other-entity',
+      'A capability credential for payments.transfer from the trusted issuer, about another Entity than the Card\'s',
+      'SPEC-ENTITY-CARD.md §9.2: a capability credential\'s credentialSubject.id is the Card\'s id, so one copied from another Entity\'s Card does not verify, and payments.transfer stays self-declared',
+      capabilityCredential([VC_V2, CAPABILITY_CONTEXT], { subject: { id: OTHER_ENTITY, capability: 'payments.transfer' } }), []),
+    capabilityVector('capability-credential-other-capability',
+      'A credential from the trusted issuer about the Entity that attests the capability payments.refund, listed for payments.transfer',
+      'SPEC-ENTITY-CARD.md §9.2: a capability credential attests the capability it is listed for, so this one does not verify for payments.transfer, which stays self-declared',
+      capabilityCredential([VC_V2, CAPABILITY_CONTEXT], { subject: { id: ENTITY_DID, capability: 'payments.refund' } }), []),
+    capabilityVector('capability-credential-expired',
+      'A capability credential for payments.transfer from the trusted issuer whose validUntil is before the verifier\'s clock',
+      'SPEC-ENTITY-CARD.md §9.2 holds a capability credential to §4.1.2 rule 6, so this one is attestation_expired, and payments.transfer stays self-declared',
+      capabilityCredential([VC_V2, CAPABILITY_CONTEXT], { end: ENDED }), []),
   ];
 }
 

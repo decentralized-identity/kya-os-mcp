@@ -103,6 +103,10 @@ const CASES = [
   'capability-credential-context',
   'capability-credential-no-context',
   'capability-credential-context-appended',
+  'capability-credential-untrusted-issuer',
+  'capability-credential-other-entity',
+  'capability-credential-other-capability',
+  'capability-credential-expired',
   // Deciding a requirement
   'attestation-required-none-could-meet',
   'attestation-optional-none-could-meet',
@@ -324,6 +328,26 @@ describe('the credentials whose context was appended after signing', () => {
       expect(await checkEddsaJcs2022Proof(vc, createDidKeyResolver(), 'assertionMethod'), id).toEqual({ valid: true });
       expect(readCredential(vc), id).toMatchObject({ refused: { code: 'attestation_malformed' } });
     }
+  });
+});
+
+describe('the capability credentials that do not verify', () => {
+  /** What the reference verifies of the vector `id`'s capabilities, its input changed by `change`. */
+  async function verifiedOf(id: string, change: (input: EntityCardInput, card: Record<string, any>) => EntityCardInput): Promise<string[]> {
+    const input = inputOf((await attestationVectors()).find((vector) => vector.id === id)!);
+    return (await entityCardReport(change(input, input.card as Record<string, any>))).verifiedCapabilities;
+  }
+
+  it('each verify once the one member it changes is put right, so that member alone leaves it unverified', async () => {
+    const issuerOf = (card: Record<string, any>): string => card.capabilities[0].attestations[0].vc.issuer as string;
+    expect(await verifiedOf('entity-card/capability-credential-untrusted-issuer', (input, card) => ({ ...input, trustedIssuers: [...input.trustedIssuers!, issuerOf(card)] })))
+      .toEqual(['payments.transfer']);
+    expect(await verifiedOf('entity-card/capability-credential-other-entity', (input, card) => ({ ...input, card: { ...card, id: 'did:web:example.com:agents:other-agent' } })))
+      .toEqual(['payments.transfer']);
+    expect(await verifiedOf('entity-card/capability-credential-other-capability', (input, card) => ({ ...input, card: { ...card, capabilities: [{ ...card.capabilities[0], name: 'payments.refund' }] } })))
+      .toEqual(['payments.refund']);
+    expect(await verifiedOf('entity-card/capability-credential-expired', (input) => ({ ...input, nowMs: Date.parse('2026-05-01T00:00:00Z') })))
+      .toEqual(['payments.transfer']);
   });
 });
 

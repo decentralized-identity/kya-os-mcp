@@ -276,6 +276,9 @@ async function checkCredential(
  */
 const CREDENTIAL_JWT_ALGS: readonly string[] = ['EdDSA', 'Ed25519'];
 
+/** The length of an Ed25519 signature (RFC 8032 §5.1.6), the one each `alg` above names. */
+const ED25519_SIGNATURE_BYTES = 64;
+
 /**
  * Whether `stated`'s proof verifies under a key its issuer lists under `assertionMethod`, its
  * issuer's DID document read within `timeoutMs`. What can be checked without that document is
@@ -301,6 +304,12 @@ async function checkProof(stated: StatedCredential, options: CheckedOptions, tim
         'key_not_authorized',
         `the JWT kid ${describeValue(kid)} is not a key of the issuer ${describeValue(stated.issuer)}: neither the issuer's DID, then "#" and a fragment, nor "#" and a fragment alone`,
       );
+    }
+    // Rule 1 holds each part to base64url with no padding and no spare bits, so its bytes are
+    // three quarters of its characters, rounded down.
+    const signatureBytes = Math.floor((secured.jwt.length - secured.jwt.lastIndexOf('.') - 1) * 3 / 4);
+    if (signatureBytes !== ED25519_SIGNATURE_BYTES) {
+      return refusedCredential('invalid_proof', `the credential's JWT signature is ${signatureBytes} bytes, not the ${ED25519_SIGNATURE_BYTES} of an Ed25519 signature`);
     }
     const signature = await checkVcJwtSignature(secured.jwt, stated.issuer, kid, options.didResolver, timeoutMs, CREDENTIAL_JWT_ALGS);
     return signature.valid

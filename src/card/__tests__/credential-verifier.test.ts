@@ -324,6 +324,15 @@ describe('createAttestationVerifier', () => {
         refusedAs(code),
       );
     }
+    // A signature that is not 64 bytes is no Ed25519 signature, so it never waits on the issuer.
+    const [head, body] = jwtCredential(issuer, unsigned).split('.') as [string, string, string];
+    for (const bytes of [0, 1, 32, 63, 65]) {
+      expect(await verdictOf({ type: 'KYBCredential', vc: `${head}.${body}.${Buffer.alloc(bytes, 7).toString('base64url')}` }, ORG, down), String(bytes)).toEqual({
+        verified: false,
+        code: 'invalid_proof',
+        reason: `the credential's JWT signature is ${bytes} bytes, not the 64 of an Ed25519 signature`,
+      });
+    }
     expect(resolve).not.toHaveBeenCalled();
     expect(await verdictOf({ type: 'KYBCredential', vc: jwtCredential(issuer, unsigned, { header: { crit: ['b64'], b64: false } }) }, ORG, down)).toEqual({
       verified: false,

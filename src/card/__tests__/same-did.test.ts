@@ -1,13 +1,16 @@
 /**
  * How the Entity Card compares DIDs, and the one spelling it trusts an issuer in (SPEC-ENTITY-CARD
- * §4.1.2 rule 4): a did:web DID's host in lower case and each segment percent-encoded as DID
- * syntax writes it, so the normal form of a DID is always a DID, and every spelling of one DID has
+ * §4.1.2 rule 4): a did:web DID's host, or a did:webvh DID's after its SCID, in lower case and
+ * each segment percent-encoded as DID syntax writes it, so the normal form of a DID is always a DID, and every spelling of one DID has
  * one normal form.
  */
 import { describe, expect, it } from 'vitest';
 import { isDid } from '../../utils/did-syntax.js';
 import { issuerTrust, didNormalForm, sameDid, untrustedIssuerReason } from '../same-did.js';
 import * as card from '../index.js';
+
+/** A did:webvh SCID, which is case-sensitive base58 and is compared as written. */
+const SCID = 'QmfGEUAcMpzo25kF2Rhn8L5FAXysfGnkzjwdKoNPi615XQ';
 
 describe('didNormalForm', () => {
   it.each([
@@ -19,6 +22,8 @@ describe('didNormalForm', () => {
     ['did:web:example.com:users:alice%3Aagent', 'did:web:example.com:users:alice%3Aagent'],
     ['did:web:example.com:%C3%A9', 'did:web:example.com:%C3%A9'],
     ['did:key:z6MkhaXgBZDvotDkL5257faiztiGiC2QtKLGpbnnEGta2doK', 'did:key:z6MkhaXgBZDvotDkL5257faiztiGiC2QtKLGpbnnEGta2doK'],
+    [`did:webvh:${SCID}:Example.COM:%7ealice`, `did:webvh:${SCID}:example.com:%7Ealice`],
+    [`did:webvh:${SCID}:example.com%3a8443:%61gents`, `did:webvh:${SCID}:example.com%3A8443:agents`],
   ])('writes %s as %s, a DID it writes as itself', (spelling, normal) => {
     expect(didNormalForm(spelling)).toBe(normal);
     expect(isDid(normal)).toBe(true);
@@ -51,6 +56,14 @@ describe('issuerTrust', () => {
     expect(issuerTrust(['did:web:Example.com'], 'did:web:EXAMPLE.com')).toBe('misspelt');
     expect(issuerTrust(['did:web:other.example'], 'did:web:example.com')).toBe('untrusted');
     expect(issuerTrust('did:web:example.com', 'did:web:example.com')).toBe('untrusted');
+  });
+
+  it('trusts a did:webvh issuer only with its SCID as written and its location in normal form', () => {
+    const issuer = `did:webvh:${SCID}:example.com:kyc`;
+    expect(issuerTrust([`did:webvh:${SCID}:Example.com:%6byc`], issuer)).toBe('trusted');
+    expect(issuerTrust([issuer], `did:webvh:${SCID}:EXAMPLE.com:kyc`)).toBe('misspelt');
+    expect(issuerTrust([issuer], `did:webvh:${SCID.toLowerCase()}:example.com:kyc`)).toBe('untrusted');
+    expect(issuerTrust([issuer], 'did:web:example.com:kyc')).toBe('untrusted');
   });
 
   it('names, for a misspelt issuer, the spelling it trusts, which is a DID', () => {

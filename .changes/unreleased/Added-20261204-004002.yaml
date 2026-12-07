@@ -3,8 +3,9 @@ body: |-
     **`createAttestationVerifier` and `createCapabilityVerifier` verify the
     credentials a Card carries.** Pass them to `verifyCard` as
     `attestationVerifier` and `capabilityVerifier`. Each checks a VC Data
-    Model 2.0 or 1.1 credential, signed with `eddsa-jcs-2022` or as an
-    EdDSA VC-JWT, in the order SPEC-ENTITY-CARD §4.1.2 gives, answers with
+    Model 2.0 or 1.1 credential, signed with `eddsa-jcs-2022` or as a
+    VC-JWT under `EdDSA` or RFC 9864's `Ed25519`, in the order
+    SPEC-ENTITY-CARD §4.1.2 gives, answers with
     the code of the first rule it broke, and shares one resolution of an
     issuer among the credentials it checks at once. A set bit in a
     `revocation` status entry is `attestation_revoked`, and in a

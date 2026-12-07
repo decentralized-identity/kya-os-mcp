@@ -204,7 +204,7 @@ What to do, where it applies to you:
   A 1.1 credential as an object should also list after the attestation context `https://www.w3.org/ns/credentials/status/v1` when it states a `BitstringStatusListEntry`, then `https://w3id.org/security/data-integrity/v2`, and `signCardCredential` adds each to one that does not.
   State a proof's `created`, when you state one, as an RFC 3339 date-time with its offset from UTC, the `dateTimeStamp` VC Data Integrity requires: any other is refused as `invalid_proof` before your DID is resolved, and `signCardCredential` refuses to sign with one.
   Sign the `@context` you state: a credential whose proof states an `@context` other than the credential's own, such as one with a context appended after it was signed, is refused as `attestation_malformed`, and `signCardCredential` signs the whole `@context`.
-  Sign a JWT with the `alg` `EdDSA`, and give it no `kid` or one of your own DID; any other is refused before your DID is resolved.
+  Sign a JWT with the `alg` `EdDSA`, or `Ed25519`, the name RFC 9864 registers for the same signature, and give it no `kid` or one of your own DID; any other is refused before your DID is resolved.
   Give each status entry a `type`, and a `BitstringStatusListEntry` its `statusPurpose`; a verifier reads only a `BitstringStatusListEntry` of the purpose `revocation` or `suspension`, and refuses a credential with another entry as `configuration_error`, which it cannot show holds.
   A verifier on an earlier release refuses a Card that carries either kind, since its schema admits only the two old ones, so carry them only for verifiers that have upgraded.
 - **You issue capability credentials.**

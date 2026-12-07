@@ -279,12 +279,17 @@ describe('createAttestationVerifier', () => {
 
   it('holds a proof to the details SPEC-ENTITY-CARD §4.1.2 rule 5 states', async () => {
     const unsigned = unsignedCredential(issuer, { type: 'KYBCredential', subject: ORG });
-    const kyb = (vc: unknown) => verdictOf({ type: 'KYBCredential', vc }, ORG);
+    const kyb = (vc: string | Record<string, unknown>) => verdictOf({ type: 'KYBCredential', vc }, ORG);
     // A JWT's key: the one its kid names, as a DID URL or the fragment of one, or the issuer's first assertionMethod key.
     expect(await kyb(jwtCredential(issuer, unsigned, { header: { kid: undefined } }))).toEqual({ verified: true });
     expect(await kyb(jwtCredential(issuer, unsigned, { header: { kid: `#${issuer.method.split('#')[1]}` } }))).toEqual({ verified: true });
-    // Signed with EdDSA alone: an EdDSA signature under another alg is refused.
-    expect(await kyb(jwtCredential(issuer, unsigned, { header: { alg: 'ES256' } }))).toEqual(refusedAs('invalid_proof'));
+    // Signed with EdDSA, or Ed25519, the name RFC 9864 registers for it: an Ed25519 signature under another alg is refused.
+    expect(await kyb(jwtCredential(issuer, unsigned, { header: { alg: 'Ed25519' } }))).toEqual({ verified: true });
+    expect(await kyb(jwtCredential(issuer, unsigned, { header: { alg: 'ES256' } }))).toEqual({
+      verified: false,
+      code: 'invalid_proof',
+      reason: `the credential's JWT is signed with the alg "ES256", neither "EdDSA" nor "Ed25519"`,
+    });
     // A JWT's iss alone names the issuer.
     const { issuer: _named, ...unnamed } = unsigned;
     expect(await kyb(jwtCredential(issuer, unnamed))).toEqual({ verified: true });

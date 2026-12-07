@@ -28,7 +28,8 @@ function errMsg(err: unknown): string {
 /**
  * Check a VC-JWT's EdDSA envelope signature against the issuer's published key, as
  * `verifyVcJwtSignature` documents, with the refusal's code and whether it is transient typed as
- * always present.
+ * always present. `algorithms` are the JWS `alg`s it takes, each an Ed25519 signature: `EdDSA`
+ * alone by default, as a delegation is signed.
  */
 export async function checkVcJwtSignature(
   jwt: string,
@@ -36,6 +37,7 @@ export async function checkVcJwtSignature(
   kid: string | undefined,
   didResolver: DIDResolver | undefined,
   timeoutMs: number = DID_RESOLUTION_TIMEOUT_MS,
+  algorithms: readonly string[] = ["EdDSA"],
 ): Promise<SignatureCheck> {
   const startTime = Date.now();
   const durationMs = (): number => Date.now() - startTime;
@@ -93,7 +95,7 @@ export async function checkVcJwtSignature(
     if (await isSmallOrderEd25519CryptoKey(key)) {
       return refused("did_invalid", "Verification method key is a small-order Ed25519 point");
     }
-    await compactVerify(jwt, key, { algorithms: ["EdDSA"] });
+    await compactVerify(jwt, key, { algorithms: [...algorithms] });
     return { valid: true, durationMs: durationMs() };
   } catch (err) {
     return refused("invalid_proof", `JWT envelope signature is not valid: ${errMsg(err)}`);

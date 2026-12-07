@@ -254,6 +254,13 @@ async function checkCredential(
 }
 
 /**
+ * The JWS `alg`s a credential as a JWT may be signed with, each an Ed25519 signature: `EdDSA`, and
+ * `Ed25519`, the fully specified name RFC 9864 registers for it in place of `EdDSA`, which it
+ * deprecates, so an issuer that has moved to it is read.
+ */
+const CREDENTIAL_JWT_ALGS: readonly string[] = ['EdDSA', 'Ed25519'];
+
+/**
  * Whether `stated`'s proof verifies under a key its issuer lists under `assertionMethod`, its
  * issuer's DID document read within `timeoutMs`. What can be checked without that document is
  * checked first, so a proof that cannot verify is refused for what it is, never as a resolution
@@ -263,14 +270,14 @@ async function checkCredential(
 async function checkProof(stated: StatedCredential, options: CheckedOptions, timeoutMs: number): Promise<CredentialVerdict> {
   const { secured } = stated;
   if (secured.form === 'jwt') {
-    if (secured.alg !== 'EdDSA') {
-      return refusedCredential('invalid_proof', `the credential's JWT is signed with the alg ${describeValue(secured.alg)}, not "EdDSA"`);
+    if (!CREDENTIAL_JWT_ALGS.includes(secured.alg as string)) {
+      return refusedCredential('invalid_proof', `the credential's JWT is signed with the alg ${describeValue(secured.alg)}, neither "EdDSA" nor "Ed25519"`);
     }
     const { kid } = secured;
     if (kid !== undefined && !kid.startsWith('#') && kid.split('#')[0] !== stated.issuer) {
       return refusedCredential('key_not_authorized', `the JWT kid ${describeValue(kid)} is not a key of the issuer ${describeValue(stated.issuer)}`);
     }
-    const signature = await checkVcJwtSignature(secured.jwt, stated.issuer, kid, options.didResolver, timeoutMs);
+    const signature = await checkVcJwtSignature(secured.jwt, stated.issuer, kid, options.didResolver, timeoutMs, CREDENTIAL_JWT_ALGS);
     return signature.valid
       ? verifiedCredential
       : refusedCredential(signature.code, signature.reason ?? "the credential's JWT signature does not verify");

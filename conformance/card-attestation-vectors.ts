@@ -67,6 +67,9 @@ const OTHER_CALLER = party('other-caller');
 
 /** An Entity whose Card a credential about it was copied from. */
 const OTHER_ENTITY = 'did:web:example.com:agents:other-agent';
+/** An Entity whose DID is a bare did:web host, and that DID with its host's first letter in upper case. */
+const HOST_ENTITY = 'did:web:example.com';
+const HOST_ENTITY_UPPER = 'did:web:Example.com';
 /** A did:web issuer spelled with its host in upper case: the same DID as the one a requirement names, not in normal form. */
 const MISSPELT_WEB_ISSUER = 'did:web:KYB.example';
 const NORMAL_WEB_ISSUER = 'did:web:kyb.example';
@@ -82,6 +85,14 @@ const VALID_UNTIL = '2027-01-01T00:00:00Z';
 const ENDED = '2026-06-01T00:00:00Z';
 /** A start after T0_MS, past any clock tolerance. */
 const STARTS_LATER = '2026-12-01T00:00:00Z';
+/** The most clock tolerance SPEC-ENTITY-CARD.md §4.1.2 rule 6 lets a verifier hold a bound with. */
+const MAX_CLOCK_TOLERANCE_S = 600;
+/** The instant `seconds` from T0_MS, as an RFC 3339 date-time in whole seconds. */
+const fromT0 = (seconds: number): string => new Date(T0_MS + seconds * 1000).toISOString().replace('.000Z', 'Z');
+/** An end one second more than the most clock tolerance before T0_MS, which every conformant verifier holds past. */
+const ENDED_PAST_TOLERANCE = fromT0(-(MAX_CLOCK_TOLERANCE_S + 1));
+/** A start one second more than the most clock tolerance after T0_MS. */
+const STARTS_PAST_TOLERANCE = fromT0(MAX_CLOCK_TOLERANCE_S + 1);
 /** When each proof was made. */
 const SIGNED_AT = '2026-01-01T00:00:00Z';
 const numericDate = (dateTime: string): number => Date.parse(dateTime) / 1000;
@@ -466,6 +477,7 @@ function proofValueAsBase64url(credential: Record<string, unknown>): Record<stri
 
 const AGENT = { id: ENTITY_DID, entityType: 'agent', name: 'Acme Pay Agent', kid: KID, proofProfile: 'org.kya-os/proof.v1' };
 const HUMAN = { id: PERSON.did, entityType: 'human', name: 'Alice' };
+const HOST_AGENT = { id: HOST_ENTITY, entityType: 'agent', name: 'Example Agent' };
 /** The agent's Card naming its responsible party, which its delegation chain binds. */
 const ACCOUNTABLE = { ...AGENT, responsibleParty: OWNER, delegationRef: 'urn:zcap:root>urn:zcap:del1' };
 
@@ -681,6 +693,10 @@ function kindVectors(): ConformanceVector[] {
       'Rule 2: a KYC credential states its verificationLevel as one of IAL1, IAL2 and IAL3, so this one is attestation_malformed; a level it did not state as one is no reason it could not have met the requirement',
       [KYC, objectCredential(kyc({ subject: { id: PERSON.did, verificationLevel: 'high' } }))], 'attestation_malformed',
       { base: HUMAN, requirements: [kycOfEntity(false)] }),
+    ruleVector('attestation-provider-not-a-string',
+      'A KYB credential whose provider is the number 42',
+      'Rule 2: a KYC or KYB credential that states a provider states it as a non-empty string, so this one is attestation_malformed',
+      [KYB, objectCredential(kyb({ subject: { id: ENTITY_DID, provider: 42 } }))], 'attestation_malformed'),
   ];
 }
 
@@ -694,6 +710,14 @@ function partyAndIssuerVectors(): ConformanceVector[] {
       'Rule 3: a credential about a party the Card is not bound to, such as one copied from another Card, does not count: attestation_subject_mismatch; it is about another party than the requirement\'s, so the requirement is attestation_required',
       [KYB, objectCredential(kyb({ subject: { id: OTHER_ENTITY, provider: 'Example KYB' } }))], 'attestation_subject_mismatch',
       { requirementCode: 'attestation_required' }),
+    vector('attestation-subject-host-upper-case',
+      'A KYB credential whose subject is did:web:Example.com, on the Card of the agent did:web:example.com, which a required KYB requirement asks for',
+      'Rule 3: the credential is about the Card\'s id, compared as one DID, a did:web DID\'s host in any case, so it is about the Entity; it verifies and meets the requirement',
+      {
+        card: card(HOST_AGENT, [[KYB, objectCredential(kyb({ subject: { id: HOST_ENTITY_UPPER, provider: 'Example KYB' } }))]]),
+        requireAttestations: [kybOfEntity()],
+        expected: { attestations: [VERIFIED], requiredAttestations: [met()] },
+      }),
     ruleVector('attestation-kyc-about-agent',
       'A KYC credential about the agent itself, on the agent\'s Card, which a requirement of a KYC credential of the Entity asks for',
       'Rule 3: a KYC credential is about a person, and the Card\'s entityType is agent: attestation_subject_mismatch; step 3 of deciding the requirement gives attestation_required, since no KYC credential can be about an agent',
@@ -809,6 +833,18 @@ function windowVectors(): ConformanceVector[] {
         [KYB, objectCredential(kyb({ model, start: STARTS_LATER }))], 'attestation_not_yet_valid'),
     ];
   }).concat(
+    ruleVector('attestation-expired-past-tolerance',
+      `A KYB credential whose validUntil is ${MAX_CLOCK_TOLERANCE_S + 1} seconds before the verifier's clock`,
+      `Rule 6: a verifier may hold each bound with a clock tolerance of no more than ${MAX_CLOCK_TOLERANCE_S} seconds, so the clock is past this end under every tolerance it may hold: attestation_expired`,
+      [KYB, objectCredential(kyb({ end: ENDED_PAST_TOLERANCE }))], 'attestation_expired'),
+    ruleVector('attestation-not-yet-valid-past-tolerance',
+      `A KYB credential whose validFrom is ${MAX_CLOCK_TOLERANCE_S + 1} seconds after the verifier's clock`,
+      `Rule 6: a verifier may hold each bound with a clock tolerance of no more than ${MAX_CLOCK_TOLERANCE_S} seconds, so the clock is before this start under every tolerance it may hold: attestation_not_yet_valid`,
+      [KYB, objectCredential(kyb({ start: STARTS_PAST_TOLERANCE }))], 'attestation_not_yet_valid'),
+    ruleVector('attestation-jwt-exp-passed',
+      'A VC Data Model 1.1 KYB credential as a VC-JWT whose exp is before the verifier\'s clock, its vc claim stating no expirationDate',
+      'Rule 6: the window ends at the earliest end stated, a JWT\'s exp among them, so the credential is attestation_expired though its vc claim states no end',
+      [KYB, jwtCredential(kyb({ model: '1.1', end: ENDED }))], 'attestation_expired'),
     ruleVector('attestation-proof-expired',
       'A KYB credential whose validUntil is after the verifier\'s clock, signed with a proof whose expires is before it',
       'Rule 6: the window ends at the earliest end stated, its proof\'s expires among them, so the credential is attestation_expired once its proof verifies',
@@ -835,6 +871,16 @@ function statusVectors(): ConformanceVector[] {
       'A KYB credential with a suspension entry whose bit is set in its issuer\'s list',
       'Rule 7: the suspension bit is set, so it is attestation_suspended, not attestation_revoked',
       withStatus(statusEntry('suspension', SUSPENSION_LIST_URL, SUSPENDED_INDEX)), 'attestation_suspended', { statusLists: STATUS_LISTS }),
+    ruleVector('attestation-revoked-then-suspended',
+      'A KYB credential with a revocation entry and then a suspension entry, each bit set in its issuer\'s list',
+      'Rule 7: the entries are read in the order the credential states them, and the first whose bit is set is the verdict, so it is attestation_revoked',
+      withStatus([statusEntry('revocation', REVOCATION_LIST_URL, REVOKED_INDEX), statusEntry('suspension', SUSPENSION_LIST_URL, SUSPENDED_INDEX)]),
+      'attestation_revoked', { statusLists: STATUS_LISTS }),
+    ruleVector('attestation-suspended-then-revoked',
+      'The same two entries in the other order, the suspension entry first',
+      'Rule 7: the entries are read in the order the credential states them, and the first whose bit is set is the verdict, so it is attestation_suspended',
+      withStatus([statusEntry('suspension', SUSPENSION_LIST_URL, SUSPENDED_INDEX), statusEntry('revocation', REVOCATION_LIST_URL, REVOKED_INDEX)]),
+      'attestation_suspended', { statusLists: STATUS_LISTS }),
     clearVector('attestation-status-example-1',
       'A KYB credential with the two status entries of Bitstring Status List v1.0 Example 1, a revocation entry and a suspension entry, each bit clear',
       'Rule 7: each entry is read from its own list, and neither bit is set, so the credential verifies and meets the requirement',

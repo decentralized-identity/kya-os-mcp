@@ -234,6 +234,8 @@ describe('readCredential, a credential as a compact JWT', () => {
 
   it.each<[string, () => string, RegExp]>([
     ['a string that is not a JWT', () => 'not-a-jwt', /^the credential is a string that is not a compact JWT/],
+    ['a JWT whose signature is padded', () => `${jwtCredential(issuer, unsigned)}==`, /^the credential is a compact JWT with a part that is not base64url as RFC 7515 §2 writes it/],
+    ['a JWT whose header has white space in it', () => jwtCredential(issuer, unsigned).replace('.', ' .'), /^the credential is a compact JWT with a part that is not base64url as RFC 7515 §2 writes it/],
     ['a kid that is not a string', () => jwtCredential(issuer, unsigned, { header: { kid: 7 } }), /^the JWT kid of type number is not a string$/],
     ['a vc claim that is not an object', () => jwtCredential(issuer, unsigned, { claims: { vc: 'x' } }), /^the JWT vc claim \("x"\) is not an object$/],
     ['an iss that is not a string', () => jwtCredential(issuer, unsigned, { claims: { iss: 1 } }), /^the JWT iss of type number is not a string$/],

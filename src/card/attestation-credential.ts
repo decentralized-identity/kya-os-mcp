@@ -23,6 +23,7 @@
  * default clock tolerance of 120 seconds (`../utils/validity-window.ts`).
  */
 
+import { isCanonicalBase64url } from '../utils/base64-reading.js';
 import { CanonicalJsonError, canonicalizeJson } from '../utils/canonical-json.js';
 import { isDid } from '../utils/did-syntax.js';
 import { describeValue } from '../utils/describe-value.js';
@@ -156,8 +157,18 @@ function noCanonicalForm(vc: Record<string, unknown>): string | undefined {
   }
 }
 
-/** A compact JWT's credential, read from its `vc` claim or, when it has none, from its payload. */
+/**
+ * A compact JWT's credential, read from its `vc` claim or, when it has none, from its payload. Each
+ * of its three parts must be the one spelling of its bytes ({@link isCanonicalBase64url}), so a
+ * JWT is one string however it is copied, and copies of it are known for copies.
+ */
 function readJwtCredential(jwt: string): CredentialReading {
+  const parts = jwt.split('.');
+  if (parts.length === 3 && !parts.every(isCanonicalBase64url)) {
+    return malformed(
+      'the credential is a compact JWT with a part that is not base64url as RFC 7515 §2 writes it: the base64url alphabet alone, with no padding, no white space and no set bits past its last byte',
+    );
+  }
   const parsed = parseVCJWT(jwt);
   if (!parsed || !isRecord(parsed.header) || !isRecord(parsed.payload)) {
     return malformed('the credential is a string that is not a compact JWT with a JSON object as its header and payload');

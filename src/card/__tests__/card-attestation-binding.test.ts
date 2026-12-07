@@ -154,6 +154,25 @@ describe('verifyCard, with the library attestation verifier', () => {
     expect(reads).toHaveBeenCalledTimes(3);
   });
 
+  it('takes a JWT as one string, refusing each other spelling of its parts before asking about it, so its spellings cost one check', async () => {
+    const reads = vi.fn(async () => ({ revoked: false as const, fresh: true }));
+    const verifier = vi.fn(createAttestationVerifier({ didResolver, statusListChecker: reads }));
+    const entry = { type: 'BitstringStatusListEntry', statusPurpose: 'revocation', statusListIndex: '7', statusListCredential: 'https://kyb.example/status' };
+    const jwt = jwtCredential(issuer, unsignedCredential(issuer, { type: 'KYBCredential', subject: ORG, members: { credentialStatus: entry } }));
+    const [header, payload, signature] = jwt.split('.') as [string, string, string];
+    expect(signature).toHaveLength(86);
+    // An 86-character part leaves four bits past its last byte: 15 other spellings carry its bytes.
+    const alphabet = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_';
+    const last = alphabet.indexOf(signature.at(-1) as string);
+    const respelled = Array.from({ length: 15 }, (_, bits) => `${header}.${payload}.${signature.slice(0, -1)}${alphabet[last | (bits + 1)]}`);
+    const attestations = [jwt, ...respelled, `${jwt}==`].map((vc) => ({ type: 'KYBCredential', vc }));
+    const result = await verifyCard({ ...CARD, attestations }, deps({ attestationVerifier: verifier }));
+    expect(result.attestations[0]).toMatchObject({ verified: true });
+    for (const report of result.attestations.slice(1)) expect(report).toMatchObject({ verified: false, ...codedAs('attestation_malformed') });
+    expect(verifier).toHaveBeenCalledTimes(1);
+    expect(reads).toHaveBeenCalledTimes(1);
+  });
+
   it('does not count a credential about the responsible party of a Card found revoked, though the accountability check could not decide', async () => {
     const revoked: BitstringRevocationChecker = async () => ({ revoked: true, fresh: true, code: 'delegation_revoked' });
     const undecidedParty = { accountabilityVerifier: async () => ({ verified: 'yes' }) as never, statusListChecker: revoked };

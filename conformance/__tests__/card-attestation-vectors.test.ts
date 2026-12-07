@@ -8,11 +8,9 @@
  * it was made with.
  */
 
-import { createHash, createPublicKey, verify, type webcrypto } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { gunzipSync } from 'node:zlib';
-import { canonicalize } from 'json-canonicalize';
 import { describe, expect, it } from 'vitest';
 import { readCredential } from '../../src/card/attestation-credential.js';
 import { checkEddsaJcs2022Proof } from '../../src/card/data-integrity.js';
@@ -461,18 +459,20 @@ describe('the credentials from an issuer the vectors do not serve', () => {
 });
 
 describe('the proof under a key of small order', () => {
-  it('meets the verification equation, so a verifier that does not refuse a key of small order would verify it', async () => {
+  // With the key A and R the identity point and S = 0, [S]B = R + [k]A holds for every k, so the
+  // signature meets RFC 8032's verification equation for every message, and only a verifier that
+  // refuses a key of small order refuses it. Whether a runtime's own Ed25519 refuses one differs
+  // (Node.js 22 verifies this signature, Node.js 24 does not), so the bytes are held here, and
+  // conformance/attestation_proofs.py computes the equation over what the proof signs.
+  const IDENTITY = Buffer.from([1, ...new Array<number>(31).fill(0)]);
+
+  it('is the signature R = identity, S = 0 under the identity point, which meets the verification equation for every message', async () => {
     const vector = (await attestationVectors()).find(({ id }) => id === 'entity-card/attestation-key-small-order')!;
     const input = inputOf(vector);
-    const [{ vc }] = (input.card as { attestations: [{ vc: { proof: Record<string, unknown> } & Record<string, unknown> }] }).attestations;
-    const { proof, ...document } = vc;
-    const { proofValue, ...configuration } = proof as { proofValue: string } & Record<string, unknown>;
-    const hash = (value: unknown): Buffer => createHash('sha256').update(canonicalize(value)).digest();
-    const [method] = (Object.values(input.didDocuments!)[0] as { verificationMethod: [{ publicKeyJwk: webcrypto.JsonWebKey }] }).verificationMethod;
-    const key = createPublicKey({ key: method.publicKeyJwk, format: 'jwk' });
-    const signature = Buffer.from(base58Decode(proofValue.slice(1)));
-    expect(verify(null, Buffer.concat([hash(configuration), hash(document)]), key, signature)).toBe(true);
-    expect(verify(null, Buffer.from('any other message'), key, signature)).toBe(true);
+    const [{ vc }] = (input.card as { attestations: [{ vc: { proof: { proofValue: string } } }] }).attestations;
+    const [method] = (Object.values(input.didDocuments!)[0] as { verificationMethod: [{ publicKeyJwk: { x: string } }] }).verificationMethod;
+    expect(Buffer.from(method.publicKeyJwk.x, 'base64url')).toEqual(IDENTITY);
+    expect(Buffer.from(base58Decode(vc.proof.proofValue.slice(1)))).toEqual(Buffer.concat([IDENTITY, Buffer.alloc(32)]));
   });
 });
 

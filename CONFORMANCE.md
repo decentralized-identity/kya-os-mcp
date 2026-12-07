@@ -756,6 +756,7 @@ Every issuer is a did:key, resolved from the DID itself, `did:web:attestations.e
 `entity-card-attestation.json` is generated deterministically, by `pnpm run conformance:generate:card-attestation`, which writes no other file; the other vector files change only their `version`.
 The Python cross-language check (`attestation_proofs.py`) verifies the signature of every credential the file carries, its status lists included, under its issuer's key, a did:key from the DID and any other DID from the vector's `didDocuments`: each `eddsa-jcs-2022` proof of a credential as an object, over its RFC 8785 form with an integer beyond 2^53 - 1 written as RFC 8785 writes it, and each JWT under the `alg` `EdDSA` or `Ed25519`.
 It fails on any credential that does not verify, but the twenty-two made not to, which it names with why, and on any of those that does.
+It computes RFC 8032's verification equation over the proof under the key of small order, and fails unless the equation holds, so only the refusal of a key of small order refuses that credential; the TypeScript test holds that proof's bytes alone, since whether a runtime's own Ed25519 verifies it differs between Node.js 22 and 24.
 
 Suite 1.14.0 adds three `card-proof` vectors, for 211 vectors total (SPEC-ENTITY-CARD.md §8.3).
 Each holds a `tools/list` call as it travels, its `params` holding only the `_meta` that carries the proof.

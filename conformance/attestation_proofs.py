@@ -22,7 +22,7 @@ verifies here and is refused by the rules this does not read.
 import hashlib
 
 from base64url import jws_segment_bytes, padded_base64url_bytes, strict_base64url_bytes
-from ed25519 import ed25519_verify
+from ed25519 import ed25519_equation_holds, ed25519_verify
 from strict_json import jcs, read_json
 
 _BASE58BTC = "123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz"
@@ -113,8 +113,16 @@ def _first_assertion_key(issuer, did_documents: dict):
     return _method_key(first, issuer, did_documents) if isinstance(first, str) else None
 
 
-def object_verifies(credential: dict, did_documents: dict) -> bool:
-    """Whether the eddsa-jcs-2022 proof of `credential`, an object, verifies."""
+# The vectors whose credential, made not to verify, carries a signature that meets the verification
+# equation all the same, by where it is carried: only the refusal of a key of small order refuses it.
+EQUATION_HOLDS = {
+    "entity-card/attestation-key-small-order": "attestations[0]",
+}
+
+
+def object_verifies(credential: dict, did_documents: dict, check=ed25519_verify) -> bool:
+    """Whether the eddsa-jcs-2022 proof of `credential`, an object, verifies, its signature checked
+    by `check`: by default ed25519_verify, which refuses a key of small order."""
     proof = credential.get("proof")
     if not isinstance(proof, dict) or proof.get("type") != "DataIntegrityProof" or proof.get("cryptosuite") != "eddsa-jcs-2022":
         return False
@@ -141,7 +149,7 @@ def object_verifies(credential: dict, did_documents: dict) -> bool:
     except ValueError:
         # No RFC 8785 form, so no signature could have been made over it.
         return False
-    return ed25519_verify(key, data, signature)
+    return check(key, data, signature)
 
 
 def jwt_verifies(token: str, did_documents: dict) -> bool:
@@ -188,7 +196,8 @@ def verifies(credential, did_documents: dict) -> bool:
 def mismatches(vector_file: dict) -> list:
     """Each credential of the file whose signature verifies where it is not made to, or does not
     where it is, as `vector id at where: verifies` or `... does not verify`; and each vector named
-    in MADE_NOT_TO_VERIFY that is not in the file."""
+    in MADE_NOT_TO_VERIFY that is not in the file. A credential named in EQUATION_HOLDS must also meet
+    the verification equation, as `... does not meet the verification equation`."""
     found = []
     ids = set()
     for vector in vector_file["vectors"]:
@@ -198,5 +207,8 @@ def mismatches(vector_file: dict) -> list:
         for where, credential in credentials_of(vector["input"]):
             if verifies(credential, documents) == (where == made_not_to):
                 found.append(f"{vector['id']} at {where}: {'verifies' if where == made_not_to else 'does not verify'}")
-    found.extend(f"{name}: not in the file" for name in MADE_NOT_TO_VERIFY if name not in ids)
+            if EQUATION_HOLDS.get(vector["id"]) == where and not (
+                    isinstance(credential, dict) and object_verifies(credential, documents, ed25519_equation_holds)):
+                found.append(f"{vector['id']} at {where}: does not meet the verification equation")
+    found.extend(f"{name}: not in the file" for name in [*MADE_NOT_TO_VERIFY, *EQUATION_HOLDS] if name not in ids)
     return found

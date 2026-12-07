@@ -1862,6 +1862,11 @@ It is one option with one name on every entry point below, and its default is 5,
 It must be a number greater than 0 and at most 2,147,483,647, the longest delay a timer holds, about 24.8 days.
 Any other value, such as `0`, a negative number, `NaN`, `Infinity`, a numeric string or `null`, throws a `TypeError` that names the option where the verifier is built, and nothing is converted.
 
+Two deadlines nest when `verifyCard` asks an `attestationVerifier` or `capabilityVerifier` from `createAttestationVerifier` or `createCapabilityVerifier`.
+The verifier gives each issuer resolution and each status read its own `dependencyTimeoutMs`, 5 seconds by default, and `verifyCard` gives the whole call its `dependencyTimeoutMs`, also 5 seconds by default.
+A credential that states a status needs a resolution and then a read inside the outer deadline, so with both at their defaults, a slow issuer host and a slow status host together can run out the outer one first, and the attestation is refused as `deadline_exceeded`.
+Where your credentials state a status, set `verifyCard`'s `dependencyTimeoutMs` to at least twice the verifier's, for example 10,000 with the verifier left at 5,000.
+
 | Entry point | The waits its `dependencyTimeoutMs` sets |
 | --- | --- |
 | `delegation.dependencyTimeoutMs` of `withKyaOs` and `createKyaOsMiddleware` | every wait of the delegation gate: its DID resolution, a did:web read through the fetch provider it builds, `statusListResolver`, `resolveDelegationChain` and `revocationChecker`; a bad value is refused at startup as `delegation.dependencyTimeoutMs` |
@@ -1869,7 +1874,8 @@ Any other value, such as `0`, a negative number, `NaN`, `Infinity`, a numeric st
 | the dependencies of `validateDelegationChain` | `resolveDelegationChain` and `RevocationChecker.isRevoked`; a bad value returns `{ valid: false }` with its reason, as a bad `trustedRootIssuers` does |
 | the dependencies of `verifyRequestDelegation` and `requireDelegation` | `resolveDelegationChain`, `verifyHopProof` and `checkRevocation`; the first rejects with the `TypeError`, the second throws it when the guard is built |
 | the context of `evaluateDelegationChain`, and a new third argument of `evaluateRevocationChain`, `{ dependencyTimeoutMs }` | each answer of the revocation checker; each rejects with the `TypeError` |
-| the dependencies of `verifyCard` | `capabilityVerifier`, `accountabilityVerifier`, `attestationVerifier`, `proofVerifier` and `statusListChecker`; it rejects with the `TypeError` |
+| the dependencies of `verifyCard` | `capabilityVerifier`, `accountabilityVerifier`, `attestationVerifier`, `proofVerifier` and `statusListChecker`, each call as a whole; it rejects with the `TypeError` |
+| `createAttestationVerifier` and `createCapabilityVerifier` | each resolution of an issuer's DID, and each read of a credential's status |
 | the dependencies of `verifyCardProof` and `requireProof` | `resolveKey`, `resolveDidKeys` and `consumeNonceIfFresh`; the first rejects with the `TypeError`, the second throws it when the guard is built |
 | `createRevocationChecker` | one check, its list read and its `verifyStatusList` together |
 | `createDelegationProofVerifier` and `createStatusListProofVerifier` | the DID resolver |

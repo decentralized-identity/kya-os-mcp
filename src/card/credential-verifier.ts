@@ -46,6 +46,7 @@ import type { RefusalCode } from '../refusal-codes.js';
 import { dependencyTimeout, DeadlineExceededError } from '../utils/deadline.js';
 import { describeOptionValue, describeValue } from '../utils/describe-value.js';
 import { isRecord } from '../utils/guards.js';
+import { DATE_TIME_FORM, parseDateTime } from '../utils/rfc3339.js';
 import { sanitizeForMessage } from '../utils/message-text.js';
 import { coded, refusalCodeOf, RefusalError, type Coded } from '../utils/refusal.js';
 import { readRevocationAnswer, WRAPPED_REASON_LENGTH } from '../utils/revocation-answer.js';
@@ -275,7 +276,7 @@ async function checkProof(stated: StatedCredential, options: CheckedOptions, tim
       : refusedCredential(signature.code, signature.reason ?? "the credential's JWT signature does not verify");
   }
   try {
-    const proof = await checkEddsaJcs2022Proof(secured.document, options.didResolver, ASSERTION_METHOD, timeoutMs, RFC_8785);
+    const proof = await checkEddsaJcs2022Proof(secured.document, options.didResolver, ASSERTION_METHOD, timeoutMs, { canonical: RFC_8785, readCreated: true });
     return proof.valid ? verifiedCredential : refusedCredential(proof.code, `the credential's proof does not verify: ${proof.reason}`);
   } catch (error) {
     // Only a refusal of the issuer's DID document, coded by why, or a deadline reaches here.
@@ -530,6 +531,9 @@ export function signCardCredential<T extends Record<string, unknown>>(
   signer: ProofSigner,
   options: { created?: string } = {},
 ): Promise<T & { proof: EddsaJcs2022Proof }> {
+  if (options.created !== undefined && parseDateTime(options.created) === undefined) {
+    return Promise.reject(new TypeError(`signCardCredential: created ${describeValue(options.created)} is not ${DATE_TIME_FORM}`));
+  }
   return signEddsaJcs2022(withVc11Contexts(credential), signer, { proofPurpose: ASSERTION_METHOD, created: options.created, canonical: RFC_8785 });
 }
 

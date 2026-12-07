@@ -27,6 +27,7 @@ import { isSmallOrderEd25519Key } from '../utils/ed25519-public-key.js';
 import { loggedWords, WITHHELD_SUFFIX } from '../utils/thrown-words.js';
 import { canonicalizeJson, canonicalizeJsonBytes, type CanonicalJsonOptions } from '../utils/canonical-json.js';
 import { isRecord, issuerOf } from '../utils/guards.js';
+import { DATE_TIME_FORM, parseDateTime } from '../utils/rfc3339.js';
 import { base58Decode, base58Encode } from '../utils/base58.js';
 import { base64urlDecodeToBytes } from '../utils/base64.js';
 import { verificationMethodJwk } from '../delegation/verification-method-key.js';
@@ -61,21 +62,36 @@ export async function verifyEddsaJcs2022(
   return (await checkEddsaJcs2022Proof(document, didResolver, proofPurpose, timeoutMs)).valid;
 }
 
+/** How {@link checkEddsaJcs2022Proof} reads a proof. */
+export interface EddsaJcs2022CheckOptions {
+  /** How the document and the proof configuration are canonicalized; {@link canonicalizeJson} by default. */
+  readonly canonical?: CanonicalJsonOptions;
+  /**
+   * Refuse, as `invalid_proof` and before the issuer is resolved, a proof that states a `created`
+   * that is not an RFC 3339 date-time with its zone. VC Data Integrity 1.0 §2.1 makes `created` a
+   * `dateTimeStamp`, and verifying an `eddsa-jcs-2022` proof runs its proof configuration (Data
+   * Integrity EdDSA Cryptosuites v1.0 §3.3.2 step 6), which raises an error for a `created` that is
+   * not a date-time (§3.3.5 step 3). Off by default, so the proofs of delegations and status lists
+   * are read as before.
+   */
+  readonly readCreated?: boolean;
+}
+
 /**
  * {@link verifyEddsaJcs2022}, with why a proof does not verify, coded as the delegation verifier
  * codes the same step: `invalid_proof` for a proof that is not one `eddsa-jcs-2022` proof or whose
  * signature does not verify; `key_not_authorized` for a proof made for another purpose than
  * `proofPurpose`, or by a key that is not one the issuer's DID document lists under it; and
  * `did_invalid` for a listed key that is not a usable Ed25519 key, a small-order one included. An
- * issuer DID document that cannot be read throws, as {@link verifyEddsaJcs2022} does. `canonical`
- * says how the document is canonicalized, as {@link canonicalizeJson} takes it.
+ * issuer DID document that cannot be read throws, as {@link verifyEddsaJcs2022} does. `options`
+ * say how the document is canonicalized and whether the proof's `created` is read.
  */
 export async function checkEddsaJcs2022Proof(
   document: Record<string, unknown>,
   didResolver: DIDResolver,
   proofPurpose: VerificationRelationship,
   timeoutMs?: number,
-  canonical?: CanonicalJsonOptions,
+  options: EddsaJcs2022CheckOptions = {},
 ): Promise<Checked> {
   const proof = document.proof;
   // One proof object: a proof set or chain is not a shape this check reads.
@@ -98,6 +114,9 @@ export async function checkEddsaJcs2022Proof(
   if (signature === undefined) {
     return refusal('invalid_proof', 'Proof proofValue is not a base58btc multibase Ed25519 signature');
   }
+  if (options.readCreated === true && proof.created !== undefined && parseDateTime(proof.created) === undefined) {
+    return refusal('invalid_proof', `Proof created ${describeValue(proof.created)} is not ${DATE_TIME_FORM}`);
+  }
 
   const didDocument = await issuerDocument(didResolver, did, verificationMethod, timeoutMs);
   const method = retrieveVerificationMethod(didDocument, did, verificationMethod, proofPurpose);
@@ -108,7 +127,7 @@ export async function checkEddsaJcs2022Proof(
   if (!jwk || jwk.kty !== 'OKP' || jwk.crv !== 'Ed25519' || !usableEd25519Key(jwk.x)) {
     return refusal('did_invalid', `Verification method ${describeValue(verificationMethod)} has no usable Ed25519 public key`);
   }
-  return (await eddsaJcs2022Verifies(document, proof, signature, jwk, canonical))
+  return (await eddsaJcs2022Verifies(document, proof, signature, jwk, options.canonical))
     ? { valid: true }
     : refusal('invalid_proof', 'The proof\'s signature does not verify');
 }

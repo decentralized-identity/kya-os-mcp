@@ -334,6 +334,31 @@ describe('createAttestationVerifier', () => {
     expect(await verdictOf({ type: 'KYCCredential', vc: kycCredential(issuer, PERSON, 'IAL3') }, PERSON)).toEqual({ verified: true });
   });
 
+  it('refuses a proof whose created is not a date as invalid_proof, before it resolves the issuer', async () => {
+    const vc = kybCredential(issuer, ORG);
+    const proof = vc.proof as Record<string, unknown>;
+    const resolve = vi.fn(didResolver.resolve.bind(didResolver));
+    for (const created of ['2026-01-01', '2026-01-01T00:00:00', '2026-02-30T00:00:00Z', 'yesterday', 1_767_225_600, null]) {
+      const verdict = await verdictOf({ type: 'KYBCredential', vc: { ...vc, proof: { ...proof, created } } }, ORG, { didResolver: { resolve } });
+      expect(verdict, JSON.stringify(created)).toEqual(refusedAs('invalid_proof'));
+      expect((verdict as { reason: string }).reason).toMatch(/^the credential's proof does not verify: Proof created .* is not an RFC 3339 date-time with a time zone$/);
+    }
+    expect(resolve).not.toHaveBeenCalled();
+    // A created with its offset from UTC is a date, and one signed so verifies.
+    const signer = {
+      kid: issuer.method,
+      alg: 'EdDSA',
+      signRaw: async (data: Uint8Array) => (await import('node:crypto')).sign(null, data, issuer.privateKey).toString('base64url'),
+    } as never;
+    const unsigned = unsignedCredential(issuer, { type: 'KYBCredential', subject: ORG });
+    const offset = await signCardCredential(unsigned, signer, { created: '2026-01-01T09:00:00+09:00' });
+    expect(await verdictOf({ type: 'KYBCredential', vc: offset }, ORG)).toEqual({ verified: true });
+    // And one is never signed with a created that is not a date.
+    await expect(signCardCredential(unsigned, signer, { created: '2026-01-01' })).rejects.toThrow(
+      new TypeError('signCardCredential: created "2026-01-01" is not an RFC 3339 date-time with a time zone'),
+    );
+  });
+
   it('refuses a proof that is not one eddsa-jcs-2022 proof as invalid_proof', async () => {
     const vc = kybCredential(issuer, ORG);
     const proof = vc.proof as Record<string, unknown>;

@@ -19,6 +19,9 @@ export function iso(offsetMs: number): string {
 /** The VC 2.0 base context. */
 export const VC_V2 = 'https://www.w3.org/ns/credentials/v2';
 
+/** The VC 1.1 base context. */
+export const VC_V1 = 'https://www.w3.org/2018/credentials/v1';
+
 /** The context a KYC or KYB credential lists after the base context, written out rather than imported. */
 export const ATTESTATION_V1 = 'https://kya-os.org/ns/attestation/v1';
 
@@ -76,27 +79,43 @@ export function capabilityCredential(
 const base64url = (value: unknown): string => Buffer.from(JSON.stringify(value)).toString('base64url');
 
 /**
- * `credential` as an EdDSA VC-JWT signed by `signer` (by default the identity `issuer`): with the
- * credential in its `vc` claim and `iss`, `sub` and `exp` beside it (VC Data Model 1.1 §6.3.1), or,
- * with `form: 'payload'`, as the payload itself (VC-JOSE-COSE). `header` and `claims` add or replace
- * header members and payload claims.
+ * `credential`, a VC Data Model 2.0 credential, as VC Data Model 1.1 states it: its base context
+ * the 1.1 one, and its window as `issuanceDate` and `expirationDate`.
+ */
+export function asVc11(credential: Record<string, unknown>): Record<string, unknown> {
+  const { validFrom, validUntil, '@context': context, ...rest } = credential;
+  return {
+    '@context': Array.isArray(context) ? context.map((entry) => (entry === VC_V2 ? VC_V1 : entry)) : context,
+    ...rest,
+    ...(validFrom === undefined ? {} : { issuanceDate: validFrom }),
+    ...(validUntil === undefined ? {} : { expirationDate: validUntil }),
+  };
+}
+
+/**
+ * `credential` as an EdDSA VC-JWT signed by `signer` (by default the identity `issuer`): as VC Data
+ * Model 1.1 states it ({@link asVc11}), unless `asGiven`, in its `vc` claim, with `iss`, `sub` and
+ * `exp` beside it (VC Data Model 1.1 §6.3.1), or, with `form: 'payload'`, as the payload itself
+ * (VC-JOSE-COSE). `header` and `claims` add or replace header members and payload claims.
  */
 export function jwtCredential(
   issuer: TestIdentity,
   credential: Record<string, unknown>,
-  options: { form?: 'vc-claim' | 'payload'; header?: Record<string, unknown>; claims?: Record<string, unknown>; signer?: TestIdentity } = {},
+  options: { form?: 'vc-claim' | 'payload'; asGiven?: boolean; header?: Record<string, unknown>; claims?: Record<string, unknown>; signer?: TestIdentity } = {},
 ): string {
   const header = { alg: 'EdDSA', typ: 'JWT', kid: issuer.method, ...options.header };
   const subject = (credential.credentialSubject as { id?: string } | undefined)?.id;
-  const validUntil = typeof credential.validUntil === 'string' ? Math.floor(Date.parse(credential.validUntil) / 1000) : undefined;
+  const vc = options.asGiven ? credential : asVc11(credential);
+  const end = vc.expirationDate ?? vc.validUntil;
+  const exp = typeof end === 'string' ? Math.floor(Date.parse(end) / 1000) : undefined;
   const payload =
     options.form === 'payload'
       ? { ...credential, ...options.claims }
       : {
           iss: issuer.did,
           ...(subject === undefined ? {} : { sub: subject }),
-          ...(validUntil === undefined ? {} : { exp: validUntil }),
-          vc: credential,
+          ...(exp === undefined ? {} : { exp }),
+          vc,
           ...options.claims,
         };
   const signingInput = `${base64url(header)}.${base64url(payload)}`;

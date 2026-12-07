@@ -7,7 +7,10 @@ body: |-
     defines `KYCCredential`, at identity assurance level `IAL1`, `IAL2` or
     `IAL3`, and `KYBCredential`. A credential lists one kind, not both, and
     lists `https://kya-os.org/ns/attestation/v1`, which §14.3 states and
-    which defines each kind and member as a full IRI, after a base context.
+    which defines each kind and member as a full IRI, right after a base
+    context. It is a Verifiable Credential of VC Data Model 2.0 or 1.1,
+    listing `VerifiableCredential`, stating its window with that model's
+    members, and, as a JWT, in that model's form.
     The issuer and the subject are read from the credential, and the
     subject must be the Entity, where its kind can be about the Card's
     `entityType`, or its `responsibleParty` while that is verified and the

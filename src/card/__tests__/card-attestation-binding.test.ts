@@ -351,7 +351,7 @@ describe('verifyCard, with the library attestation verifier', () => {
     const result = await verifyCard({ ...CARD, attestations: [{ type: 'KYBCredential', vc: kybCredential(issuer, ORG, { '@context': [VC_V2] }) }] }, deps());
     expect(result.attestations[0]).toMatchObject({
       verified: false,
-      reason: expect.stringContaining(`first and ${ATTESTATION_V1}, which defines KYBCredential`),
+      reason: `the credential's @context does not list ${ATTESTATION_V1}, which defines KYBCredential, right after its base context`,
       ...codedAs('attestation_malformed'),
     });
   });

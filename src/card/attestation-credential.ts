@@ -6,17 +6,21 @@
  * verifies, so `verifyCard` uses it to refuse early, to hold the credential to the Card and to
  * report, and a verifier then checks the proof of the very credential it was read from.
  *
- * A credential is a W3C Verifiable Credential in one of two forms. As an object it is secured by an
- * embedded `proof`. As a compact JWT it is a VC-JWT, with the credential in its `vc` claim (VC Data
- * Model 1.1 §6.3.1), or a credential secured with JOSE, the credential being the payload
- * (VC-JOSE-COSE §3.1.1); the JWS signature is its proof. Either way it names one issuer DID and
- * exactly one subject, whose `id` is a DID.
+ * A credential is a W3C Verifiable Credential of one of two data models, VC Data Model 2.0 or 1.1,
+ * whose base context its `@context` lists first and whose types it lists `VerifiableCredential`
+ * among, in one of two forms. As an object it is secured by an embedded `proof`. As a compact JWT
+ * it is a VC Data Model 1.1 credential in a VC-JWT's `vc` claim (VC Data Model 1.1 §6.3.1), or a VC
+ * Data Model 2.0 credential secured with JOSE, the credential being the payload (VC-JOSE-COSE
+ * §3.1.1); the JWS signature is its proof. Either way it names one issuer DID and exactly one
+ * subject, whose `id` is a DID.
  *
+ * It states its window with the members of its data model: `validFrom` and `validUntil` in 2.0,
+ * `issuanceDate`, which 1.1 requires, and `expirationDate` in 1.1, and a JWT's `nbf` and `exp`.
  * Every time it states is a date as `../utils/rfc3339.ts` reads one, or, in a JWT's `exp` and
- * `nbf`, a NumericDate, and one that is not makes the credential malformed. Its window is every
- * start and every end it states, the latest start and the earliest end deciding, as a delegation
- * hop's is (`./hop-window.ts`), each held with the default clock tolerance of 120 seconds
- * (`../utils/validity-window.ts`).
+ * `nbf`, a NumericDate, and one that is not makes the credential malformed, as does a member of the
+ * other data model's window. Its window is every start and every end it states, the latest start
+ * and the earliest end deciding, as a delegation hop's is (`./hop-window.ts`), each held with the
+ * default clock tolerance of 120 seconds (`../utils/validity-window.ts`).
  */
 
 import { CanonicalJsonError, canonicalizeJson } from '../utils/canonical-json.js';
@@ -74,6 +78,35 @@ export type CredentialReading = { readonly stated: StatedCredential } | { readon
 export type MalformedCredential = Refusal & { readonly reason: string };
 
 const malformed = (reason: string): { refused: MalformedCredential } => ({ refused: refusal('attestation_malformed', reason) });
+
+/** The type every Verifiable Credential lists among its own (VC Data Model 2.0 §4.5, 1.1 §4.3). */
+const VERIFIABLE_CREDENTIAL = 'VerifiableCredential';
+
+/** A Verifiable Credentials data model: its base context, the members of its window, and its JWT form. */
+interface DataModel {
+  readonly name: string;
+  readonly base: string;
+  /** The member that states its start, and whether the model requires it. */
+  readonly start: string;
+  readonly startRequired: boolean;
+  /** The member that states its end. */
+  readonly end: string;
+  /** The members of the other model's window, which a credential of this one may not state. */
+  readonly otherWindow: readonly string[];
+  /** Where a JWT holds a credential of this model. */
+  readonly jwt: JwtForm;
+}
+
+const DATA_MODELS: readonly DataModel[] = [
+  { name: 'VC Data Model 2.0', base: 'https://www.w3.org/ns/credentials/v2', start: 'validFrom', startRequired: false, end: 'validUntil', otherWindow: ['issuanceDate', 'expirationDate'], jwt: 'payload' },
+  { name: 'VC Data Model 1.1', base: 'https://www.w3.org/2018/credentials/v1', start: 'issuanceDate', startRequired: true, end: 'expirationDate', otherWindow: ['validFrom', 'validUntil'], jwt: 'vc-claim' },
+];
+
+/**
+ * The base contexts of the Verifiable Credentials data models, one of which a credential lists
+ * first in its `@context`: VC Data Model 2.0's, and 1.1's.
+ */
+export const VC_BASE_CONTEXTS: readonly string[] = DATA_MODELS.map(({ base }) => base);
 
 /** A start or an end a credential states: the member, and what it states there. */
 interface StatedTime {
@@ -133,6 +166,7 @@ function readJwtCredential(jwt: string): CredentialReading {
   if (header.kid !== undefined && typeof header.kid !== 'string') return malformed(`the JWT kid ${describeValue(header.kid)} is not a string`);
   const credential: unknown = isRecord(payload.vc) ? payload.vc : payload.vc === undefined ? payload : undefined;
   if (!isRecord(credential)) return malformed(`the JWT vc claim (${describeValue(payload.vc)}) is not an object`);
+  const holding: JwtForm = credential === payload ? 'payload' : 'vc-claim';
   for (const claim of ['iss', 'sub'] as const) {
     if (payload[claim] !== undefined && typeof payload[claim] !== 'string') {
       return malformed(`the JWT ${claim} ${describeValue(payload[claim])} is not a string`);
@@ -142,6 +176,7 @@ function readJwtCredential(jwt: string): CredentialReading {
   const timeOf = (claim: 'exp' | 'nbf'): StatedTime[] =>
     payload[claim] === undefined ? [] : [{ member: `JWT ${claim}`, stated: payload[claim], read: 'numeric-date' }];
   return readCredentialMembers(credential, secured, {
+    jwt: holding,
     iss: payload.iss as string | undefined,
     sub: payload.sub as string | undefined,
     ends: timeOf('exp'),
@@ -149,8 +184,13 @@ function readJwtCredential(jwt: string): CredentialReading {
   });
 }
 
+/** Where a JWT holds its credential: in its `vc` claim, or as its payload. */
+type JwtForm = 'vc-claim' | 'payload';
+
 /** What a JWT states beside its credential, which the credential must agree with. */
 interface Envelope {
+  /** For a JWT, where it holds its credential. */
+  jwt?: JwtForm;
   iss?: string;
   sub?: string;
   /** The ends its secured form states: a JWT's `exp`, or a proof's `expires`. */
@@ -162,6 +202,19 @@ interface Envelope {
 function readCredentialMembers(credential: Record<string, unknown>, secured: SecuredCredential, envelope: Envelope): CredentialReading {
   const types = typesOf(credential.type);
   if (types === undefined) return malformed(`the credential's type ${describeValue(credential.type)} is neither a string nor an array of strings`);
+  if (!types.includes(VERIFIABLE_CREDENTIAL)) return malformed(`the credential's type does not list "${VERIFIABLE_CREDENTIAL}"`);
+
+  const context: unknown = credential['@context'];
+  const contexts = Array.isArray(context) ? [...(context as unknown[])] : context === undefined ? [] : [context];
+  const model = DATA_MODELS.find(({ base }) => base === contexts[0]);
+  if (model === undefined) return malformed(`the credential's @context does not list a base context first, ${VC_BASE_CONTEXTS.join(' or ')}`);
+  if (envelope.jwt !== undefined && envelope.jwt !== model.jwt) {
+    return malformed(
+      envelope.jwt === 'vc-claim'
+        ? `the credential is the vc claim of a VC-JWT, which holds a VC Data Model 1.1 credential, and its @context lists ${model.base} first`
+        : `the credential is a JWT's payload, which VC-JOSE-COSE secures for a VC Data Model 2.0 credential only, and its @context lists ${model.base} first`,
+    );
+  }
 
   const named = issuerOf(credential.issuer);
   if (credential.issuer !== undefined && named === undefined) {
@@ -185,14 +238,13 @@ function readCredentialMembers(credential: Record<string, unknown>, secured: Sec
   const statusEntries = statusEntriesOf(credential.credentialStatus);
   if (statusEntries === undefined) return malformed('the credential\'s credentialStatus is neither an object nor an array of objects');
 
-  const ends = [
-    ...statedTimes(credential, ['validUntil', 'expirationDate']),
-    ...envelope.ends,
-  ];
-  const starts = [
-    ...statedTimes(credential, ['validFrom', 'issuanceDate']),
-    ...(envelope.starts ?? []),
-  ];
+  const stray = model.otherWindow.find((member) => credential[member] !== undefined);
+  if (stray !== undefined) return malformed(`a ${model.name} credential states its window as ${model.start} and ${model.end}, not ${stray}`);
+  const starts = [...statedTimes(credential, [model.start]), ...(envelope.starts ?? [])];
+  if (model.startRequired && starts.length === 0) {
+    return malformed(`a ${model.name} credential states its ${model.start}${envelope.jwt === undefined ? '' : ', or as a VC-JWT its nbf'}`);
+  }
+  const ends = [...statedTimes(credential, [model.end]), ...envelope.ends];
   const bounds = { ends: [] as WindowBound[], starts: [] as WindowBound[] };
   for (const [side, times] of [['ends', ends], ['starts', starts]] as const) {
     for (const time of times) {
@@ -207,10 +259,9 @@ function readCredentialMembers(credential: Record<string, unknown>, secured: Sec
   const end = bounds.ends.reduce<WindowBound | undefined>((soonest, bound) => (soonest === undefined || bound.ms < soonest.ms ? bound : soonest), undefined);
   const start = bounds.starts.reduce<WindowBound | undefined>((latest, bound) => (latest === undefined || bound.ms > latest.ms ? bound : latest), undefined);
 
-  const context: unknown = credential['@context'];
   return {
     stated: {
-      contexts: Array.isArray(context) ? [...(context as unknown[])] : context === undefined ? [] : [context],
+      contexts,
       types,
       issuer,
       subject,
@@ -282,18 +333,14 @@ export interface CredentialExpectation {
   readonly parties?: readonly string[];
 }
 
-/**
- * The base contexts of the Verifiable Credentials data models, one of which a credential lists
- * first in its `@context`: VC Data Model 2.0's, and 1.1's, whose VC-JWT form a credential may take.
- */
-export const VC_BASE_CONTEXTS: readonly string[] = ['https://www.w3.org/ns/credentials/v2', 'https://www.w3.org/2018/credentials/v1'];
 
 /**
  * Why `stated` is not a credential the Card may carry as `expectation` says, or `undefined` when it
  * is, asked in this order, each refused as `attestation_malformed` but the last: it does not list
- * the type; it lists another type of `exclusiveOf`; its `@context` does not list a base context
- * first, or does not list `context`; the members of its subject break its kind's rule; or it is
- * about none of the parties (`attestation_subject_mismatch`).
+ * the type; it lists another type of `exclusiveOf`; its `@context` does not list `context` right
+ * after its base context, so no context between them can give a term `context` defines another
+ * meaning; the members of its subject break its kind's rule; or it is about none of the parties
+ * (`attestation_subject_mismatch`).
  */
 export function expectationRefusal(stated: StatedCredential, expectation: CredentialExpectation): (Refusal & { readonly reason: string }) | undefined {
   const { type, exclusiveOf, context, parties } = expectation;
@@ -304,11 +351,8 @@ export function expectationRefusal(stated: StatedCredential, expectation: Creden
   if (kinds.length > 1) {
     return refusal('attestation_malformed', `the credential's type lists more than one kind, ${kinds.join(' and ')}, where a credential is of one kind`);
   }
-  if (context !== undefined && !(VC_BASE_CONTEXTS.includes(stated.contexts[0] as string) && stated.contexts.includes(context))) {
-    return refusal(
-      'attestation_malformed',
-      `the credential's @context does not list a base context, ${VC_BASE_CONTEXTS.join(' or ')}, first and ${context}, which defines ${type}`,
-    );
+  if (context !== undefined && stated.contexts[1] !== context) {
+    return refusal('attestation_malformed', `the credential's @context does not list ${context}, which defines ${type}, right after its base context`);
   }
   const broken = expectation.claimsRefusal?.(stated.claims);
   if (broken !== undefined) return refusal('attestation_malformed', broken);

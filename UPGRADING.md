@@ -147,7 +147,9 @@ SPEC-ENTITY-CARD §4.1.2 now has an attestation checked against what its credent
 
 - An attestation is `{ type, vc }`, and `type` is one of the types the credential states for itself.
   This version defines `KYCCredential`, about a person, with `verificationLevel` one of `IAL1`, `IAL2` and `IAL3`, and `KYBCredential`, about an organisation.
-  A credential lists one of them, not both, and lists `https://kya-os.org/ns/attestation/v1` in its `@context` after a base context; that context defines each kind and member as a full IRI, and the library exports it as `ATTESTATION_CONTEXT_DOCUMENT`.
+  A credential lists one of them, not both, and lists `https://kya-os.org/ns/attestation/v1` in its `@context` right after a base context; that context defines each kind and member as a full IRI, and the library exports it as `ATTESTATION_CONTEXT_DOCUMENT`.
+- A credential a Card carries, an attestation's or a capability's, is a Verifiable Credential of one data model: its `type` lists `VerifiableCredential`, its `@context` lists the model's base context first, it states its window with that model's members, `validFrom` and `validUntil` in VC Data Model 2.0, `issuanceDate`, which 1.1 requires, and `expirationDate` in 1.1, and as a JWT it is a 1.1 credential in a VC-JWT's `vc` claim or a 2.0 credential as the payload.
+  Any other is `attestation_malformed`.
 - The issuer and the subject are read from the credential.
   The subject must be the Entity, or the Card's `responsibleParty` once the accountability check has verified it and while the Card is not revoked, and is never the `principal`.
   A `KYCCredential` about the Entity counts only where the Card's `entityType` is `human`, and a `KYBCredential` about the Entity only where it is not.
@@ -191,7 +193,8 @@ What to do, where it applies to you:
 - **You issue KYC or KYB credentials.**
   Issue a `KYCCredential` whose `credentialSubject` is `{ id, verificationLevel, provider? }`, stating the identity assurance level the check met, or a `KYBCredential` whose `credentialSubject` is `{ id, provider? }`.
   Make `id` the Entity's DID or its responsible party's, never the principal's, and put it on the Card as `{ type: 'KYCCredential', vc }` or `{ type: 'KYBCredential', vc }`, without `subject` or `issuer`.
-  List `https://www.w3.org/ns/credentials/v2` and then `https://kya-os.org/ns/attestation/v1` in its `@context`, list one kind in its `type`, and spell your DID as its `issuer` in normal form, a `did:web` host in lower case.
+  List `https://www.w3.org/ns/credentials/v2` first and `https://kya-os.org/ns/attestation/v1` second in its `@context`, list `VerifiableCredential` and one kind in its `type`, state its window as `validFrom` and `validUntil`, and spell your DID as its `issuer` in normal form, a `did:web` host in lower case.
+  A VC Data Model 1.1 credential lists `https://www.w3.org/2018/credentials/v1` first instead, states `issuanceDate` and `expirationDate`, and as a JWT goes in a VC-JWT's `vc` claim; a 2.0 credential as a JWT is the payload itself.
   A verifier on an earlier release refuses a Card that carries either kind, since its schema admits only the two old ones, so carry them only for verifiers that have upgraded.
 - **You verify Cards.**
   Pass `attestationVerifier: createAttestationVerifier({ didResolver, statusListChecker })` and `capabilityVerifier: createCapabilityVerifier({ didResolver, statusListChecker })`, with the issuers you trust for capability credentials as `trustedIssuers`.

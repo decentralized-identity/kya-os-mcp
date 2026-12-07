@@ -4,7 +4,9 @@ body: |-
     credentials a Card carries.** Pass them to `verifyCard` as
     `attestationVerifier` and `capabilityVerifier`. Each checks a
     credential's type, subject, trusted issuer, window, proof and status,
-    for a credential signed with `eddsa-jcs-2022` or as an EdDSA VC-JWT,
+    for a Verifiable Credential of VC Data Model 2.0 or 1.1, with that
+    model's window members, signed with `eddsa-jcs-2022` or as an EdDSA
+    VC-JWT in that model's form,
     and answers with the code of the first rule it broke; the attestation
     verifier also holds a credential to one kind and to the attestation
     context, and reads the window at its own clock. Each trusts an issuer

@@ -18,7 +18,7 @@ import {
 import { ATTESTATION_CONTEXT, ATTESTATION_CONTEXT_DOCUMENT, KNOWN_ATTESTATION_TYPES } from '../schema.js';
 import { ENTITY_TYPES } from '../verify.js';
 import { codedAs } from '../../__tests__/utils/refusal-coding.js';
-import { DAY_MS, VC_V2, iso, jwtCredential, kycCredential, unsignedCredential } from './attestation-helpers.js';
+import { DAY_MS, VC_V1, VC_V2, asVc11, iso, jwtCredential, kycCredential, unsignedCredential } from './attestation-helpers.js';
 import { identity } from './signed-chain-helpers.js';
 
 const issuer = identity();
@@ -41,12 +41,18 @@ function refused(vc: unknown): string {
   return reading.refused.reason;
 }
 
-/** An object credential with `members` added or replaced, carrying a placeholder proof. */
+/** An object credential of VC Data Model 2.0 with `members` added or replaced, carrying a placeholder proof. */
 const credential = (members: Record<string, unknown> = {}): Record<string, unknown> => ({
   ...unsignedCredential(issuer, { type: 'KYBCredential', subject: ORG, claims: { provider: 'kyb.example' } }),
   proof: { type: 'DataIntegrityProof' },
   ...members,
 });
+
+/** The credential of {@link credential} as VC Data Model 1.1 states it, with `members` added or replaced. */
+const credential11 = (members: Record<string, unknown> = {}): Record<string, unknown> => ({ ...asVc11(credential()), ...members });
+
+/** The reason a credential that lists no base context first is refused. */
+const NO_BASE_CONTEXT = `the credential's @context does not list a base context first, ${VC_BASE_CONTEXTS.join(' or ')}`;
 
 describe('readCredential, a credential as an object', () => {
   it('reads its types, issuer, one subject, claims, window and how it is secured', () => {
@@ -65,17 +71,20 @@ describe('readCredential, a credential as an object', () => {
     expect(expiresAtOf(read)).toBe(vc.validUntil);
   });
 
-  it('reads its @context in order: an array as it is, one that is not an array as one entry, and none as none', () => {
+  it('reads its @context in order: an array as it is, and one that is not an array as one entry', () => {
     const contexts = [VC_V2, ATTESTATION_CONTEXT, { term: 'https://example.com/term' }];
     expect(stated(credential({ '@context': contexts })).contexts).toEqual(contexts);
     expect(stated(credential({ '@context': VC_V2 })).contexts).toEqual([VC_V2]);
-    const { '@context': _context, ...without } = credential();
-    expect(stated(without).contexts).toEqual([]);
+  });
+
+  it('reads a credential of either data model, each with the members of its own window', () => {
+    expect(stated(credential())).toMatchObject({ start: { member: 'validFrom' }, end: { member: 'validUntil' } });
+    expect(stated(credential11())).toMatchObject({ start: { member: 'issuanceDate' }, end: { member: 'expirationDate' } });
   });
 
   it('reads an issuer stated as an object, a subject as an array of one, and a type as a string', () => {
-    const read = stated(credential({ issuer: { id: issuer.did, name: 'KYB Co' }, credentialSubject: [{ id: ORG }], type: 'KYBCredential' }));
-    expect(read).toMatchObject({ issuer: issuer.did, subject: ORG, types: ['KYBCredential'] });
+    const read = stated(credential({ issuer: { id: issuer.did, name: 'KYB Co' }, credentialSubject: [{ id: ORG }], type: 'VerifiableCredential' }));
+    expect(read).toMatchObject({ issuer: issuer.did, subject: ORG, types: ['VerifiableCredential'] });
   });
 
   it('reads one status entry or each of an array', () => {
@@ -85,21 +94,22 @@ describe('readCredential, a credential as an object', () => {
   });
 
   it('decides its window by the latest start and the earliest end, its proof.expires among the ends', () => {
-    const vc = credential({
-      issuanceDate: iso(-2 * DAY_MS),
-      expirationDate: iso(10 * DAY_MS),
-      proof: { type: 'DataIntegrityProof', expires: iso(3 * DAY_MS) },
-    });
-    const read = stated(vc);
-    expect(read.start?.member).toBe('validFrom');
-    expect(read.end?.member).toBe('proof.expires');
-    expect(expiresAtOf(read)).toBe((vc.proof as { expires: string }).expires);
+    for (const vc of [
+      credential({ validUntil: iso(10 * DAY_MS), proof: { type: 'DataIntegrityProof', expires: iso(3 * DAY_MS) } }),
+      credential11({ expirationDate: iso(10 * DAY_MS), proof: { type: 'DataIntegrityProof', expires: iso(3 * DAY_MS) } }),
+    ]) {
+      const read = stated(vc);
+      expect(read.end?.member).toBe('proof.expires');
+      expect(expiresAtOf(read)).toBe((vc.proof as { expires: string }).expires);
+    }
   });
 
   it('keeps the earliest end, whichever member states it first', () => {
-    const vc = credential({ validUntil: iso(2 * DAY_MS), expirationDate: iso(10 * DAY_MS), proof: { type: 'DataIntegrityProof', expires: iso(20 * DAY_MS) } });
+    const vc = credential({ validUntil: iso(2 * DAY_MS), proof: { type: 'DataIntegrityProof', expires: iso(20 * DAY_MS) } });
     expect(stated(vc).end?.member).toBe('validUntil');
     expect(expiresAtOf(stated(vc))).toBe(vc.validUntil);
+    const jwt = stated(jwtCredential(issuer, unsignedCredential(issuer, { type: 'KYBCredential', subject: ORG }), { claims: { exp: Math.floor((Date.now() + 40 * DAY_MS) / 1000) } }));
+    expect(jwt.end?.member).toBe('expirationDate');
   });
 
   it('states no window when it states no time', () => {
@@ -116,6 +126,17 @@ describe('readCredential, a credential as an object', () => {
     ['an object with no proof', { ...credential(), proof: undefined }, 'the credential carries no proof'],
     ['an empty type', credential({ type: [] }), "the credential's type of type array is neither a string nor an array of strings"],
     ['a type that is a number', credential({ type: 1 }), "the credential's type of type number is neither a string nor an array of strings"],
+    ['a type that does not list VerifiableCredential', credential({ type: ['KYBCredential'] }), 'the credential\'s type does not list "VerifiableCredential"'],
+    ['a type that is one string other than VerifiableCredential', credential({ type: 'KYBCredential' }), 'the credential\'s type does not list "VerifiableCredential"'],
+    ['no @context', credential({ '@context': undefined }), NO_BASE_CONTEXT],
+    ['an @context that lists another context first', credential({ '@context': ['https://example.com/credentials/v1', ATTESTATION_CONTEXT] }), NO_BASE_CONTEXT],
+    ['an @context that lists the attestation context alone', credential({ '@context': [ATTESTATION_CONTEXT] }), NO_BASE_CONTEXT],
+    ['an @context that lists the attestation context before the base context', credential({ '@context': [ATTESTATION_CONTEXT, VC_V2] }), NO_BASE_CONTEXT],
+    ['a VC 2.0 credential that states an issuanceDate', credential({ issuanceDate: iso(-DAY_MS) }), 'a VC Data Model 2.0 credential states its window as validFrom and validUntil, not issuanceDate'],
+    ['a VC 2.0 credential that states an expirationDate', credential({ expirationDate: iso(DAY_MS) }), 'a VC Data Model 2.0 credential states its window as validFrom and validUntil, not expirationDate'],
+    ['a VC 1.1 credential that states a validFrom', credential11({ validFrom: iso(-DAY_MS) }), 'a VC Data Model 1.1 credential states its window as issuanceDate and expirationDate, not validFrom'],
+    ['a VC 1.1 credential that states a validUntil', credential11({ validUntil: iso(DAY_MS) }), 'a VC Data Model 1.1 credential states its window as issuanceDate and expirationDate, not validUntil'],
+    ['a VC 1.1 credential that states no issuanceDate', credential11({ issuanceDate: undefined }), 'a VC Data Model 1.1 credential states its issuanceDate'],
     ['an issuer that is a number', credential({ issuer: 1 }), "the credential's issuer (of type number) is neither a string nor an object with a string id"],
     ['no issuer', credential({ issuer: undefined }), 'the credential names no issuer DID (of type undefined)'],
     ['an issuer that is not a DID', credential({ issuer: 'https://kyb.example' }), 'the credential names no issuer DID ("https://kyb.example")'],
@@ -135,12 +156,13 @@ describe('readCredential, a credential as an object', () => {
   });
 
   it.each([
-    ['validUntil', 'tomorrow'],
-    ['validUntil', '2027-01-01T00:00:00'],
-    ['validFrom', 1_700_000_000],
-    ['expirationDate', '2027-02-30T00:00:00Z'],
-  ])('refuses a %s of %j as attestation_malformed, naming the member', (member, value) => {
-    expect(refused(credential({ [member]: value }))).toMatch(new RegExp(`^the credential's ${member} .* is not an RFC 3339 date-time`));
+    ['validUntil', 'tomorrow', credential],
+    ['validUntil', '2027-01-01T00:00:00', credential],
+    ['validFrom', 1_700_000_000, credential],
+    ['issuanceDate', 'yesterday', credential11],
+    ['expirationDate', '2027-02-30T00:00:00Z', credential11],
+  ])('refuses a %s of %j as attestation_malformed, naming the member', (member, value, of) => {
+    expect(refused(of({ [member]: value }))).toMatch(new RegExp(`^the credential's ${member} .* is not an RFC 3339 date-time`));
   });
 
   it('refuses a proof.expires that is not a date', () => {
@@ -162,6 +184,15 @@ describe('readCredential, a credential as a compact JWT', () => {
       secured: { form: 'jwt', jwt, kid: issuer.method },
     });
     expect(read.end?.member).toBe('JWT exp');
+    expect(read.start?.member).toBe('issuanceDate');
+    expect(read.contexts[0]).toBe(VC_V1);
+  });
+
+  it('reads a VC 1.1 credential in a vc claim whose nbf states its issuanceDate, and refuses one that states neither', () => {
+    const { validFrom: _from, ...unstarted } = unsigned;
+    const nbf = Math.floor(Date.now() / 1000);
+    expect(stated(jwtCredential(issuer, unstarted, { claims: { nbf } })).start).toEqual({ member: 'JWT nbf', stated: nbf, ms: nbf * 1000 });
+    expect(refused(jwtCredential(issuer, unstarted))).toBe('a VC Data Model 1.1 credential states its issuanceDate, or as a VC-JWT its nbf');
   });
 
   it('keeps an exp later than a date-time can write as its end, inside which it is valid, and reports no expiresAt for it', () => {
@@ -174,7 +205,7 @@ describe('readCredential, a credential as a compact JWT', () => {
 
   it('reads the @context of the credential in its vc claim, or of the payload that is the credential', () => {
     const credentialMembers = unsignedCredential(issuer, { type: 'KYCCredential', subject: PERSON, members: { '@context': [VC_V2, ATTESTATION_CONTEXT] } });
-    expect(stated(jwtCredential(issuer, credentialMembers)).contexts).toEqual([VC_V2, ATTESTATION_CONTEXT]);
+    expect(stated(jwtCredential(issuer, credentialMembers)).contexts).toEqual([VC_V1, ATTESTATION_CONTEXT]);
     expect(stated(jwtCredential(issuer, credentialMembers, { form: 'payload' })).contexts).toEqual([VC_V2, ATTESTATION_CONTEXT]);
   });
 
@@ -209,6 +240,16 @@ describe('readCredential, a credential as a compact JWT', () => {
     ['a credential issuer that is not iss', () => jwtCredential(issuer, unsigned, { claims: { iss: identity().did } }), /^the credential's issuer .* is not the JWT iss /],
     ['a credential subject that is not sub', () => jwtCredential(issuer, unsigned, { claims: { sub: ORG } }), /^the credential's subject .* is not the JWT sub /],
     ['an exp that is not a NumericDate', () => jwtCredential(issuer, unsigned, { claims: { exp: '2027' } }), /^the credential's JWT exp "2027" is not a finite NumericDate$/],
+    [
+      'a VC 2.0 credential in a vc claim',
+      () => jwtCredential(issuer, unsigned, { asGiven: true }),
+      /^the credential is the vc claim of a VC-JWT, which holds a VC Data Model 1\.1 credential, and its @context lists https:\/\/www\.w3\.org\/ns\/credentials\/v2 first$/,
+    ],
+    [
+      'a VC 1.1 credential as the payload',
+      () => jwtCredential(issuer, asVc11(unsigned), { form: 'payload' }),
+      /^the credential is a JWT's payload, which VC-JOSE-COSE secures for a VC Data Model 2\.0 credential only, and its @context lists https:\/\/www\.w3\.org\/2018\/credentials\/v1 first$/,
+    ],
   ])('refuses %s as attestation_malformed', (_name, jwt, reason) => {
     expect(refused(jwt())).toMatch(reason);
   });
@@ -308,30 +349,26 @@ describe('expectationRefusal', () => {
     }
   });
 
-  it('accepts the context after the base context of either data model, among other contexts', () => {
-    for (const context of [
-      [VC_V2, ATTESTATION_CONTEXT],
-      ['https://www.w3.org/2018/credentials/v1', ATTESTATION_CONTEXT],
-      [VC_V2, 'https://w3id.org/security/data-integrity/v2', ATTESTATION_CONTEXT, { extra: 'https://example.com/extra#' }],
+  it('accepts the context right after the base context of either data model, other contexts after it', () => {
+    for (const vc of [
+      kycCredential(issuer, PERSON, 'IAL2'),
+      asVc11(kycCredential(issuer, PERSON, 'IAL2')),
+      kycCredential(issuer, PERSON, 'IAL2', { '@context': [VC_V2, ATTESTATION_CONTEXT, 'https://w3id.org/security/data-integrity/v2', { extra: 'https://example.com/extra#' }] }),
     ]) {
-      expect(expectationRefusal(stated(kycCredential(issuer, PERSON, 'IAL2', { '@context': context })), expecting(attestation))).toBeUndefined();
+      expect(expectationRefusal(stated(vc), expecting(attestation))).toBeUndefined();
     }
   });
 
   it.each<[string, unknown]>([
-    ['none', undefined],
     ['the base context alone', [VC_V2]],
     ['the base context alone, as a string', VC_V2],
-    ['the attestation context alone', [ATTESTATION_CONTEXT]],
-    ['the attestation context before the base context', [ATTESTATION_CONTEXT, VC_V2]],
-    ['another first context', ['https://example.com/credentials/v1', ATTESTATION_CONTEXT]],
     ['the attestation context of another version', [VC_V2, 'https://kya-os.org/ns/attestation/v2']],
+    ['another context between the base context and the attestation context, which could give its terms another meaning', [VC_V2, 'https://example.com/kyc/v1', ATTESTATION_CONTEXT]],
   ])('refuses a credential whose @context is %s', (_name, context) => {
-    const { '@context': _context, ...bare } = kycCredential(issuer, PERSON, 'IAL2');
-    const vc = context === undefined ? bare : { ...bare, '@context': context };
+    const vc = { ...kycCredential(issuer, PERSON, 'IAL2'), '@context': context };
     expect(expectationRefusal(stated(vc), expecting(attestation))).toEqual({
       valid: false,
-      reason: `the credential's @context does not list a base context, ${VC_BASE_CONTEXTS.join(' or ')}, first and ${ATTESTATION_CONTEXT}, which defines KYCCredential`,
+      reason: `the credential's @context does not list ${ATTESTATION_CONTEXT}, which defines KYCCredential, right after its base context`,
       ...codedAs('attestation_malformed'),
     });
   });

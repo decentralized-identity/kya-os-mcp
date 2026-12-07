@@ -54,6 +54,7 @@ import {
   CAPABILITY_ATTESTATION_CREDENTIAL_TYPE,
   capabilityClaimsRefusal,
   expectationRefusal,
+  isBitstringStatusListEntry,
   readCredential,
   RFC_8785,
   VC_1_1_CONTEXT,
@@ -305,7 +306,7 @@ async function checkStatus(stated: StatedCredential, options: CheckedOptions, le
     if (purpose === undefined) {
       return refusedCredential(
         'configuration_error',
-        `the credential states a status entry of type ${describeValue(entry.type)}, which this verifier has no checker to read`,
+        `the credential states a status entry of the type ${describeStatusType(entry.type)}, which this verifier has no checker to read`,
       );
     }
     if (purpose !== 'revocation' && purpose !== 'suspension') {
@@ -346,6 +347,16 @@ async function checkStatus(stated: StatedCredential, options: CheckedOptions, le
     fresh &&= status.fresh;
   }
   return { verified: true, fresh };
+}
+
+/**
+ * A status entry's `type`, which reading the credential held to a string or a non-empty array of
+ * strings, as a reason names it: the string quoted, or the first three of the array, quoted.
+ */
+function describeStatusType(type: unknown): string {
+  if (!Array.isArray(type)) return describeValue(type);
+  const shown = type.slice(0, 3).map((each) => describeValue(each)).join(', ');
+  return `[${shown}${type.length > 3 ? ', ...' : ''}]`;
 }
 
 /**
@@ -533,9 +544,7 @@ function withVc11Contexts<T extends Record<string, unknown>>(credential: T): T {
   if (!Array.isArray(context) || context[0] !== VC_1_1_CONTEXT) return credential;
   const entries: readonly unknown[] = context;
   const status: unknown = credential.credentialStatus;
-  const statesBitstringEntry = (Array.isArray(status) ? status : [status]).some(
-    (entry) => isRecord(entry) && entry.type === 'BitstringStatusListEntry',
-  );
+  const statesBitstringEntry = (Array.isArray(status) ? status : [status]).some(isBitstringStatusListEntry);
   const wanted = [...(statesBitstringEntry ? [STATUS_LIST_CONTEXT] : []), DATA_INTEGRITY_CONTEXT];
   const missing = wanted.filter((url) => !entries.some((entry) => entry === url));
   return missing.length === 0 ? credential : { ...credential, '@context': [...entries, ...missing] };

@@ -44,6 +44,16 @@ export type SecuredCredential =
   | { readonly form: 'jwt'; readonly jwt: string; readonly alg: unknown; readonly kid?: string };
 
 /**
+ * Whether `entry` is a `BitstringStatusListEntry`: its `type` is that string or, as JSON-LD reads a
+ * one-element array as its element and an array as every type it lists, an array that lists it.
+ */
+export function isBitstringStatusListEntry(entry: unknown): boolean {
+  if (!isRecord(entry)) return false;
+  const { type } = entry;
+  return type === BITSTRING_STATUS_LIST_ENTRY || (Array.isArray(type) && type.includes(BITSTRING_STATUS_LIST_ENTRY));
+}
+
+/**
  * A status entry a credential states: the entry, and, for a `BitstringStatusListEntry`, the
  * `statusPurpose` it states, any string, since Bitstring Status List v1.0 §2.1 lets an issuer name
  * purposes beyond the four it defines. An entry of another type has no `purpose` read.
@@ -340,7 +350,8 @@ function subjectOf(credentialSubject: unknown): Record<string, unknown> | undefi
 /**
  * The status entries `credentialStatus` states, none, the object it is, or each object of an array,
  * each stating its `type`, a string or a non-empty array of strings, as VC Data Model 2.0 §4.10 and
- * 1.1 §4.9 require, and a `BitstringStatusListEntry` its `statusPurpose`, a string, as Bitstring
+ * 1.1 §4.9 require, and a `BitstringStatusListEntry` ({@link isBitstringStatusListEntry}) its
+ * `statusPurpose`, a string, as Bitstring
  * Status List v1.0 §2.1 requires; or, when it states anything else, why it is malformed. An entry of
  * another type, or of a purpose the reader has no checker for, is well formed: whether it can be
  * read is the verifier's to say.
@@ -357,7 +368,7 @@ function statusEntriesOf(credentialStatus: unknown): StatedStatusEntry[] | strin
     const { type } = entry;
     const typed = typeof type === 'string' || (Array.isArray(type) && type.length > 0 && type.every((each) => typeof each === 'string'));
     if (!typed) return `the credential states a status entry whose type (${describeValue(type)}) is neither a string nor an array of strings`;
-    if (type !== BITSTRING_STATUS_LIST_ENTRY) {
+    if (!isBitstringStatusListEntry(entry)) {
       stated.push({ entry });
       continue;
     }

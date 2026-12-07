@@ -118,14 +118,17 @@ describe('createAttestationVerifier', () => {
     expect((await signCardCredential(v2, signer))['@context']).toEqual([VC_V2, ATTESTATION_V1]);
     // A 1.1 credential that states a BitstringStatusListEntry also lists the status context, which maps its terms.
     const STATUS = 'https://www.w3.org/ns/credentials/status/v1';
-    const withStatus = { ...v11, credentialStatus: [{ type: 'StatusList2021Entry' }, ENTRY] };
+    const withStatus: Record<string, unknown> = { ...v11, credentialStatus: [{ type: 'StatusList2021Entry' }, ENTRY] };
     expect((await signCardCredential(withStatus, signer))['@context']).toEqual([VC_V1, ATTESTATION_V1, STATUS, DATA_INTEGRITY]);
     const integrityListed = { ...withStatus, '@context': [VC_V1, ATTESTATION_V1, DATA_INTEGRITY] };
     expect((await signCardCredential(integrityListed, signer))['@context']).toEqual([VC_V1, ATTESTATION_V1, DATA_INTEGRITY, STATUS]);
-    const otherStatus = { ...v11, credentialStatus: { type: 'StatusList2021Entry' } };
+    const otherStatus: Record<string, unknown> = { ...v11, credentialStatus: { type: 'StatusList2021Entry' } };
     expect((await signCardCredential(otherStatus, signer))['@context']).toEqual([VC_V1, ATTESTATION_V1, DATA_INTEGRITY]);
-    const v2Status = { ...v2, credentialStatus: ENTRY };
+    const v2Status: Record<string, unknown> = { ...v2, credentialStatus: ENTRY };
     expect((await signCardCredential(v2Status, signer))['@context']).toEqual([VC_V2, ATTESTATION_V1]);
+    // An entry whose type is an array that lists BitstringStatusListEntry is one.
+    const arrayTyped: Record<string, unknown> = { ...v11, credentialStatus: { ...ENTRY, type: ['BitstringStatusListEntry', 'ExtraStatusEntry'] } };
+    expect((await signCardCredential(arrayTyped, signer))['@context']).toEqual([VC_V1, ATTESTATION_V1, STATUS, DATA_INTEGRITY]);
   });
 
   it('signs and verifies a credential that holds an integer beyond 2^53, which RFC 8785 writes as any finite number', async () => {
@@ -538,13 +541,27 @@ describe('createAttestationVerifier', () => {
 
     it('is refused as configuration_error, no list read, for an entry of another type than BitstringStatusListEntry, which it has no checker to read', async () => {
       const reads = vi.fn(checkerOf());
-      for (const type of ['StatusList2021Entry', ['BitstringStatusListEntry', 'Extra']]) {
+      for (const [type, named] of [
+        ['StatusList2021Entry', '"StatusList2021Entry"'],
+        [['StatusList2021Entry', 'ExtraStatusEntry'], '["StatusList2021Entry", "ExtraStatusEntry"]'],
+        [['A', 'B', 'C', 'D'], '["A", "B", "C", ...]'],
+      ] as const) {
         const other = kybCredential(issuer, ORG, { credentialStatus: [revocation, { ...revocation, type }] });
-        const verdict = await verdictOf({ type: 'KYBCredential', vc: other }, ORG, { statusListChecker: reads, suspensionChecker: reads });
-        expect(verdict).toEqual(refusedAs('configuration_error'));
-        expect((verdict as { reason: string }).reason).toMatch(/^the credential states a status entry of type .*, which this verifier has no checker to read$/);
+        expect(await verdictOf({ type: 'KYBCredential', vc: other }, ORG, { statusListChecker: reads, suspensionChecker: reads })).toEqual({
+          verified: false,
+          code: 'configuration_error',
+          reason: `the credential states a status entry of the type ${named}, which this verifier has no checker to read`,
+        });
       }
       expect(reads).not.toHaveBeenCalled();
+    });
+
+    it('reads an entry whose type is an array that lists BitstringStatusListEntry, wherever it lists it, as one', async () => {
+      for (const type of [['BitstringStatusListEntry'], ['BitstringStatusListEntry', 'ExtraStatusEntry'], ['ExtraStatusEntry', 'BitstringStatusListEntry']]) {
+        const typed = kybCredential(issuer, ORG, { credentialStatus: [{ ...revocation, type }, suspension] });
+        expect(await verdictOf({ type: 'KYBCredential', vc: typed }, ORG, checkers([23452], [94567])), JSON.stringify(type)).toEqual({ verified: true });
+        expect(await verdictOf({ type: 'KYBCredential', vc: typed }, ORG, checkers([94567], []))).toEqual(refusedAs('attestation_revoked'));
+      }
     });
   });
 

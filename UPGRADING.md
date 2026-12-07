@@ -215,6 +215,7 @@ What to do, where it applies to you:
   One that states a `suspension` entry, as Bitstring Status List v1.0 lets an issuer pause a credential it may later restore, also needs a `suspensionChecker`, such as `createRevocationChecker` given `statusPurpose: 'suspension'` and the same `verifyStatusList`; a set bit is `attestation_suspended`.
   An entry of purpose `refresh` or `message` is not read.
   An entry that states no `type`, or a `BitstringStatusListEntry` that states no `statusPurpose`, is `attestation_malformed`, and its issuer is not resolved.
+  An entry whose `type` is an array is a `BitstringStatusListEntry` when the array lists that type.
   An entry of another type, such as a `StatusList2021Entry`, or of a purpose Bitstring Status List v1.0 does not define, which it lets an issuer name, is `configuration_error`: the verifier has no checker to read it, and a system that scores Entities does not count it against the Entity.
   A credential as an object is canonicalized as RFC 8785 writes it, so an integer beyond 2^53, which the library's own signed objects refuse, verifies in a credential a Card carries.
   Each verifier gives the check of one credential, the resolution of its issuer and each read of its status together, its `dependencyTimeoutMs`, 5 seconds by default; give `verifyCard` at least as long ([Deadlines](#a-dependency-that-can-take-longer-than-5-seconds-to-answer)).

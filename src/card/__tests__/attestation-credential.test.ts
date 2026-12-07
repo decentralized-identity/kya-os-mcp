@@ -182,6 +182,11 @@ describe('readCredential, a credential as an object', () => {
       'the credential states a BitstringStatusListEntry whose statusPurpose (of type undefined) is not a string',
     ],
     [
+      'an entry whose type array lists BitstringStatusListEntry and that states no statusPurpose',
+      credential({ credentialStatus: { type: ['ExtraStatusEntry', 'BitstringStatusListEntry'] } }),
+      'the credential states a BitstringStatusListEntry whose statusPurpose (of type undefined) is not a string',
+    ],
+    [
       'a proof that signs an @context the credential appended to',
       credential({ '@context': [VC_V2, ATTESTATION_CONTEXT], proof: { type: 'DataIntegrityProof', '@context': [VC_V2] } }),
       "the credential's proof signs an @context other than the one the credential states, so a context the credential lists is not signed",

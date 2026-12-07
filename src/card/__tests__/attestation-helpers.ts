@@ -25,6 +25,13 @@ export const VC_V1 = 'https://www.w3.org/2018/credentials/v1';
 /** The context a KYC or KYB credential lists after the base context, written out rather than imported. */
 export const ATTESTATION_V1 = 'https://kya-os.org/ns/attestation/v1';
 
+/** The context a capability credential lists after the base context, written out rather than imported. */
+export const CAPABILITY_V1 = 'https://kya-os.org/ns/capability/v1';
+
+/** The context a credential of `type` lists after the base context: the one that defines its type, if any. */
+const contextOf = (type: string): string[] =>
+  ['KYCCredential', 'KYBCredential'].includes(type) ? [ATTESTATION_V1] : type === 'CapabilityAttestationCredential' ? [CAPABILITY_V1] : [];
+
 /** What a credential states: its type after `VerifiableCredential`, its subject, and any members to add or replace. */
 export interface CredentialOptions {
   type: string;
@@ -37,11 +44,12 @@ export interface CredentialOptions {
 
 /**
  * The unsigned credential `options` describes, issued by `issuer`, valid from a day ago to thirty
- * days on, listing the attestation context when it is a KYC or KYB credential.
+ * days on, listing the attestation context when it is a KYC or KYB credential, and the capability
+ * context when it is a capability credential.
  */
 export function unsignedCredential(issuer: TestIdentity, options: CredentialOptions): Record<string, unknown> {
   return {
-    '@context': ['KYCCredential', 'KYBCredential'].includes(options.type) ? [VC_V2, ATTESTATION_V1] : [VC_V2],
+    '@context': [VC_V2, ...contextOf(options.type)],
     type: ['VerifiableCredential', options.type],
     issuer: issuer.did,
     validFrom: iso(-DAY_MS),

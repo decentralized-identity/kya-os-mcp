@@ -9,7 +9,8 @@ body: |-
     VC-JWT in that model's form,
     and answers with the code of the first rule it broke; the attestation
     verifier also holds a credential to one kind and to the attestation
-    context, and reads the window at its own clock. Each trusts an issuer
+    context and reads the window at its own clock, and the capability
+    verifier holds one to the capability context. Each trusts an issuer
     only as the credential spells it in normal form, a `did:web` host in
     lower case, and credentials checked at once share one resolution of
     their issuer, whatever resolver is given, so a Card costs at most one
@@ -24,5 +25,7 @@ body: |-
     entry. An `attestationVerifier` may
     answer `{ verified, code?, reason? }` to say why a credential did not
     verify. `ATTESTATION_CONTEXT` and `ATTESTATION_CONTEXT_DOCUMENT` give
-    the attestation context and its document.
+    the attestation context and its document, and `CAPABILITY_CONTEXT` and
+    `CAPABILITY_CONTEXT_DOCUMENT` the capability context, which a
+    capability credential lists right after its base context.
 time: 2026-12-04T00:40:02.000000-06:00

@@ -15,10 +15,10 @@ import {
   type CredentialExpectation,
   type StatedCredential,
 } from '../attestation-credential.js';
-import { ATTESTATION_CONTEXT, ATTESTATION_CONTEXT_DOCUMENT, KNOWN_ATTESTATION_TYPES } from '../schema.js';
+import { ATTESTATION_CONTEXT, ATTESTATION_CONTEXT_DOCUMENT, CAPABILITY_CONTEXT, CAPABILITY_CONTEXT_DOCUMENT, KNOWN_ATTESTATION_TYPES } from '../schema.js';
 import { ENTITY_TYPES } from '../verify.js';
 import { codedAs } from '../../__tests__/utils/refusal-coding.js';
-import { DAY_MS, VC_V1, VC_V2, asVc11, iso, jwtCredential, kycCredential, unsignedCredential } from './attestation-helpers.js';
+import { DAY_MS, VC_V1, VC_V2, asVc11, capabilityCredential, iso, jwtCredential, kycCredential, unsignedCredential } from './attestation-helpers.js';
 import { identity } from './signed-chain-helpers.js';
 
 const issuer = identity();
@@ -272,6 +272,18 @@ describe('expectationRefusal', () => {
     expect(expectationRefusal(kyc, expecting(attestation))).toBeUndefined();
   });
 
+  it('holds a capability credential to list the capability context right after its base context', () => {
+    const capabilityExpectation = { type: 'CapabilityAttestationCredential', parties: [PERSON], context: CAPABILITY_CONTEXT };
+    expect(expectationRefusal(stated(capabilityCredential(issuer, PERSON, 'plan')), capabilityExpectation)).toBeUndefined();
+    for (const context of [[VC_V2], [VC_V2, ATTESTATION_CONTEXT], [VC_V2, 'https://example.com/ns/v1', CAPABILITY_CONTEXT]]) {
+      expect(expectationRefusal(stated(capabilityCredential(issuer, PERSON, 'plan', { '@context': context })), capabilityExpectation)).toEqual({
+        valid: false,
+        reason: `the credential's @context does not list ${CAPABILITY_CONTEXT}, which defines CapabilityAttestationCredential, right after its base context`,
+        ...codedAs('attestation_malformed'),
+      });
+    }
+  });
+
   it('asks nothing of the window, which windowRefusal decides', () => {
     expect(expectationRefusal(stated(kycCredential(issuer, PERSON, 'IAL2', { validUntil: iso(-DAY_MS) })), expecting())).toBeUndefined();
   });
@@ -444,14 +456,24 @@ describe('ATTESTATION_KIND_RULES, what each kind is about', () => {
   });
 });
 
-describe('ATTESTATION_CONTEXT_DOCUMENT, the attestation context', () => {
-  it('is the document SPEC-ENTITY-CARD §14.3 states, byte for byte as JSON', () => {
+describe('ATTESTATION_CONTEXT_DOCUMENT and CAPABILITY_CONTEXT_DOCUMENT, the contexts the library defines', () => {
+  it('are the documents SPEC-ENTITY-CARD §14.3 states, in its order, byte for byte as JSON', () => {
     const spec = readFileSync(new URL('../../../SPEC-ENTITY-CARD.md', import.meta.url), 'utf8').replace(/\r\n/g, '\n');
     const section = spec.slice(spec.indexOf('### 14.3 '), spec.indexOf('### 14.4 '));
-    const stated = /```json\n([\s\S]*?)\n```/.exec(section)?.[1];
-    expect(stated).toBeDefined();
-    expect(JSON.parse(stated as string)).toEqual(ATTESTATION_CONTEXT_DOCUMENT);
-    expect(stated).toBe(JSON.stringify(ATTESTATION_CONTEXT_DOCUMENT, null, 2));
+    const stated = [...section.matchAll(/```json\n([\s\S]*?)\n```/g)].map((match) => match[1]);
+    expect(stated).toEqual([JSON.stringify(ATTESTATION_CONTEXT_DOCUMENT, null, 2), JSON.stringify(CAPABILITY_CONTEXT_DOCUMENT, null, 2)]);
+  });
+
+  it('defines the capability type and the member of its subject as full IRIs under its URL, protected', () => {
+    const terms = CAPABILITY_CONTEXT_DOCUMENT['@context'];
+    expect(terms).toEqual({
+      '@version': 1.1,
+      '@protected': true,
+      CapabilityAttestationCredential: `${CAPABILITY_CONTEXT}#CapabilityAttestationCredential`,
+      capability: `${CAPABILITY_CONTEXT}#capability`,
+    });
+    expect(CAPABILITY_CONTEXT).toBe('https://kya-os.org/ns/capability/v1');
+    expect(Object.isFrozen(CAPABILITY_CONTEXT_DOCUMENT) && Object.isFrozen(terms)).toBe(true);
   });
 
   it('defines each kind and each member of a kind subject as a full IRI under its URL, protected', () => {

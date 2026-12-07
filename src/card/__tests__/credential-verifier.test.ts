@@ -22,6 +22,8 @@ import type { Attestation, Capability } from '../schema.js';
 import { verifyCard, type AttestationVerdict } from '../verify.js';
 import { codedAs } from '../../__tests__/utils/refusal-coding.js';
 import {
+  ATTESTATION_V1,
+  CAPABILITY_V1,
   DAY_MS,
   VC_V2,
   capabilityCredential,
@@ -457,9 +459,13 @@ describe('createCapabilityVerifier', () => {
     ['has expired', () => capabilityCredential(issuer, ENTITY, 'payments.transfer', { validUntil: iso(-DAY_MS) })],
     ['is from an untrusted issuer', () => capabilityCredential(identity(), ENTITY, 'payments.transfer')],
     ['is forged', () => signedCredential(issuer, { type: 'CapabilityAttestationCredential', subject: ENTITY, claims: { capability: 'payments.transfer' } }, identity())],
+    ['lists no capability context', () => capabilityCredential(issuer, ENTITY, 'payments.transfer', { '@context': [VC_V2] })],
+    ['lists the attestation context in its place', () => capabilityCredential(issuer, ENTITY, 'payments.transfer', { '@context': [VC_V2, ATTESTATION_V1] })],
+    ['lists the capability context after another', () => capabilityCredential(issuer, ENTITY, 'payments.transfer', { '@context': [VC_V2, 'https://example.com/ns/v1', CAPABILITY_V1] })],
   ])('leaves a capability unverified when its one credential %s', async (_name, vc) => {
     expect(await verify([{ name: 'payments.transfer', attestations: [{ vc: vc() }] }])).toEqual({ verified: [], unverified: ['payments.transfer'] });
   });
+
 
   it('verifies a capability when any one of its credentials verifies', async () => {
     const attestations = [

@@ -145,6 +145,30 @@ export const ATTESTATION_CONTEXT_DOCUMENT = Object.freeze({
 });
 
 /**
+ * The URL of the JSON-LD context that defines the `CapabilityAttestationCredential` type and the
+ * `capability` member of its subject (SPEC-ENTITY-CARD §9.2, §14.3). A capability credential lists
+ * it in its `@context`, after the base context of its data model, for the reason a KYC or KYB
+ * credential lists {@link ATTESTATION_CONTEXT}: so its type and the capability it names each have
+ * one IRI, whoever issued it. A Verifier compares the URL, and needs no JSON-LD processing to do so.
+ */
+export const CAPABILITY_CONTEXT = 'https://kya-os.org/ns/capability/v1';
+
+/**
+ * The JSON-LD context document {@link CAPABILITY_CONTEXT} names, as SPEC-ENTITY-CARD §14.3 states
+ * it: the type and the member of its subject are each an IRI under the context's URL, and each term
+ * is protected, so no context listed after it can give one another meaning. A host that runs
+ * JSON-LD processing can load it from here rather than from the network.
+ */
+export const CAPABILITY_CONTEXT_DOCUMENT = Object.freeze({
+  '@context': Object.freeze({
+    '@version': 1.1,
+    '@protected': true,
+    CapabilityAttestationCredential: `${CAPABILITY_CONTEXT}#CapabilityAttestationCredential`,
+    capability: `${CAPABILITY_CONTEXT}#capability`,
+  }),
+});
+
+/**
  * An attestation: a signed credential `vc`, and its `type`, the type that credential states for
  * itself (SPEC-ENTITY-CARD §4.1.2). Who issued the credential and whom it is about are read from
  * the credential, never from the Card.

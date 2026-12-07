@@ -196,6 +196,9 @@ What to do, where it applies to you:
   List `https://www.w3.org/ns/credentials/v2` first and `https://kya-os.org/ns/attestation/v1` second in its `@context`, list `VerifiableCredential` and one kind in its `type`, state its window as `validFrom` and `validUntil`, and spell your DID as its `issuer` in normal form, a `did:web` host in lower case.
   A VC Data Model 1.1 credential lists `https://www.w3.org/2018/credentials/v1` first instead, states `issuanceDate` and `expirationDate`, and as a JWT goes in a VC-JWT's `vc` claim; a 2.0 credential as a JWT is the payload itself.
   A verifier on an earlier release refuses a Card that carries either kind, since its schema admits only the two old ones, so carry them only for verifiers that have upgraded.
+- **You issue capability credentials.**
+  List `https://kya-os.org/ns/capability/v1` second in a `CapabilityAttestationCredential`'s `@context`, right after its base context, as SPEC-ENTITY-CARD §9.2 now requires; `createCapabilityVerifier` refuses one that does not, and `CAPABILITY_CONTEXT_DOCUMENT` is that context's document.
+  Its other rules are those of a KYC or KYB credential above: `VerifiableCredential` in its `type`, the window members of its data model, and your DID as its `issuer` in normal form.
 - **You verify Cards.**
   Pass `attestationVerifier: createAttestationVerifier({ didResolver, statusListChecker })` and `capabilityVerifier: createCapabilityVerifier({ didResolver, statusListChecker })`, with the issuers you trust for capability credentials as `trustedIssuers`.
   A credential that states a status needs the `statusListChecker`, and is reported `configuration_error` without one.

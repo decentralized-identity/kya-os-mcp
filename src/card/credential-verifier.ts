@@ -7,7 +7,9 @@
  *
  * Each credential is checked in this order, and the first rule it breaks is its verdict, with the
  * code of that rule: it is read (`./attestation-credential`); it lists the type it is expected to
- * be, and for an attestation no other kind and the attestation context, keeps the rule of its kind,
+ * be and the context that defines that type right after its base context, for an attestation
+ * {@link ATTESTATION_CONTEXT} and no other kind and for a capability {@link CAPABILITY_CONTEXT},
+ * keeps the rule of its kind,
  * and is about the party it is expected to be about; its issuer is one `trustedIssuers` trusts,
  * spelled as `didNormalForm` writes it (`untrusted_issuer`); its proof verifies under a key its
  * issuer's DID document lists under `assertionMethod`, so a credential the issuer did not sign is
@@ -58,7 +60,7 @@ import { askOncePerCopy } from './once-per-copy.js';
 import { checkWithinDeadline } from './revocation-deadline.js';
 import type { BitstringRevocationChecker, RevocationStatusEntry } from './revocation.js';
 import { untrustedIssuerReason } from './same-did.js';
-import { ATTESTATION_CONTEXT, KNOWN_ATTESTATION_TYPES, isKnownAttestationType } from './schema.js';
+import { ATTESTATION_CONTEXT, CAPABILITY_CONTEXT, KNOWN_ATTESTATION_TYPES, isKnownAttestationType } from './schema.js';
 import type { AttestationVerdict, AttestationVerifier, CapabilityCheckResult, CapabilityVerifier } from './verify.js';
 
 /** Options of {@link createAttestationVerifier} and {@link createCapabilityVerifier}. */
@@ -378,8 +380,8 @@ export function createAttestationVerifier(options: CardCredentialVerifierOptions
 /**
  * Build the library's {@link CapabilityVerifier}, for `verifyCard`'s `capabilityVerifier`. A bare
  * capability name is self-declared and unverified. A capability with attestations is verified when
- * one of them is a `CapabilityAttestationCredential` that names the capability as its subject's
- * `capability`, is about `ctx.subjectDid`, the Card's Entity, and verifies as the module says under
+ * one of them is a `CapabilityAttestationCredential` that lists {@link CAPABILITY_CONTEXT} right
+ * after its base context, names the capability as its subject's `capability`, is about `ctx.subjectDid`, the Card's Entity, and verifies as the module says under
  * one of `ctx.trustedIssuers` (SPEC-ENTITY-CARD §9.2). It reports `fresh: false` when the status of
  * a verified capability was not read live, `true` when every status it read for one was, and leaves
  * `fresh` out when no verified capability's credential states a status. Each capability's
@@ -417,6 +419,7 @@ export function createCapabilityVerifier(options: CardCredentialVerifierOptions)
                 attestation.vc,
                 {
                   type: CAPABILITY_ATTESTATION_CREDENTIAL_TYPE,
+                  context: CAPABILITY_CONTEXT,
                   parties: [subjectDid],
                   claimsRefusal: capabilityClaimsRefusal(capability.name),
                 },

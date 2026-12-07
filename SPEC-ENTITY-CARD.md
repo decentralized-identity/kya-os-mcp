@@ -830,6 +830,8 @@ self-asserted Card. Capabilities are bare strings.
 
 Evidence: a `did:web` anchor with a `KyaOsEntityCard` service on the DID document, and every declared
 capability backed by a trusted-issuer `CapabilityAttestationCredential`: its `type` lists that type,
+its `@context` lists the capability context `https://kya-os.org/ns/capability/v1` (§14.3) right after its
+base context, so no context between them can give the type or `capability` another meaning,
 `credentialSubject.id` is the same DID as `card.id`, compared in the normal form of §4.1.2 rule 4,
 `credentialSubject.capability` is the capability's name, its proof verifies under a key its
 issuer lists under `assertionMethod`, the Verifier's clock is inside its window, and it is neither revoked nor suspended per a cached Bitstring Status List (§10.3), each as §4.1.2
@@ -1365,6 +1367,21 @@ use-time (§15.7).
     "KYBCredential": "https://kya-os.org/ns/attestation/v1#KYBCredential",
     "verificationLevel": "https://kya-os.org/ns/attestation/v1#verificationLevel",
     "provider": "https://kya-os.org/ns/attestation/v1#provider"
+  }
+}
+```
+
+- Capability namespace: `https://kya-os.org/ns/capability/v1` (§9.2), listed second by a
+  `CapabilityAttestationCredential`, right after a base context, as the attestation namespace is.
+  Its document is the one below; the reference exports it as `CAPABILITY_CONTEXT_DOCUMENT`.
+
+```json
+{
+  "@context": {
+    "@version": 1.1,
+    "@protected": true,
+    "CapabilityAttestationCredential": "https://kya-os.org/ns/capability/v1#CapabilityAttestationCredential",
+    "capability": "https://kya-os.org/ns/capability/v1#capability"
   }
 }
 ```

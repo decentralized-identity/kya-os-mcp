@@ -12,7 +12,9 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { gunzipSync } from 'node:zlib';
 import { describe, expect, it } from 'vitest';
+import { ed25519SignerFromJwk, signCardCredential } from '../../src/card/index.js';
 import { entityCardReportOf } from '../adapter-helpers.js';
+import { fixedParty } from '../crypto-kit.js';
 import { CARD_ATTESTATION_VECTOR_FILE, UNSAFE_INTEGER, cardAttestationVectorFile, gzipFixed } from '../card-attestation-vectors.js';
 import { VECTORS_DIR, loadVectors } from '../loader.js';
 import { vectorFileText } from '../numbers-as-written.js';
@@ -101,6 +103,7 @@ const CASES = [
   'attestation-kyc-object-v1',
   'attestation-kyc-jwt-v2',
   'attestation-kyc-jwt-v1',
+  'attestation-kyb-object-v1-no-data-integrity-context',
 ];
 
 describe('the committed Entity Card attestation vector file', () => {
@@ -118,6 +121,24 @@ describe('the committed Entity Card attestation vector file', () => {
     expect(vc.credentialSubject.headcount).toBe(UNSAFE_INTEGER);
     expect(BigInt(vc.credentialSubject.headcount)).toBe(2n ** 53n);
     expect(Number.isSafeInteger(vc.credentialSubject.headcount)).toBe(false);
+  });
+
+  it('signs a VC Data Model 1.1 credential as an object as the package\'s signCardCredential does, the data integrity context listed', async () => {
+    const vector = (await attestationVectors()).find(({ id }) => id === 'entity-card/attestation-kyb-object-v1')!;
+    const [{ vc }] = (inputOf(vector).card as { attestations: [{ vc: Record<string, unknown> }] }).attestations;
+    const { proof, ...credential } = vc as { proof: { created: string } } & Record<string, unknown>;
+    const issuer = fixedParty('org.kya-os/conformance/attestation/kyb-issuer');
+    const base64url = (base64: string): string => Buffer.from(base64, 'base64').toString('base64url');
+    const signer = await ed25519SignerFromJwk({
+      did: issuer.did,
+      kid: issuer.kid,
+      privateJwk: { kty: 'OKP', crv: 'Ed25519', x: base64url(issuer.publicKey), d: base64url(issuer.privateKey) },
+    });
+    const contexts = credential['@context'] as string[];
+    expect(contexts.at(-1)).toBe('https://w3id.org/security/data-integrity/v2');
+    // The package appends the data integrity context to a 1.1 credential that does not list it.
+    const unlisted = { ...credential, '@context': contexts.slice(0, -1) };
+    expect(await signCardCredential(unlisted, signer, { created: proof.created })).toEqual(vc);
   });
 
   it('holds each case of SPEC-ENTITY-CARD.md §4.1.2 in a vector of its own', async () => {

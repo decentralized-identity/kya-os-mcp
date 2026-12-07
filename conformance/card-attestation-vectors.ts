@@ -43,6 +43,8 @@ const VC_V2 = 'https://www.w3.org/ns/credentials/v2';
 const VC_V1 = 'https://www.w3.org/2018/credentials/v1';
 const ATTESTATION_CONTEXT = 'https://kya-os.org/ns/attestation/v1';
 const CAPABILITY_CONTEXT = 'https://kya-os.org/ns/capability/v1';
+/** The context that maps the terms of a `DataIntegrityProof` (VC Data Integrity 1.0 §2.4.2). */
+const DATA_INTEGRITY_CONTEXT = 'https://w3id.org/security/data-integrity/v2';
 const KYC = 'KYCCredential';
 const KYB = 'KYBCredential';
 
@@ -324,9 +326,20 @@ function unsignedCredential(spec: CredentialSpec): Record<string, unknown> {
   };
 }
 
+/**
+ * The credential `spec` describes, unsigned, as an object: one of VC Data Model 1.1, whose base
+ * context does not map the terms of its proof, lists the data integrity context after the
+ * attestation context, as SPEC-ENTITY-CARD.md §4.1.2 **Context** says it SHOULD and as the
+ * package's `signCardCredential` writes it, unless `spec` gives its contexts.
+ */
+function objectDocument(spec: CredentialSpec): Record<string, unknown> {
+  const listsDataIntegrity = spec.contexts === undefined && spec.model === '1.1';
+  return unsignedCredential(listsDataIntegrity ? { ...spec, contexts: [VC_V1, ATTESTATION_CONTEXT, DATA_INTEGRITY_CONTEXT] } : spec);
+}
+
 /** The credential `spec` describes, as an object its issuer signed. */
 function objectCredential(spec: CredentialSpec): Record<string, unknown> {
-  return signed(unsignedCredential(spec), spec.issuer);
+  return signed(objectDocument(spec), spec.issuer);
 }
 
 /**
@@ -557,11 +570,11 @@ function wellFormedVectors(): ConformanceVector[] {
     ruleVector('attestation-v2-expiration-date',
       'A VC Data Model 2.0 KYB credential that states, beside its validFrom and validUntil, the 1.1 member expirationDate',
       'Rule 1: a credential states its window with its own data model\'s members only, so that no verifier reads one end and another a second; this one is attestation_malformed, though each date it states is inside the window',
-      [KYB, signed({ ...unsignedCredential(kyb()), expirationDate: VALID_UNTIL }, KYB_ISSUER)], 'attestation_malformed'),
+      [KYB, signed({ ...objectDocument(kyb()), expirationDate: VALID_UNTIL }, KYB_ISSUER)], 'attestation_malformed'),
     ruleVector('attestation-v1-no-issuance-date',
       'A VC Data Model 1.1 KYB credential as an object that states an expirationDate and no issuanceDate',
       'Rule 1: VC Data Model 1.1 requires issuanceDate, which only a VC-JWT may state as its nbf, so this one is attestation_malformed',
-      [KYB, signed(withoutMember(unsignedCredential(kyb({ model: '1.1' })), 'issuanceDate'), KYB_ISSUER)], 'attestation_malformed'),
+      [KYB, signed(withoutMember(objectDocument(kyb({ model: '1.1' })), 'issuanceDate'), KYB_ISSUER)], 'attestation_malformed'),
     ruleVector('attestation-number-not-safe-integer',
       'A KYB credential whose subject was given, after its issuer signed it, a headcount of 9007199254740992, which is 2^53, the least integer above 2^53 - 1, beside the members a verifier reads',
       'Rule 1: a credential as an object has an RFC 8785 form, so it holds no number that is not a safe integer; this one has none, and is attestation_malformed before its issuer is resolved or its proof read, though its subject states members a verifier does not read',
@@ -599,7 +612,7 @@ function kindVectors(): ConformanceVector[] {
 /** Rules 3 and 4: about a party the Card binds, from an issuer trusted for that kind and party, in normal form. */
 function partyAndIssuerVectors(): ConformanceVector[] {
   const misspelt = (issuerDid: string): Record<string, unknown> =>
-    signed(unsignedCredential(kyb({ issuerDid })), KYB_ISSUER, `${issuerDid}#key-1`);
+    signed(objectDocument(kyb({ issuerDid })), KYB_ISSUER, `${issuerDid}#key-1`);
   return [
     ruleVector('attestation-subject-copied',
       'A KYB credential the trusted issuer signed about another Entity, carried on this agent\'s Card',
@@ -637,7 +650,7 @@ function partyAndIssuerVectors(): ConformanceVector[] {
 
 /** Rule 5: the proof verifies under a key the issuer lists, before the window is read. */
 function proofVectors(): ConformanceVector[] {
-  const forged = (changes: Partial<CredentialSpec> = {}): Record<string, unknown> => signed(unsignedCredential(kyb(changes)), FORGER);
+  const forged = (changes: Partial<CredentialSpec> = {}): Record<string, unknown> => signed(objectDocument(kyb(changes)), FORGER);
   const altered = objectCredential(kyb());
   return [
     ruleVector('attestation-forged',
@@ -655,11 +668,11 @@ function proofVectors(): ConformanceVector[] {
     ruleVector('attestation-proof-no-purpose',
       'A KYB credential its issuer signed with a proof that states no proofPurpose',
       'Rule 5: the proof is made for assertionMethod, and one made for no purpose is key_not_authorized, though its signature verifies under the issuer\'s key',
-      [KYB, signed(unsignedCredential(kyb()), KYB_ISSUER, KYB_ISSUER.kid, (proof) => withoutMember(proof, 'proofPurpose'))], 'key_not_authorized'),
+      [KYB, signed(objectDocument(kyb()), KYB_ISSUER, KYB_ISSUER.kid, (proof) => withoutMember(proof, 'proofPurpose'))], 'key_not_authorized'),
     ruleVector('attestation-proof-other-purpose',
       'A KYB credential its issuer signed with a proof whose proofPurpose is authentication',
       'Rule 5: a proof made for another purpose than assertionMethod is key_not_authorized, though its signature verifies under the issuer\'s key',
-      [KYB, signed(unsignedCredential(kyb()), KYB_ISSUER, KYB_ISSUER.kid, (proof) => ({ ...proof, proofPurpose: 'authentication' }))], 'key_not_authorized'),
+      [KYB, signed(objectDocument(kyb()), KYB_ISSUER, KYB_ISSUER.kid, (proof) => ({ ...proof, proofPurpose: 'authentication' }))], 'key_not_authorized'),
     ruleVector('attestation-jwt-alg-not-eddsa',
       'A VC Data Model 2.0 KYB credential as a JWT whose header states the alg ES256, signed by the trusted KYB issuer\'s Ed25519 key',
       'Rule 5: a credential as a JWT is signed with the alg EdDSA, and another alg is invalid_proof, checked before the signature, though the signature is one an EdDSA JWT of the same key would carry',
@@ -686,7 +699,7 @@ function windowVectors(): ConformanceVector[] {
     ruleVector('attestation-proof-expired',
       'A KYB credential whose validUntil is after the verifier\'s clock, signed with a proof whose expires is before it',
       'Rule 6: the window ends at the earliest end stated, its proof\'s expires among them, so the credential is attestation_expired once its proof verifies',
-      [KYB, signed(unsignedCredential(kyb()), KYB_ISSUER, KYB_ISSUER.kid, (proof) => ({ ...proof, expires: ENDED }))], 'attestation_expired'),
+      [KYB, signed(objectDocument(kyb()), KYB_ISSUER, KYB_ISSUER.kid, (proof) => ({ ...proof, expires: ENDED }))], 'attestation_expired'),
   );
 }
 
@@ -888,7 +901,10 @@ async function decisionVectors(): Promise<ConformanceVector[]> {
   ];
 }
 
-/** Valid KYC and KYB credentials, as objects and as JWTs, in both data models. */
+/**
+ * Valid KYC and KYB credentials, as objects and as JWTs, in both data models, and a VC Data Model
+ * 1.1 one as an object that lists no data integrity context.
+ */
 function validVectors(): ConformanceVector[] {
   const forms = [
     ['object', objectCredential],
@@ -911,6 +927,15 @@ function validVectors(): ConformanceVector[] {
           }),
       ),
     ),
+  ).concat(
+    vector('attestation-kyb-object-v1-no-data-integrity-context',
+      'An agent\'s KYB credential of VC Data Model 1.1, as an object with an eddsa-jcs-2022 proof, whose @context lists no data integrity context',
+      'A 1.1 credential as an object SHOULD list the data integrity context (§4.1.2, Context), and one that does not is refused for nothing: every rule holds, so it verifies and meets the requirement',
+      {
+        card: card(AGENT, [[KYB, objectCredential(kyb({ model: '1.1', contexts: [VC_V1, ATTESTATION_CONTEXT] }))]]),
+        requireAttestations: [kybOfEntity()],
+        expected: { attestations: [VERIFIED], requiredAttestations: [met()] },
+      }),
   );
 }
 

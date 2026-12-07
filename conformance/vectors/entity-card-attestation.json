@@ -414,7 +414,8 @@
               "vc": {
                 "@context": [
                   "https://www.w3.org/2018/credentials/v1",
-                  "https://kya-os.org/ns/attestation/v1"
+                  "https://kya-os.org/ns/attestation/v1",
+                  "https://w3id.org/security/data-integrity/v2"
                 ],
                 "type": [
                   "VerifiableCredential",
@@ -434,9 +435,10 @@
                   "proofPurpose": "assertionMethod",
                   "@context": [
                     "https://www.w3.org/2018/credentials/v1",
-                    "https://kya-os.org/ns/attestation/v1"
+                    "https://kya-os.org/ns/attestation/v1",
+                    "https://w3id.org/security/data-integrity/v2"
                   ],
-                  "proofValue": "z5ghKQ3MU1YRogZrtes6qWyoms4V7zRBE4zYbb8WB3zSn33QmnuKoQ18wkX52ACaJpat8ZH2jCvStPbk29nUohtCb"
+                  "proofValue": "z3rVH5KXgG8osChBJXjmGNfuepATDFpbuN84yLgYcihXhbtP7FdtPtBxaTXic4qCLMWfKpMULxLaEXgjWCs4zAhxK"
                 }
               }
             }
@@ -2084,7 +2086,8 @@
               "vc": {
                 "@context": [
                   "https://www.w3.org/2018/credentials/v1",
-                  "https://kya-os.org/ns/attestation/v1"
+                  "https://kya-os.org/ns/attestation/v1",
+                  "https://w3id.org/security/data-integrity/v2"
                 ],
                 "type": [
                   "VerifiableCredential",
@@ -2105,9 +2108,10 @@
                   "proofPurpose": "assertionMethod",
                   "@context": [
                     "https://www.w3.org/2018/credentials/v1",
-                    "https://kya-os.org/ns/attestation/v1"
+                    "https://kya-os.org/ns/attestation/v1",
+                    "https://w3id.org/security/data-integrity/v2"
                   ],
-                  "proofValue": "z6EZx5oGWJJeSymej85JrhYLFFNW9Qaq4hNhA2AKrrpR1oXhP8wgcAWn8kyCDY7FdsG3KGRj758DCLGap1Co74Qw"
+                  "proofValue": "zYrQkXnc3D2bPZunkPp9zEdptgpGhjyyxR7DustEeNVbT8fBygiitEy2Z3gEAL9wmebe9PiYftftkknRiNd6wgCE"
                 }
               }
             }
@@ -2160,7 +2164,8 @@
               "vc": {
                 "@context": [
                   "https://www.w3.org/2018/credentials/v1",
-                  "https://kya-os.org/ns/attestation/v1"
+                  "https://kya-os.org/ns/attestation/v1",
+                  "https://w3id.org/security/data-integrity/v2"
                 ],
                 "type": [
                   "VerifiableCredential",
@@ -2181,9 +2186,10 @@
                   "proofPurpose": "assertionMethod",
                   "@context": [
                     "https://www.w3.org/2018/credentials/v1",
-                    "https://kya-os.org/ns/attestation/v1"
+                    "https://kya-os.org/ns/attestation/v1",
+                    "https://w3id.org/security/data-integrity/v2"
                   ],
-                  "proofValue": "z5oidpxy6TP1m5frrdS1LYYRjpgRbGDwN7MbP5KqsH5PVpj1HHUXHj2H3TacouG42CbxK58JCm8NbJ672qXUQwb5X"
+                  "proofValue": "z4nKMnUfuA6ifAAHoAisfdCbqi6qwH86xUoVaLXFnEWApwKzHmuTUxJNz2AQgbg29qCMNjTYMT14f2KYYGHxd1duQ"
                 }
               }
             }
@@ -5365,7 +5371,8 @@
               "vc": {
                 "@context": [
                   "https://www.w3.org/2018/credentials/v1",
-                  "https://kya-os.org/ns/attestation/v1"
+                  "https://kya-os.org/ns/attestation/v1",
+                  "https://w3id.org/security/data-integrity/v2"
                 ],
                 "type": [
                   "VerifiableCredential",
@@ -5386,9 +5393,10 @@
                   "proofPurpose": "assertionMethod",
                   "@context": [
                     "https://www.w3.org/2018/credentials/v1",
-                    "https://kya-os.org/ns/attestation/v1"
+                    "https://kya-os.org/ns/attestation/v1",
+                    "https://w3id.org/security/data-integrity/v2"
                   ],
-                  "proofValue": "z5uTP62VGWF2FkBU1NDuqoQYKMCweztm3MXviyptpfPKQJLSCvvV1Pte3x8HuxjXuVw3uw1oukVqE98M276KH8Hhc"
+                  "proofValue": "z658vVxvZZdbctHCpvoyCfqXJjafMgXQ1qCTwZAz6n2zGMqanmWfTg5rHeqywPF7C51eAkPSmr1yDs1ktdorhB6Ye"
                 }
               }
             }
@@ -5603,7 +5611,8 @@
               "vc": {
                 "@context": [
                   "https://www.w3.org/2018/credentials/v1",
-                  "https://kya-os.org/ns/attestation/v1"
+                  "https://kya-os.org/ns/attestation/v1",
+                  "https://w3id.org/security/data-integrity/v2"
                 ],
                 "type": [
                   "VerifiableCredential",
@@ -5625,9 +5634,10 @@
                   "proofPurpose": "assertionMethod",
                   "@context": [
                     "https://www.w3.org/2018/credentials/v1",
-                    "https://kya-os.org/ns/attestation/v1"
+                    "https://kya-os.org/ns/attestation/v1",
+                    "https://w3id.org/security/data-integrity/v2"
                   ],
-                  "proofValue": "z4og1iaUbUUUjKR84jsaUrwUok4B92BE3m2tXdvGrKb6eN59suLNd51D6iRKyyhLiHBevLK9nKjGA1EgPwHBSRrW1"
+                  "proofValue": "z4V8Weznj7V19VDfsTjhbaTNiSbowH521P49xi6Qw15idaxatiRsw1fR9xguWtukj3NE5RUVoQmycU2WNpJHUNWdM"
                 }
               }
             }
@@ -5731,6 +5741,80 @@
               "did:key:z6MkksFRkpvdFgEHEK8Sce3ab9hWvsgxFoQkrfwmhju6QUGu"
             ],
             "minLevel": "IAL2"
+          }
+        ],
+        "nowMs": 1782820800000,
+        "expected": {
+          "attestations": [
+            {
+              "checked": true,
+              "verified": true
+            }
+          ],
+          "requiredAttestations": [
+            {
+              "met": true,
+              "forCaller": false
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "entity-card/attestation-kyb-object-v1-no-data-integrity-context",
+      "category": "entity-card",
+      "description": "An agent's KYB credential of VC Data Model 1.1, as an object with an eddsa-jcs-2022 proof, whose @context lists no data integrity context",
+      "expected": "pass",
+      "reason": "A 1.1 credential as an object SHOULD list the data integrity context (§4.1.2, Context), and one that does not is refused for nothing: every rule holds, so it verifies and meets the requirement",
+      "input": {
+        "card": {
+          "id": "did:web:example.com:agents:acme-pay",
+          "entityType": "agent",
+          "name": "Acme Pay Agent",
+          "kid": "did:web:example.com:agents:acme-pay#key-1",
+          "proofProfile": "org.kya-os/proof.v1",
+          "attestations": [
+            {
+              "type": "KYBCredential",
+              "vc": {
+                "@context": [
+                  "https://www.w3.org/2018/credentials/v1",
+                  "https://kya-os.org/ns/attestation/v1"
+                ],
+                "type": [
+                  "VerifiableCredential",
+                  "KYBCredential"
+                ],
+                "issuer": "did:key:z6Mkfy5141yWewXMBeeYJDigtRJuy3mucY1dnYpCL28C3d5i",
+                "issuanceDate": "2026-01-01T00:00:00Z",
+                "expirationDate": "2027-01-01T00:00:00Z",
+                "credentialSubject": {
+                  "id": "did:web:example.com:agents:acme-pay",
+                  "provider": "Example KYB"
+                },
+                "proof": {
+                  "type": "DataIntegrityProof",
+                  "cryptosuite": "eddsa-jcs-2022",
+                  "created": "2026-01-01T00:00:00Z",
+                  "verificationMethod": "did:key:z6Mkfy5141yWewXMBeeYJDigtRJuy3mucY1dnYpCL28C3d5i#z6Mkfy5141yWewXMBeeYJDigtRJuy3mucY1dnYpCL28C3d5i",
+                  "proofPurpose": "assertionMethod",
+                  "@context": [
+                    "https://www.w3.org/2018/credentials/v1",
+                    "https://kya-os.org/ns/attestation/v1"
+                  ],
+                  "proofValue": "z5uTP62VGWF2FkBU1NDuqoQYKMCweztm3MXviyptpfPKQJLSCvvV1Pte3x8HuxjXuVw3uw1oukVqE98M276KH8Hhc"
+                }
+              }
+            }
+          ]
+        },
+        "requireAttestations": [
+          {
+            "type": "KYBCredential",
+            "subject": "entity",
+            "issuers": [
+              "did:key:z6Mkfy5141yWewXMBeeYJDigtRJuy3mucY1dnYpCL28C3d5i"
+            ]
           }
         ],
         "nowMs": 1782820800000,

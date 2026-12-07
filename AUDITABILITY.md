@@ -140,7 +140,7 @@ walkthrough.
 Exactly one logical authority assigns sequence and signs receipts for a
 `(ledgerId, ledgerEpochId)` pair.
 
-- In managed mode, a remote Checkpoint recorder implements
+- In managed mode, a remote recorder that a provider operates implements
   `AuditRecorderClient`. Producers send only a frozen event and encrypted
   evidence; they cannot choose recorder time, sequence, predecessor, epoch, or
   signature.
@@ -596,7 +596,7 @@ Under a policy whose `keyRevocationMode` is `current` or `both`, each key the bu
 A failure that exits `2` writes one line to standard error, naming the file it concerns: `bundle.json is not valid JSON`, `policy.json is not a valid verification policy: ...`, or `keys.json could not be read: ...`.
 It quotes no bytes of a file that is not JSON, and every character that does not print, a terminal's escape sequences among them, is written as U+FFFD, so a bundle from a stranger cannot reach the operator's terminal.
 
-## Projections and Checkpoint integration
+## Projections and downstream services
 
 `AuditProjectionWorker` derives a minimal timeline projection with an atomic
 offset. It supports incremental synchronization, deterministic reset/rebuild,
@@ -609,11 +609,11 @@ history is never reported verified and must be rebuilt. The projection is
 disposable. The journal plus declared enrichment inputs remain the source of
 truth.
 
-Checkpoint should ingest exact signed envelopes through the mirror or recorder
-path, store raw integrity objects separately from query projections, and expose
-legacy records as `unverified_legacy`. It should never convert old capture rows
-into retroactively chained history. Bundle verification in the dashboard should
-call the same pure verifier used by the CLI.
+A service that consumes audit records should ingest exact signed envelopes
+through the mirror or recorder path, store raw integrity objects separately from
+query projections, and expose legacy records as `unverified_legacy`. It should
+never convert old capture rows into retroactively chained history. A dashboard
+that verifies bundles should call the same pure verifier the CLI uses.
 
 ## Assurance profiles
 

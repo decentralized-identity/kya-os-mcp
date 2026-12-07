@@ -183,7 +183,7 @@ It admits any non-empty `type`, and keeps an attestation's `subject` and `issuer
 | An attestation's `subject` and `issuer` | Labels; `subject` was the verifier's `ctx.subjectDid`, the Card's `id` when absent | Deprecated and not read; `ctx.subjectDid` is the subject the credential states, already held to the Card |
 | A credential about the `principal`, or about a party the Card is not bound to | Verified when the `attestationVerifier` said so | `attestation_subject_mismatch`, and the `attestationVerifier` is not asked |
 | An expired credential, or one not yet valid | As the `attestationVerifier` decided | Still the `attestationVerifier`'s to decide, at its own clock; `createAttestationVerifier` refuses it as `attestation_expired` or `attestation_not_yet_valid` |
-| What the `attestationVerifier` answers | `boolean` | `{ verified, code?, reason? }`; a bare `boolean` is still read, and deprecated |
+| What the `attestationVerifier` answers | `boolean` | An `AttestationVerdict`, `{ verified, code?, reason? }`; a `boolean`, or any other answer, is `configuration_error` |
 | An `attestationVerifier` that throws | `verifyCard` rejects | That entry is `verified: false`, with `runtime_error` or the code the thrown refusal carries |
 | An entry of `VerifyCardResult.attestations` | `{ type, subject?, verified }` | `CardAttestationResult`: `{ type, verified, checked?, recognized?, issuer?, subject?, expiresAt?, claims?, code?, transient?, reason? }` |
 | `Attestation['type']` | `'IdentityVerification' \| 'CapabilityAttestation'` | `string`; `KNOWN_ATTESTATION_TYPES` and `isKnownAttestationType` name the kinds this version defines |
@@ -243,7 +243,10 @@ What to do, where it applies to you:
   It is now asked only about a credential that a requirement of `requireAttestations` asks for: without one, `verifyCard` never calls it, and reports every attestation `checked: false`.
   To have it check a Card's KYC or KYB credential without refusing a Card that carries none, state a requirement with `required: false`.
   It is asked only about a credential `verifyCard` has read, held to the Card and found from an issuer that requirement names for its subject, which it receives as `ctx.trustedIssuers`.
-  Its type now admits the answer `AttestationVerdict` beside a boolean, so code that holds its answer to `boolean` no longer compiles: read `verified` from an object answer.
+  It answers an `AttestationVerdict`, `{ verified, code?, reason? }`, and no longer a boolean: one that answers a boolean no longer compiles, and a boolean answer is refused as `configuration_error`.
+  A verdict is an object, so a refusal is truthy: a verifier composed as `(await inner(attestation, ctx)) && other` would answer `true` for `inner`'s refusal and pass a forgery, which is why a boolean is never read.
+  Read `verdict.verified === true`, and never test a verdict itself: `async (a, ctx) => { const verdict = await inner(a, ctx); return verdict.verified ? await sanctionsCheck(ctx.subjectDid) : verdict; }`, where `sanctionsCheck` answers a verdict too.
+  Since `verifyCard` asks it only under a requirement, which is new in this release, a verifier that answers a boolean is never asked until you state one.
   It reads the validity window at its own clock.
   Answer `{ verified: false, code, reason }` to say why one did not verify.
   If it throws, `verifyCard` no longer rejects: that one entry is reported unverified, with `runtime_error` or the code the thrown refusal carries.

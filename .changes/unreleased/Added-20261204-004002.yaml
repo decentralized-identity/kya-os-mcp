@@ -11,8 +11,9 @@ body: |-
     `suspension` entry, read with the new `suspensionChecker`,
     `attestation_suspended`. `signCardCredential` signs a credential as
     its issuer. `ATTESTATION_CONTEXT`, `CAPABILITY_CONTEXT` and their
-    documents give the two contexts, and an `attestationVerifier` may
-    answer `{ verified, code?, reason? }`. See UPGRADING.md, "Attestations
+    documents give the two contexts. An `attestationVerifier` answers an
+    `AttestationVerdict`, `{ verified, code?, reason? }`, and a boolean
+    answer is `configuration_error`. See UPGRADING.md, "Attestations
     are checked against their own credential, and refuse the Card only
     where required".
 time: 2026-12-04T00:40:02.000000-06:00

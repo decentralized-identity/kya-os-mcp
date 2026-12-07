@@ -201,7 +201,7 @@ describe('verifyCard', () => {
   };
   const passing: VerifyCardDeps = {
     accountabilityVerifier: async () => ({ verified: true, fresh: true }),
-    attestationVerifier: async () => true,
+    attestationVerifier: async () => ({ verified: true }),
     statusListChecker: checkerOf(),
   };
 
@@ -225,7 +225,7 @@ describe('verifyCard', () => {
   const requireKyb: VerifyCardDeps['requireAttestations'] = [{ type: 'KYBCredential', subject: 'responsibleParty', issuers: [kyb.issuer.did] }];
 
   it.each<[string, Partial<VerifyCardDeps>, RefusalCode]>([
-    ['its verifier answers no', { attestationVerifier: async () => false }, 'claim_unverified'],
+    ['its verifier answers no', { attestationVerifier: async () => ({ verified: false }) }, 'claim_unverified'],
     ['its verifier answers no, with a code', { attestationVerifier: async () => ({ verified: false, code: 'attestation_revoked' }) }, 'attestation_revoked'],
     ['its verifier never answers', { attestationVerifier: never, statusListChecker: unrevoked, dependencyTimeoutMs: 20 }, 'deadline_exceeded'],
   ])('codes an attestation %s, and refuses the Card that requires it with that code (SPEC-ENTITY-CARD §4.1.2)', async (_name, overrides, code) => {

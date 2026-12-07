@@ -135,7 +135,7 @@ describe.each(DEADLINES)('%s', (_label, option, ms, stated) => {
     const answering: VerifyCardDeps = {
       capabilityVerifier: async (capabilities) => ({ verified: capabilities.map((c) => (typeof c === 'string' ? c : c.name)), unverified: [] }),
       accountabilityVerifier: async () => ({ verified: true, fresh: true }),
-      attestationVerifier: async () => true,
+      attestationVerifier: async () => ({ verified: true }),
       requireAttestations: [{ type: 'KYBCredential', subject: 'responsibleParty', issuers: [kyb.issuer.did] }],
       proof: {},
       request: { method: 'tools/call', params: {} },

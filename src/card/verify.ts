@@ -86,6 +86,8 @@ export type CapabilityVerifier = (
  * may say why: `code`,
  * a code of `REFUSAL_CODES` (`claim_unverified` when it gives none, or gives a value that is not
  * one), and `reason`, text for people, carried bounded and stripped of control characters.
+ * A verdict is an object, so a refusal is truthy: read `verified === true`, and never test a
+ * verdict itself, as `if (verdict)` or `verdict && other` would, which reads a refusal as verified.
  */
 export interface AttestationVerdict {
   verified: boolean;
@@ -101,15 +103,17 @@ export interface AttestationVerdict {
  * (SPEC-ENTITY-CARD §4.1.2): its own type is the attestation's `type` and no other kind, it lists the
  * attestation context, it is about `ctx.subjectDid`, a party the Card is bound to, and its issuer is
  * one a requirement of its kind about that party names, as are all of `ctx.trustedIssuers`. It answers an
- * {@link AttestationVerdict}, or a bare boolean, the DEPRECATED form, read as `{ verified }`; only a
- * literal `true` or `{ verified: true }` verifies. One that throws does not verify that attestation,
- * which is reported with `runtime_error`, or the code a thrown refusal carries, and `verifyCard`
- * still resolves. `createAttestationVerifier` builds one.
+ * {@link AttestationVerdict}, and only `{ verified: true }` verifies. A boolean is not a verdict: a
+ * verifier composed as `(await inner(...)) && other` answers `true` for `inner`'s refusal, since that
+ * is an object, so a boolean answer, or any other that is not a verdict, does not verify and is
+ * reported with `configuration_error`. One that throws does not verify that attestation, which is
+ * reported with `runtime_error`, or the code a thrown refusal carries, and `verifyCard` still
+ * resolves. `createAttestationVerifier` builds one.
  */
 export type AttestationVerifier = (
   attestation: Attestation,
   ctx: { subjectDid: string; trustedIssuers: readonly string[] },
-) => Promise<boolean | AttestationVerdict>;
+) => Promise<AttestationVerdict>;
 
 /**
  * One attestation on the Card as {@link verifyCard} reports it (SPEC-ENTITY-CARD §4.1.2). `type` is

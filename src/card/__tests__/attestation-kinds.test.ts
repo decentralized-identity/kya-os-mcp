@@ -68,7 +68,7 @@ describe('attestation kinds (SPEC-ENTITY-CARD §4.1.2)', () => {
 
   it('reads an attestation of a v1.2.0 label as a kind it does not recognise', async () => {
     const legacy: Attestation = { type: 'IdentityVerification', vc: KYB.vc };
-    const res = await verifyCard({ ...BASE, attestations: [legacy] }, { attestationVerifier: async () => true });
+    const res = await verifyCard({ ...BASE, attestations: [legacy] }, { attestationVerifier: async () => ({ verified: true }) });
     expect(res.ok).toBe(true);
     expect(res.attestations).toEqual([{ type: 'IdentityVerification', verified: false, recognized: false, checked: false }]);
   });
@@ -80,7 +80,7 @@ describe('attestation kinds (SPEC-ENTITY-CARD §4.1.2)', () => {
       {
         attestationVerifier: async (attestation) => {
           seen.push(attestation.type);
-          return true;
+          return { verified: true };
         },
         requireAttestations: REQUIRE_KYB,
       },
@@ -97,7 +97,7 @@ describe('attestation kinds (SPEC-ENTITY-CARD §4.1.2)', () => {
     let asked = false;
     const attestationVerifier = async () => {
       asked = true;
-      return true;
+      return { verified: true };
     };
     const res = await verifyCard({ ...BASE, attestations: [NEW_KIND, KYB] }, { attestationVerifier });
     expect(res.ok).toBe(true);
@@ -113,7 +113,7 @@ describe('attestation kinds (SPEC-ENTITY-CARD §4.1.2)', () => {
     for (const answer of [true, false]) {
       const withKinds = await verifyCard(
         { ...card, attestations: [NEW_KIND, KYB] },
-        { ...deps, attestationVerifier: async () => answer, requireAttestations: REQUIRE_KYB },
+        { ...deps, attestationVerifier: async () => ({ verified: answer }), requireAttestations: REQUIRE_KYB },
       );
       expect(withKinds.attestations[1]?.verified).toBe(answer);
       expect(withKinds.conformanceLevel).toBe(without.conformanceLevel);

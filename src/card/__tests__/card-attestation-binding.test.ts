@@ -306,7 +306,7 @@ describe('verifyCard, with the library attestation verifier', () => {
   it('reports no expiresAt for a credential that states no end, and counts it while its verifier finds it valid', async () => {
     const { validUntil: _end, ...unending } = unsignedCredential(issuer, { type: 'KYBCredential', subject: ORG });
     const card: EntityCard = { ...CARD, attestations: [{ type: 'KYBCredential', vc: { ...unending, proof: { type: 'DataIntegrityProof' } } }] };
-    const result = await verifyCard(card, deps({ attestationVerifier: async () => true }));
+    const result = await verifyCard(card, deps({ attestationVerifier: async () => ({ verified: true }) }));
     expect(result.ok).toBe(true);
     expect(result.attestations[0]).toMatchObject({ verified: true, issuer: issuer.did, subject: ORG });
     expect(result.attestations[0]).not.toHaveProperty('expiresAt');
@@ -440,7 +440,7 @@ describe('verifyCard, with the library attestation verifier', () => {
     const seen: (readonly string[])[] = [];
     const attestationVerifier = vi.fn(async (_attestation: unknown, ctx: { trustedIssuers: readonly string[] }) => {
       seen.push(ctx.trustedIssuers);
-      return true;
+      return { verified: true };
     });
     const requireAttestations = [
       kybOfParty(['did:web:kyb.example', issuer.did]),
@@ -454,7 +454,7 @@ describe('verifyCard, with the library attestation verifier', () => {
   it('trusts an issuer only as didNormalForm spells it, whatever spelling the requirement uses', async () => {
     const credential = (iss: string) => ({ ...unsignedCredential(issuer, { type: 'KYBCredential', subject: ORG, members: { issuer: iss, '@context': [VC_V2, ATTESTATION_V1] } }), proof: { type: 'DataIntegrityProof' } });
     const card: EntityCard = { ...CARD, attestations: [{ type: 'KYBCredential', vc: credential('did:web:KYB.example') }, { type: 'KYBCredential', vc: credential('did:web:kyb.example') }] };
-    const attestationVerifier = vi.fn(async () => true);
+    const attestationVerifier = vi.fn(async () => ({ verified: true }));
     const result = await verifyCard(card, deps({ attestationVerifier, requireAttestations: [kybOfParty(['did:web:Kyb.Example'])] }));
     expect(result.attestations[0]).toMatchObject({
       verified: false,

@@ -96,7 +96,10 @@ describe('verifyCard with requireAttestations', () => {
         const extra = required === undefined ? {} : { required };
         const result = await verifyCard(human(expired()), deps([kycOfEntity({ required: false, minLevel: 'IAL3' }), { type: 'KYBCredential', subject: 'entity', issuers: [issuer.did], ...extra }]));
         expect(result).toMatchObject({ ok: false, ...codedAs('attestation_required') });
-        expect(result.requiredAttestations?.map(({ met, code }) => [met, code])).toEqual([[false, 'attestation_expired'], [false, 'attestation_required']]);
+        expect(result.requiredAttestations?.map((requirement) => [requirement.met, 'code' in requirement ? requirement.code : undefined])).toEqual([
+          [false, 'attestation_expired'],
+          [false, 'attestation_required'],
+        ]);
       }
     });
   });
@@ -331,7 +334,7 @@ describe('verifyCard with requireAttestations', () => {
     let asked = false;
     const attestationVerifier: AttestationVerifier = async () => {
       asked = true;
-      return true;
+      return { verified: true };
     };
     await expect(verifyCard(human(kyc('IAL3')), deps(requireAttestations, { attestationVerifier }))).rejects.toThrow(
       new TypeError(`[kya-os] VerifyCardDeps.${words}`),

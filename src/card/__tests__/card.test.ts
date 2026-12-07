@@ -165,7 +165,7 @@ describe('verifyCard', () => {
       const res = await verifyCard(attested, {
         ...accountable,
         requireAttestations: requireBoth,
-        attestationVerifier: async (attestation) => attestation.type === 'KYCCredential',
+        attestationVerifier: async (attestation) => ({ verified: attestation.type === 'KYCCredential' }),
       });
       expect(res.attestations.map((a) => [a.verified, a.code])).toEqual([[true, undefined], [false, 'claim_unverified']]);
       expect(res).toMatchObject({ ok: false, code: 'claim_unverified' });

@@ -4,14 +4,15 @@
  * proof on an object whose `ok` is `true` and whose `did` is a
  * string, a capability on a name in an array of strings, a responsible party on `true` or an
  * object whose `verified` is `true`, and a capability or accountability check is fresh on `true`.
- * An attestation verifies on `true` or an object whose `verified` is `true`.
+ * An attestation verifies only on an object whose `verified` is `true`: a boolean is no verdict, since
+ * a verifier composed as `(await inner()) && other` answers `true` for `inner`'s refusal.
  * Any other answer leaves the claim unverified, and `verifyCard` does not throw for it; an
  * attestation a requirement needs then refuses the Card with its code.
  */
 
 import { describe, expect, it } from 'vitest';
 import { revokedProxy } from '../../__tests__/utils/verdict-answers.js';
-import { verifyCard, type EntityCard, type VerifyCardDeps } from '../index.js';
+import { createAttestationVerifier, verifyCard, type AttestationVerifier, type EntityCard, type VerifyCardDeps } from '../index.js';
 import { issuedKyb } from './attestation-helpers.js';
 
 const ISSUED = issuedKyb('did:web:acme.example');
@@ -28,7 +29,7 @@ const CARD: EntityCard = {
 const ANSWERING: VerifyCardDeps = {
   capabilityVerifier: async () => ({ verified: ['handshake'], unverified: [], fresh: true }),
   accountabilityVerifier: async () => ({ verified: true, fresh: true }),
-  attestationVerifier: async () => true,
+  attestationVerifier: async () => ({ verified: true }),
   requireAttestations: [{ type: 'KYBCredential', subject: 'responsibleParty', issuers: [ISSUED.issuer.did] }],
   proof: {},
   request: { method: 'tools/call', params: {} },
@@ -62,19 +63,39 @@ describe('verifyCard, with every seam answering as its type promises', () => {
 
 describe('an attestation verifier whose answer is not a verdict', () => {
   it.each([
-    ['"false"', 'false', 'the attestation verifier\'s answer ("false") is neither a boolean nor an object'],
-    ['1', 1, "the attestation verifier's answer (of type number) is neither a boolean nor an object"],
+    ['true', true, "the attestation verifier's answer (true) is a boolean, not an AttestationVerdict, which is read by its verified member"],
+    ['false', false, "the attestation verifier's answer (false) is a boolean, not an AttestationVerdict, which is read by its verified member"],
+    ['"false"', 'false', 'the attestation verifier\'s answer ("false") is not an AttestationVerdict, an object'],
+    ['1', 1, "the attestation verifier's answer (of type number) is not an AttestationVerdict, an object"],
     ['{}', {}, "the verified member of the attestation verifier's answer (of type undefined) is neither true nor false"],
     ['{ verified: "true" }', { verified: 'true' }, 'the verified member of the attestation verifier\'s answer ("true") is neither true nor false'],
-    ['undefined', undefined, "the attestation verifier's answer (of type undefined) is neither a boolean nor an object"],
-    ['null', null, "the attestation verifier's answer (of type null) is neither a boolean nor an object"],
-    ['one whose verified throws', throwingOn('verified'), "the attestation verifier's answer threw when it was read"],
-  ])('leaves the attestation unverified on %s, coded runtime_error, and the Card that requires it refused as such', async (_label, answer, reason) => {
+    ['undefined', undefined, "the attestation verifier's answer (of type undefined) is not an AttestationVerdict, an object"],
+    ['null', null, "the attestation verifier's answer (of type null) is not an AttestationVerdict, an object"],
+  ])('leaves the attestation unverified on %s, coded configuration_error, and the Card that requires it refused as such', async (_label, answer, reason) => {
     const result = await withAnswer('attestationVerifier', answer);
-    expect(result).toMatchObject({ ok: false, code: 'runtime_error', transient: true });
+    expect(result).toMatchObject({ ok: false, code: 'configuration_error', transient: false });
     expect(result.attestations).toEqual([
-      expect.objectContaining({ type: 'KYBCredential', verified: false, code: 'runtime_error', transient: true, reason }),
+      expect.objectContaining({ type: 'KYBCredential', verified: false, code: 'configuration_error', transient: false, reason }),
     ]);
+  });
+
+  it('leaves the attestation unverified, coded runtime_error, on an answer whose verified throws when read', async () => {
+    const result = await withAnswer('attestationVerifier', throwingOn('verified'));
+    expect(result.attestations).toEqual([
+      expect.objectContaining({ verified: false, code: 'runtime_error', transient: true, reason: "the attestation verifier's answer threw when it was read" }),
+    ]);
+  });
+
+  it('refuses a forgery that a verifier composed over the library verifier with && would pass, since that answers a boolean', async () => {
+    const inner = createAttestationVerifier({ didResolver: { resolve: async () => ({ didDocument: null, didResolutionMetadata: { error: 'notFound' }, didDocumentMetadata: {} }) } as never });
+    const sanctionsClear = async (): Promise<boolean> => true;
+    // A host's decorator written against the boolean seam: inner's refusal is an object, so && answers sanctionsClear's true.
+    const composed = (async (attestation: Parameters<AttestationVerifier>[0], ctx: Parameters<AttestationVerifier>[1]) =>
+      (await inner(attestation, ctx)) && (await sanctionsClear())) as unknown as AttestationVerifier;
+    expect(await composed(CARD.attestations![0]!, { subjectDid: ISSUED.issuer.did, trustedIssuers: [ISSUED.issuer.did] })).toBe(true);
+    const result = await verifyCard(CARD, { ...ANSWERING, attestationVerifier: composed });
+    expect(result).toMatchObject({ ok: false, code: 'configuration_error' });
+    expect(result.attestations[0]).toMatchObject({ verified: false, code: 'configuration_error' });
   });
 
   it('reads a refusal with a code that is not one of the catalog as claim_unverified, keeping its reason', async () => {
@@ -84,7 +105,7 @@ describe('an attestation verifier whose answer is not a verdict', () => {
   });
 
   it('does not report claims of an attestation that did not verify', async () => {
-    const result = await withAnswer('attestationVerifier', false);
+    const result = await withAnswer('attestationVerifier', { verified: false });
     expect(result.attestations[0]).not.toHaveProperty('claims');
   });
 });

@@ -331,31 +331,35 @@ const ATTESTATION_ANSWER = "the attestation verifier's answer";
 type AttestationRead = { verified: true } | ({ verified: false; reason?: string } & Coded);
 
 /**
- * What the attestation verifier's `answer` comes to. It verifies only as the literal `true` (the
- * DEPRECATED bare boolean) or an object whose `verified` is `true`. One whose `verified` is `false`
- * does not, with its `code` when that is a code of the catalog, else `claim_unverified`, and its
- * `reason` when that is a non-empty string, carried as a refusal's reason is, bounded and free of
- * control characters. An answer that is neither a boolean nor an object, a `verified` that is not a
- * boolean, and an answer that throws when looked at do not verify, with `runtime_error` and a reason.
+ * What the attestation verifier's `answer` comes to. It verifies only as an object whose `verified`
+ * is `true`. One whose `verified` is `false` does not, with its `code` when that is a code of the
+ * catalog, else `claim_unverified`, and its `reason` when that is a non-empty string, carried as a
+ * refusal's reason is, bounded and free of control characters. An answer that is not an object, a
+ * boolean among them, and one whose `verified` is not a boolean, is no verdict, so the seam is
+ * misconfigured: it does not verify, with `configuration_error` and a reason. A boolean is refused
+ * because a verifier composed as `(await inner(...)) && other` answers `true` for `inner`'s refusal,
+ * which is an object. An answer that throws when looked at does not verify, with `runtime_error`.
  * Each member is read once, inside the `try`, so nothing throws.
  */
 function readAttestationAnswer(answer: unknown): AttestationRead {
   if (answer === UNANSWERED) return { verified: false, ...coded('deadline_exceeded') };
-  if (typeof answer === 'boolean') return answer ? { verified: true } : { verified: false, ...coded('claim_unverified') };
-  const unreadable = (reason: string): AttestationRead => ({ verified: false, reason, ...coded('runtime_error') });
+  const noVerdict = (reason: string): AttestationRead => ({ verified: false, reason, ...coded('configuration_error') });
+  if (typeof answer === 'boolean') {
+    return noVerdict(`${ATTESTATION_ANSWER} (${String(answer)}) is a boolean, not an AttestationVerdict, which is read by its verified member`);
+  }
   try {
     if (typeof answer !== 'object' || answer === null) {
-      return unreadable(`${ATTESTATION_ANSWER} (${describeValue(answer)}) is neither a boolean nor an object`);
+      return noVerdict(`${ATTESTATION_ANSWER} (${describeValue(answer)}) is not an AttestationVerdict, an object`);
     }
     const { verified, code, reason } = answer as Record<string, unknown>;
     if (verified === true) return { verified };
     if (verified !== false) {
-      return unreadable(`the verified member of ${ATTESTATION_ANSWER} (${describeValue(verified)}) is neither true nor false`);
+      return noVerdict(`the verified member of ${ATTESTATION_ANSWER} (${describeValue(verified)}) is neither true nor false`);
     }
     const given = typeof reason === 'string' && reason.length > 0 ? { reason: sanitizeForMessage(reason, WRAPPED_REASON_LENGTH) } : {};
     return { verified, ...given, ...coded(isRefusalCode(code) ? code : 'claim_unverified') };
   } catch {
-    return unreadable(`${ATTESTATION_ANSWER} threw when it was read`);
+    return { verified: false, reason: `${ATTESTATION_ANSWER} threw when it was read`, ...coded('runtime_error') };
   }
 }
 

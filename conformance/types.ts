@@ -341,13 +341,99 @@ export interface EntityCardAccountabilityInput {
 export interface EntityCardInput {
   /** The EntityCard to parse + verify. */
   card: unknown;
-  /** Trusted issuer allowlist (default: the implementation's own default). */
+  /**
+   * Trusted issuer allowlist (default: the implementation's own default). It is the issuers trusted
+   * for capability credentials (SPEC-ENTITY-CARD.md §9.5), never for an attestation.
+   */
   trustedIssuers?: string[];
   /** For a card carrying `responsibleParty`: the delegation chain + context to recompute. */
   accountability?: EntityCardAccountabilityInput;
   /** Echoes the caller's CIMD L1 key-possession evidence. */
   cimdKeyProven?: boolean;
+  /**
+   * OPTIONAL (suite 1.17.0 or later): the relying party's requirements of attestations
+   * (SPEC-ENTITY-CARD.md §4.1.2, "Required kinds"), in order. Absent, the verifier checks no
+   * attestation, and none refuses the Card.
+   */
+  requireAttestations?: EntityCardRequirement[];
+  /**
+   * OPTIONAL (suite 1.17.0 or later): the status-list credentials the verifier reads, keyed by
+   * the URL each is served at; a URL not given answers 404, so its status cannot be read
+   * (`status_unavailable`). Present, the verifier reads every entry of the purpose `revocation` or
+   * `suspension` (§4.1.2 rule 7), and the Card's own `revocation` entry, from these, holding each
+   * list to its proof and its keeper (SPEC.md §6.6). Absent, it has no status-list checker, so a
+   * credential or a Card that states such an entry is refused as `configuration_error`.
+   */
+  statusLists?: Record<string, unknown>;
+  /**
+   * OPTIONAL (suite 1.17.0 or later): the verifier's clock, in epoch milliseconds, which a
+   * credential's window and a status list's are read against.
+   */
+  nowMs?: number;
+  /**
+   * OPTIONAL (suite 1.17.0 or later): the caller's per-request proof, held as a `card-proof`
+   * vector holds one. A met requirement speaks for the caller only when this proof verifies and its
+   * DID is the Card's `id` (§4.1.2).
+   */
+  callerProof?: CardProofInput;
+  /**
+   * OPTIONAL (suite 1.17.0 or later): what the verifier must report of the Card's attestations,
+   * requirements and capability credentials. Present, a Card the verifier accepts passes only when
+   * its report matches this in every member given; a refused Card fails whatever it reports.
+   */
+  expected?: EntityCardExpectation;
 }
+
+/**
+ * A relying party's requirement of an attestation (SPEC-ENTITY-CARD.md §4.1.2, "Required kinds"),
+ * suite 1.17.0 or later.
+ */
+export interface EntityCardRequirement {
+  /** The kind required: `KYCCredential` or `KYBCredential`. */
+  type: string;
+  /** Whose credential: the Entity's, or the Card's `responsibleParty`'s. */
+  subject: 'entity' | 'responsibleParty';
+  /** The DIDs of the issuers trusted for this kind and this party, at least one. */
+  issuers: string[];
+  /** For a `KYCCredential`, the lowest `verificationLevel` it takes: `IAL1`, `IAL2` or `IAL3`. */
+  minLevel?: string;
+  /** Whether the Card must meet it to be accepted; `true` when left out. */
+  required?: boolean;
+}
+
+/**
+ * What a verifier reports of a Card's attestations (SPEC-ENTITY-CARD.md §4.1.2, "Refusing the
+ * Card" and "Deciding a requirement"), suite 1.17.0 or later.
+ */
+export interface EntityCardExpectation {
+  /** One entry per attestation on the Card, in the Card's order. */
+  attestations: EntityCardAttestationExpectation[];
+  /** One entry per requirement of `requireAttestations`, in its order; given when it is. */
+  requiredAttestations?: EntityCardRequirementExpectation[];
+  /**
+   * The names of the capabilities whose credentials verified (§9.2), in the Card's order; given
+   * where the vector checks them.
+   */
+  verifiedCapabilities?: string[];
+  /** The code a refused Card carries (§11.1); absent for a Card the verifier accepts. */
+  code?: string;
+}
+
+/** What a verifier reports of one attestation on the Card. */
+export interface EntityCardAttestationExpectation {
+  /** Whether the verifier checked it: `false` for one no requirement asks for, which has no code. */
+  checked: boolean;
+  /** Whether it verified. */
+  verified: boolean;
+  /** For one checked that did not verify, the code of the first rule of §4.1.2 its credential broke. */
+  code?: string;
+}
+
+/**
+ * How a verifier decides one requirement: met, with whether it speaks for the caller, or not met,
+ * with the code the first step of "Deciding a requirement" that applies gives it.
+ */
+export type EntityCardRequirementExpectation = { met: true; forCaller: boolean } | { met: false; code: string };
 
 export interface AuditIntegrityInput {
   event: unknown;

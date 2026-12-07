@@ -19,16 +19,22 @@ import { verificationMethodJwk } from '../src/delegation/index.js';
 import { methodsUnder } from '../src/delegation/verification-relationship.js';
 import type { FetchProvider } from '../src/providers/base.js';
 import {
+  createRevocationChecker,
+  createStatusListProofVerifier,
   evaluateDelegationChain as evaluateCardDelegationChain,
   type Ed25519PublicJwk,
   type AccountabilityVerifier,
   type BitstringRevocationChecker,
   type DelegationChain,
   type DelegationProofVerifier,
+  type SafeFetch,
+  type VerifyCardResult,
 } from '../src/card/index.js';
+import type { DIDResolver } from '../src/delegation/vc-verifier.types.js';
 import type {
   Ed25519PublicJwkLike,
   EntityCardAccountabilityInput,
+  EntityCardExpectation,
 } from './types.js';
 
 /**
@@ -168,4 +174,68 @@ export function makeAccountabilityVerifier(
 
 export function asMessage(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
+}
+
+/**
+ * The status-list checkers an `entity-card` vector's `statusLists` gives the verifier: one for the
+ * purpose `revocation`, which reads a credential's revocation entries and the Card's own
+ * `revocation` entry, and one for `suspension`. Each reads a list only from the vector's map, a URL
+ * it does not hold answering 404, and only once the list's proof verifies under a key its issuer
+ * lists under `assertionMethod`, at the vector's clock.
+ */
+export function statusListCheckers(
+  lists: Readonly<Record<string, unknown>>,
+  didResolver: DIDResolver,
+  now: (() => number) | undefined,
+): { revocation: BitstringRevocationChecker; suspension: BitstringRevocationChecker } {
+  const fetch: SafeFetch = async (url) => {
+    const body = Object.prototype.hasOwnProperty.call(lists, url) ? lists[url] : undefined;
+    // A copy, so that nothing the verifier does to a list reaches the vector.
+    return body === undefined
+      ? { ok: false, status: 404, json: async () => null }
+      : { ok: true, status: 200, json: async () => structuredClone(body) };
+  };
+  const shared = { fetch, verifyStatusList: createStatusListProofVerifier({ didResolver }), ...(now ? { now } : {}) };
+  return {
+    revocation: createRevocationChecker(shared),
+    suspension: createRevocationChecker({ ...shared, statusPurpose: 'suspension' }),
+  };
+}
+
+/**
+ * Where `result`, what `verifyCard` reports of a Card, differs from `expected`, what an
+ * `entity-card` vector says a verifier reports of it, or `undefined` when it does not: an
+ * attestation checked or not, verified or not, or with another code; a requirement met or not,
+ * speaking for the caller or not, or with another code; another list of verified capabilities; or
+ * another code for the Card. Only the members `expected` gives are compared.
+ */
+export function entityCardMismatch(result: VerifyCardResult, expected: EntityCardExpectation): string | undefined {
+  const differences: string[] = [];
+  const differ = (what: string, wanted: unknown, got: unknown): void => {
+    if (wanted !== got) differences.push(`${what}: expected ${String(wanted)}, got ${String(got)}`);
+  };
+  differ('attestations reported', expected.attestations.length, result.attestations.length);
+  expected.attestations.forEach((wanted, index) => {
+    const got = result.attestations[index];
+    if (got === undefined) return;
+    differ(`attestation ${index} checked`, wanted.checked, got.checked !== false);
+    differ(`attestation ${index} verified`, wanted.verified, got.verified);
+    differ(`attestation ${index} code`, wanted.code, got.code);
+  });
+  if (expected.requiredAttestations !== undefined) {
+    const requirements = result.requiredAttestations ?? [];
+    differ('requirements reported', expected.requiredAttestations.length, requirements.length);
+    expected.requiredAttestations.forEach((wanted, index) => {
+      const got = requirements[index];
+      if (got === undefined) return;
+      differ(`requirement ${index} met`, wanted.met, got.met);
+      if (wanted.met && got.met) differ(`requirement ${index} forCaller`, wanted.forCaller, got.forCaller);
+      if (!wanted.met && !got.met) differ(`requirement ${index} code`, wanted.code, got.code);
+    });
+  }
+  if (expected.verifiedCapabilities !== undefined) {
+    differ('verified capabilities', expected.verifiedCapabilities.join(', '), result.verifiedCapabilities.join(', '));
+  }
+  differ('Card code', expected.code, result.code);
+  return differences.length === 0 ? undefined : differences.join('; ');
 }

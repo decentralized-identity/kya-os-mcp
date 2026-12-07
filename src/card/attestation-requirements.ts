@@ -43,7 +43,7 @@ export interface AttestationRequirement {
   readonly subject: AttestationSubject;
   /**
    * The DIDs of the issuers the relying party trusts for this requirement, at least one. A
-   * credential's issuer is matched as the same DID, spelled as `normalizeDid` writes it.
+   * credential's issuer is matched as the same DID, spelled as `didNormalForm` writes it.
    */
   readonly issuers: readonly string[];
   /** For a `KYCCredential`, the lowest `verificationLevel` it takes. */
@@ -60,9 +60,22 @@ export interface AttestationRequirement {
 /**
  * Whether a requirement was met and, when not, the code and reason of why: the code of an
  * attestation that did not verify and would have met it if it had, a transient one first, since
- * asking again may lift it; otherwise `attestation_required`, with the reason none could.
+ * asking again may lift it; otherwise `attestation_required`, with the reason none could. A met
+ * requirement says whether it speaks for the caller, as `forCaller`.
  */
-export type AttestationRequirementResult = AttestationRequirement & ({ met: true } | ({ met: false; reason: string } & Coded));
+export type AttestationRequirementResult = AttestationRequirement & (
+  | {
+      met: true;
+      /**
+       * Whether the met requirement speaks for the caller: `true` only when `verifyCard`'s `proof`
+       * verified and its DID is the Card's `id`, compared as {@link sameDid} compares them. A Card is
+       * public and any caller can present one, so a relying party that grants a caller anything for
+       * a met requirement does so only when this is `true` (SPEC-ENTITY-CARD §4.1.2).
+       */
+      forCaller: boolean;
+    }
+  | ({ met: false; reason: string } & Coded)
+);
 
 /**
  * An attestation as `verifyCard` checked it: its entry in the report, and the members of its
@@ -168,13 +181,15 @@ const PARTY: Readonly<Record<AttestationSubject, string>> = { entity: 'Entity', 
  * requirement names and that kind may be about, from an issuer the requirement names, and at its
  * level: the one that decides an unmet requirement's code is one of these that did not verify, a
  * transient one first, so a requirement is never refused as transient when asking again cannot
- * meet it.
+ * meet it. A met requirement carries `forCaller`, whether the caller's proof verified and its DID
+ * is the Card's `id`.
  */
 export function checkAttestationRequirements(
   requirements: readonly AttestationRequirement[],
   attestations: readonly CheckedAttestation[],
   card: Pick<EntityCard, 'id' | 'entityType' | 'responsibleParty'>,
   binding: ResponsiblePartyBinding,
+  forCaller: boolean,
 ): AttestationRequirementResult[] {
   return requirements.map(({ type, subject, issuers, minLevel, required }) => {
     const echoed = { type, subject, issuers: [...issuers], ...(minLevel === undefined ? {} : { minLevel }), ...(required === undefined ? {} : { required }) };
@@ -201,7 +216,7 @@ export function checkAttestationRequirements(
         atLevel: atLevel(claims, minLevel),
       }));
     if (facts.some(({ report, about, listed, atLevel }) => report.verified && about === true && listed === true && atLevel === true)) {
-      return { ...echoed, met: true };
+      return { ...echoed, met: true, forCaller };
     }
     const could = (fact: boolean | undefined): boolean => fact !== false;
     const refused = facts.filter(({ report, about, listed, atLevel }) => !report.verified && could(about) && could(listed) && could(atLevel));

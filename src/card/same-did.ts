@@ -1,7 +1,9 @@
 /**
  * How the Entity Card compares two DIDs: as `resolveCard` binds a fetched Card to the DID it was
- * resolved for, and as `verifyCard` ties a live proof to the Card it lifts. Internal to the card
- * module, and not exported from the package.
+ * resolved for, as `verifyCard` ties a live proof to the Card it lifts and a credential to the party
+ * it is about, and as a credential's issuer is trusted (SPEC-ENTITY-CARD §4.1.2 rule 4).
+ * `didNormalForm` and `sameDid` are exported from `@kya-os/mcp/card`, so a relying party compares
+ * two DIDs as `verifyCard` does. The package root's `normalizeDid` only trims whitespace.
  */
 
 import { describeValue } from '../utils/describe-value.js';
@@ -16,7 +18,7 @@ import { describeValue } from '../utils/describe-value.js';
  * Other DID methods (e.g. `did:key`, case-sensitive base58) compare verbatim. Throws a `URIError`
  * for a `did:web` segment whose percent-encoding is malformed.
  */
-export function normalizeDid(did: string): string {
+export function didNormalForm(did: string): string {
   if (!did.startsWith('did:web:')) return did;
   const [host = '', ...path] = did.slice('did:web:'.length).split(':').map(decodeURIComponent);
   return `did:web:${[host.toLowerCase(), ...path].map(encodeIdchars).join(':')}`;
@@ -34,12 +36,12 @@ function encodeIdchars(segment: string): string {
 }
 
 /**
- * Whether `a` and `b` are one DID, compared as {@link normalizeDid} writes them. A DID whose
+ * Whether `a` and `b` are one DID, compared as {@link didNormalForm} writes them. A DID whose
  * percent-encoding is malformed is no DID's equal, so the comparison never throws.
  */
 export function sameDid(a: string, b: string): boolean {
   try {
-    return normalizeDid(a) === normalizeDid(b);
+    return didNormalForm(a) === didNormalForm(b);
   } catch {
     return false;
   }
@@ -48,7 +50,7 @@ export function sameDid(a: string, b: string): boolean {
 /**
  * Whether `trusted`, a list of DIDs, trusts `issuer`, a credential's issuer as the credential
  * spells it: `trusted` when `issuer` is the same DID as an entry ({@link sameDid}) and is spelled as
- * {@link normalizeDid} writes it; `misspelt` when it is the same DID as an entry spelled another
+ * {@link didNormalForm} writes it; `misspelt` when it is the same DID as an entry spelled another
  * way; and `untrusted` otherwise, and for a `trusted` that is not an array. One did:web DID has many
  * spellings that compare equal, its host in any case or its letters percent-encoded, and a resolver
  * reads each as a DID of its own, so a Verifier that trusted every spelling could be made to
@@ -58,7 +60,7 @@ export function sameDid(a: string, b: string): boolean {
  */
 export function issuerTrust(trusted: unknown, issuer: string): 'trusted' | 'misspelt' | 'untrusted' {
   if (!Array.isArray(trusted) || !trusted.some((entry) => typeof entry === 'string' && sameDid(entry, issuer))) return 'untrusted';
-  return normalizeDid(issuer) === issuer ? 'trusted' : 'misspelt';
+  return didNormalForm(issuer) === issuer ? 'trusted' : 'misspelt';
 }
 
 /**
@@ -70,6 +72,6 @@ export function untrustedIssuerReason(trusted: unknown, issuer: string, listed: 
   const trust = issuerTrust(trusted, issuer);
   if (trust === 'trusted') return undefined;
   return trust === 'misspelt'
-    ? `the credential spells its issuer ${describeValue(issuer)}, and an issuer is trusted only as ${describeValue(normalizeDid(issuer))}`
+    ? `the credential spells its issuer ${describeValue(issuer)}, and an issuer is trusted only as ${describeValue(didNormalForm(issuer))}`
     : `the credential's issuer ${describeValue(issuer)} is not one ${listed}`;
 }

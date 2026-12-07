@@ -39,6 +39,8 @@ export * from './verify.js';
 export * from './credential-verifier.js';
 export { CAPABILITY_ATTESTATION_CREDENTIAL_TYPE } from './attestation-credential.js';
 export type { AttestationRequirement, AttestationRequirementResult } from './attestation-requirements.js';
+// How verifyCard compares two DIDs, a proof's with a Card's id among them (SPEC-ENTITY-CARD §4.1.2).
+export { didNormalForm, sameDid } from './same-did.js';
 export * from './cimd.js';
 export * from './proof/index.js';
 export * from './delegation.js';

@@ -311,6 +311,7 @@ The reference rejects each with a `TypeError` naming the requirement, and asks n
 A relying party decides a requirement from the Verifier's answer to that requirement, never from an entry of the report alone: an entry reported verified is from an issuer some requirement of its kind names for the party it is about, which need not be an issuer this requirement names, nor at its level.
 A met requirement says that the Card's Entity, or its responsible party, passed the check its issuer made.
 A Card is public, and any caller can present one, so a met requirement speaks for the caller only when the caller's per-request proof (§8) verified and its DID is the Card's `id`, compared as §11.1 step 2 compares them.
+A Verifier MUST report with each met requirement whether it speaks for the caller so; the reference reports it as `forCaller`.
 A relying party that grants a caller anything for a met requirement MUST hold the caller to that proof.
 A display MUST show as verified only an attestation reported verified, and MUST NOT show one of a kind it does not recognise as verified.
 A code that says the Verifier could not decide, one that is transient such as `did_unavailable`, `status_unavailable` or `deadline_exceeded`, or that its own configuration is incomplete, `configuration_error`, says nothing about the Entity, and a system that scores Entities MUST NOT count it against the Entity.

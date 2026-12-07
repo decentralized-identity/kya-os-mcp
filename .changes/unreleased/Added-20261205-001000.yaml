@@ -16,7 +16,9 @@ body: |-
     `attestationVerifier`, or with a member missing,
     another member, or a value it cannot take, makes `verifyCard` reject
     with a `TypeError`. A met requirement speaks for a caller only when the
-    caller's proof verified and its DID is the Card's `id`. See
+    caller's proof verified and its DID is the Card's `id`, which its
+    `forCaller` says. `didNormalForm` and `sameDid`, exported from
+    `@kya-os/mcp/card`, compare two DIDs as `verifyCard` does. See
     UPGRADING.md, "Attestations are checked against their own credential,
     and refuse the Card only where required".
 time: 2026-12-05T00:10:00.000000-06:00

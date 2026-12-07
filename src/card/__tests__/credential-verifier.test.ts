@@ -468,7 +468,7 @@ describe('issuer lookups that run at once', () => {
     expect(resolver.asked).toBe(2);
   });
 
-  it('resolve a did:web issuer once, however its credentials spell it, trusting only the spelling normalizeDid writes', async () => {
+  it('resolve a did:web issuer once, however its credentials spell it, trusting only the spelling didNormalForm writes', async () => {
     const issuerDid = 'did:web:example.com';
     /** A real did:web resolver over a host that serves the issuer's document, and the URLs it fetched. */
     const fetching = () => {

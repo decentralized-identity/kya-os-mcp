@@ -214,7 +214,8 @@ What to do, where it applies to you:
   A requirement without an `attestationVerifier`, of a kind this version does not define, with a `subject` other than `entity` or `responsibleParty`, with no `issuers` or one that is not a DID, with a `minLevel` that is not a level, with a `required` that is not a boolean, or with a member other than `type`, `subject`, `issuers`, `minLevel` and `required` makes `verifyCard` reject with a `TypeError`.
   To check a KYC or KYB credential where a Card carries one, without refusing a Card that carries none, add `required: false` to the requirement: it is checked and reported in `requiredAttestations` as any other, and leaves `ok` as it is.
   Without a requirement of its kind, no KYC or KYB credential is checked.
-  A met requirement says the Card's party passed the check, and a Card is public: act on it for a caller only when `result.proof` verified and its `did` is the Card's `id`.
+  A met requirement says the Card's party passed the check, and a Card is public: act on it for a caller only when its `forCaller` is `true`, which says `result.proof` verified and its `did` is the Card's `id`.
+  To compare two DIDs as `verifyCard` does, use `didNormalForm` and `sameDid` from `@kya-os/mcp/card`; the package root's `normalizeDid` only trims whitespace.
 - **You wrote an `attestationVerifier`.**
   It keeps working, and is now asked only about a credential `verifyCard` has read, held to the Card and found from an issuer your requirements of its kind name for its subject, which it receives as `ctx.trustedIssuers`.
   It reads the validity window at its own clock.

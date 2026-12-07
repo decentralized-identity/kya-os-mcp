@@ -30,7 +30,7 @@ import { whyNotDid } from '../utils/did-syntax.js';
 import { isRecord } from '../utils/guards.js';
 import type { SafeFetch } from '../utils/safe-fetch.js';
 import { EntityCardSchema, type EntityCard } from './schema.js';
-import { normalizeDid } from './same-did.js';
+import { didNormalForm } from './same-did.js';
 
 // ── Canonical discovery constants (co-located in the lowest module so `emit.ts`, which
 //    builds these surfaces, can depend on `resolve.ts` one-way without an import cycle) ──
@@ -210,13 +210,13 @@ async function fetchJson(url: string, fetch: SafeFetch): Promise<unknown> {
  * cross-origin confusion where a DID document's `KyaOsEntityCard` service entry points at a card for
  * a DIFFERENT DID (or a compromised third-party endpoint), which would otherwise attribute another
  * entity's claims/capabilities to the resolved DID. The comparison is over canonical encoded forms
- * ({@link normalizeDid}), never over decoded paths, so it cannot conflate two DIDs that merely map to
+ * ({@link didNormalForm}), never over decoded paths, so it cannot conflate two DIDs that merely map to
  * look-alike URLs. The `{ cardUrl }` and A2A paths carry no independent DID to bind against, so
  * they pass no `expectedDid` (the URL itself is the trust root).
  */
 async function fetchCard(url: string, fetch: SafeFetch, expectedDid?: string): Promise<EntityCard> {
   const card = parseCard(await fetchJson(url, fetch));
-  if (expectedDid !== undefined && normalizeDid(card.id) !== normalizeDid(expectedDid)) {
+  if (expectedDid !== undefined && didNormalForm(card.id) !== didNormalForm(expectedDid)) {
     throw new Error(
       `resolveCard: resolved card id "${card.id}" ≠ requested DID "${expectedDid}" (identity mismatch) — fail-closed`,
     );

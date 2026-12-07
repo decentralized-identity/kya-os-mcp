@@ -43,8 +43,33 @@ describe('verifyCard with requireAttestations', () => {
       const result = await verifyCard(human(kyc(level)), deps([kycOfEntity({ minLevel: 'IAL2' })]));
       expect(result.ok).toBe(true);
       expect(result).not.toHaveProperty('code');
-      expect(result.requiredAttestations).toEqual([{ type: 'KYCCredential', subject: 'entity', issuers: [issuer.did], minLevel: 'IAL2', met: true }]);
+      expect(result.requiredAttestations).toEqual([{ type: 'KYCCredential', subject: 'entity', issuers: [issuer.did], minLevel: 'IAL2', met: true, forCaller: false }]);
     }
+  });
+
+  describe('whether a met requirement speaks for the caller', () => {
+    const proved = (did: string, ok = true): Partial<VerifyCardDeps> => ({
+      proof: { stub: true },
+      request: { method: 'tools/call', params: {} },
+      proofVerifier: async () => (ok ? { ok, did, reasons: [] } : { ok, reasons: ['expired'] }),
+    });
+
+    it.each<[string, Partial<VerifyCardDeps>, boolean]>([
+      ['no proof was given', {}, false],
+      ["the proof verified and its DID is the Card's id", proved(PERSON), true],
+      ["the proof verified and its DID is the Card's id in another spelling", proved('did:web:EXAMPLE.com:people:dana'), true],
+      ['the proof verified and its DID is another', proved(GUARDIAN), false],
+      ['the proof did not verify', proved(PERSON, false), false],
+    ])('says whether it speaks for the caller where %s', async (_name, overrides, forCaller) => {
+      const result = await verifyCard(human(kyc('IAL3')), deps([kycOfEntity()], overrides));
+      expect(result.ok).toBe(true);
+      expect(result.requiredAttestations).toEqual([{ ...kycOfEntity(), met: true, forCaller }]);
+    });
+
+    it('gives an unmet requirement no forCaller', async () => {
+      const result = await verifyCard(human(expired()), deps([kycOfEntity()], proved(PERSON)));
+      expect(result.requiredAttestations?.[0]).not.toHaveProperty('forCaller');
+    });
   });
 
   describe('a requirement that is required: false', () => {
@@ -52,7 +77,7 @@ describe('verifyCard with requireAttestations', () => {
       const result = await verifyCard(human(kyc('IAL3')), deps([kycOfEntity({ required: false })]));
       expect(result.attestations[0]).toMatchObject({ verified: true });
       expect(result.ok).toBe(true);
-      expect(result.requiredAttestations).toEqual([{ type: 'KYCCredential', subject: 'entity', issuers: [issuer.did], required: false, met: true }]);
+      expect(result.requiredAttestations).toEqual([{ type: 'KYCCredential', subject: 'entity', issuers: [issuer.did], required: false, met: true, forCaller: false }]);
     });
 
     it('reports itself unmet with the code of why and leaves the Card ok, where a Card carries no attestation it asks for or one that did not verify', async () => {

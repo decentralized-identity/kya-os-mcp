@@ -6,9 +6,10 @@
  */
 import { describe, expect, it } from 'vitest';
 import { isDid } from '../../utils/did-syntax.js';
-import { issuerTrust, normalizeDid, sameDid, untrustedIssuerReason } from '../same-did.js';
+import { issuerTrust, didNormalForm, sameDid, untrustedIssuerReason } from '../same-did.js';
+import * as card from '../index.js';
 
-describe('normalizeDid', () => {
+describe('didNormalForm', () => {
   it.each([
     ['did:web:Example.COM', 'did:web:example.com'],
     ['did:web:example.com%3a8443:a', 'did:web:example.com%3A8443:a'],
@@ -19,9 +20,9 @@ describe('normalizeDid', () => {
     ['did:web:example.com:%C3%A9', 'did:web:example.com:%C3%A9'],
     ['did:key:z6MkhaXgBZDvotDkL5257faiztiGiC2QtKLGpbnnEGta2doK', 'did:key:z6MkhaXgBZDvotDkL5257faiztiGiC2QtKLGpbnnEGta2doK'],
   ])('writes %s as %s, a DID it writes as itself', (spelling, normal) => {
-    expect(normalizeDid(spelling)).toBe(normal);
+    expect(didNormalForm(spelling)).toBe(normal);
     expect(isDid(normal)).toBe(true);
-    expect(normalizeDid(normal)).toBe(normal);
+    expect(didNormalForm(normal)).toBe(normal);
   });
 
   it('writes every spelling of a DID, whichever character a segment percent-encodes, as a DID', () => {
@@ -29,10 +30,17 @@ describe('normalizeDid', () => {
       const hex = code.toString(16).padStart(2, '0');
       for (const spelling of [`did:web:example.com:a%${hex}b`, `did:web:example.com:a%${hex.toUpperCase()}b`]) {
         expect(isDid(spelling)).toBe(true);
-        expect(isDid(normalizeDid(spelling)), spelling).toBe(true);
-        expect(sameDid(spelling, normalizeDid(spelling))).toBe(true);
+        expect(isDid(didNormalForm(spelling)), spelling).toBe(true);
+        expect(sameDid(spelling, didNormalForm(spelling))).toBe(true);
       }
     }
+  });
+});
+
+describe('the card module', () => {
+  it('exports didNormalForm and sameDid, the comparison verifyCard makes', () => {
+    expect(card.didNormalForm).toBe(didNormalForm);
+    expect(card.sameDid).toBe(sameDid);
   });
 });
 

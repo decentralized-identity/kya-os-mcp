@@ -9,7 +9,7 @@
  * code of that rule: it is read (`./attestation-credential`); it lists the type it is expected to
  * be, and for an attestation no other kind and the attestation context, keeps the rule of its kind,
  * and is about the party it is expected to be about; its issuer is one `trustedIssuers` trusts,
- * spelled as `normalizeDid` writes it (`untrusted_issuer`); it is inside its window at the
+ * spelled as `didNormalForm` writes it (`untrusted_issuer`); it is inside its window at the
  * verifier's clock; its proof verifies under a key its issuer's DID document lists under
  * `assertionMethod`; and each status entry it states is read and not revoked
  * (`attestation_revoked`). Only an issuer it trusts is resolved, and a status is read only once the
@@ -133,7 +133,7 @@ function checkedOptions(options: CardCredentialVerifierOptions, factory: string)
 /**
  * `resolver`, with resolutions of one DID that run at once sharing one call, so a Card that carries
  * many credentials naming one issuer costs one resolution of it, whatever resolver the host gives.
- * Only a credential whose issuer is trusted, and spelled as `normalizeDid` writes it, is resolved,
+ * Only a credential whose issuer is trusted, and spelled as `didNormalForm` writes it, is resolved,
  * so a Card costs at most one resolution per DID `trustedIssuers` lists. It keeps nothing once a
  * resolution settles, or once `timeoutMs` has passed without one, so a resolver that hangs holds up
  * no later resolution, and its timer does not keep a process alive.

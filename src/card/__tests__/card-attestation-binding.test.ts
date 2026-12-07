@@ -72,7 +72,7 @@ describe('verifyCard, with the library attestation verifier', () => {
         claims: { id: ORG, provider: 'kyb.example' },
       },
     ]);
-    expect(result.requiredAttestations).toEqual([{ ...kybOfParty(), met: true }]);
+    expect(result.requiredAttestations).toEqual([{ ...kybOfParty(), met: true, forCaller: false }]);
   });
 
   it('does not count a credential about the responsible party when accountability refused it, nor ask the verifier', async () => {
@@ -432,7 +432,7 @@ describe('verifyCard, with the library attestation verifier', () => {
     expect(seen).toEqual([['did:web:kyb.example', issuer.did, 'did:web:third.example']]);
   });
 
-  it('trusts an issuer only as normalizeDid spells it, whatever spelling the requirement uses', async () => {
+  it('trusts an issuer only as didNormalForm spells it, whatever spelling the requirement uses', async () => {
     const credential = (iss: string) => ({ ...unsignedCredential(issuer, { type: 'KYBCredential', subject: ORG, members: { issuer: iss, '@context': [VC_V2, ATTESTATION_V1] } }), proof: { type: 'DataIntegrityProof' } });
     const card: EntityCard = { ...CARD, attestations: [{ type: 'KYBCredential', vc: credential('did:web:KYB.example') }, { type: 'KYBCredential', vc: credential('did:web:kyb.example') }] };
     const attestationVerifier = vi.fn(async () => true);

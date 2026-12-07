@@ -321,7 +321,7 @@ export interface VerifyCardResult extends RefusalCoding {
    * One that is `required: false` and not met leaves `ok` as it is.
    * A met requirement says the Card's Entity or responsible party passed the check. A Card is public
    * and any caller can present it, so a met requirement speaks for the caller only when `proof`
-   * verified and its `did` is the Card's `id` (SPEC-ENTITY-CARD §4.1.2).
+   * verified and its `did` is the Card's `id`, which its `forCaller` says (SPEC-ENTITY-CARD §4.1.2).
    */
   requiredAttestations?: AttestationRequirementResult[];
   /** Present when a proof was recomputed: the live holder-of-key verdict. */
@@ -379,7 +379,7 @@ export async function verifyCard(card: EntityCard, deps: VerifyCardDeps): Promis
   const binding = responsiblePartyBinding(party, revocation);
   const checked = await checkAttestations(card, deps, requirements, binding, timeoutMs);
   const attestations = checked.map(({ report }) => report);
-  const required = requirements === undefined ? undefined : checkAttestationRequirements(requirements, checked, card, binding);
+  const required = requirements === undefined ? undefined : checkAttestationRequirements(requirements, checked, card, binding, holderProven);
 
   // The Card is ok exactly when neither its accountability nor its revocation was refused and every
   // attestation the relying party requires verified, and each refusal carries its code. Any other

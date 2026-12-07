@@ -3,7 +3,7 @@ body: |-
     **`createAttestationVerifier` and `createCapabilityVerifier` verify the
     credentials a Card carries.** Pass them to `verifyCard` as
     `attestationVerifier` and `capabilityVerifier`. Each checks a
-    credential's type, subject, trusted issuer, window, proof and status,
+    credential's type, subject, trusted issuer, proof, window and status,
     for a Verifiable Credential of VC Data Model 2.0 or 1.1, with that
     model's window members, signed with `eddsa-jcs-2022` or as an EdDSA
     VC-JWT in that model's form,

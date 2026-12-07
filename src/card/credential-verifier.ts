@@ -9,9 +9,10 @@
  * code of that rule: it is read (`./attestation-credential`); it lists the type it is expected to
  * be, and for an attestation no other kind and the attestation context, keeps the rule of its kind,
  * and is about the party it is expected to be about; its issuer is one `trustedIssuers` trusts,
- * spelled as `didNormalForm` writes it (`untrusted_issuer`); it is inside its window at the
- * verifier's clock; its proof verifies under a key its issuer's DID document lists under
- * `assertionMethod`; and each status entry it states is read and not revoked
+ * spelled as `didNormalForm` writes it (`untrusted_issuer`); its proof verifies under a key its
+ * issuer's DID document lists under `assertionMethod`, so a credential the issuer did not sign is
+ * never reported as its credential gone out of date; it is inside its window at the verifier's
+ * clock; and each status entry it states is read and not revoked
  * (`attestation_revoked`). Only an issuer it trusts is resolved, and a status is read only once the
  * proof has verified, so a credential that merely names an issuer costs no resolution and no read.
  * Credentials checked at once share one resolution of an issuer, and the capability verifier checks
@@ -167,7 +168,7 @@ function coalescing(resolver: DIDResolver, timeoutMs: number): DIDResolver {
 
 /**
  * Check one credential, `vc`, as the module says: read, held to `expectation`, its issuer one
- * `trustedIssuers` trusts, inside its window at the clock's now, its proof, then its status. Never
+ * `trustedIssuers` trusts, its proof, inside its window at the clock's now, then its status. Never
  * throws.
  */
 async function checkCredential(
@@ -183,6 +184,10 @@ async function checkCredential(
   if (broken) return refusedCredential(broken.code, broken.reason);
   const untrusted = untrustedIssuerReason(trustedIssuers, stated.issuer, 'trustedIssuers lists');
   if (untrusted !== undefined) return refusedCredential('untrusted_issuer', untrusted);
+  // The proof before the window: a credential its issuer did not sign is reported as one, never
+  // as an issuer's credential that has expired.
+  const proof = await checkProof(stated, options);
+  if (!proof.verified) return proof;
   let nowMs: unknown;
   try {
     nowMs = options.now();
@@ -194,8 +199,6 @@ async function checkCredential(
   }
   const outside = windowRefusal(stated, nowMs);
   if (outside) return refusedCredential(outside.code, outside.reason);
-  const proof = await checkProof(stated, options);
-  if (!proof.verified) return proof;
   return checkStatus(stated, options);
 }
 

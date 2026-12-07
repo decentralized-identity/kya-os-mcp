@@ -185,6 +185,16 @@ describe('createAttestationVerifier', () => {
     expect(await verdictOf({ type: 'KYBCredential', vc: forgedJwt }, ORG)).toEqual(refusedAs('invalid_proof'));
   });
 
+  it('reports a forged credential by its proof, never as its issuer\'s credential gone out of date, in either form', async () => {
+    const forger = identity();
+    for (const members of [{ validUntil: iso(-DAY_MS) }, { validFrom: iso(DAY_MS) }]) {
+      const forged = signedCredential(issuer, { type: 'KYBCredential', subject: ORG, members }, forger);
+      expect(await verdictOf({ type: 'KYBCredential', vc: forged }, ORG)).toEqual(refusedAs('key_not_authorized'));
+      const forgedJwt = jwtCredential(issuer, unsignedCredential(issuer, { type: 'KYBCredential', subject: ORG, members }), { signer: forger });
+      expect(await verdictOf({ type: 'KYBCredential', vc: forgedJwt }, ORG)).toEqual(refusedAs('invalid_proof'));
+    }
+  });
+
   it('refuses a credential changed after it was signed as invalid_proof', async () => {
     const vc = kycCredential(issuer, PERSON, 'IAL1');
     const raised = { ...vc, credentialSubject: { ...(vc.credentialSubject as object), verificationLevel: 'IAL3' } };

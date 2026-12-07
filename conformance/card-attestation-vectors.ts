@@ -62,6 +62,10 @@ const PARTY_KYB_ISSUER = party('responsible-party-kyb-issuer');
 const CAPABILITY_ISSUER = party('capability-issuer');
 /** Whoever signs a credential that names another issuer. */
 const FORGER = party('forger');
+/** The keys a did:web issuer the vectors serve the DID document of signs with: one for assertionMethod, one for authentication. */
+const WEB_ISSUER_KEY = party('web-issuer');
+const WEB_ISSUER_SECOND_KEY = party('web-issuer-second');
+const WEB_ISSUER_AUTHENTICATION_KEY = party('web-issuer-authentication');
 /** The person a human Entity's Card is about. */
 const PERSON = party('person');
 /** A caller that presents a Card that is not its own. */
@@ -79,6 +83,9 @@ const NORMAL_WEB_ISSUER = 'did:web:kyb.example';
 const WEBVH_SCID = 'QmQMUhfnw2CVdT78AMNctNhispT5Y3XVHryT5ceEZfZgTS';
 const MISSPELT_WEBVH_ISSUER = `did:webvh:${WEBVH_SCID}:KYB.example`;
 const NORMAL_WEBVH_ISSUER = `did:webvh:${WEBVH_SCID}:kyb.example`;
+
+/** A did:web issuer whose DID document a vector serves in `didDocuments`. */
+const SERVED_WEB_ISSUER = 'did:web:attestations.example';
 
 // ── Times: the verifier's clock is T0_MS, 2026-06-30T12:00:00Z ───────────────────────────────────
 const VALID_FROM = '2026-01-01T00:00:00Z';
@@ -571,7 +578,16 @@ function ruleVector(
   reason: string,
   attestation: Attestation,
   code: string,
-  options: { requirementCode?: string; base?: Record<string, unknown>; requirements?: EntityCardRequirement[]; statusLists?: Record<string, unknown>; accountability?: EntityCardAccountabilityInput } = {},
+  options: {
+    requirementCode?: string;
+    base?: Record<string, unknown>;
+    requirements?: EntityCardRequirement[];
+    statusLists?: Record<string, unknown>;
+    didDocuments?: Record<string, unknown>;
+    accountability?: EntityCardAccountabilityInput;
+    /** Whether §4.1.2 refuses the credential before its issuer is resolved, so the verifier resolves no DID. */
+    beforeResolution?: boolean;
+  } = {},
 ): ConformanceVector {
   const requirements = options.requirements ?? [kybOfEntity(false)];
   return vector(id, description, reason, {
@@ -579,9 +595,11 @@ function ruleVector(
     ...(options.accountability ? { accountability: options.accountability } : {}),
     requireAttestations: requirements,
     ...(options.statusLists ? { statusLists: options.statusLists } : {}),
+    ...(options.didDocuments ? { didDocuments: options.didDocuments } : {}),
     expected: {
       attestations: [refused(code)],
       requiredAttestations: requirements.map((_, index) => notMet(index === 0 ? (options.requirementCode ?? code) : 'attestation_required')),
+      ...(options.beforeResolution ? { didResolutions: 0 } : {}),
     },
   });
 }
@@ -650,7 +668,7 @@ function wellFormedVectors(): ConformanceVector[] {
       'A KYB credential from did:web:kyb.example, an issuer the requirement names whose DID document the vector does not serve, whose subject states a legalName holding a lone high surrogate, its proof made over the form a canonicalizer that escapes it writes',
       'Rule 1: a credential as an object has an RFC 8785 form, so it holds no string that is not well-formed Unicode; this one has none, so it is attestation_malformed before its issuer is resolved or its proof read, though its subject states members a verifier does not read',
       [KYB, unservedIssuerObject(undefined, { subject: { id: ENTITY_DID, provider: 'Example KYB', legalName: LONE_SURROGATE } })], 'attestation_malformed',
-      { requirements: [unservedRequirement()] }),
+      { requirements: [unservedRequirement()], beforeResolution: true }),
     ruleVector('attestation-status-not-objects',
       'A KYB credential whose credentialStatus is the URL of its issuer\'s revocation list, a string, not an entry',
       'Rule 1: a credentialStatus is an object or an array of objects, so this one is attestation_malformed, before any list is read',
@@ -659,12 +677,12 @@ function wellFormedVectors(): ConformanceVector[] {
       'A KYB credential from did:web:kyb.example, whose DID document the vector does not serve, with a revocation status entry that states no type',
       'Rule 1: each status entry states its type, as VC Data Model 2.0 §4.10 and 1.1 §4.9 require, so this one is attestation_malformed, before its issuer is resolved or any list is read',
       [KYB, unservedIssuerObject(undefined, { status: withoutMember(statusEntry('revocation', REVOCATION_LIST_URL, EXAMPLE_REVOCATION_INDEX), 'type') })], 'attestation_malformed',
-      { requirements: [unservedRequirement()], statusLists: STATUS_LISTS }),
+      { requirements: [unservedRequirement()], statusLists: STATUS_LISTS, beforeResolution: true }),
     ruleVector('attestation-status-no-purpose',
       'A KYB credential from did:web:kyb.example, whose DID document the vector does not serve, with a BitstringStatusListEntry that states no statusPurpose, at an index whose bit is clear in the revocation list',
       'Rule 1: a BitstringStatusListEntry states its statusPurpose as a string, as Bitstring Status List v1.0 §2.1 requires, so this one is attestation_malformed, before its issuer is resolved or any list is read, and is never read as a revocation entry',
       [KYB, unservedIssuerObject(undefined, { status: withoutMember(statusEntry('revocation', REVOCATION_LIST_URL, EXAMPLE_REVOCATION_INDEX), 'statusPurpose') })], 'attestation_malformed',
-      { requirements: [unservedRequirement()], statusLists: STATUS_LISTS }),
+      { requirements: [unservedRequirement()], statusLists: STATUS_LISTS, beforeResolution: true }),
     ruleVector('attestation-context-appended-v2',
       'A human\'s KYC credential its issuer signed with the VC Data Model 2.0 base context alone as its @context, the attestation context appended after signing, its proof\'s @context as signed',
       'Rule 1: a credential as an object whose proof states an @context states that same @context; an eddsa-jcs-2022 proof is checked with its own @context in place of the credential\'s, so the appended context is not signed and anyone could have appended it: attestation_malformed, though the proof verifies over what was signed',
@@ -738,7 +756,7 @@ function partyAndIssuerVectors(): ConformanceVector[] {
       {
         card: card(AGENT, [[KYB, misspelt(MISSPELT_WEB_ISSUER)]]),
         requireAttestations: [{ ...kybOfEntity(false), issuers: [NORMAL_WEB_ISSUER] }],
-        expected: { attestations: [refused('untrusted_issuer')], requiredAttestations: [notMet('attestation_required')] },
+        expected: { attestations: [refused('untrusted_issuer')], requiredAttestations: [notMet('attestation_required')], didResolutions: 0 },
       }),
     vector('attestation-issuer-webvh-not-normal-form',
       'A KYB credential whose issuer is a did:webvh DID with its location\'s host in upper case, the requirement naming it in lower case',
@@ -746,7 +764,7 @@ function partyAndIssuerVectors(): ConformanceVector[] {
       {
         card: card(AGENT, [[KYB, misspelt(MISSPELT_WEBVH_ISSUER)]]),
         requireAttestations: [{ ...kybOfEntity(false), issuers: [NORMAL_WEBVH_ISSUER] }],
-        expected: { attestations: [refused('untrusted_issuer')], requiredAttestations: [notMet('attestation_required')] },
+        expected: { attestations: [refused('untrusted_issuer')], requiredAttestations: [notMet('attestation_required')], didResolutions: 0 },
       }),
   ];
 }
@@ -759,7 +777,7 @@ function proofVectors(): ConformanceVector[] {
     ruleVector('attestation-forged',
       'A KYB credential naming the trusted KYB issuer, signed by another party under its own key',
       'Rule 5: the proof\'s verificationMethod is not a key of the issuer the credential names, so it is key_not_authorized, and the requirement takes that code',
-      [KYB, forged()], 'key_not_authorized'),
+      [KYB, forged()], 'key_not_authorized', { beforeResolution: true }),
     ruleVector('attestation-altered',
       'A KYB credential its issuer signed, whose provider was changed after signing',
       'Rule 5: the signature does not verify over the credential as carried, so it is invalid_proof',
@@ -767,30 +785,156 @@ function proofVectors(): ConformanceVector[] {
     ruleVector('attestation-forged-expired',
       'A forged KYB credential naming the trusted KYB issuer, whose validUntil has passed',
       'Rule 5 comes before rule 6: a credential its issuer did not sign is refused for its proof, key_not_authorized, and never reported as that issuer\'s credential gone out of date',
-      [KYB, forged({ end: ENDED })], 'key_not_authorized'),
+      [KYB, forged({ end: ENDED })], 'key_not_authorized', { beforeResolution: true }),
     ruleVector('attestation-proof-no-purpose',
       'A KYB credential its issuer signed with a proof that states no proofPurpose',
       'Rule 5: the proof is made for assertionMethod, and one made for no purpose is key_not_authorized, though its signature verifies under the issuer\'s key',
-      [KYB, signed(objectDocument(kyb()), KYB_ISSUER, KYB_ISSUER.kid, (proof) => withoutMember(proof, 'proofPurpose'))], 'key_not_authorized'),
+      [KYB, signed(objectDocument(kyb()), KYB_ISSUER, KYB_ISSUER.kid, (proof) => withoutMember(proof, 'proofPurpose'))], 'key_not_authorized', { beforeResolution: true }),
     ruleVector('attestation-proof-other-purpose',
       'A KYB credential its issuer signed with a proof whose proofPurpose is authentication',
       'Rule 5: a proof made for another purpose than assertionMethod is key_not_authorized, though its signature verifies under the issuer\'s key',
-      [KYB, signed(objectDocument(kyb()), KYB_ISSUER, KYB_ISSUER.kid, (proof) => ({ ...proof, proofPurpose: 'authentication' }))], 'key_not_authorized'),
+      [KYB, signed(objectDocument(kyb()), KYB_ISSUER, KYB_ISSUER.kid, (proof) => ({ ...proof, proofPurpose: 'authentication' }))], 'key_not_authorized', { beforeResolution: true }),
     ruleVector('attestation-jwt-alg-not-eddsa',
       'A VC Data Model 2.0 KYB credential as a JWT whose header states the alg ES256, signed by the trusted KYB issuer\'s Ed25519 key',
-      'Rule 5: a credential as a JWT is signed with the alg EdDSA, and another alg is invalid_proof, checked before the signature, though the signature is one an EdDSA JWT of the same key would carry',
-      [KYB, compactJwt({ alg: 'ES256', typ: 'vc+jwt', kid: KYB_ISSUER.kid }, unsignedCredential(kyb()), KYB_ISSUER)], 'invalid_proof'),
+      'Rule 5: a credential as a JWT is signed with the alg EdDSA or Ed25519, and another alg is invalid_proof, checked before the issuer is resolved, though the signature is one an EdDSA JWT of the same key would carry',
+      [KYB, compactJwt({ alg: 'ES256', typ: 'vc+jwt', kid: KYB_ISSUER.kid }, unsignedCredential(kyb()), KYB_ISSUER)], 'invalid_proof', { beforeResolution: true }),
+    vector('attestation-jwt-alg-ed25519',
+      'An agent\'s VC Data Model 2.0 KYB credential as a JWT whose header states the alg Ed25519, signed by the trusted KYB issuer\'s Ed25519 key',
+      'Rule 5: Ed25519 is the name RFC 9864 registers for the signature EdDSA names here, so the JWT verifies and meets the requirement',
+      {
+        card: card(AGENT, [[KYB, compactJwt({ alg: 'Ed25519', typ: 'vc+jwt', kid: KYB_ISSUER.kid }, unsignedCredential(kyb()), KYB_ISSUER)]]),
+        requireAttestations: [kybOfEntity()],
+        expected: { attestations: [VERIFIED], requiredAttestations: [met()] },
+      }),
     ruleVector('attestation-jwt-alg-before-resolution',
       'A VC Data Model 2.0 KYB credential as a JWT from did:web:kyb.example, an issuer the requirement names whose DID document the vector does not serve, its header stating the alg ES256',
       'Rule 5: a JWT\'s alg is checked before its issuer is resolved, so this one is invalid_proof, never the code of the resolution that would fail',
       [KYB, unservedIssuerJwt({ alg: 'ES256', typ: 'vc+jwt', kid: UNSERVED_WEB_ISSUER_KEY })], 'invalid_proof',
-      { requirements: [{ ...kybOfEntity(false), issuers: [UNSERVED_WEB_ISSUER] }] }),
+      { requirements: [unservedRequirement()], beforeResolution: true }),
     ruleVector('attestation-jwt-kid-before-resolution',
       'The same JWT from did:web:kyb.example, signed with the alg EdDSA, its header\'s kid a key of another DID',
       'Rule 5: that a JWT\'s kid is a DID URL of its issuer is checked before the issuer is resolved, so this one is key_not_authorized, never the code of the resolution that would fail',
       [KYB, unservedIssuerJwt({ alg: 'EdDSA', typ: 'vc+jwt', kid: FORGER.kid })], 'key_not_authorized',
-      { requirements: [{ ...kybOfEntity(false), issuers: [UNSERVED_WEB_ISSUER] }] }),
+      { requirements: [unservedRequirement()], beforeResolution: true }),
     ...objectBeforeResolutionVectors(),
+    ...createdVectors(),
+    ...issuerDocumentVectors(),
+  ];
+}
+
+/**
+ * Rule 5: an object proof's `created`, when it states one, is an RFC 3339 date-time with its offset
+ * from UTC, checked before the issuer is resolved.
+ */
+function createdVectors(): ConformanceVector[] {
+  const createdAt = (created: string): Record<string, unknown> =>
+    signed(objectDocument(kyb()), KYB_ISSUER, KYB_ISSUER.kid, (proof) => ({ ...proof, created }));
+  return [
+    ruleVector('attestation-proof-created-date-only',
+      'A KYB credential its issuer signed with a proof whose created is "2026-01-01", a date with no time',
+      'Rule 5: a proof\'s created is a date-time with its offset from UTC, as VC Data Integrity §2.1 requires, so this one is invalid_proof, checked before the issuer is resolved, though its signature verifies',
+      [KYB, createdAt('2026-01-01')], 'invalid_proof', { beforeResolution: true }),
+    ruleVector('attestation-proof-created-no-offset',
+      'A KYB credential its issuer signed with a proof whose created is "2026-01-01T00:00:00", a date-time with no offset from UTC',
+      'Rule 5: a date-time with no offset names no single instant, so this one is invalid_proof, checked before the issuer is resolved, though its signature verifies',
+      [KYB, createdAt('2026-01-01T00:00:00')], 'invalid_proof', { beforeResolution: true }),
+    vector('attestation-proof-created-offset',
+      'An agent\'s KYB credential its issuer signed with a proof whose created is "2026-01-01T09:00:00+09:00", a date-time at an offset from UTC other than Z',
+      'Rule 5: a date-time states its offset as Z or as hours and minutes, so this created is a date, and the credential verifies and meets the requirement',
+      {
+        card: card(AGENT, [[KYB, createdAt('2026-01-01T09:00:00+09:00')]]),
+        requireAttestations: [kybOfEntity()],
+        expected: { attestations: [VERIFIED], requiredAttestations: [met()] },
+      }),
+  ];
+}
+
+/** `party`'s public key as an Ed25519 JWK. */
+const ed25519Jwk = (key: KeyedParty): Record<string, unknown> => ({ kty: 'OKP', crv: 'Ed25519', x: base64url(key.publicKey) });
+
+/**
+ * The DID document of {@link SERVED_WEB_ISSUER}: `keys`, each a fragment and the JWK it lists, its
+ * verification methods in that order, `assertionMethod` the fragments it names in its order, and
+ * `authentication` those it names.
+ */
+function servedIssuerDocument(
+  keys: readonly [string, Record<string, unknown>][],
+  assertionMethod: readonly string[],
+  authentication: readonly string[] = [],
+): Record<string, Record<string, unknown>> {
+  const id = (fragment: string): string => `${SERVED_WEB_ISSUER}#${fragment}`;
+  return {
+    [SERVED_WEB_ISSUER]: {
+      '@context': ['https://www.w3.org/ns/did/v1'],
+      id: SERVED_WEB_ISSUER,
+      verificationMethod: keys.map(([fragment, publicKeyJwk]) => ({ id: id(fragment), type: 'JsonWebKey2020', controller: SERVED_WEB_ISSUER, publicKeyJwk })),
+      assertionMethod: assertionMethod.map(id),
+      ...(authentication.length > 0 ? { authentication: authentication.map(id) } : {}),
+    },
+  };
+}
+
+/** RFC 7517 Appendix A.1's example P-256 public key: a usable key, but not an Ed25519 one. */
+const P256_JWK = { kty: 'EC', crv: 'P-256', x: 'f83OJ3D2xF1Bg8vub9tLe1gHMzV76e8Tus9uPHvRVEU', y: 'x_FEzRu9m36HLN_tue659LNpXW6pCyStikYjKIWI5a0' };
+
+/**
+ * The Ed25519 identity point, a key of small order, as a JWK. Under it the signature whose R is the
+ * identity and whose S is 0 meets the verification equation of RFC 8032 for every message.
+ */
+const SMALL_ORDER_JWK = { kty: 'OKP', crv: 'Ed25519', x: Buffer.from([1, ...new Array<number>(31).fill(0)]).toString('base64url') };
+
+/** `document` with an eddsa-jcs-2022 proof under `verificationMethod` whose signature is R = identity, S = 0. */
+function signedUnderSmallOrderKey(document: Record<string, unknown>, verificationMethod: string): Record<string, unknown> {
+  const proof = { type: 'DataIntegrityProof', cryptosuite: 'eddsa-jcs-2022', created: SIGNED_AT, verificationMethod, proofPurpose: 'assertionMethod', '@context': document['@context'] };
+  const signature = new Uint8Array([1, ...new Array<number>(63).fill(0)]);
+  return { ...document, proof: { ...proof, proofValue: `z${base58Encode(signature)}` } };
+}
+
+/**
+ * Rule 5 under an issuer whose DID document the vector serves: the key a JWT with no `kid` is
+ * verified under, a key listed only for authentication, a listed key that is not a usable Ed25519
+ * key, and an issuer whose document is not served.
+ */
+function issuerDocumentVectors(): ConformanceVector[] {
+  const served = { requirements: [{ ...kybOfEntity(false), issuers: [SERVED_WEB_ISSUER] }] };
+  const credential = (): Record<string, unknown> => unsignedCredential(kyb({ issuerDid: SERVED_WEB_ISSUER }));
+  // The second key is listed first among the verification methods, and second under assertionMethod.
+  const twoKeys = servedIssuerDocument([['key-2', ed25519Jwk(WEB_ISSUER_SECOND_KEY)], ['key-1', ed25519Jwk(WEB_ISSUER_KEY)]], ['key-1', 'key-2']);
+  const noKid = { alg: 'EdDSA', typ: 'vc+jwt' };
+  return [
+    vector('attestation-jwt-no-kid',
+      'An agent\'s KYB credential as a JWT from did:web:attestations.example whose header states no kid, signed under the first key its DID document lists under assertionMethod, which the document lists second among its verification methods',
+      'Rule 5: a JWT whose header states no kid is verified under the first key its issuer\'s DID document lists under assertionMethod, not the first verification method, so it verifies and meets the requirement',
+      {
+        card: card(AGENT, [[KYB, compactJwt(noKid, credential(), WEB_ISSUER_KEY)]]),
+        didDocuments: twoKeys,
+        requireAttestations: [{ ...kybOfEntity(), issuers: [SERVED_WEB_ISSUER] }],
+        expected: { attestations: [VERIFIED], requiredAttestations: [met()] },
+      }),
+    ruleVector('attestation-jwt-no-kid-second-key',
+      'The same JWT signed under the second key the document lists under assertionMethod',
+      'Rule 5: a JWT with no kid is verified under the first assertionMethod key alone, not under whichever listed key verifies it, so this one is invalid_proof',
+      [KYB, compactJwt(noKid, credential(), WEB_ISSUER_SECOND_KEY)], 'invalid_proof', { ...served, didDocuments: twoKeys }),
+    ruleVector('attestation-key-authentication-only',
+      'A KYB credential from did:web:attestations.example whose proof names a key its DID document lists under authentication, not assertionMethod, signed under that key',
+      'Rule 5: the proof verifies under a key its issuer lists under assertionMethod, so one under a key listed for authentication alone is key_not_authorized, though its signature verifies under that key',
+      [KYB, signed(credential(), WEB_ISSUER_AUTHENTICATION_KEY, `${SERVED_WEB_ISSUER}#key-auth`)], 'key_not_authorized',
+      { ...served, didDocuments: servedIssuerDocument([['key-1', ed25519Jwk(WEB_ISSUER_KEY)], ['key-auth', ed25519Jwk(WEB_ISSUER_AUTHENTICATION_KEY)]], ['key-1'], ['key-auth']) }),
+    ruleVector('attestation-key-p256',
+      'A KYB credential from did:web:attestations.example whose proof names the key its DID document lists under assertionMethod, a P-256 JWK',
+      'Rule 5: a listed key that is not a usable Ed25519 key is did_invalid, whatever the proof',
+      [KYB, signed(credential(), WEB_ISSUER_KEY, `${SERVED_WEB_ISSUER}#key-1`)], 'did_invalid',
+      { ...served, didDocuments: servedIssuerDocument([['key-1', P256_JWK]], ['key-1']) }),
+    ruleVector('attestation-key-small-order',
+      'A KYB credential from did:web:attestations.example whose DID document lists under assertionMethod the Ed25519 identity point, a key of small order, its proof the signature R = identity, S = 0 under that key',
+      'Rule 5: a key of small order is not a usable Ed25519 key, since under it that signature meets the verification equation for every message, so this one is did_invalid, never verified',
+      [KYB, signedUnderSmallOrderKey(credential(), `${SERVED_WEB_ISSUER}#key-1`)], 'did_invalid',
+      { ...served, didDocuments: servedIssuerDocument([['key-1', SMALL_ORDER_JWK]], ['key-1']) }),
+    ruleVector('attestation-issuer-not-listed',
+      'A KYB credential from did:web:kyb.example, an issuer the requirement names, the vector serving the DID document of did:web:attestations.example and no other',
+      'Rule 5: the issuer\'s DID document could not be read, so the credential is did_unavailable, which is transient: the verifier could not decide',
+      [KYB, unservedIssuerObject()], 'did_unavailable',
+      { requirements: [unservedRequirement()], didDocuments: twoKeys }),
   ];
 }
 
@@ -800,7 +944,7 @@ function proofVectors(): ConformanceVector[] {
  * whose proof fails one of them, so a verifier that resolved first would report the resolution's code.
  */
 function objectBeforeResolutionVectors(): ConformanceVector[] {
-  const unserved = { requirements: [unservedRequirement()] };
+  const unserved = { requirements: [unservedRequirement()], beforeResolution: true };
   return [
     ruleVector('attestation-proof-cryptosuite-before-resolution',
       'A KYB credential as an object from did:web:kyb.example, an issuer the requirement names whose DID document the vector does not serve, whose DataIntegrityProof states the cryptosuite ecdsa-rdfc-2019',
@@ -905,6 +1049,20 @@ function statusVectors(): ConformanceVector[] {
       'A KYB credential with a revocation status entry whose type is StatusList2021Entry, at an index whose bit is clear in its issuer\'s revocation list',
       'Rule 7: this version defines no reading of an entry of another type than BitstringStatusListEntry, so the verifier has no checker for it and cannot show the credential is not revoked: configuration_error, before any list is read, though the list it names is served and its bit is clear',
       withStatus({ ...statusEntry('revocation', REVOCATION_LIST_URL, EXAMPLE_REVOCATION_INDEX), type: 'StatusList2021Entry' }), 'configuration_error',
+      { statusLists: STATUS_LISTS }),
+    clearVector('attestation-status-type-array-clear',
+      'A KYB credential with a revocation status entry whose type is ["ExtraStatusEntry", "BitstringStatusListEntry"], at an index whose bit is clear in its issuer\'s revocation list',
+      'Rule 7: an entry whose type lists BitstringStatusListEntry, in any position, is read as one, so this revocation entry is read, its bit is clear, and the credential verifies and meets the requirement',
+      { ...statusEntry('revocation', REVOCATION_LIST_URL, EXAMPLE_REVOCATION_INDEX), type: ['ExtraStatusEntry', 'BitstringStatusListEntry'] }),
+    ruleVector('attestation-status-type-array-revoked',
+      'The same entry at an index whose bit is set in its issuer\'s revocation list',
+      'Rule 7: the entry is read as a BitstringStatusListEntry of the purpose revocation, and its bit is set, so it is attestation_revoked',
+      withStatus({ ...statusEntry('revocation', REVOCATION_LIST_URL, REVOKED_INDEX), type: ['ExtraStatusEntry', 'BitstringStatusListEntry'] }), 'attestation_revoked',
+      { statusLists: STATUS_LISTS }),
+    ruleVector('attestation-status-other-type-array',
+      'A KYB credential with a revocation status entry whose type is ["StatusList2021Entry", "ExtraStatusEntry"], at an index whose bit is clear in its issuer\'s revocation list',
+      'Rule 7: an entry whose type does not list BitstringStatusListEntry is one this version defines no reading of, so the verifier has no checker for it: configuration_error, before any list is read',
+      withStatus({ ...statusEntry('revocation', REVOCATION_LIST_URL, EXAMPLE_REVOCATION_INDEX), type: ['StatusList2021Entry', 'ExtraStatusEntry'] }), 'configuration_error',
       { statusLists: STATUS_LISTS }),
     ruleVector('attestation-status-other-purpose',
       'A KYB credential with a BitstringStatusListEntry of the purpose "expiry", which Bitstring Status List v1.0 lets an issuer name and does not define, at an index whose bit is clear in its issuer\'s revocation list',
@@ -1128,7 +1286,7 @@ function unrecognizedVectors(): ConformanceVector[] {
       'Not checked: an attestation of a kind this version does not define is reported recognized false and not checked, with no code, and its issuer is not resolved; it refuses nothing, so the Card is accepted',
       {
         card: card(AGENT, [[MEMBERSHIP, membership]]),
-        expected: { attestations: [UNRECOGNIZED] },
+        expected: { attestations: [UNRECOGNIZED], didResolutions: 0 },
       }),
     vector('attestation-unknown-kind-beside-met',
       'The same ExampleMembershipCredential attestation, then a KYB credential of the Entity that meets a required KYB requirement naming both the trusted KYB issuer and did:web:kyb.example',
@@ -1144,7 +1302,7 @@ function unrecognizedVectors(): ConformanceVector[] {
       {
         card: { ...HUMAN, attestations: [{ type: 'IdentityVerification', subject: PERSON.did, issuer: UNSERVED_WEB_ISSUER, vc: identityVerification }] },
         requireAttestations: [{ ...kycOfEntity(false), issuers: [UNSERVED_WEB_ISSUER] }],
-        expected: { attestations: [UNRECOGNIZED], requiredAttestations: [notMet('attestation_required')] },
+        expected: { attestations: [UNRECOGNIZED], requiredAttestations: [notMet('attestation_required')], didResolutions: 0 },
       }),
   ];
 }

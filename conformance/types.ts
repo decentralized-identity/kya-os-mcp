@@ -372,6 +372,12 @@ export interface EntityCardInput {
    */
   statusLists?: Record<string, unknown>;
   /**
+   * OPTIONAL (suite 1.17.0 or later): the DID documents the verifier's resolver serves, keyed by
+   * DID. A did:key resolves from the DID itself; any other DID this does not list resolves to
+   * nothing, so a credential from it is refused as `did_unavailable`.
+   */
+  didDocuments?: Record<string, unknown>;
+  /**
    * OPTIONAL (suite 1.17.0 or later): the verifier's clock, in epoch milliseconds, which a
    * credential's window and a status list's are read against.
    */
@@ -425,13 +431,16 @@ export interface EntityCardReport {
   code?: string;
   /** For a refused Card, whether its code is transient, so the verifier could not decide (§4.1.2). */
   transient?: boolean;
+  /** How many times the verifier asked its DID resolver for a DID document while it verified the Card. */
+  didResolutions?: number;
 }
 
 /**
  * What an `entity-card` vector says a verifier reports of its Card. The runner compares
  * `attestations` and `code` always, an absent `code` meaning the report has none, each
  * attestation's `recognized`, `checked`, `verified` and `code` always and its `transient` when it
- * is given, and `requiredAttestations`, `verifiedCapabilities` and `transient` when they are given.
+ * is given, and `requiredAttestations`, `verifiedCapabilities`, `transient` and `didResolutions`
+ * when they are given.
  */
 export interface EntityCardExpectation {
   /** One entry per attestation on the Card, in the Card's order. */
@@ -447,6 +456,12 @@ export interface EntityCardExpectation {
   code?: string;
   /** For a refused Card, whether its code is transient; given where `code` is. */
   transient?: boolean;
+  /**
+   * How many times the verifier may ask its DID resolver while it verifies the Card; given only as
+   * `0`, where SPEC-ENTITY-CARD.md §4.1.2 refuses or skips every credential before its issuer is
+   * resolved.
+   */
+  didResolutions?: number;
 }
 
 /** What a verifier reports of one attestation on the Card. */

@@ -208,9 +208,10 @@ export function statusListCheckers(
  * a verifier to: each attestation recognized or not, checked or not, verified or not, and its code
  * and whether that is transient; each requirement met or not, speaking for the caller or not, or
  * its code and whether that is transient; the capabilities whose credentials verified; and the
- * Card's code and whether that is transient.
+ * Card's code and whether that is transient; and, when `didResolutions` is given, how many times the
+ * verifier asked its DID resolver.
  */
-export function entityCardReportOf(result: VerifyCardResult): EntityCardReport {
+export function entityCardReportOf(result: VerifyCardResult, didResolutions?: number): EntityCardReport {
   return {
     attestations: result.attestations.map((entry) => ({
       recognized: entry.recognized !== false,
@@ -230,5 +231,6 @@ export function entityCardReportOf(result: VerifyCardResult): EntityCardReport {
       : {}),
     verifiedCapabilities: [...result.verifiedCapabilities],
     ...(result.code !== undefined ? { code: result.code, transient: result.transient === true } : {}),
+    ...(didResolutions !== undefined ? { didResolutions } : {}),
   };
 }

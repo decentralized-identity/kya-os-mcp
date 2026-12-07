@@ -97,8 +97,8 @@ async function dispatch(
  * `entity-card` vector's Card, differs from `expected`, what the vector says
  * it reports, or `undefined` when it does not. `attestations` and `code` are
  * compared always, an absent `code` meaning none; `requiredAttestations`,
- * `verifiedCapabilities` and the Card's `transient` when `expected` gives
- * them. Each attestation is compared in whether its kind was recognized,
+ * `verifiedCapabilities`, the Card's `transient` and the number of DID
+ * resolutions when `expected` gives them. Each attestation is compared in whether its kind was recognized,
  * whether it was checked, whether it verified and its code, and in whether
  * that code is transient where `expected` says; each requirement in whether
  * it was met and, when met, whether it speaks for the caller, or, when not,
@@ -144,6 +144,7 @@ export function entityCardReportMismatch(
   }
   differ('Card code', expected.code, report.code);
   if (expected.transient !== undefined) differ('Card transient', expected.transient, report.transient);
+  if (expected.didResolutions !== undefined) differ('DID resolutions', expected.didResolutions, report.didResolutions);
   return differences.length === 0 ? undefined : differences.join('; ');
 }
 

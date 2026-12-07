@@ -198,17 +198,32 @@ function cardProofVerifier(input: CardProofInput): CardProofVerifier {
  * What the package's `verifyCard` reports of an `entity-card` vector's Card. Its credentials, the
  * capability credentials and the attestations, are checked by the package's
  * `createCapabilityVerifier` and `createAttestationVerifier`, whose issuers resolve offline (a
- * did:key from the DID itself; any other from nothing the vector serves), at the vector's
- * `nowMs`. The vector's `statusLists`, when it gives them, are the only lists its credentials' and
+ * did:key from the DID itself; any other from the vector's `didDocuments`, or from nothing), at
+ * the vector's `nowMs`. The vector's `statusLists`, when it gives them, are the only lists its credentials' and
  * its Card's status entries are read from, each held to its proof; without them there is no
  * status-list checker. Its `callerProof` is held as a `card-proof` vector is. Throws for a Card
  * `parseCard` refuses, and for requirements `verifyCard` cannot take.
  */
 export async function entityCardReport(input: EntityCardInput): Promise<VerifyCardResult> {
+  return (await entityCardVerification(input)).result;
+}
+
+/**
+ * What {@link entityCardReport} reports, and how many times the verifier asked its DID resolver for
+ * a document while it verified the Card.
+ */
+async function entityCardVerification(input: EntityCardInput): Promise<{ result: VerifyCardResult; didResolutions: number }> {
   const card = parseCard(input.card); // throws on a malformed card → fail-closed
   const nowMs = input.nowMs;
   const now = nowMs === undefined ? undefined : (): number => nowMs;
-  const didResolver = makeMultiResolver({}, new StaticFetchProvider({}));
+  const served = makeMultiResolver(input.didDocuments ?? {}, new StaticFetchProvider({}));
+  let didResolutions = 0;
+  const didResolver = {
+    resolve: (did: string): Promise<DIDDocument | null> => {
+      didResolutions += 1;
+      return served.resolve(did);
+    },
+  };
   const lists = input.statusLists === undefined ? undefined : statusListCheckers(input.statusLists, didResolver, now);
   const credentials = {
     didResolver,
@@ -233,7 +248,8 @@ export async function entityCardReport(input: EntityCardInput): Promise<VerifyCa
       ? { proof: caller.proof, request: caller.request as ToolRequest, proofVerifier: cardProofVerifier(caller) }
       : {}),
   };
-  return verifyCard(card, deps);
+  const result = await verifyCard(card, deps);
+  return { result, didResolutions };
 }
 
 export class ReferenceConformanceAdapter implements ConformanceAdapter {
@@ -505,8 +521,8 @@ export class ReferenceConformanceAdapter implements ConformanceAdapter {
    */
   async verifyEntityCard(input: EntityCardInput): Promise<AdapterResult> {
     try {
-      const result = await entityCardReport(input);
-      const report = entityCardReportOf(result);
+      const { result, didResolutions } = await entityCardVerification(input);
+      const report = entityCardReportOf(result, didResolutions);
       return result.ok
         ? { outcome: 'pass', report }
         : { outcome: 'fail', detail: `card rejected (level ${result.conformanceLevel})`, report };

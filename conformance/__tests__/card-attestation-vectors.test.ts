@@ -8,9 +8,11 @@
  * it was made with.
  */
 
+import { createHash, createPublicKey, verify, type webcrypto } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { gunzipSync } from 'node:zlib';
+import { canonicalize } from 'json-canonicalize';
 import { describe, expect, it } from 'vitest';
 import { readCredential } from '../../src/card/attestation-credential.js';
 import { checkEddsaJcs2022Proof } from '../../src/card/data-integrity.js';
@@ -18,7 +20,7 @@ import { ed25519SignerFromJwk, signCardCredential } from '../../src/card/index.j
 import { createDidKeyResolver } from '../../src/delegation/did-key-resolver.js';
 import type { DIDDocument, DIDResolver } from '../../src/delegation/vc-verifier.types.js';
 import { REFUSAL_CODES, isTransientRefusal } from '../../src/refusal-codes.js';
-import { entityCardReportOf } from '../adapter-helpers.js';
+import { base58Decode } from '../../src/utils/base58.js';
 import { fixedParty } from '../crypto-kit.js';
 import {
   CARD_ATTESTATION_VECTOR_FILE,
@@ -83,12 +85,22 @@ const CASES = [
   'attestation-proof-no-purpose',
   'attestation-proof-other-purpose',
   'attestation-jwt-alg-not-eddsa',
+  'attestation-jwt-alg-ed25519',
   'attestation-jwt-alg-before-resolution',
   'attestation-jwt-kid-before-resolution',
   'attestation-proof-cryptosuite-before-resolution',
   'attestation-proof-purpose-before-resolution',
   'attestation-proof-key-of-other-did-before-resolution',
   'attestation-proof-value-before-resolution',
+  'attestation-proof-created-date-only',
+  'attestation-proof-created-no-offset',
+  'attestation-proof-created-offset',
+  'attestation-jwt-no-kid',
+  'attestation-jwt-no-kid-second-key',
+  'attestation-key-authentication-only',
+  'attestation-key-p256',
+  'attestation-key-small-order',
+  'attestation-issuer-not-listed',
   // Rule 6
   'attestation-expired-v2',
   'attestation-not-yet-valid-v2',
@@ -108,6 +120,9 @@ const CASES = [
   'attestation-status-message',
   'attestation-suspension-no-checker',
   'attestation-status-other-type',
+  'attestation-status-type-array-clear',
+  'attestation-status-type-array-revoked',
+  'attestation-status-other-type-array',
   'attestation-status-other-purpose',
   // §9.2
   'capability-credential-context',
@@ -235,7 +250,8 @@ describe('the reference verifier on the attestation vectors', () => {
     for (const vector of await attestationVectors()) {
       const input = inputOf(vector);
       const result = await entityCardReport(input);
-      expect(entityCardReportMismatch(entityCardReportOf(result), input.expected), vector.id).toBeUndefined();
+      const { report } = await new ReferenceConformanceAdapter().verifyEntityCard(input);
+      expect(entityCardReportMismatch(report!, input.expected), vector.id).toBeUndefined();
       expect(result.ok, vector.id).toBe(vector.expected === 'pass');
       expect(result.code, vector.id).toBe(input.expected.code);
     }
@@ -297,6 +313,32 @@ describe('the runner on the attestation vectors', () => {
     expect(failed.map((result) => result.id)).toEqual([id]);
     expect(failed[0]!.actual).toBe('pass');
     expect(failed[0]!.detail).toBe('another report of the Card: attestation 0 code: expected attestation_revoked, got attestation_suspended');
+  });
+
+  it('fails a vector refused before resolution whose verifier the adapter says resolved a DID, and only that one', async () => {
+    const id = 'entity-card/attestation-proof-created-date-only';
+    const vectors = await attestationVectors();
+    expect(inputOf(vectorOf(vectors, id)).expected.didResolutions).toBe(0);
+    const adapter = new ChangedReport(vectorOf(vectors, id), (report) => ({ ...report, didResolutions: 1 }));
+    const report = await runConformance(adapter, vectors);
+    expect(report.results.filter(({ ok }) => !ok).map((result) => [result.id, result.detail])).toEqual([
+      [id, 'another report of the Card: DID resolutions: expected 0, got 1'],
+    ]);
+  });
+
+  it('fails each vector that states how many DIDs were resolved for an adapter that does not count them, and only those', async () => {
+    const vectors = await attestationVectors();
+    const counted = vectors.filter((vector) => inputOf(vector).expected.didResolutions !== undefined).map(({ id }) => id);
+    expect(counted.length).toBeGreaterThan(0);
+    const uncounted = new (class extends ReferenceConformanceAdapter {
+      override async verifyEntityCard(input: EntityCardInput): Promise<AdapterResult> {
+        const result = await super.verifyEntityCard(input);
+        if (result.report === undefined) return result;
+        const { didResolutions: _dropped, ...report } = result.report;
+        return { ...result, report };
+      }
+    })();
+    expect(await failedBy(uncounted, vectors)).toEqual(counted);
   });
 
   it('fails a vector whose attestation of a kind this version defines the adapter reports unrecognized, and only that one', async () => {
@@ -415,6 +457,22 @@ describe('the credentials from an issuer the vectors do not serve', () => {
     } as unknown as DIDDocument;
     const resolver: DIDResolver = { resolve: async (did) => (did === UNSERVED_WEB_ISSUER ? document : null) };
     expect(await checkEddsaJcs2022Proof(unservedIssuerObject(), resolver, 'assertionMethod')).toEqual({ valid: true });
+  });
+});
+
+describe('the proof under a key of small order', () => {
+  it('meets the verification equation, so a verifier that does not refuse a key of small order would verify it', async () => {
+    const vector = (await attestationVectors()).find(({ id }) => id === 'entity-card/attestation-key-small-order')!;
+    const input = inputOf(vector);
+    const [{ vc }] = (input.card as { attestations: [{ vc: { proof: Record<string, unknown> } & Record<string, unknown> }] }).attestations;
+    const { proof, ...document } = vc;
+    const { proofValue, ...configuration } = proof as { proofValue: string } & Record<string, unknown>;
+    const hash = (value: unknown): Buffer => createHash('sha256').update(canonicalize(value)).digest();
+    const [method] = (Object.values(input.didDocuments!)[0] as { verificationMethod: [{ publicKeyJwk: webcrypto.JsonWebKey }] }).verificationMethod;
+    const key = createPublicKey({ key: method.publicKeyJwk, format: 'jwk' });
+    const signature = Buffer.from(base58Decode(proofValue.slice(1)));
+    expect(verify(null, Buffer.concat([hash(configuration), hash(document)]), key, signature)).toBe(true);
+    expect(verify(null, Buffer.from('any other message'), key, signature)).toBe(true);
   });
 });
 

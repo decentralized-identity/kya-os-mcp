@@ -18,6 +18,6 @@ body: |-
     credentials without a count cap, and the Card schema moves to
     `identity/card/v1.3.0`. See UPGRADING.md, "Attestations are checked
     against their own credential, and refuse the Card only where required".
-    Conformance suite 1.17.0 adds eighty-nine vectors for these rules, for
-    359.
+    Conformance suite 1.17.0 adds 102 vectors for these rules, for
+    372.
 time: 2026-12-04T00:40:00.000000-06:00

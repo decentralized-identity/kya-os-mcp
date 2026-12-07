@@ -489,6 +489,37 @@ describe('resolveWebvhLog', () => {
     expect(result).toMatchObject({ ok: false, failure: { kind: 'read', url: webvhLogUrl(rotated.did), error: failure } });
   });
 
+  it('refuses a DID the method can name no location for, and reads nothing', async () => {
+    const read = vi.fn(async () => '');
+    const result = await resolveWebvhLog('did:webvh:QmNoHost', read, { ...fresh(), timeoutMs: 5_000 });
+    expect(result).toEqual({ ok: false, failure: { kind: 'refused', reason: 'it names no location its log can be read from' } });
+    expect(read).not.toHaveBeenCalled();
+  });
+
+  it('refuses the DID while its entry in force states a verification method without a controller, and not before that entry', async () => {
+    const genesis = bare.log[0]!;
+    const careless = {
+      versionId: '',
+      versionTime: FEBRUARY,
+      parameters: {},
+      state: {
+        ...(genesis.state as Record<string, unknown>),
+        verificationMethod: [{ id: `${bare.did}#key-1`, type: 'Multikey', publicKeyMultibase: firstDocumentKey.multikey }],
+      },
+      proof: [],
+    } as unknown as DIDLogEntry;
+    const log = await resealed([genesis, careless], 1, [updateKey]);
+    const read = async () => webvhLogText(log);
+    const live = await resolveWebvhLog(bare.did, read, { ...fresh(), timeoutMs: 5_000 });
+    expect(live).toMatchObject({
+      ok: false,
+      failure: { kind: 'refused', reason: 'its document has a verification method without an id, a type and a controller' },
+      verifiedLog: { logText: webvhLogText(log) },
+    });
+    const before = await resolveWebvhLog(bare.did, read, { ...fresh(), timeoutMs: 5_000, signedAt: new Date('2026-01-15T00:00:00Z') });
+    expect(before).toMatchObject({ ok: true, document: { id: bare.did } });
+  });
+
   it('returns every versionId of the log, first to last', async () => {
     const result = await resolveWebvhLog(rotated.did, async () => webvhLogText(rotated.log), { ...fresh(), timeoutMs: 5_000 });
     expect(result).toMatchObject({ ok: true, versionIds: rotated.log.map((entry) => entry.versionId), logUrl: webvhLogUrl(rotated.did) });

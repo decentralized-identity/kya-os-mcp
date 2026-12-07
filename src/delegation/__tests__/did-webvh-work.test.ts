@@ -8,9 +8,11 @@
  */
 
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
-import type { DIDLogEntry } from 'didwebvh-ts';
+import { multibaseEncode, type DIDLogEntry } from 'didwebvh-ts';
 import type { FetchProvider } from '../../providers/base.js';
 import { logger } from '../../logging/index.js';
+import { DID_DOCUMENT_JSON } from '../did-resource-policy.js';
+import { WEBVH_REFUSAL_TTL_MS } from '../did-webvh-caches.js';
 import { DidWebvhResolver } from '../did-webvh-resolver.js';
 import { resolveWebvhLog } from '../did-webvh-log.js';
 import { WebvhVersionsSeen, type CheckedWebvhLog, type WebvhAdmitOptions, type WebvhStoreCallOptions } from '../did-webvh-seen.js';
@@ -227,6 +229,51 @@ describe('the work of a did:webvh resolution', { timeout: 30_000 }, () => {
     await uncached.resolve(witnessed.did);
     expect(provider.requests).toHaveLength(4);
   });
+
+  it('drops, unchecked, every approval it cannot place and every proof the method would refuse unverified', async () => {
+    const [valid] = JSON.parse(await approvals(witnessed, witnessKeys.slice(0, 1))) as [{ versionId: string; proof: Record<string, unknown>[] }];
+    const good = valid.proof[0]!;
+    const [witness, unnamed] = [witnessKeys[0]!, witnessKeys[1]!];
+    /** A did:key of 34 bytes whose multicodec is not Ed25519's. */
+    const notEd25519 = multibaseEncode(new Uint8Array([0xe7, 0x01, ...new Uint8Array(32).fill(7)]), 'z' as never);
+    const hostile = [
+      'not an approval',
+      { proof: [good] },
+      { versionId: valid.versionId, proof: good },
+      { versionId: '99-not-in-the-log', proof: [good] },
+      {
+        versionId: valid.versionId,
+        proof: [
+          'not a proof',
+          { ...good, type: 'Ed25519Signature2020' },
+          { ...good, proofPurpose: 'authentication' },
+          { ...good, cryptosuite: 'eddsa-rdfc-2022' },
+          { ...good, proofValue: 42 },
+          { ...good, proofValue: 'z0-not-base58' },
+          { ...good, verificationMethod: 'did:web:witness.example#key-1' },
+          { ...good, verificationMethod: `${witness.didKey}#${unnamed.multikey}` },
+          { ...good, verificationMethod: 'did:key:z0-not-base58' },
+          { ...good, verificationMethod: `did:key:${notEd25519}` },
+          { ...good, verificationMethod: `${unnamed.didKey}#${unnamed.multikey}` },
+        ],
+      },
+    ];
+    const clean = await resolveCounting(witnessed, JSON.stringify([valid]), UNHURRIED);
+    const { document, checks } = await resolveCounting(witnessed, JSON.stringify([...hostile, valid]), UNHURRIED);
+    expect(clean.document).not.toBeNull();
+    expect(document).not.toBeNull();
+    expect(checks).toBe(clean.checks);
+  });
+
+  it('refuses a witness file that is not a list of approvals, or is nested deeper than a DID document may be', async () => {
+    const notAList = await resolveCounting(witnessed, JSON.stringify({ versionId: witnessed.log[0]!.versionId, proof: [] }), UNHURRIED);
+    expect(notAList.document).toBeNull();
+    expect(notAList.failure?.detail).toMatch(/its witness file is not a list of approvals/);
+    const depth = DID_DOCUMENT_JSON.maxDepth + 1;
+    const deep = await resolveCounting(witnessed, `${'['.repeat(depth)}${']'.repeat(depth)}`, UNHURRIED);
+    expect(deep.document).toBeNull();
+    expect(deep.failure?.detail).toMatch(/its witness file is refused: /);
+  });
 });
 
 describe('the bounds an operator sets on a did:webvh resolution', { timeout: 30_000 }, () => {
@@ -291,8 +338,10 @@ describe('the bounds an operator sets on a did:webvh resolution', { timeout: 30_
 
 describe('evidence signed at many times, against one log', { timeout: 30_000 }, () => {
   let log: WebvhLog;
+  let witnessedLog: WebvhLog;
   beforeAll(async () => {
     log = await longLog('batch.example.com', 6);
+    witnessedLog = await longLog('witnessed-batch.example.com', 6, witnessKeys.slice(0, 1));
   });
 
   /** The instant `seconds` after the log's first entry. */
@@ -355,6 +404,35 @@ describe('evidence signed at many times, against one log', { timeout: 30_000 }, 
     expect(provider.requests).toHaveLength(2);
   });
 
+  it('answers a witnessed log at another signing time from the files it was given, reading and checking nothing again', async () => {
+    const provider = serving({
+      [webvhLogUrl(witnessedLog.did)]: webvhLogText(witnessedLog.log),
+      [webvhWitnessUrl(witnessedLog.did)]: await approvals(witnessedLog, witnessKeys.slice(0, 1)),
+    });
+    const resolver = new DidWebvhResolver(provider, { versionsSeen: new WebvhVersionsSeen(), ...UNHURRIED });
+    expect(await resolver.resolve(witnessedLog.did)).not.toBeNull();
+    checked.count = 0;
+    expect((await resolver.resolve(witnessedLog.did, { signedAt: at(2.5) }))?.id).toBe(witnessedLog.did);
+    expect(provider.requests).toEqual([webvhLogUrl(witnessedLog.did), webvhWitnessUrl(witnessedLog.did)]);
+    expect(checked.count).toBe(0);
+  });
+
+  it('verifies the log again, at a new signing time, once cacheTtl has passed since it was verified', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    try {
+      const provider = serving({ [webvhLogUrl(log.did)]: webvhLogText(log.log) });
+      const resolver = new DidWebvhResolver(provider, { cacheTtl: 1_000, versionsSeen: new WebvhVersionsSeen(), ...UNHURRIED });
+      expect(await resolver.resolve(log.did, { signedAt: at(0.5) })).not.toBeNull();
+      expect(await resolver.resolve(log.did, { signedAt: at(1.5) })).not.toBeNull();
+      expect(provider.requests).toHaveLength(1);
+      vi.setSystemTime(Date.now() + 1_000);
+      expect(await resolver.resolve(log.did, { signedAt: at(2.5) })).not.toBeNull();
+      expect(provider.requests).toHaveLength(2);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('verifies the log again once its cache entry is cleared, or when it caches nothing', async () => {
     const provider = serving({ [webvhLogUrl(log.did)]: webvhLogText(log.log) });
     const resolver = new DidWebvhResolver(provider, { versionsSeen: new WebvhVersionsSeen(), ...UNHURRIED });
@@ -412,6 +490,35 @@ describe('what a did:webvh resolver remembers of a failure', () => {
     expect(resolver.lastFailure(plain.did)?.cause).toBe('deadline_exceeded');
     failing.now = false;
     expect(await resolver.resolve(plain.did)).not.toBeNull();
+  });
+
+  it('forgets a refusal of the log once WEBVH_REFUSAL_TTL_MS has passed, so a log put right is taken', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    const tampered = structuredClone(plain.log);
+    tampered[1]!.proof![0]!.proofValue = tampered[0]!.proof![0]!.proofValue;
+    const files = { [webvhLogUrl(plain.did)]: webvhLogText(tampered) };
+    const provider = serving(files);
+    const resolver = new DidWebvhResolver(provider, { cacheTtl: 60_000, versionsSeen: new WebvhVersionsSeen() });
+    expect(await resolver.resolve(plain.did)).toBeNull();
+    files[webvhLogUrl(plain.did)] = webvhLogText(plain.log);
+    vi.setSystemTime(Date.now() + WEBVH_REFUSAL_TTL_MS - 1);
+    expect(await resolver.resolve(plain.did)).toBeNull();
+    expect(provider.requests).toHaveLength(1);
+    vi.setSystemTime(Date.now() + 1);
+    expect(await resolver.resolve(plain.did)).not.toBeNull();
+    expect(provider.requests).toHaveLength(2);
+  });
+
+  it('refuses, at its own deadline, a resolution waiting on another\'s verification of the log, which never reads the log itself', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'performance'] });
+    const { provider, failing } = flaky(() => new Promise((resolve) => setTimeout(() => resolve(new Response('late', { status: 200 })), 400)));
+    const resolver = new DidWebvhResolver(provider, { cacheTtl: 60_000, versionsSeen: new WebvhVersionsSeen(), dependencyTimeoutMs: 100 });
+    const reading = resolver.resolve(plain.did, { signedAt: new Date(GENESIS + 500) });
+    const waiting = resolver.resolve(plain.did, { signedAt: new Date(GENESIS + 1_500) });
+    await vi.advanceTimersByTimeAsync(100);
+    expect(await Promise.all([reading, waiting])).toEqual([null, null]);
+    expect(resolver.lastFailure(plain.did)?.cause).toBe('deadline_exceeded');
+    expect(failing.requests).toBe(1);
   });
 
   it('remembers no failed store', async () => {
@@ -540,6 +647,24 @@ describe('a store of the operator\'s that never answers', () => {
     expect(resolver.lastFailure(plain.did)?.cause).toBe('unavailable');
     hang.lastSeen = false;
     expect(await resolver.resolve(plain.did)).not.toBeNull();
+  });
+
+  it('is refused as unavailable at the deadline when it is asked whether a verified log is current, and the log is not read again', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'performance'] });
+    const { store, hang } = hanging();
+    const provider = serving({ [webvhLogUrl(plain.did)]: webvhLogText(plain.log) });
+    const resolver = new DidWebvhResolver(provider, { cacheTtl: 60_000, versionsSeen: store, dependencyTimeoutMs: 300 });
+    expect(await resolver.resolve(plain.did, { signedAt: new Date(GENESIS + 500) })).not.toBeNull();
+    hang.lastSeen = true;
+    // No document is cached for this signing time, so the verified log is what the store is asked about.
+    const resolution = resolver.resolve(plain.did, { signedAt: new Date(GENESIS + 1_500) });
+    await vi.advanceTimersByTimeAsync(300);
+    expect(await resolution).toBeNull();
+    expect(resolver.lastFailure(plain.did)).toEqual({
+      cause: 'unavailable',
+      detail: 'The DID could not be resolved: the store of the versions of did:webvh logs this verifier has seen did not answer within the 300 ms of the resolution',
+    });
+    expect(provider.requests).toHaveLength(1);
   });
 
   it('is asked once whether a cached document is current, however many resolutions wait, and told through its signal when none does', async () => {

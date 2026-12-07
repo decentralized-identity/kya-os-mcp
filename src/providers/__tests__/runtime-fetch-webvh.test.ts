@@ -77,6 +77,8 @@ describe('RuntimeFetchProvider and did:webvh', () => {
   });
 
   it('refuses a didWebvh option it cannot read', () => {
+    expect(() => new RuntimeFetchProvider({ didWebvh: 'strict' as never })).toThrow(/^\[kya-os\] RuntimeFetchProviderOptions\.didWebvh must be an object \(got /);
+    expect(() => new RuntimeFetchProvider({ didWebvh: null as never })).toThrow(/RuntimeFetchProviderOptions\.didWebvh must be an object/);
     expect(() => new RuntimeFetchProvider({ didWebvh: { maxLogEntries: 0 } })).toThrow(/RuntimeFetchProviderOptions\.didWebvh\.maxLogEntries/);
     expect(() => new RuntimeFetchProvider({ didWebvh: { maxSignatureChecks: 2.5 } })).toThrow(/RuntimeFetchProviderOptions\.didWebvh\.maxSignatureChecks/);
     expect(() => new RuntimeFetchProvider({ didWebvh: { requireWitnesses: 'yes' as unknown as boolean } })).toThrow(/didWebvh\.requireWitnesses/);

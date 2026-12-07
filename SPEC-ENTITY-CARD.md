@@ -1352,8 +1352,8 @@ use-time (§15.7).
 - AgentFacts axes: `https://kya-os.org/ns/agentfacts/v1#` (prefix `kya:`, §6.3).
 - Delegation namespace: `https://kya-os.org/ns/delegation/v1` (§10.1), alongside
   `https://www.w3.org/ns/credentials/v2` and `https://w3id.org/security/zcap/v1`.
-- Attestation namespace: `https://kya-os.org/ns/attestation/v1` (§4.1.2), listed after a base
-  context, `https://www.w3.org/ns/credentials/v2` or `https://www.w3.org/2018/credentials/v1`.
+- Attestation namespace: `https://kya-os.org/ns/attestation/v1` (§4.1.2), listed second, right
+  after a base context, `https://www.w3.org/ns/credentials/v2` or `https://www.w3.org/2018/credentials/v1`.
   Its document is the one below; the reference exports it as `ATTESTATION_CONTEXT_DOCUMENT`, so a
   host that processes JSON-LD can load it without a fetch.
 

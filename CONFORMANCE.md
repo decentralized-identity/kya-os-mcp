@@ -754,7 +754,8 @@ Four expect `fail`, `attestation-required-none-could-meet`, `attestation-require
 `src/card/__tests__/seam-deadlines.test.ts`, `src/card/__tests__/seam-verdicts.test.ts` and the case of `src/card/__tests__/credential-verifier.test.ts` that "refuses with the code of why the issuer DID document could not be read" hold them.
 Every issuer is a did:key, resolved from the DID itself, `did:web:attestations.example`, whose DID document the vector serves in `didDocuments`, or a DID the vector does not serve, which a conformant verifier refuses, or never checks, before it would be resolved, or reports `did_unavailable`, and every status list is served from the vector and signed by the issuer that keeps it, so no vector reads a network.
 `entity-card-attestation.json` is generated deterministically, by `pnpm run conformance:generate:card-attestation`, which writes no other file; the other vector files change only their `version`.
-The Python cross-language check does not read it.
+The Python cross-language check (`attestation_proofs.py`) verifies the signature of every credential the file carries, its status lists included, under its issuer's key, a did:key from the DID and any other DID from the vector's `didDocuments`: each `eddsa-jcs-2022` proof of a credential as an object, over its RFC 8785 form with an integer beyond 2^53 - 1 written as RFC 8785 writes it, and each JWT under the `alg` `EdDSA` or `Ed25519`.
+It fails on any credential that does not verify, but the twenty-two made not to, which it names with why, and on any of those that does.
 
 Suite 1.14.0 adds three `card-proof` vectors, for 211 vectors total (SPEC-ENTITY-CARD.md §8.3).
 Each holds a `tools/list` call as it travels, its `params` holding only the `_meta` that carries the proof.
@@ -1167,6 +1168,7 @@ KYA-OS cross-language verifier (Python 3.x, stdlib-only)
   [PASS] every did-webvh-resolution vector has the verdict it expects
   [PASS] delegation of a did:webvh issuer verified with the key its log lists now, and no other
   [PASS] card proof whose kid is a did:webvh DID URL, and not one of the did:web DID of its location
+  [PASS] entity-card attestation credentials: every eddsa-jcs-2022 proof and JWT signature verifies, but those made not to
 RESULT: PASS — cross-language JCS + Ed25519 parity confirmed
 ```
 

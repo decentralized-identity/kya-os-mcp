@@ -1,0 +1,202 @@
+"""The signatures of the credentials an `entity-card-attestation.json` vector carries
+(SPEC-ENTITY-CARD.md 4.1.2 rule 5), checked with no code of the TypeScript reference.
+
+A credential as an object carries one `DataIntegrityProof` of the `eddsa-jcs-2022` cryptosuite: its
+signature is over the SHA-256 of the proof's configuration, the proof without its `proofValue`,
+then the SHA-256 of the credential without its proof, each in its RFC 8785 form, the credential's
+`@context` replaced by the proof's when the proof states one, which the credential's must start
+with (VC-DI-EDDSA 3.3.2). A Card's credential is written as RFC 8785 writes it, an integer beyond
+2^53 - 1 among them, as the reference's RFC_8785 writes it (attestation-credential.ts). A
+credential as a JWT is signed over its first two segments with the alg `EdDSA` or `Ed25519`
+(RFC 9864). Each is checked under the key of its issuer its `verificationMethod` or `kid` names, a
+DID URL of the issuer or a fragment of one, or, for a JWT that names none, the first key its
+issuer's DID document lists under `assertionMethod`: a did:key from the DID itself, any other DID
+from the vector's `didDocuments`. A key of another DID, or of small order (ed25519.py), verifies
+nothing.
+
+What is checked is whether the signature verifies, not whether the verifier may accept the
+credential: a proof made for another purpose, or under a key listed only for authentication,
+verifies here and is refused by the rules this does not read.
+"""
+
+import hashlib
+
+from base64url import jws_segment_bytes, padded_base64url_bytes, strict_base64url_bytes
+from ed25519 import ed25519_verify
+from strict_json import jcs, read_json
+
+_BASE58BTC = "123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz"
+
+# The vectors made so that a credential they carry does not verify, by where it is carried, and why.
+# Every other credential of the file, its status lists included, must verify.
+MADE_NOT_TO_VERIFY = {
+    "entity-card/attestation-string-lone-surrogate": ("attestations[0]", "it holds a lone surrogate, so it has no RFC 8785 form"),
+    "entity-card/attestation-forged": ("attestations[0]", "it is signed under a key of another DID"),
+    "entity-card/attestation-forged-expired": ("attestations[0]", "it is signed under a key of another DID"),
+    "entity-card/attestation-altered": ("attestations[0]", "it was changed after signing"),
+    "entity-card/attestation-jwt-alg-not-eddsa": ("attestations[0]", "its alg is ES256"),
+    "entity-card/attestation-jwt-alg-before-resolution": ("attestations[0]", "its alg is ES256"),
+    "entity-card/attestation-jwt-kid-before-resolution": ("attestations[0]", "its kid is a key of another DID"),
+    "entity-card/attestation-proof-cryptosuite-before-resolution": ("attestations[0]", "its cryptosuite is ecdsa-rdfc-2019"),
+    "entity-card/attestation-proof-purpose-before-resolution": ("attestations[0]", "its issuer's DID document is not served"),
+    "entity-card/attestation-proof-key-of-other-did-before-resolution": ("attestations[0]", "its verificationMethod is a key of another DID"),
+    "entity-card/attestation-proof-value-before-resolution": ("attestations[0]", "its proofValue is base64url multibase, not base58btc"),
+    "entity-card/attestation-jwt-no-kid-second-key": ("attestations[0]", "it is signed under the second assertionMethod key"),
+    "entity-card/attestation-key-p256": ("attestations[0]", "the key it names is a P-256 key"),
+    "entity-card/attestation-key-small-order": ("attestations[0]", "the key it names is of small order"),
+    "entity-card/attestation-issuer-not-listed": ("attestations[0]", "its issuer's DID document is not served"),
+    "entity-card/attestation-unknown-kind-alone": ("attestations[0]", "its issuer's DID document is not served"),
+    "entity-card/attestation-unknown-kind-beside-met": ("attestations[0]", "its issuer's DID document is not served"),
+    "entity-card/attestation-legacy-identity-verification": ("attestations[0]", "its issuer's DID document is not served"),
+    "entity-card/attestation-status-no-type": ("attestations[0]", "its issuer's DID document is not served"),
+    "entity-card/attestation-status-no-purpose": ("attestations[0]", "its issuer's DID document is not served"),
+    "entity-card/attestation-issuer-not-normal-form": ("attestations[0]", "its issuer's DID document is not served"),
+    "entity-card/attestation-issuer-webvh-not-normal-form": ("attestations[0]", "its issuer's DID log is not served"),
+}
+
+
+def _base58btc_bytes(text: str):
+    value = 0
+    for character in text:
+        index = _BASE58BTC.find(character)
+        if index < 0:
+            return None
+        value = value * 58 + index
+    body = value.to_bytes((value.bit_length() + 7) // 8, "big") if value else b""
+    return b"\0" * (len(text) - len(text.lstrip("1"))) + body
+
+
+def _ed25519_jwk_key(jwk):
+    if not isinstance(jwk, dict) or jwk.get("kty") != "OKP" or jwk.get("crv") != "Ed25519" or not isinstance(jwk.get("x"), str):
+        return None
+    try:
+        key = strict_base64url_bytes(jwk["x"])
+    except ValueError:
+        return None
+    return key if len(key) == 32 else None
+
+
+def _did_key(did: str):
+    """The Ed25519 key a did:key DID is: `z` and the base58btc of 0xed01 and the key."""
+    multikey = did[len("did:key:"):]
+    raw = _base58btc_bytes(multikey[1:]) if multikey.startswith("z") else None
+    return raw[2:] if raw is not None and len(raw) == 34 and raw[:2] == b"\xed\x01" else None
+
+
+def _method_key(method: str, issuer: str, did_documents: dict):
+    """The Ed25519 key `method`, a DID URL of `issuer` or a fragment of one, names, or None."""
+    if not isinstance(method, str) or not isinstance(issuer, str):
+        return None
+    did, _, fragment = method.partition("#")
+    did = did or issuer
+    if did != issuer:
+        return None
+    if did.startswith("did:key:"):
+        return _did_key(did)
+    document = did_documents.get(did)
+    if not isinstance(document, dict):
+        return None
+    for entry in document.get("verificationMethod", []):
+        if isinstance(entry, dict) and entry.get("id") in (f"{did}#{fragment}", f"#{fragment}"):
+            return _ed25519_jwk_key(entry.get("publicKeyJwk"))
+    return None
+
+
+def _first_assertion_key(issuer, did_documents: dict):
+    if not isinstance(issuer, str):
+        return None
+    if issuer.startswith("did:key:"):
+        return _did_key(issuer)
+    document = did_documents.get(issuer)
+    methods = document.get("assertionMethod", []) if isinstance(document, dict) else []
+    first = methods[0] if methods else None
+    return _method_key(first, issuer, did_documents) if isinstance(first, str) else None
+
+
+def object_verifies(credential: dict, did_documents: dict) -> bool:
+    """Whether the eddsa-jcs-2022 proof of `credential`, an object, verifies."""
+    proof = credential.get("proof")
+    if not isinstance(proof, dict) or proof.get("type") != "DataIntegrityProof" or proof.get("cryptosuite") != "eddsa-jcs-2022":
+        return False
+    value = proof.get("proofValue")
+    signature = _base58btc_bytes(value[1:]) if isinstance(value, str) and value.startswith("z") else None
+    if signature is None or len(signature) != 64:
+        return False
+    configuration = {name: member for name, member in proof.items() if name != "proofValue"}
+    document = {name: member for name, member in credential.items() if name != "proof"}
+    if "@context" in configuration:
+        signed_context = configuration["@context"]
+        stated = document.get("@context")
+        if not isinstance(signed_context, list) or not isinstance(stated, list) or stated[:len(signed_context)] != signed_context:
+            return False
+        document["@context"] = signed_context
+    issuer = credential.get("issuer")
+    issuer = issuer.get("id") if isinstance(issuer, dict) else issuer
+    key = _method_key(proof.get("verificationMethod"), issuer, did_documents)
+    if key is None:
+        return False
+    try:
+        data = (hashlib.sha256(jcs(configuration, unsafe_integers=True)).digest()
+                + hashlib.sha256(jcs(document, unsafe_integers=True)).digest())
+    except ValueError:
+        # No RFC 8785 form, so no signature could have been made over it.
+        return False
+    return ed25519_verify(key, data, signature)
+
+
+def jwt_verifies(token: str, did_documents: dict) -> bool:
+    """Whether the signature of `token`, a credential as a compact JWT, verifies."""
+    parts = token.split(".")
+    if len(parts) != 3:
+        return False
+    try:
+        header = read_json(jws_segment_bytes(parts[0]).decode("utf-8"))
+        payload = read_json(jws_segment_bytes(parts[1]).decode("utf-8"))
+        signature = padded_base64url_bytes(parts[2])
+    except ValueError:
+        return False
+    if not isinstance(header, dict) or not isinstance(payload, dict) or header.get("alg") not in ("EdDSA", "Ed25519"):
+        return False
+    # The credential's issuer: a VC Data Model 2.0 payload states it, and a 1.1 VC-JWT as its iss.
+    issuer = payload.get("issuer", payload.get("iss"))
+    issuer = issuer.get("id") if isinstance(issuer, dict) else issuer
+    kid = header.get("kid")
+    key = _method_key(kid, issuer, did_documents) if kid is not None else _first_assertion_key(issuer, did_documents)
+    return key is not None and ed25519_verify(key, (parts[0] + "." + parts[1]).encode("ascii"), signature)
+
+
+def credentials_of(vector_input: dict):
+    """Every credential `vector_input` carries, by where it is carried: its Card's attestations and
+    capability credentials, and its status lists."""
+    card = vector_input.get("card", {})
+    for index, attestation in enumerate(card.get("attestations", [])):
+        yield f"attestations[{index}]", attestation.get("vc")
+    for index, capability in enumerate(card.get("capabilities", [])):
+        if isinstance(capability, dict):
+            for inner, attestation in enumerate(capability.get("attestations", [])):
+                yield f"capabilities[{index}].attestations[{inner}]", attestation.get("vc")
+    for url, credential in (vector_input.get("statusLists") or {}).items():
+        yield f"statusLists[{url}]", credential
+
+
+def verifies(credential, did_documents: dict) -> bool:
+    if isinstance(credential, str):
+        return jwt_verifies(credential, did_documents)
+    return isinstance(credential, dict) and object_verifies(credential, did_documents)
+
+
+def mismatches(vector_file: dict) -> list:
+    """Each credential of the file whose signature verifies where it is not made to, or does not
+    where it is, as `vector id at where: verifies` or `... does not verify`; and each vector named
+    in MADE_NOT_TO_VERIFY that is not in the file."""
+    found = []
+    ids = set()
+    for vector in vector_file["vectors"]:
+        ids.add(vector["id"])
+        documents = vector["input"].get("didDocuments") or {}
+        made_not_to = MADE_NOT_TO_VERIFY.get(vector["id"], (None, None))[0]
+        for where, credential in credentials_of(vector["input"]):
+            if verifies(credential, documents) == (where == made_not_to):
+                found.append(f"{vector['id']} at {where}: {'verifies' if where == made_not_to else 'does not verify'}")
+    found.extend(f"{name}: not in the file" for name in MADE_NOT_TO_VERIFY if name not in ids)
+    return found

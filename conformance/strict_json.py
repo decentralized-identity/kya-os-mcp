@@ -10,18 +10,28 @@ handed it.
 import json
 
 
-def _es_number(value) -> str:
+def _es_number(value, unsafe_integers: bool = False) -> str:
     """ECMAScript Number::toString, the number serialization RFC 8785 requires.
 
     Python's repr provides the same shortest-round-trip digits as ECMAScript but
     formats exponents differently (1e-07 vs 1e-7, and different decimal/exponent
     thresholds), so the digits are reformatted per ECMA-262 7.1.12.1.
+
+    An integer beyond 2^53 - 1 is refused unless `unsafe_integers`, and then written as the
+    double JSON.parse reads it as, as RFC 8785 3.2.2.3 writes every finite number.
     """
     if value != value or value in (float("inf"), float("-inf")):
         raise ValueError("non-finite number")
     if (isinstance(value, int) or value.is_integer()) and abs(value) > 2 ** 53 - 1:
         # The same number however its text was written: 1e16 is an integer too.
-        raise ValueError("unsafe integer outside the admitted JCS space")
+        if not unsafe_integers:
+            raise ValueError("unsafe integer outside the admitted JCS space")
+        try:
+            value = float(value)
+        except OverflowError:
+            raise ValueError("non-finite number") from None
+        if value in (float("inf"), float("-inf")):
+            raise ValueError("non-finite number")
     if isinstance(value, int):
         return str(value)
     if value == 0.0:
@@ -51,7 +61,7 @@ def _jcs_string(value: str) -> str:
     return json.dumps(value, ensure_ascii=False)
 
 
-def _jcs_serialize(value) -> str:
+def _jcs_serialize(value, unsafe_integers: bool = False) -> str:
     if value is None:
         return "null"
     if value is True:
@@ -61,22 +71,25 @@ def _jcs_serialize(value) -> str:
     if isinstance(value, str):
         return _jcs_string(value)
     if isinstance(value, (int, float)):
-        return _es_number(value)
+        return _es_number(value, unsafe_integers)
     if isinstance(value, list):
-        return "[" + ",".join(_jcs_serialize(item) for item in value) + "]"
+        return "[" + ",".join(_jcs_serialize(item, unsafe_integers) for item in value) + "]"
     if isinstance(value, dict):
         # RFC 8785 orders keys by UTF-16 code units, not code points: a non-BMP
         # key's surrogates sort before BMP characters above U+D7FF.
         items = sorted(value.items(), key=lambda pair: pair[0].encode("utf-16-be"))
         return "{" + ",".join(
-            _jcs_string(key) + ":" + _jcs_serialize(item) for key, item in items
+            _jcs_string(key) + ":" + _jcs_serialize(item, unsafe_integers) for key, item in items
         ) + "}"
     raise ValueError(f"unsupported JCS value type: {type(value).__name__}")
 
 
-def jcs(value) -> bytes:
-    """RFC 8785 (JCS) canonical bytes over the full admitted value space."""
-    return _jcs_serialize(value).encode("utf-8")
+def jcs(value, unsafe_integers: bool = False) -> bytes:
+    """RFC 8785 (JCS) canonical bytes over the full admitted value space, and, with
+    `unsafe_integers`, over integers beyond 2^53 - 1 too. A string that is not well-formed Unicode,
+    such as a lone surrogate, has no UTF-8 form, so no RFC 8785 form: UnicodeEncodeError, a
+    ValueError."""
+    return _jcs_serialize(value, unsafe_integers).encode("utf-8")
 
 
 def nests_deeper_than(value, limit: int) -> bool:

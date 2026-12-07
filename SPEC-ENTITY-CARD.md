@@ -1660,11 +1660,11 @@ reuse them.
 | `conformance/vectors/entity-card.json` | Golden `parseCard`-valid Cards, one per `entityType`, plus the multi-hop VC 2.0 + ZCAP-LD delegation chain (attenuation invariants; leaf invoker === proof `did`) carried by the agent accountability vector. |
 | `conformance/vectors/card-proof-webvh.json`, `conformance/vectors/entity-card-webvh.json` | A proof whose `kid` is a `did:webvh` key, and a `did:webvh` agent Card, each with a negative: the `kid` of the `did:web` of the same location, and a `did:webvh` DID URL as `id`. |
 | `conformance/vectors/did-webvh-resolution.json`, `conformance/vectors/delegation-chain-webvh.json` | `did:webvh` logs held to each check of §5.5, one at a time, and a delegation chain whose issuer is a `did:webvh` (CONFORMANCE.md). |
-| `conformance/vectors/entity-card-attestation.json` | Cards whose attestations each break one rule of §4.1.2, or meet it, under requirements, with the codes a Verifier reports for each attestation and requirement; each step of deciding a requirement; and a capability credential with and without the capability context of §9.2 (CONFORMANCE.md). |
+| `conformance/vectors/entity-card-attestation.json` | Cards whose attestations each break one rule of §4.1.2, or meet it, under requirements, with the codes a Verifier reports for each attestation and requirement; each step of deciding a requirement; a capability credential with and without the capability context of §9.2; and issuers whose DID documents a vector serves, for the checks of rule 5 that read one, with no resolution at all where §4.1.2 refuses a credential before its issuer is resolved (CONFORMANCE.md). |
 | `conformance/card-vectors.ts` | Deterministic regenerator (TypeScript). |
 | `conformance/card-attestation-vectors.ts` | Deterministic regenerator of the attestation vectors (`npm run conformance:generate:card-attestation`). |
 | `conformance/webvh-vectors.ts` | Deterministic regenerator of the `did:webvh` vectors (`npm run conformance:generate:webvh`). |
-| `conformance/verify.py` | The INDEPENDENT cross-language verifier (pure Python stdlib). |
+| `conformance/verify.py` | The INDEPENDENT cross-language verifier (pure Python stdlib). It also checks the signature of every credential `entity-card-attestation.json` carries, under its issuer's key, through `conformance/attestation_proofs.py`. |
 
 **Two independent verifications:**
 

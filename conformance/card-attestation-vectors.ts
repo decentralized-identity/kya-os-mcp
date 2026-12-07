@@ -22,6 +22,7 @@ import { buildCardProof, ed25519SignerFromJwk, KYA_OS_CARD_PROOF_META_KEY, type 
 import { base58Encode } from '../src/utils/base58.js';
 import { AGENT_A, AUDIENCE, DELEGATION_CHAIN, ENTITY_DID, ENTITY_KEY, KID, NONCE, OWNER, REQUEST, RESOURCE, T0_MS } from './card-fixtures.js';
 import { fixedParty, type KeyedParty } from './crypto-kit.js';
+import type { NumberAsWritten } from './numbers-as-written.js';
 import type {
   CardProofInput,
   ConformanceVector,
@@ -37,6 +38,15 @@ import { SUITE_VERSION, writeVectorFile } from './vector-files.js';
 
 /** The file this generator writes. */
 export const CARD_ATTESTATION_VECTOR_FILE = 'entity-card-attestation.json';
+
+/**
+ * The number the file holds as written: `1e400`, which every JSON parser reads as a number too
+ * large to be finite, as `JSON.parse` reads it as `Infinity`, and which `JSON.stringify` would
+ * write as `null`. It is the `headcount` of {@link NOT_FINITE}'s subject.
+ */
+export const CARD_ATTESTATION_NUMBERS_AS_WRITTEN: readonly NumberAsWritten[] = [
+  { member: 'headcount', value: Infinity, text: '1e400' },
+];
 
 // ── Contexts and kinds, as SPEC-ENTITY-CARD.md §4.1.2, §9.2 and §14.3 name them ─────────────────
 const VC_V2 = 'https://www.w3.org/ns/credentials/v2';
@@ -100,21 +110,23 @@ function keyOf(signer: KeyedParty): KeyObject {
  * `document` with a `DataIntegrityProof` of the `eddsa-jcs-2022` cryptosuite made for
  * `assertionMethod` by `signer`, under `verificationMethod` (its own key by default): the signature
  * over the SHA-256 of the proof's configuration, its `@context` the document's, followed by the
- * SHA-256 of the document, each in its RFC 8785 form.
+ * SHA-256 of the document, each in its RFC 8785 form. `configure` changes the proof's
+ * configuration before it is signed, so that what it changes is signed too.
  */
 function signed<T extends Record<string, unknown>>(
   document: T,
   signer: KeyedParty,
   verificationMethod: string = signer.kid,
+  configure: (proof: Record<string, unknown>) => Record<string, unknown> = (proof) => proof,
 ): T & { proof: Record<string, unknown> } {
-  const proof = {
+  const proof = configure({
     type: 'DataIntegrityProof',
     cryptosuite: 'eddsa-jcs-2022',
     created: SIGNED_AT,
     verificationMethod,
     proofPurpose: 'assertionMethod',
     '@context': document['@context'],
-  };
+  });
   const hash = (value: unknown): Buffer => createHash('sha256').update(canonicalize(value)).digest();
   const signature = sign(null, Buffer.concat([hash(proof), hash(document)]), keyOf(signer));
   return { ...document, proof: { ...proof, proofValue: `z${base58Encode(new Uint8Array(signature))}` } };
@@ -383,6 +395,22 @@ function capabilityCredential(contexts: string[]): Record<string, unknown> {
   );
 }
 
+/** `record` without its member `name`. */
+function withoutMember(record: Record<string, unknown>, name: string): Record<string, unknown> {
+  const { [name]: _removed, ...rest } = record;
+  return rest;
+}
+
+/**
+ * A KYB credential its issuer signed, whose subject was then given a `headcount` the file writes as
+ * `1e400` ({@link CARD_ATTESTATION_NUMBERS_AS_WRITTEN}): a number that is not finite, so the
+ * credential has no RFC 8785 form, and no proof could have signed it.
+ */
+const NOT_FINITE: Record<string, unknown> = (() => {
+  const credential = objectCredential(kyb());
+  return { ...credential, credentialSubject: { ...(credential.credentialSubject as Record<string, unknown>), headcount: Infinity } };
+})();
+
 // ── Cards ───────────────────────────────────────────────────────────────────────────────────────
 
 const AGENT = { id: ENTITY_DID, entityType: 'agent', name: 'Acme Pay Agent', kid: KID, proofProfile: 'org.kya-os/proof.v1' };
@@ -512,6 +540,40 @@ function wellFormedVectors(): ConformanceVector[] {
       'A KYB credential as a JWT whose signature has the four spare bits of its last character set',
       'Rule 1: an encoder writes no set bits past the last byte (RFC 4648 §3.5), so this spelling of the same signature bytes is attestation_malformed',
       [KYB, withSignature(payloadJwt, spareBitsSet)], 'attestation_malformed'),
+    ruleVector('attestation-jwt-iss-not-issuer',
+      'A VC Data Model 2.0 KYB credential as a JWT, signed by the trusted KYB issuer, whose payload states an iss of another party than its issuer',
+      'Rule 1: a JWT\'s iss, when it states one, is the same string as the credential\'s issuer, so that neither alone names the issuer; this one is attestation_malformed, though its signature verifies under the key of the issuer it names',
+      [KYB, compactJwt({ alg: 'EdDSA', typ: 'vc+jwt', kid: KYB_ISSUER.kid }, { ...unsignedCredential(kyb()), iss: FORGER.did }, KYB_ISSUER)], 'attestation_malformed'),
+    ruleVector('attestation-jwt-sub-not-subject',
+      'A VC Data Model 1.1 KYB credential in a VC-JWT, signed by the trusted KYB issuer, whose sub is the Entity and whose vc claim\'s credentialSubject.id is another Entity',
+      'Rule 1: a JWT\'s sub is the same string as its credentialSubject.id, so that neither alone names the subject; this one is attestation_malformed',
+      [KYB, compactJwt(
+        { alg: 'EdDSA', typ: 'JWT', kid: KYB_ISSUER.kid },
+        {
+          iss: KYB_ISSUER.did,
+          sub: ENTITY_DID,
+          nbf: numericDate(VALID_FROM),
+          exp: numericDate(VALID_UNTIL),
+          vc: { '@context': [VC_V1, ATTESTATION_CONTEXT], type: ['VerifiableCredential', KYB], credentialSubject: { id: OTHER_ENTITY, provider: 'Example KYB' } },
+        },
+        KYB_ISSUER,
+      )], 'attestation_malformed'),
+    ruleVector('attestation-v2-expiration-date',
+      'A VC Data Model 2.0 KYB credential that states, beside its validFrom and validUntil, the 1.1 member expirationDate',
+      'Rule 1: a credential states its window with its own data model\'s members only, so that no verifier reads one end and another a second; this one is attestation_malformed, though each date it states is inside the window',
+      [KYB, signed({ ...unsignedCredential(kyb()), expirationDate: VALID_UNTIL }, KYB_ISSUER)], 'attestation_malformed'),
+    ruleVector('attestation-v1-no-issuance-date',
+      'A VC Data Model 1.1 KYB credential as an object that states an expirationDate and no issuanceDate',
+      'Rule 1: VC Data Model 1.1 requires issuanceDate, which only a VC-JWT may state as its nbf, so this one is attestation_malformed',
+      [KYB, signed(withoutMember(unsignedCredential(kyb({ model: '1.1' })), 'issuanceDate'), KYB_ISSUER)], 'attestation_malformed'),
+    ruleVector('attestation-number-not-finite',
+      'A KYB credential whose subject states a headcount written 1e400, a number too large to be finite, beside the members a verifier reads',
+      'Rule 1: a credential as an object has an RFC 8785 form, so it holds no number that is not finite; this one has none, and is attestation_malformed before its issuer is resolved or its proof read, though its subject states members a verifier does not read',
+      [KYB, NOT_FINITE], 'attestation_malformed'),
+    ruleVector('attestation-status-not-objects',
+      'A KYB credential whose credentialStatus is the URL of its issuer\'s revocation list, a string, not an entry',
+      'Rule 1: a credentialStatus is an object or an array of objects, so this one is attestation_malformed, before any list is read',
+      [KYB, objectCredential(kyb({ status: REVOCATION_LIST_URL }))], 'attestation_malformed', { statusLists: STATUS_LISTS }),
   ];
 }
 
@@ -594,6 +656,18 @@ function proofVectors(): ConformanceVector[] {
       'A forged KYB credential naming the trusted KYB issuer, whose validUntil has passed',
       'Rule 5 comes before rule 6: a credential its issuer did not sign is refused for its proof, key_not_authorized, and never reported as that issuer\'s credential gone out of date',
       [KYB, forged({ end: ENDED })], 'key_not_authorized'),
+    ruleVector('attestation-proof-no-purpose',
+      'A KYB credential its issuer signed with a proof that states no proofPurpose',
+      'Rule 5: the proof is made for assertionMethod, and one made for no purpose is key_not_authorized, though its signature verifies under the issuer\'s key',
+      [KYB, signed(unsignedCredential(kyb()), KYB_ISSUER, KYB_ISSUER.kid, (proof) => withoutMember(proof, 'proofPurpose'))], 'key_not_authorized'),
+    ruleVector('attestation-proof-other-purpose',
+      'A KYB credential its issuer signed with a proof whose proofPurpose is authentication',
+      'Rule 5: a proof made for another purpose than assertionMethod is key_not_authorized, though its signature verifies under the issuer\'s key',
+      [KYB, signed(unsignedCredential(kyb()), KYB_ISSUER, KYB_ISSUER.kid, (proof) => ({ ...proof, proofPurpose: 'authentication' }))], 'key_not_authorized'),
+    ruleVector('attestation-jwt-alg-not-eddsa',
+      'A VC Data Model 2.0 KYB credential as a JWT whose header states the alg Ed25519, signed by the trusted KYB issuer\'s Ed25519 key',
+      'Rule 5: a credential as a JWT is signed with the alg EdDSA, and another alg is invalid_proof, though the signature is one an EdDSA JWT of the same key would carry',
+      [KYB, compactJwt({ alg: 'Ed25519', typ: 'vc+jwt', kid: KYB_ISSUER.kid }, unsignedCredential(kyb()), KYB_ISSUER)], 'invalid_proof'),
   ];
 }
 
@@ -612,7 +686,12 @@ function windowVectors(): ConformanceVector[] {
         `Rule 6: the clock is before the start ${start} states, beyond any clock tolerance, so it is attestation_not_yet_valid`,
         [KYB, objectCredential(kyb({ model, start: STARTS_LATER }))], 'attestation_not_yet_valid'),
     ];
-  });
+  }).concat(
+    ruleVector('attestation-proof-expired',
+      'A KYB credential whose validUntil is after the verifier\'s clock, signed with a proof whose expires is before it',
+      'Rule 6: the window ends at the earliest end stated, its proof\'s expires among them, so the credential is attestation_expired once its proof verifies',
+      [KYB, signed(unsignedCredential(kyb()), KYB_ISSUER, KYB_ISSUER.kid, (proof) => ({ ...proof, expires: ENDED }))], 'attestation_expired'),
+  );
 }
 
 /** Rule 7: each revocation and suspension entry is read from its keeper's list, and no other purpose is. */
@@ -650,6 +729,10 @@ function statusVectors(): ConformanceVector[] {
       'A KYB credential with a status entry of the purpose "expiry", which Bitstring Status List v1.0 does not define',
       'Rule 7: an entry of any purpose but revocation, suspension, refresh and message is attestation_malformed, decided before any list is read',
       withStatus(statusEntry('expiry', REVOCATION_LIST_URL, EXAMPLE_REVOCATION_INDEX)), 'attestation_malformed', { statusLists: STATUS_LISTS }),
+    ruleVector('attestation-suspension-no-checker',
+      'A KYB credential with a suspension entry, the vector giving the verifier no status lists and so no checker to read it',
+      'Rule 7: a verifier with no checker for an entry\'s purpose cannot show the credential is not suspended, so it is configuration_error, which says nothing about the Entity',
+      withStatus(statusEntry('suspension', SUSPENSION_LIST_URL, EXAMPLE_SUSPENSION_INDEX)), 'configuration_error'),
   ];
 }
 
@@ -855,5 +938,5 @@ export async function cardAttestationVectorFile(): Promise<VectorFile> {
 }
 
 if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) {
-  writeVectorFile(await cardAttestationVectorFile(), CARD_ATTESTATION_VECTOR_FILE);
+  writeVectorFile(await cardAttestationVectorFile(), CARD_ATTESTATION_VECTOR_FILE, CARD_ATTESTATION_NUMBERS_AS_WRITTEN);
 }

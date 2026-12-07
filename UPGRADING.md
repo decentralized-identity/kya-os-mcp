@@ -154,6 +154,7 @@ SPEC-ENTITY-CARD §4.1.2 now has an attestation checked against what its credent
   Any other is `attestation_malformed`.
 - The issuer and the subject are read from the credential.
   The subject must be the Entity, or the Card's `responsibleParty` once the accountability check has verified it and while the Card is not revoked, and is never the `principal`.
+  When neither check decided whether the Card binds the party, a credential about it takes the first of their codes, the accountability check's then the revocation check's, that is not transient, such as `configuration_error`, else the accountability check's.
   A `KYCCredential` about the Entity counts only where the Card's `entityType` is `human`, and a `KYBCredential` about the Entity only where it is not.
 - `verifyCard` checks an attestation only where one of your requirements asks for it.
   One of a kind no requirement names, or about a party of the Card no requirement of its kind names, is reported `{ type, verified: false, checked: false }`, with no code and nothing resolved for it; one about a party is reported with the `issuer`, `subject` and `expiresAt` its credential states.
@@ -208,6 +209,7 @@ What to do, where it applies to you:
   Make the proof's `verificationMethod` your DID, as the credential's `issuer` spells it, then `#` and the key's fragment, with no path or query, and state no `previousProof`: a member of a proof chain is not one proof, and either is refused before your DID is resolved.
   Sign the `@context` you state: a credential whose proof states an `@context` other than the credential's own, such as one with a context appended after it was signed, is refused as `attestation_malformed`, and `signCardCredential` signs the whole `@context`.
   Sign a JWT with the `alg` `EdDSA`, or `Ed25519`, the name RFC 9864 registers for the same signature, give it no `kid`, or one written as a `verificationMethod` is or as `#` and the key's fragment alone, and state neither `crit` nor `b64` in its header, which RFC 7797 forbids a JWT; any other is refused before your DID is resolved.
+  Serve each status list as a credential as an object with its `eddsa-jcs-2022` proof embedded, as SPEC.md §6.6 reads one: a verifier refuses a list served as a compact JWT as `status_signer_untrusted`.
   Give each status entry a `type`, and a `BitstringStatusListEntry` its `statusPurpose`; a verifier reads only a `BitstringStatusListEntry` of the purpose `revocation` or `suspension`, and refuses a credential with another entry as `configuration_error`, which it cannot show holds.
   A verifier on an earlier release refuses a Card that carries either kind, since its schema admits only the two old ones, so carry them only for verifiers that have upgraded.
 - **You issue capability credentials.**
@@ -218,6 +220,8 @@ What to do, where it applies to you:
   A credential that states a status needs the `statusListChecker`, and is reported `configuration_error` without one.
   Build it with `verifyStatusList`, which reads each list only from its keeper: both factories throw a `TypeError` for a `createRevocationChecker` without it, as `statusListChecker` or `suspensionChecker`, since that checker reads whatever list the entry's URL serves, and a list nobody signed would show a revoked credential as clear.
   A checker you write yourself is taken as it is, and must hold each list to its keeper (SPEC.md §6.6) itself.
+  A checker built with `verifyStatusList` refuses a list served as a compact JWT, which it cannot verify, as `status_signer_untrusted`, where it gave `status_unavailable`, for a credential's list and for the Card's own; asking again does not change it.
+  A credential JWT whose signature is not 64 bytes, the length of an Ed25519 signature, is `invalid_proof` before its issuer is resolved, where an issuer that could not be reached made it `did_unavailable`.
   One that states a `suspension` entry, as Bitstring Status List v1.0 lets an issuer pause a credential it may later restore, also needs a `suspensionChecker`, such as `createRevocationChecker` given `statusPurpose: 'suspension'` and the same `verifyStatusList`; a set bit is `attestation_suspended`.
   An entry of purpose `refresh` or `message` is not read.
   An entry that states no `type`, or a `BitstringStatusListEntry` that states no `statusPurpose`, is `attestation_malformed`, and its issuer is not resolved.

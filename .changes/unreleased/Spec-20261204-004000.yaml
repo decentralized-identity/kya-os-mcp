@@ -3,51 +3,19 @@ body: |-
     **SPEC-ENTITY-CARD §4.1.2: an attestation is checked against what its
     own credential states, and refuses the Card only where a requirement of
     the relying party needs it.** An attestation is `{ type, vc }`, `type`
-    being one of the types the credential states for itself; this version
-    defines `KYCCredential`, at identity assurance level `IAL1`, `IAL2` or
-    `IAL3`, and `KYBCredential`. A credential lists one kind, not both, and
-    lists `https://kya-os.org/ns/attestation/v1`, which §14.3 states and
-    which defines each kind and member as a full IRI, right after a base
-    context. It is a Verifiable Credential of VC Data Model 2.0 or 1.1,
-    listing `VerifiableCredential`, stating its window with that model's
-    members, and, as a JWT, in that model's form. A credential as an
-    object whose proof states an `@context` states that same `@context`,
-    so a context appended after signing is refused, and a 1.1 one should
-    list the data integrity context; each status entry is a
-    `BitstringStatusListEntry` that states one of the four purposes, a
-    `revocation` or `suspension` entry being read and a `refresh` or
-    `message` entry not.
-    The issuer and the subject are read from the credential, and the
-    subject must be the Entity, where its kind can be about the Card's
-    `entityType`, or its `responsibleParty` while that is verified and the
-    Card is not revoked, never the `principal`. A verifier checks a
-    credential's form, label, kind, context, subject, issuer, proof, window
-    and status in that order, resolves the issuer only for a proof whose
-    details could verify, reports each attestation with its code, and
-    changes the level for none. A requirement names a kind, whose
-    credential it requires (`entity` or `responsibleParty`), the issuers
-    trusted for it, for a `KYCCredential` a lowest level, and whether the
-    Card must meet it; those issuers are the only ones trusted for the kind
-    and that party, and an issuer is trusted only in normal form. An
-    attestation no requirement asks for is not checked, and is reported as
-    not checked, with no code, and counts neither for nor against the
-    Entity. A Card that does not meet a requirement it must meet is
-    refused, with the code of an attestation that would have met it had it
-    verified, a transient one first, or `attestation_required`, and no
-    other attestation refuses the Card. A met requirement speaks for a
-    caller only when the caller's proof verified and its DID is the Card's
-    `id`. A display shows as verified only an attestation reported
-    verified, and a system that scores Entities counts no transient code
-    against one. A kind a verifier does not recognise is not checked. §9.5
-    keeps the trusted issuers for capability credentials, §11 says each
-    subsection gives its own order and §11.1 how the Card's code is chosen.
-    The Card schema moves to `identity/card/v1.3.0`, which admits any
-    non-empty `type` and keeps `subject` and `issuer`, deprecated. §12.12
-    has a verifier trust one spelling of an issuer, share one resolution of
-    it among the credentials it checks at once, so they cost at most one
-    resolution of each trusted issuer, and check a credential once however
-    many times the Card carries it, and sets no maximum count of
-    credentials. See UPGRADING.md, "Attestations are checked against their
-    own credential, and refuse the Card only where required".
-    Conformance suite 1.17.0 adds eighty-nine vectors for these rules, for 359.
+    being one of the credential's own types; this version defines
+    `KYCCredential`, at `IAL1`, `IAL2` or `IAL3`, and `KYBCredential`, each
+    listing `https://kya-os.org/ns/attestation/v1` (§14.3) after the base
+    context of VC Data Model 2.0 or 1.1. The issuer and subject are read
+    from the credential, and the subject must be the Entity or its bound
+    `responsibleParty`, never the `principal`. Seven rules, checked in
+    order, give each attestation its code. A requirement names a kind, a
+    party, the issuers trusted for it and for a `KYCCredential` a lowest
+    level; a Card that does not meet one it must meet is refused, and an
+    attestation no requirement asks for is not checked. §12.12 bounds the
+    cost of a Card of forged or copied credentials without a count cap,
+    and the Card schema moves to `identity/card/v1.3.0`. See UPGRADING.md,
+    "Attestations are checked against their own credential, and refuse the
+    Card only where required". Conformance suite 1.17.0 adds eighty-nine
+    vectors for these rules, for 359.
 time: 2026-12-04T00:40:00.000000-06:00

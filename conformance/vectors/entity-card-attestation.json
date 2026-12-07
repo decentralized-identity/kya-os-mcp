@@ -689,6 +689,591 @@
       }
     },
     {
+      "id": "entity-card/attestation-status-no-purpose",
+      "category": "entity-card",
+      "description": "A KYB credential with a BitstringStatusListEntry that states no statusPurpose, at an index whose bit is clear in its issuer's revocation list",
+      "expected": "pass",
+      "reason": "Rule 1: each status entry is a BitstringStatusListEntry that states one of the four purposes Bitstring Status List v1.0 defines, so this one is attestation_malformed, before any list is read, and is never read as a revocation entry",
+      "input": {
+        "card": {
+          "id": "did:web:example.com:agents:acme-pay",
+          "entityType": "agent",
+          "name": "Acme Pay Agent",
+          "kid": "did:web:example.com:agents:acme-pay#key-1",
+          "proofProfile": "org.kya-os/proof.v1",
+          "attestations": [
+            {
+              "type": "KYBCredential",
+              "vc": {
+                "@context": [
+                  "https://www.w3.org/ns/credentials/v2",
+                  "https://kya-os.org/ns/attestation/v1"
+                ],
+                "type": [
+                  "VerifiableCredential",
+                  "KYBCredential"
+                ],
+                "issuer": "did:key:z6Mkfy5141yWewXMBeeYJDigtRJuy3mucY1dnYpCL28C3d5i",
+                "validFrom": "2026-01-01T00:00:00Z",
+                "validUntil": "2027-01-01T00:00:00Z",
+                "credentialSubject": {
+                  "id": "did:web:example.com:agents:acme-pay",
+                  "provider": "Example KYB"
+                },
+                "credentialStatus": {
+                  "id": "https://kyb.example/credentials/status/3#94567",
+                  "type": "BitstringStatusListEntry",
+                  "statusListIndex": "94567",
+                  "statusListCredential": "https://kyb.example/credentials/status/3"
+                },
+                "proof": {
+                  "type": "DataIntegrityProof",
+                  "cryptosuite": "eddsa-jcs-2022",
+                  "created": "2026-01-01T00:00:00Z",
+                  "verificationMethod": "did:key:z6Mkfy5141yWewXMBeeYJDigtRJuy3mucY1dnYpCL28C3d5i#z6Mkfy5141yWewXMBeeYJDigtRJuy3mucY1dnYpCL28C3d5i",
+                  "proofPurpose": "assertionMethod",
+                  "@context": [
+                    "https://www.w3.org/ns/credentials/v2",
+                    "https://kya-os.org/ns/attestation/v1"
+                  ],
+                  "proofValue": "z3JiiCcnr454V2c8KcWrZDZPtGnjqoG5ohdjzeWgftBeNqRm4mexFi4FrmtEha2UnFDZAuLcqW1xzqKp6Mq9weYGU"
+                }
+              }
+            }
+          ]
+        },
+        "requireAttestations": [
+          {
+            "type": "KYBCredential",
+            "subject": "entity",
+            "issuers": [
+              "did:key:z6Mkfy5141yWewXMBeeYJDigtRJuy3mucY1dnYpCL28C3d5i"
+            ],
+            "required": false
+          }
+        ],
+        "statusLists": {
+          "https://kyb.example/credentials/status/3": {
+            "@context": [
+              "https://www.w3.org/ns/credentials/v2"
+            ],
+            "id": "https://kyb.example/credentials/status/3",
+            "type": [
+              "VerifiableCredential",
+              "BitstringStatusListCredential"
+            ],
+            "issuer": "did:key:z6Mkfy5141yWewXMBeeYJDigtRJuy3mucY1dnYpCL28C3d5i",
+            "validFrom": "2026-01-01T00:00:00Z",
+            "validUntil": "2027-01-01T00:00:00Z",
+            "credentialSubject": {
+              "id": "https://kyb.example/credentials/status/3#list",
+              "type": "BitstringStatusList",
+              "statusPurpose": "revocation",
+              "encodedList": "uH4sIAAAAAAAA_2MYSODAMApGwSgYBaNgFIyCUTAKRsEoGAWjYBSMglEwCkbBKBgFo2AUjIJRMApGwSgYBaNgFIyCUTAKRsEoGAWjYBSMglEwCkbBKBgFo2AUjIJRMApGwSgYBaNgFIyCUTAKRsEoGAWjYBSMAiAAAGP98nwAQAAA"
+            },
+            "proof": {
+              "type": "DataIntegrityProof",
+              "cryptosuite": "eddsa-jcs-2022",
+              "created": "2026-01-01T00:00:00Z",
+              "verificationMethod": "did:key:z6Mkfy5141yWewXMBeeYJDigtRJuy3mucY1dnYpCL28C3d5i#z6Mkfy5141yWewXMBeeYJDigtRJuy3mucY1dnYpCL28C3d5i",
+              "proofPurpose": "assertionMethod",
+              "@context": [
+                "https://www.w3.org/ns/credentials/v2"
+              ],
+              "proofValue": "z3gH1eikaVeM1ANwbTMh95m67C8RitJkGdAo5pRoNQ9qRw3uGnoHJDGN7Lx2SwU7wYcyY4CqwY9o6jfD2AnKXdbbA"
+            }
+          },
+          "https://kyb.example/credentials/status/4": {
+            "@context": [
+              "https://www.w3.org/ns/credentials/v2"
+            ],
+            "id": "https://kyb.example/credentials/status/4",
+            "type": [
+              "VerifiableCredential",
+              "BitstringStatusListCredential"
+            ],
+            "issuer": "did:key:z6Mkfy5141yWewXMBeeYJDigtRJuy3mucY1dnYpCL28C3d5i",
+            "validFrom": "2026-01-01T00:00:00Z",
+            "validUntil": "2027-01-01T00:00:00Z",
+            "credentialSubject": {
+              "id": "https://kyb.example/credentials/status/4#list",
+              "type": "BitstringStatusList",
+              "statusPurpose": "suspension",
+              "encodedList": "uH4sIAAAAAAAA_2MYsUCBYRSMglEwCkbBKBgFo2AUjIJRMApGwSgYBaNgFIyCUTAKRsEoGAWjYBSMglEwCkbBKBgFo2AUjIJRMApGwSgYBaNgFIyCUTAKRsEoGAWjYBSMglEwCkbBKBgFo2AUjIJRMApGwSgYLAAAGFkvtgBAAAA"
+            },
+            "proof": {
+              "type": "DataIntegrityProof",
+              "cryptosuite": "eddsa-jcs-2022",
+              "created": "2026-01-01T00:00:00Z",
+              "verificationMethod": "did:key:z6Mkfy5141yWewXMBeeYJDigtRJuy3mucY1dnYpCL28C3d5i#z6Mkfy5141yWewXMBeeYJDigtRJuy3mucY1dnYpCL28C3d5i",
+              "proofPurpose": "assertionMethod",
+              "@context": [
+                "https://www.w3.org/ns/credentials/v2"
+              ],
+              "proofValue": "z2m1vfD3ht6gE7RcML1ByUXPLrt9wJev9apRsdRRuaYdr5uKswKDgxRzLmecyHh6kfYHVFY3X7wassowdeSbpWik7"
+            }
+          }
+        },
+        "nowMs": 1782820800000,
+        "expected": {
+          "attestations": [
+            {
+              "checked": true,
+              "verified": false,
+              "code": "attestation_malformed"
+            }
+          ],
+          "requiredAttestations": [
+            {
+              "met": false,
+              "code": "attestation_malformed"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "entity-card/attestation-status-not-typed",
+      "category": "entity-card",
+      "description": "A KYB credential with a revocation status entry whose type is StatusList2021Entry, at an index whose bit is clear in its issuer's revocation list",
+      "expected": "pass",
+      "reason": "Rule 1: each status entry is a BitstringStatusListEntry, so this one is attestation_malformed, before any list is read, though the list it names is served and its bit is clear",
+      "input": {
+        "card": {
+          "id": "did:web:example.com:agents:acme-pay",
+          "entityType": "agent",
+          "name": "Acme Pay Agent",
+          "kid": "did:web:example.com:agents:acme-pay#key-1",
+          "proofProfile": "org.kya-os/proof.v1",
+          "attestations": [
+            {
+              "type": "KYBCredential",
+              "vc": {
+                "@context": [
+                  "https://www.w3.org/ns/credentials/v2",
+                  "https://kya-os.org/ns/attestation/v1"
+                ],
+                "type": [
+                  "VerifiableCredential",
+                  "KYBCredential"
+                ],
+                "issuer": "did:key:z6Mkfy5141yWewXMBeeYJDigtRJuy3mucY1dnYpCL28C3d5i",
+                "validFrom": "2026-01-01T00:00:00Z",
+                "validUntil": "2027-01-01T00:00:00Z",
+                "credentialSubject": {
+                  "id": "did:web:example.com:agents:acme-pay",
+                  "provider": "Example KYB"
+                },
+                "credentialStatus": {
+                  "id": "https://kyb.example/credentials/status/3#94567",
+                  "type": "StatusList2021Entry",
+                  "statusPurpose": "revocation",
+                  "statusListIndex": "94567",
+                  "statusListCredential": "https://kyb.example/credentials/status/3"
+                },
+                "proof": {
+                  "type": "DataIntegrityProof",
+                  "cryptosuite": "eddsa-jcs-2022",
+                  "created": "2026-01-01T00:00:00Z",
+                  "verificationMethod": "did:key:z6Mkfy5141yWewXMBeeYJDigtRJuy3mucY1dnYpCL28C3d5i#z6Mkfy5141yWewXMBeeYJDigtRJuy3mucY1dnYpCL28C3d5i",
+                  "proofPurpose": "assertionMethod",
+                  "@context": [
+                    "https://www.w3.org/ns/credentials/v2",
+                    "https://kya-os.org/ns/attestation/v1"
+                  ],
+                  "proofValue": "z5eQaAsZZG81WXUERKaz36YjuG2wZcPKpfSzUGc1Hko1ozwTNj5FcgwwEnTXXfwJA5g6qLMd4ddnDV5bdKZpTpqNi"
+                }
+              }
+            }
+          ]
+        },
+        "requireAttestations": [
+          {
+            "type": "KYBCredential",
+            "subject": "entity",
+            "issuers": [
+              "did:key:z6Mkfy5141yWewXMBeeYJDigtRJuy3mucY1dnYpCL28C3d5i"
+            ],
+            "required": false
+          }
+        ],
+        "statusLists": {
+          "https://kyb.example/credentials/status/3": {
+            "@context": [
+              "https://www.w3.org/ns/credentials/v2"
+            ],
+            "id": "https://kyb.example/credentials/status/3",
+            "type": [
+              "VerifiableCredential",
+              "BitstringStatusListCredential"
+            ],
+            "issuer": "did:key:z6Mkfy5141yWewXMBeeYJDigtRJuy3mucY1dnYpCL28C3d5i",
+            "validFrom": "2026-01-01T00:00:00Z",
+            "validUntil": "2027-01-01T00:00:00Z",
+            "credentialSubject": {
+              "id": "https://kyb.example/credentials/status/3#list",
+              "type": "BitstringStatusList",
+              "statusPurpose": "revocation",
+              "encodedList": "uH4sIAAAAAAAA_2MYSODAMApGwSgYBaNgFIyCUTAKRsEoGAWjYBSMglEwCkbBKBgFo2AUjIJRMApGwSgYBaNgFIyCUTAKRsEoGAWjYBSMglEwCkbBKBgFo2AUjIJRMApGwSgYBaNgFIyCUTAKRsEoGAWjYBSMAiAAAGP98nwAQAAA"
+            },
+            "proof": {
+              "type": "DataIntegrityProof",
+              "cryptosuite": "eddsa-jcs-2022",
+              "created": "2026-01-01T00:00:00Z",
+              "verificationMethod": "did:key:z6Mkfy5141yWewXMBeeYJDigtRJuy3mucY1dnYpCL28C3d5i#z6Mkfy5141yWewXMBeeYJDigtRJuy3mucY1dnYpCL28C3d5i",
+              "proofPurpose": "assertionMethod",
+              "@context": [
+                "https://www.w3.org/ns/credentials/v2"
+              ],
+              "proofValue": "z3gH1eikaVeM1ANwbTMh95m67C8RitJkGdAo5pRoNQ9qRw3uGnoHJDGN7Lx2SwU7wYcyY4CqwY9o6jfD2AnKXdbbA"
+            }
+          },
+          "https://kyb.example/credentials/status/4": {
+            "@context": [
+              "https://www.w3.org/ns/credentials/v2"
+            ],
+            "id": "https://kyb.example/credentials/status/4",
+            "type": [
+              "VerifiableCredential",
+              "BitstringStatusListCredential"
+            ],
+            "issuer": "did:key:z6Mkfy5141yWewXMBeeYJDigtRJuy3mucY1dnYpCL28C3d5i",
+            "validFrom": "2026-01-01T00:00:00Z",
+            "validUntil": "2027-01-01T00:00:00Z",
+            "credentialSubject": {
+              "id": "https://kyb.example/credentials/status/4#list",
+              "type": "BitstringStatusList",
+              "statusPurpose": "suspension",
+              "encodedList": "uH4sIAAAAAAAA_2MYsUCBYRSMglEwCkbBKBgFo2AUjIJRMApGwSgYBaNgFIyCUTAKRsEoGAWjYBSMglEwCkbBKBgFo2AUjIJRMApGwSgYBaNgFIyCUTAKRsEoGAWjYBSMglEwCkbBKBgFo2AUjIJRMApGwSgYLAAAGFkvtgBAAAA"
+            },
+            "proof": {
+              "type": "DataIntegrityProof",
+              "cryptosuite": "eddsa-jcs-2022",
+              "created": "2026-01-01T00:00:00Z",
+              "verificationMethod": "did:key:z6Mkfy5141yWewXMBeeYJDigtRJuy3mucY1dnYpCL28C3d5i#z6Mkfy5141yWewXMBeeYJDigtRJuy3mucY1dnYpCL28C3d5i",
+              "proofPurpose": "assertionMethod",
+              "@context": [
+                "https://www.w3.org/ns/credentials/v2"
+              ],
+              "proofValue": "z2m1vfD3ht6gE7RcML1ByUXPLrt9wJev9apRsdRRuaYdr5uKswKDgxRzLmecyHh6kfYHVFY3X7wassowdeSbpWik7"
+            }
+          }
+        },
+        "nowMs": 1782820800000,
+        "expected": {
+          "attestations": [
+            {
+              "checked": true,
+              "verified": false,
+              "code": "attestation_malformed"
+            }
+          ],
+          "requiredAttestations": [
+            {
+              "met": false,
+              "code": "attestation_malformed"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "entity-card/attestation-status-other-purpose",
+      "category": "entity-card",
+      "description": "A KYB credential with a status entry of the purpose \"expiry\", which Bitstring Status List v1.0 does not define",
+      "expected": "pass",
+      "reason": "Rule 1: each status entry states one of the purposes revocation, suspension, refresh and message, so one of any other purpose is attestation_malformed, before any list is read",
+      "input": {
+        "card": {
+          "id": "did:web:example.com:agents:acme-pay",
+          "entityType": "agent",
+          "name": "Acme Pay Agent",
+          "kid": "did:web:example.com:agents:acme-pay#key-1",
+          "proofProfile": "org.kya-os/proof.v1",
+          "attestations": [
+            {
+              "type": "KYBCredential",
+              "vc": {
+                "@context": [
+                  "https://www.w3.org/ns/credentials/v2",
+                  "https://kya-os.org/ns/attestation/v1"
+                ],
+                "type": [
+                  "VerifiableCredential",
+                  "KYBCredential"
+                ],
+                "issuer": "did:key:z6Mkfy5141yWewXMBeeYJDigtRJuy3mucY1dnYpCL28C3d5i",
+                "validFrom": "2026-01-01T00:00:00Z",
+                "validUntil": "2027-01-01T00:00:00Z",
+                "credentialSubject": {
+                  "id": "did:web:example.com:agents:acme-pay",
+                  "provider": "Example KYB"
+                },
+                "credentialStatus": {
+                  "id": "https://kyb.example/credentials/status/3#94567",
+                  "type": "BitstringStatusListEntry",
+                  "statusPurpose": "expiry",
+                  "statusListIndex": "94567",
+                  "statusListCredential": "https://kyb.example/credentials/status/3"
+                },
+                "proof": {
+                  "type": "DataIntegrityProof",
+                  "cryptosuite": "eddsa-jcs-2022",
+                  "created": "2026-01-01T00:00:00Z",
+                  "verificationMethod": "did:key:z6Mkfy5141yWewXMBeeYJDigtRJuy3mucY1dnYpCL28C3d5i#z6Mkfy5141yWewXMBeeYJDigtRJuy3mucY1dnYpCL28C3d5i",
+                  "proofPurpose": "assertionMethod",
+                  "@context": [
+                    "https://www.w3.org/ns/credentials/v2",
+                    "https://kya-os.org/ns/attestation/v1"
+                  ],
+                  "proofValue": "z5hDEuuafYZNeKMC311qokTDByAo8HY3szKjrJ7PHW8sv4cQhZcs7XkoGBdh9bDq9Q8PW84EkzZL45b7BjAFdHrsN"
+                }
+              }
+            }
+          ]
+        },
+        "requireAttestations": [
+          {
+            "type": "KYBCredential",
+            "subject": "entity",
+            "issuers": [
+              "did:key:z6Mkfy5141yWewXMBeeYJDigtRJuy3mucY1dnYpCL28C3d5i"
+            ],
+            "required": false
+          }
+        ],
+        "statusLists": {
+          "https://kyb.example/credentials/status/3": {
+            "@context": [
+              "https://www.w3.org/ns/credentials/v2"
+            ],
+            "id": "https://kyb.example/credentials/status/3",
+            "type": [
+              "VerifiableCredential",
+              "BitstringStatusListCredential"
+            ],
+            "issuer": "did:key:z6Mkfy5141yWewXMBeeYJDigtRJuy3mucY1dnYpCL28C3d5i",
+            "validFrom": "2026-01-01T00:00:00Z",
+            "validUntil": "2027-01-01T00:00:00Z",
+            "credentialSubject": {
+              "id": "https://kyb.example/credentials/status/3#list",
+              "type": "BitstringStatusList",
+              "statusPurpose": "revocation",
+              "encodedList": "uH4sIAAAAAAAA_2MYSODAMApGwSgYBaNgFIyCUTAKRsEoGAWjYBSMglEwCkbBKBgFo2AUjIJRMApGwSgYBaNgFIyCUTAKRsEoGAWjYBSMglEwCkbBKBgFo2AUjIJRMApGwSgYBaNgFIyCUTAKRsEoGAWjYBSMAiAAAGP98nwAQAAA"
+            },
+            "proof": {
+              "type": "DataIntegrityProof",
+              "cryptosuite": "eddsa-jcs-2022",
+              "created": "2026-01-01T00:00:00Z",
+              "verificationMethod": "did:key:z6Mkfy5141yWewXMBeeYJDigtRJuy3mucY1dnYpCL28C3d5i#z6Mkfy5141yWewXMBeeYJDigtRJuy3mucY1dnYpCL28C3d5i",
+              "proofPurpose": "assertionMethod",
+              "@context": [
+                "https://www.w3.org/ns/credentials/v2"
+              ],
+              "proofValue": "z3gH1eikaVeM1ANwbTMh95m67C8RitJkGdAo5pRoNQ9qRw3uGnoHJDGN7Lx2SwU7wYcyY4CqwY9o6jfD2AnKXdbbA"
+            }
+          },
+          "https://kyb.example/credentials/status/4": {
+            "@context": [
+              "https://www.w3.org/ns/credentials/v2"
+            ],
+            "id": "https://kyb.example/credentials/status/4",
+            "type": [
+              "VerifiableCredential",
+              "BitstringStatusListCredential"
+            ],
+            "issuer": "did:key:z6Mkfy5141yWewXMBeeYJDigtRJuy3mucY1dnYpCL28C3d5i",
+            "validFrom": "2026-01-01T00:00:00Z",
+            "validUntil": "2027-01-01T00:00:00Z",
+            "credentialSubject": {
+              "id": "https://kyb.example/credentials/status/4#list",
+              "type": "BitstringStatusList",
+              "statusPurpose": "suspension",
+              "encodedList": "uH4sIAAAAAAAA_2MYsUCBYRSMglEwCkbBKBgFo2AUjIJRMApGwSgYBaNgFIyCUTAKRsEoGAWjYBSMglEwCkbBKBgFo2AUjIJRMApGwSgYBaNgFIyCUTAKRsEoGAWjYBSMglEwCkbBKBgFo2AUjIJRMApGwSgYLAAAGFkvtgBAAAA"
+            },
+            "proof": {
+              "type": "DataIntegrityProof",
+              "cryptosuite": "eddsa-jcs-2022",
+              "created": "2026-01-01T00:00:00Z",
+              "verificationMethod": "did:key:z6Mkfy5141yWewXMBeeYJDigtRJuy3mucY1dnYpCL28C3d5i#z6Mkfy5141yWewXMBeeYJDigtRJuy3mucY1dnYpCL28C3d5i",
+              "proofPurpose": "assertionMethod",
+              "@context": [
+                "https://www.w3.org/ns/credentials/v2"
+              ],
+              "proofValue": "z2m1vfD3ht6gE7RcML1ByUXPLrt9wJev9apRsdRRuaYdr5uKswKDgxRzLmecyHh6kfYHVFY3X7wassowdeSbpWik7"
+            }
+          }
+        },
+        "nowMs": 1782820800000,
+        "expected": {
+          "attestations": [
+            {
+              "checked": true,
+              "verified": false,
+              "code": "attestation_malformed"
+            }
+          ],
+          "requiredAttestations": [
+            {
+              "met": false,
+              "code": "attestation_malformed"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "entity-card/attestation-context-appended-v2",
+      "category": "entity-card",
+      "description": "A human's KYC credential its issuer signed with the VC Data Model 2.0 base context alone as its @context, the attestation context appended after signing, its proof's @context as signed",
+      "expected": "pass",
+      "reason": "Rule 1: a credential as an object whose proof states an @context states that same @context; an eddsa-jcs-2022 proof is checked with its own @context in place of the credential's, so the appended context is not signed and anyone could have appended it: attestation_malformed, though the proof verifies over what was signed",
+      "input": {
+        "card": {
+          "id": "did:key:z6MkttPQ8BuhwQD7qa7Fpk458D33YdVqiD6z6Q3E5kL5UTfB",
+          "entityType": "human",
+          "name": "Alice",
+          "attestations": [
+            {
+              "type": "KYCCredential",
+              "vc": {
+                "@context": [
+                  "https://www.w3.org/ns/credentials/v2",
+                  "https://kya-os.org/ns/attestation/v1"
+                ],
+                "type": [
+                  "VerifiableCredential",
+                  "KYCCredential"
+                ],
+                "issuer": "did:key:z6MkksFRkpvdFgEHEK8Sce3ab9hWvsgxFoQkrfwmhju6QUGu",
+                "validFrom": "2026-01-01T00:00:00Z",
+                "validUntil": "2027-01-01T00:00:00Z",
+                "credentialSubject": {
+                  "id": "did:key:z6MkttPQ8BuhwQD7qa7Fpk458D33YdVqiD6z6Q3E5kL5UTfB",
+                  "verificationLevel": "IAL2",
+                  "provider": "Example KYC"
+                },
+                "proof": {
+                  "type": "DataIntegrityProof",
+                  "cryptosuite": "eddsa-jcs-2022",
+                  "created": "2026-01-01T00:00:00Z",
+                  "verificationMethod": "did:key:z6MkksFRkpvdFgEHEK8Sce3ab9hWvsgxFoQkrfwmhju6QUGu#z6MkksFRkpvdFgEHEK8Sce3ab9hWvsgxFoQkrfwmhju6QUGu",
+                  "proofPurpose": "assertionMethod",
+                  "@context": [
+                    "https://www.w3.org/ns/credentials/v2"
+                  ],
+                  "proofValue": "z2ztJtuqHVxshnRbXrFU1MeDAAVZs1gEm2RokX454SntH7MffKppMGQuY2YdyBM94QwH6JKgUCpb4pZ2yPtTnjuwP"
+                }
+              }
+            }
+          ]
+        },
+        "requireAttestations": [
+          {
+            "type": "KYCCredential",
+            "subject": "entity",
+            "issuers": [
+              "did:key:z6MkksFRkpvdFgEHEK8Sce3ab9hWvsgxFoQkrfwmhju6QUGu"
+            ],
+            "minLevel": "IAL2",
+            "required": false
+          }
+        ],
+        "nowMs": 1782820800000,
+        "expected": {
+          "attestations": [
+            {
+              "checked": true,
+              "verified": false,
+              "code": "attestation_malformed"
+            }
+          ],
+          "requiredAttestations": [
+            {
+              "met": false,
+              "code": "attestation_malformed"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "entity-card/attestation-context-appended-v1",
+      "category": "entity-card",
+      "description": "A VC Data Model 1.1 KYB credential as an object its issuer signed with the 1.1 base context alone as its @context, the attestation and data integrity contexts appended after signing",
+      "expected": "pass",
+      "reason": "Rule 1: the proof states another @context than the credential, so the contexts the credential lists past the proof's are not signed: attestation_malformed, though the proof verifies over what was signed",
+      "input": {
+        "card": {
+          "id": "did:web:example.com:agents:acme-pay",
+          "entityType": "agent",
+          "name": "Acme Pay Agent",
+          "kid": "did:web:example.com:agents:acme-pay#key-1",
+          "proofProfile": "org.kya-os/proof.v1",
+          "attestations": [
+            {
+              "type": "KYBCredential",
+              "vc": {
+                "@context": [
+                  "https://www.w3.org/2018/credentials/v1",
+                  "https://kya-os.org/ns/attestation/v1",
+                  "https://w3id.org/security/data-integrity/v2"
+                ],
+                "type": [
+                  "VerifiableCredential",
+                  "KYBCredential"
+                ],
+                "issuer": "did:key:z6Mkfy5141yWewXMBeeYJDigtRJuy3mucY1dnYpCL28C3d5i",
+                "issuanceDate": "2026-01-01T00:00:00Z",
+                "expirationDate": "2027-01-01T00:00:00Z",
+                "credentialSubject": {
+                  "id": "did:web:example.com:agents:acme-pay",
+                  "provider": "Example KYB"
+                },
+                "proof": {
+                  "type": "DataIntegrityProof",
+                  "cryptosuite": "eddsa-jcs-2022",
+                  "created": "2026-01-01T00:00:00Z",
+                  "verificationMethod": "did:key:z6Mkfy5141yWewXMBeeYJDigtRJuy3mucY1dnYpCL28C3d5i#z6Mkfy5141yWewXMBeeYJDigtRJuy3mucY1dnYpCL28C3d5i",
+                  "proofPurpose": "assertionMethod",
+                  "@context": [
+                    "https://www.w3.org/2018/credentials/v1"
+                  ],
+                  "proofValue": "z2ztkHwAAeUSPvXXXHdEL827kyqXEwQnzxiKeG9qmi1BJkU8vVLyVcTh76zSm6hsLfSZJvkWepJj5ktULjkZYnhpF"
+                }
+              }
+            }
+          ]
+        },
+        "requireAttestations": [
+          {
+            "type": "KYBCredential",
+            "subject": "entity",
+            "issuers": [
+              "did:key:z6Mkfy5141yWewXMBeeYJDigtRJuy3mucY1dnYpCL28C3d5i"
+            ],
+            "required": false
+          }
+        ],
+        "nowMs": 1782820800000,
+        "expected": {
+          "attestations": [
+            {
+              "checked": true,
+              "verified": false,
+              "code": "attestation_malformed"
+            }
+          ],
+          "requiredAttestations": [
+            {
+              "met": false,
+              "code": "attestation_malformed"
+            }
+          ]
+        }
+      }
+    },
+    {
       "id": "entity-card/attestation-type-other-kind",
       "category": "entity-card",
       "description": "An attestation of type KYBCredential whose credential lists KYCCredential as its type, signed by the KYB issuer",
@@ -1916,6 +2501,102 @@
       }
     },
     {
+      "id": "entity-card/attestation-jwt-alg-before-resolution",
+      "category": "entity-card",
+      "description": "A VC Data Model 2.0 KYB credential as a JWT from did:web:kyb.example, an issuer the requirement names whose DID document the vector does not serve, its header stating the alg ES256",
+      "expected": "pass",
+      "reason": "Rule 5: a JWT's alg is checked before its issuer is resolved, so this one is invalid_proof, never the code of the resolution that would fail",
+      "input": {
+        "card": {
+          "id": "did:web:example.com:agents:acme-pay",
+          "entityType": "agent",
+          "name": "Acme Pay Agent",
+          "kid": "did:web:example.com:agents:acme-pay#key-1",
+          "proofProfile": "org.kya-os/proof.v1",
+          "attestations": [
+            {
+              "type": "KYBCredential",
+              "vc": "eyJhbGciOiJFUzI1NiIsInR5cCI6InZjK2p3dCIsImtpZCI6ImRpZDp3ZWI6a3liLmV4YW1wbGUja2V5LTEifQ.eyJAY29udGV4dCI6WyJodHRwczovL3d3dy53My5vcmcvbnMvY3JlZGVudGlhbHMvdjIiLCJodHRwczovL2t5YS1vcy5vcmcvbnMvYXR0ZXN0YXRpb24vdjEiXSwidHlwZSI6WyJWZXJpZmlhYmxlQ3JlZGVudGlhbCIsIktZQkNyZWRlbnRpYWwiXSwiaXNzdWVyIjoiZGlkOndlYjpreWIuZXhhbXBsZSIsInZhbGlkRnJvbSI6IjIwMjYtMDEtMDFUMDA6MDA6MDBaIiwidmFsaWRVbnRpbCI6IjIwMjctMDEtMDFUMDA6MDA6MDBaIiwiY3JlZGVudGlhbFN1YmplY3QiOnsiaWQiOiJkaWQ6d2ViOmV4YW1wbGUuY29tOmFnZW50czphY21lLXBheSIsInByb3ZpZGVyIjoiRXhhbXBsZSBLWUIifX0.J6O8M_V5O888_5uT_5LbOVbLX6_3X5yMVe5-u3y4twUTtNIkA7dtibfw5QAxk8SR49xOt2iJTnrKig7TEofCDQ"
+            }
+          ]
+        },
+        "requireAttestations": [
+          {
+            "type": "KYBCredential",
+            "subject": "entity",
+            "issuers": [
+              "did:web:kyb.example"
+            ],
+            "required": false
+          }
+        ],
+        "nowMs": 1782820800000,
+        "expected": {
+          "attestations": [
+            {
+              "checked": true,
+              "verified": false,
+              "code": "invalid_proof"
+            }
+          ],
+          "requiredAttestations": [
+            {
+              "met": false,
+              "code": "invalid_proof"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "entity-card/attestation-jwt-kid-before-resolution",
+      "category": "entity-card",
+      "description": "The same JWT from did:web:kyb.example, signed with the alg EdDSA, its header's kid a key of another DID",
+      "expected": "pass",
+      "reason": "Rule 5: that a JWT's kid is a DID URL of its issuer is checked before the issuer is resolved, so this one is key_not_authorized, never the code of the resolution that would fail",
+      "input": {
+        "card": {
+          "id": "did:web:example.com:agents:acme-pay",
+          "entityType": "agent",
+          "name": "Acme Pay Agent",
+          "kid": "did:web:example.com:agents:acme-pay#key-1",
+          "proofProfile": "org.kya-os/proof.v1",
+          "attestations": [
+            {
+              "type": "KYBCredential",
+              "vc": "eyJhbGciOiJFZERTQSIsInR5cCI6InZjK2p3dCIsImtpZCI6ImRpZDprZXk6ejZNa2VyY0dUSlZiM3BKU3dhZ0MxSExRZHRYQml3TFVLYUVwd2lxVEt1QXVMdnFqI3o2TWtlcmNHVEpWYjNwSlN3YWdDMUhMUWR0WEJpd0xVS2FFcHdpcVRLdUF1THZxaiJ9.eyJAY29udGV4dCI6WyJodHRwczovL3d3dy53My5vcmcvbnMvY3JlZGVudGlhbHMvdjIiLCJodHRwczovL2t5YS1vcy5vcmcvbnMvYXR0ZXN0YXRpb24vdjEiXSwidHlwZSI6WyJWZXJpZmlhYmxlQ3JlZGVudGlhbCIsIktZQkNyZWRlbnRpYWwiXSwiaXNzdWVyIjoiZGlkOndlYjpreWIuZXhhbXBsZSIsInZhbGlkRnJvbSI6IjIwMjYtMDEtMDFUMDA6MDA6MDBaIiwidmFsaWRVbnRpbCI6IjIwMjctMDEtMDFUMDA6MDA6MDBaIiwiY3JlZGVudGlhbFN1YmplY3QiOnsiaWQiOiJkaWQ6d2ViOmV4YW1wbGUuY29tOmFnZW50czphY21lLXBheSIsInByb3ZpZGVyIjoiRXhhbXBsZSBLWUIifX0.mkuR00OugnnZ4IQmF1x1c89scXtAtAResTBbUSc3mgONuaHVeHEcTUFdwJxe3y8WcVN7QtyDuRbGl-P9ihq8AA"
+            }
+          ]
+        },
+        "requireAttestations": [
+          {
+            "type": "KYBCredential",
+            "subject": "entity",
+            "issuers": [
+              "did:web:kyb.example"
+            ],
+            "required": false
+          }
+        ],
+        "nowMs": 1782820800000,
+        "expected": {
+          "attestations": [
+            {
+              "checked": true,
+              "verified": false,
+              "code": "key_not_authorized"
+            }
+          ],
+          "requiredAttestations": [
+            {
+              "met": false,
+              "code": "key_not_authorized"
+            }
+          ]
+        }
+      }
+    },
+    {
       "id": "entity-card/attestation-expired-v2",
       "category": "entity-card",
       "description": "A VC Data Model 2.0 KYB credential whose validUntil is before the verifier's clock",
@@ -3040,151 +3721,6 @@
       }
     },
     {
-      "id": "entity-card/attestation-status-other-purpose",
-      "category": "entity-card",
-      "description": "A KYB credential with a status entry of the purpose \"expiry\", which Bitstring Status List v1.0 does not define",
-      "expected": "pass",
-      "reason": "Rule 7: an entry of any purpose but revocation, suspension, refresh and message is attestation_malformed, decided before any list is read",
-      "input": {
-        "card": {
-          "id": "did:web:example.com:agents:acme-pay",
-          "entityType": "agent",
-          "name": "Acme Pay Agent",
-          "kid": "did:web:example.com:agents:acme-pay#key-1",
-          "proofProfile": "org.kya-os/proof.v1",
-          "attestations": [
-            {
-              "type": "KYBCredential",
-              "vc": {
-                "@context": [
-                  "https://www.w3.org/ns/credentials/v2",
-                  "https://kya-os.org/ns/attestation/v1"
-                ],
-                "type": [
-                  "VerifiableCredential",
-                  "KYBCredential"
-                ],
-                "issuer": "did:key:z6Mkfy5141yWewXMBeeYJDigtRJuy3mucY1dnYpCL28C3d5i",
-                "validFrom": "2026-01-01T00:00:00Z",
-                "validUntil": "2027-01-01T00:00:00Z",
-                "credentialSubject": {
-                  "id": "did:web:example.com:agents:acme-pay",
-                  "provider": "Example KYB"
-                },
-                "credentialStatus": {
-                  "id": "https://kyb.example/credentials/status/3#94567",
-                  "type": "BitstringStatusListEntry",
-                  "statusPurpose": "expiry",
-                  "statusListIndex": "94567",
-                  "statusListCredential": "https://kyb.example/credentials/status/3"
-                },
-                "proof": {
-                  "type": "DataIntegrityProof",
-                  "cryptosuite": "eddsa-jcs-2022",
-                  "created": "2026-01-01T00:00:00Z",
-                  "verificationMethod": "did:key:z6Mkfy5141yWewXMBeeYJDigtRJuy3mucY1dnYpCL28C3d5i#z6Mkfy5141yWewXMBeeYJDigtRJuy3mucY1dnYpCL28C3d5i",
-                  "proofPurpose": "assertionMethod",
-                  "@context": [
-                    "https://www.w3.org/ns/credentials/v2",
-                    "https://kya-os.org/ns/attestation/v1"
-                  ],
-                  "proofValue": "z5hDEuuafYZNeKMC311qokTDByAo8HY3szKjrJ7PHW8sv4cQhZcs7XkoGBdh9bDq9Q8PW84EkzZL45b7BjAFdHrsN"
-                }
-              }
-            }
-          ]
-        },
-        "requireAttestations": [
-          {
-            "type": "KYBCredential",
-            "subject": "entity",
-            "issuers": [
-              "did:key:z6Mkfy5141yWewXMBeeYJDigtRJuy3mucY1dnYpCL28C3d5i"
-            ],
-            "required": false
-          }
-        ],
-        "statusLists": {
-          "https://kyb.example/credentials/status/3": {
-            "@context": [
-              "https://www.w3.org/ns/credentials/v2"
-            ],
-            "id": "https://kyb.example/credentials/status/3",
-            "type": [
-              "VerifiableCredential",
-              "BitstringStatusListCredential"
-            ],
-            "issuer": "did:key:z6Mkfy5141yWewXMBeeYJDigtRJuy3mucY1dnYpCL28C3d5i",
-            "validFrom": "2026-01-01T00:00:00Z",
-            "validUntil": "2027-01-01T00:00:00Z",
-            "credentialSubject": {
-              "id": "https://kyb.example/credentials/status/3#list",
-              "type": "BitstringStatusList",
-              "statusPurpose": "revocation",
-              "encodedList": "uH4sIAAAAAAAA_2MYSODAMApGwSgYBaNgFIyCUTAKRsEoGAWjYBSMglEwCkbBKBgFo2AUjIJRMApGwSgYBaNgFIyCUTAKRsEoGAWjYBSMglEwCkbBKBgFo2AUjIJRMApGwSgYBaNgFIyCUTAKRsEoGAWjYBSMAiAAAGP98nwAQAAA"
-            },
-            "proof": {
-              "type": "DataIntegrityProof",
-              "cryptosuite": "eddsa-jcs-2022",
-              "created": "2026-01-01T00:00:00Z",
-              "verificationMethod": "did:key:z6Mkfy5141yWewXMBeeYJDigtRJuy3mucY1dnYpCL28C3d5i#z6Mkfy5141yWewXMBeeYJDigtRJuy3mucY1dnYpCL28C3d5i",
-              "proofPurpose": "assertionMethod",
-              "@context": [
-                "https://www.w3.org/ns/credentials/v2"
-              ],
-              "proofValue": "z3gH1eikaVeM1ANwbTMh95m67C8RitJkGdAo5pRoNQ9qRw3uGnoHJDGN7Lx2SwU7wYcyY4CqwY9o6jfD2AnKXdbbA"
-            }
-          },
-          "https://kyb.example/credentials/status/4": {
-            "@context": [
-              "https://www.w3.org/ns/credentials/v2"
-            ],
-            "id": "https://kyb.example/credentials/status/4",
-            "type": [
-              "VerifiableCredential",
-              "BitstringStatusListCredential"
-            ],
-            "issuer": "did:key:z6Mkfy5141yWewXMBeeYJDigtRJuy3mucY1dnYpCL28C3d5i",
-            "validFrom": "2026-01-01T00:00:00Z",
-            "validUntil": "2027-01-01T00:00:00Z",
-            "credentialSubject": {
-              "id": "https://kyb.example/credentials/status/4#list",
-              "type": "BitstringStatusList",
-              "statusPurpose": "suspension",
-              "encodedList": "uH4sIAAAAAAAA_2MYsUCBYRSMglEwCkbBKBgFo2AUjIJRMApGwSgYBaNgFIyCUTAKRsEoGAWjYBSMglEwCkbBKBgFo2AUjIJRMApGwSgYBaNgFIyCUTAKRsEoGAWjYBSMglEwCkbBKBgFo2AUjIJRMApGwSgYLAAAGFkvtgBAAAA"
-            },
-            "proof": {
-              "type": "DataIntegrityProof",
-              "cryptosuite": "eddsa-jcs-2022",
-              "created": "2026-01-01T00:00:00Z",
-              "verificationMethod": "did:key:z6Mkfy5141yWewXMBeeYJDigtRJuy3mucY1dnYpCL28C3d5i#z6Mkfy5141yWewXMBeeYJDigtRJuy3mucY1dnYpCL28C3d5i",
-              "proofPurpose": "assertionMethod",
-              "@context": [
-                "https://www.w3.org/ns/credentials/v2"
-              ],
-              "proofValue": "z2m1vfD3ht6gE7RcML1ByUXPLrt9wJev9apRsdRRuaYdr5uKswKDgxRzLmecyHh6kfYHVFY3X7wassowdeSbpWik7"
-            }
-          }
-        },
-        "nowMs": 1782820800000,
-        "expected": {
-          "attestations": [
-            {
-              "checked": true,
-              "verified": false,
-              "code": "attestation_malformed"
-            }
-          ],
-          "requiredAttestations": [
-            {
-              "met": false,
-              "code": "attestation_malformed"
-            }
-          ]
-        }
-      }
-    },
-    {
       "id": "entity-card/attestation-suspension-no-checker",
       "category": "entity-card",
       "description": "A KYB credential with a suspension entry, the vector giving the verifier no status lists and so no checker to read it",
@@ -3352,6 +3888,67 @@
                   "vc": {
                     "@context": [
                       "https://www.w3.org/ns/credentials/v2"
+                    ],
+                    "type": [
+                      "VerifiableCredential",
+                      "CapabilityAttestationCredential"
+                    ],
+                    "issuer": "did:key:z6MktR7bRZbf9D5A9gNG47kHMdPcDcBep2gVRgZHMmL47uyF",
+                    "validFrom": "2026-01-01T00:00:00Z",
+                    "validUntil": "2027-01-01T00:00:00Z",
+                    "credentialSubject": {
+                      "id": "did:web:example.com:agents:acme-pay",
+                      "capability": "payments.transfer"
+                    },
+                    "proof": {
+                      "type": "DataIntegrityProof",
+                      "cryptosuite": "eddsa-jcs-2022",
+                      "created": "2026-01-01T00:00:00Z",
+                      "verificationMethod": "did:key:z6MktR7bRZbf9D5A9gNG47kHMdPcDcBep2gVRgZHMmL47uyF#z6MktR7bRZbf9D5A9gNG47kHMdPcDcBep2gVRgZHMmL47uyF",
+                      "proofPurpose": "assertionMethod",
+                      "@context": [
+                        "https://www.w3.org/ns/credentials/v2"
+                      ],
+                      "proofValue": "zBK5zQSi5cq2ZW2YT3PNDe6kHVifm3n9CChkiZkUrcDcAyBDXNUoz876ew8CkiEJQNThyskguVc5wqatqbP5wxFw"
+                    }
+                  }
+                }
+              ]
+            }
+          ]
+        },
+        "trustedIssuers": [
+          "did:key:z6MktR7bRZbf9D5A9gNG47kHMdPcDcBep2gVRgZHMmL47uyF"
+        ],
+        "nowMs": 1782820800000,
+        "expected": {
+          "attestations": [],
+          "verifiedCapabilities": []
+        }
+      }
+    },
+    {
+      "id": "entity-card/capability-credential-context-appended",
+      "category": "entity-card",
+      "description": "The same capability credential signed without the capability context, which was appended to its @context after signing, its proof's @context as signed",
+      "expected": "pass",
+      "reason": "SPEC-ENTITY-CARD.md §9.2 holds a capability credential to §4.1.2 rule 1: its proof states another @context than the credential, so the capability context is not signed and the credential is attestation_malformed; payments.transfer stays self-declared, and the Card is still accepted, at L1",
+      "input": {
+        "card": {
+          "id": "did:web:example.com:agents:acme-pay",
+          "entityType": "agent",
+          "name": "Acme Pay Agent",
+          "kid": "did:web:example.com:agents:acme-pay#key-1",
+          "proofProfile": "org.kya-os/proof.v1",
+          "capabilities": [
+            {
+              "name": "payments.transfer",
+              "attestations": [
+                {
+                  "vc": {
+                    "@context": [
+                      "https://www.w3.org/ns/credentials/v2",
+                      "https://kya-os.org/ns/capability/v1"
                     ],
                     "type": [
                       "VerifiableCredential",
@@ -3912,7 +4509,7 @@
       "category": "entity-card",
       "description": "A KYB credential that cannot be read, then an expired one, both candidates for a requirement the Card need not meet",
       "expected": "pass",
-      "reason": "Step 5: with no transient candidate, the first whose credential stated its subject, its issuer and a level decides: attestation_expired, not attestation_malformed",
+      "reason": "Step 5: with no transient candidate, the first whose credential was read to be about the requirement's party and from one of its issuers, the requirement naming no minLevel, decides: attestation_expired, not attestation_malformed",
       "input": {
         "card": {
           "id": "did:web:example.com:agents:acme-pay",

@@ -12,7 +12,10 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { gunzipSync } from 'node:zlib';
 import { describe, expect, it } from 'vitest';
+import { readCredential } from '../../src/card/attestation-credential.js';
+import { checkEddsaJcs2022Proof } from '../../src/card/data-integrity.js';
 import { ed25519SignerFromJwk, signCardCredential } from '../../src/card/index.js';
+import { createDidKeyResolver } from '../../src/delegation/did-key-resolver.js';
 import { entityCardReportOf } from '../adapter-helpers.js';
 import { fixedParty } from '../crypto-kit.js';
 import { CARD_ATTESTATION_VECTOR_FILE, UNSAFE_INTEGER, cardAttestationVectorFile, gzipFixed } from '../card-attestation-vectors.js';
@@ -44,6 +47,11 @@ const CASES = [
   'attestation-v1-no-issuance-date',
   'attestation-number-not-safe-integer',
   'attestation-status-not-objects',
+  'attestation-status-no-purpose',
+  'attestation-status-not-typed',
+  'attestation-status-other-purpose',
+  'attestation-context-appended-v2',
+  'attestation-context-appended-v1',
   // Rule 2
   'attestation-type-other-kind',
   'attestation-type-two-kinds',
@@ -62,6 +70,8 @@ const CASES = [
   'attestation-proof-no-purpose',
   'attestation-proof-other-purpose',
   'attestation-jwt-alg-not-eddsa',
+  'attestation-jwt-alg-before-resolution',
+  'attestation-jwt-kid-before-resolution',
   // Rule 6
   'attestation-expired-v2',
   'attestation-not-yet-valid-v2',
@@ -74,11 +84,11 @@ const CASES = [
   'attestation-status-example-1',
   'attestation-status-refresh',
   'attestation-status-message',
-  'attestation-status-other-purpose',
   'attestation-suspension-no-checker',
   // §9.2
   'capability-credential-context',
   'capability-credential-no-context',
+  'capability-credential-context-appended',
   // Deciding a requirement
   'attestation-required-none-could-meet',
   'attestation-optional-none-could-meet',
@@ -246,6 +256,32 @@ describe('the runner on the attestation vectors', () => {
     const vectors = await attestationVectors();
     const adapter = new ChangedReport(vectorOf(vectors, id), (report) => ({ ...report, requiredAttestations: [{ met: true, forCaller: false }] }));
     expect(await failedBy(adapter, vectors)).toEqual([id]);
+  });
+});
+
+describe('the credentials whose context was appended after signing', () => {
+  const appended = [
+    ['entity-card/attestation-context-appended-v2', 'attestations'],
+    ['entity-card/attestation-context-appended-v1', 'attestations'],
+    ['entity-card/capability-credential-context-appended', 'capabilities'],
+  ] as const;
+
+  /** The credential the vector `id` carries, as an attestation or as a capability's. */
+  async function credentialOf(id: string, where: 'attestations' | 'capabilities'): Promise<Record<string, unknown>> {
+    const card = inputOf((await attestationVectors()).find((vector) => vector.id === id)!).card as {
+      attestations?: [{ vc: Record<string, unknown> }];
+      capabilities?: [{ attestations: [{ vc: Record<string, unknown> }] }];
+    };
+    return where === 'attestations' ? card.attestations![0].vc : card.capabilities![0].attestations[0].vc;
+  }
+
+  it('carry a proof that verifies over what was signed, so only the signed @context refuses them', async () => {
+    for (const [id, where] of appended) {
+      const vc = await credentialOf(id, where);
+      expect((vc.proof as { '@context': unknown })['@context'], id).not.toEqual(vc['@context']);
+      expect(await checkEddsaJcs2022Proof(vc, createDidKeyResolver(), 'assertionMethod'), id).toEqual({ valid: true });
+      expect(readCredential(vc), id).toMatchObject({ refused: { code: 'attestation_malformed' } });
+    }
   });
 });
 

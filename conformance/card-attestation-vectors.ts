@@ -420,6 +420,25 @@ const NOT_SAFE_INTEGER: Record<string, unknown> = (() => {
   return { ...credential, credentialSubject: { ...(credential.credentialSubject as Record<string, unknown>), headcount: UNSAFE_INTEGER } };
 })();
 
+/**
+ * The credential `spec` describes as an object, its issuer having signed it with `signedContexts`
+ * as its `@context`, and the contexts it lists past them appended after signing: its proof states
+ * the `@context` signed, which an `eddsa-jcs-2022` proof is checked with in place of the
+ * credential's own, so what was appended is not signed.
+ */
+function appendedAfterSigning(spec: CredentialSpec, signedContexts: string[]): Record<string, unknown> {
+  const listed = objectDocument(spec)['@context'];
+  return { ...signed(objectDocument({ ...spec, contexts: signedContexts }), spec.issuer), '@context': listed };
+}
+
+/** A did:web issuer the vectors name and serve no DID document for, so it cannot be resolved. */
+const UNSERVED_WEB_ISSUER = NORMAL_WEB_ISSUER;
+
+/** A KYB credential as a JWT from {@link UNSERVED_WEB_ISSUER}, under `header`. */
+function unservedIssuerJwt(header: Record<string, unknown>): string {
+  return compactJwt(header, unsignedCredential(kyb({ issuerDid: UNSERVED_WEB_ISSUER })), KYB_ISSUER);
+}
+
 // ── Cards ───────────────────────────────────────────────────────────────────────────────────────
 
 const AGENT = { id: ENTITY_DID, entityType: 'agent', name: 'Acme Pay Agent', kid: KID, proofProfile: 'org.kya-os/proof.v1' };
@@ -583,6 +602,29 @@ function wellFormedVectors(): ConformanceVector[] {
       'A KYB credential whose credentialStatus is the URL of its issuer\'s revocation list, a string, not an entry',
       'Rule 1: a credentialStatus is an object or an array of objects, so this one is attestation_malformed, before any list is read',
       [KYB, objectCredential(kyb({ status: REVOCATION_LIST_URL }))], 'attestation_malformed', { statusLists: STATUS_LISTS }),
+    ruleVector('attestation-status-no-purpose',
+      'A KYB credential with a BitstringStatusListEntry that states no statusPurpose, at an index whose bit is clear in its issuer\'s revocation list',
+      'Rule 1: each status entry is a BitstringStatusListEntry that states one of the four purposes Bitstring Status List v1.0 defines, so this one is attestation_malformed, before any list is read, and is never read as a revocation entry',
+      [KYB, objectCredential(kyb({ status: withoutMember(statusEntry('revocation', REVOCATION_LIST_URL, EXAMPLE_REVOCATION_INDEX), 'statusPurpose') }))], 'attestation_malformed',
+      { statusLists: STATUS_LISTS }),
+    ruleVector('attestation-status-not-typed',
+      'A KYB credential with a revocation status entry whose type is StatusList2021Entry, at an index whose bit is clear in its issuer\'s revocation list',
+      'Rule 1: each status entry is a BitstringStatusListEntry, so this one is attestation_malformed, before any list is read, though the list it names is served and its bit is clear',
+      [KYB, objectCredential(kyb({ status: { ...statusEntry('revocation', REVOCATION_LIST_URL, EXAMPLE_REVOCATION_INDEX), type: 'StatusList2021Entry' } }))], 'attestation_malformed',
+      { statusLists: STATUS_LISTS }),
+    ruleVector('attestation-status-other-purpose',
+      'A KYB credential with a status entry of the purpose "expiry", which Bitstring Status List v1.0 does not define',
+      'Rule 1: each status entry states one of the purposes revocation, suspension, refresh and message, so one of any other purpose is attestation_malformed, before any list is read',
+      [KYB, objectCredential(kyb({ status: statusEntry('expiry', REVOCATION_LIST_URL, EXAMPLE_REVOCATION_INDEX) }))], 'attestation_malformed', { statusLists: STATUS_LISTS }),
+    ruleVector('attestation-context-appended-v2',
+      'A human\'s KYC credential its issuer signed with the VC Data Model 2.0 base context alone as its @context, the attestation context appended after signing, its proof\'s @context as signed',
+      'Rule 1: a credential as an object whose proof states an @context states that same @context; an eddsa-jcs-2022 proof is checked with its own @context in place of the credential\'s, so the appended context is not signed and anyone could have appended it: attestation_malformed, though the proof verifies over what was signed',
+      [KYC, appendedAfterSigning(kyc(), [VC_V2])], 'attestation_malformed',
+      { base: HUMAN, requirements: [kycOfEntity(false)] }),
+    ruleVector('attestation-context-appended-v1',
+      'A VC Data Model 1.1 KYB credential as an object its issuer signed with the 1.1 base context alone as its @context, the attestation and data integrity contexts appended after signing',
+      'Rule 1: the proof states another @context than the credential, so the contexts the credential lists past the proof\'s are not signed: attestation_malformed, though the proof verifies over what was signed',
+      [KYB, appendedAfterSigning(kyb({ model: '1.1' }), [VC_V1])], 'attestation_malformed'),
   ];
 }
 
@@ -677,6 +719,16 @@ function proofVectors(): ConformanceVector[] {
       'A VC Data Model 2.0 KYB credential as a JWT whose header states the alg ES256, signed by the trusted KYB issuer\'s Ed25519 key',
       'Rule 5: a credential as a JWT is signed with the alg EdDSA, and another alg is invalid_proof, checked before the signature, though the signature is one an EdDSA JWT of the same key would carry',
       [KYB, compactJwt({ alg: 'ES256', typ: 'vc+jwt', kid: KYB_ISSUER.kid }, unsignedCredential(kyb()), KYB_ISSUER)], 'invalid_proof'),
+    ruleVector('attestation-jwt-alg-before-resolution',
+      'A VC Data Model 2.0 KYB credential as a JWT from did:web:kyb.example, an issuer the requirement names whose DID document the vector does not serve, its header stating the alg ES256',
+      'Rule 5: a JWT\'s alg is checked before its issuer is resolved, so this one is invalid_proof, never the code of the resolution that would fail',
+      [KYB, unservedIssuerJwt({ alg: 'ES256', typ: 'vc+jwt', kid: `${UNSERVED_WEB_ISSUER}#key-1` })], 'invalid_proof',
+      { requirements: [{ ...kybOfEntity(false), issuers: [UNSERVED_WEB_ISSUER] }] }),
+    ruleVector('attestation-jwt-kid-before-resolution',
+      'The same JWT from did:web:kyb.example, signed with the alg EdDSA, its header\'s kid a key of another DID',
+      'Rule 5: that a JWT\'s kid is a DID URL of its issuer is checked before the issuer is resolved, so this one is key_not_authorized, never the code of the resolution that would fail',
+      [KYB, unservedIssuerJwt({ alg: 'EdDSA', typ: 'vc+jwt', kid: FORGER.kid })], 'key_not_authorized',
+      { requirements: [{ ...kybOfEntity(false), issuers: [UNSERVED_WEB_ISSUER] }] }),
   ];
 }
 
@@ -734,10 +786,6 @@ function statusVectors(): ConformanceVector[] {
       'A KYB credential with a status entry of the purpose message, naming a list the verifier cannot read',
       'Rule 7: an entry of the purpose message says nothing of whether the credential holds, so it is not read, and the credential verifies',
       { ...statusEntry('message', UNSERVED_LIST_URL, 7), statusSize: 2, statusMessage: [{ status: '0x0', message: 'active' }, { status: '0x1', message: 'pending' }] }),
-    ruleVector('attestation-status-other-purpose',
-      'A KYB credential with a status entry of the purpose "expiry", which Bitstring Status List v1.0 does not define',
-      'Rule 7: an entry of any purpose but revocation, suspension, refresh and message is attestation_malformed, decided before any list is read',
-      withStatus(statusEntry('expiry', REVOCATION_LIST_URL, EXAMPLE_REVOCATION_INDEX)), 'attestation_malformed', { statusLists: STATUS_LISTS }),
     ruleVector('attestation-suspension-no-checker',
       'A KYB credential with a suspension entry, the vector giving the verifier no status lists and so no checker to read it',
       'Rule 7: a verifier with no checker for an entry\'s purpose cannot show the credential is not suspended, so it is configuration_error, which says nothing about the Entity',
@@ -747,9 +795,9 @@ function statusVectors(): ConformanceVector[] {
 
 /** §9.2: a capability credential lists the capability context right after its base context. */
 function capabilityVectors(): ConformanceVector[] {
-  const capabilityVector = (id: string, description: string, reason: string, contexts: string[], verified: string[]): ConformanceVector =>
+  const capabilityVector = (id: string, description: string, reason: string, vc: Record<string, unknown>, verified: string[]): ConformanceVector =>
     vector(id, description, reason, {
-      card: { ...AGENT, capabilities: [{ name: 'payments.transfer', attestations: [{ vc: capabilityCredential(contexts) }] }] },
+      card: { ...AGENT, capabilities: [{ name: 'payments.transfer', attestations: [{ vc }] }] },
       trustedIssuers: [CAPABILITY_ISSUER.did],
       expected: { attestations: [], verifiedCapabilities: verified },
     });
@@ -757,11 +805,15 @@ function capabilityVectors(): ConformanceVector[] {
     capabilityVector('capability-credential-context',
       'A capability credential for payments.transfer from a trusted issuer, listing the capability context right after the base context',
       'SPEC-ENTITY-CARD.md §9.2: the credential verifies, so payments.transfer is a verified capability',
-      [VC_V2, CAPABILITY_CONTEXT], ['payments.transfer']),
+      capabilityCredential([VC_V2, CAPABILITY_CONTEXT]), ['payments.transfer']),
     capabilityVector('capability-credential-no-context',
       'The same capability credential, signed without the capability context in its @context',
       'SPEC-ENTITY-CARD.md §9.2: a capability credential lists the capability context, which defines its type and capability, so this one does not verify and payments.transfer stays self-declared; the Card is still accepted, at L1',
-      [VC_V2], []),
+      capabilityCredential([VC_V2]), []),
+    capabilityVector('capability-credential-context-appended',
+      'The same capability credential signed without the capability context, which was appended to its @context after signing, its proof\'s @context as signed',
+      'SPEC-ENTITY-CARD.md §9.2 holds a capability credential to §4.1.2 rule 1: its proof states another @context than the credential, so the capability context is not signed and the credential is attestation_malformed; payments.transfer stays self-declared, and the Card is still accepted, at L1',
+      { ...capabilityCredential([VC_V2]), '@context': [VC_V2, CAPABILITY_CONTEXT] }, []),
   ];
 }
 
@@ -813,7 +865,7 @@ async function decisionVectors(): Promise<ConformanceVector[]> {
       }),
     vector('attestation-optional-read-candidate-first',
       'A KYB credential that cannot be read, then an expired one, both candidates for a requirement the Card need not meet',
-      'Step 5: with no transient candidate, the first whose credential stated its subject, its issuer and a level decides: attestation_expired, not attestation_malformed',
+      'Step 5: with no transient candidate, the first whose credential was read to be about the requirement\'s party and from one of its issuers, the requirement naming no minLevel, decides: attestation_expired, not attestation_malformed',
       {
         card: card(AGENT, [unreadable, expired]),
         requireAttestations: [kybOfEntity(false)],

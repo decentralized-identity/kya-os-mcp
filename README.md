@@ -232,7 +232,7 @@ tool arguments or response bodies. Delivery and assurance claims are explicit;
 unsafe high-assurance combinations fail at startup.
 
 See [AUDITABILITY.md](./AUDITABILITY.md) for the trust model, provider contracts,
-assurance profiles, Checkpoint integration, replay CLI, and production checklist.
+assurance profiles, downstream services, replay CLI, and production checklist.
 Run the local walkthrough with `npm run example:audit-trail`.
 
 ---
@@ -455,7 +455,7 @@ under `src/integrations/`") — contributions welcome.
 | Revocation — `StatusListResolver` | not configured | cheqd StatusList2021 |
 | Authorization — `AuthorizationServerAdapter` | `GenericOidcAdapter` (OIDC + PKCE) | Auth0, Okta, your IdP ([example](./examples/authz-inspector/)) |
 | State — `GrantStore`, `SessionStore`, `NonceCacheProvider`, `PendingFlowStore` | in-memory | Redis, DynamoDB, Durable Objects, DB; atomic consumption for replay and pending state ([multi-instance](#multi-instance-deployments)) |
-| Audit delivery — `AuditRecorder`, `AuditAnchorProvider` | local recorder | Checkpoint, on-chain anchoring ([AUDITABILITY.md](./AUDITABILITY.md)) |
+| Audit delivery — `AuditRecorder`, `AuditAnchorProvider` | local recorder | a remote recorder, on-chain anchoring ([AUDITABILITY.md](./AUDITABILITY.md)) |
 | Crypto — `CryptoProvider` | Node, WebCrypto | your KMS / HSM |
 | Policy — `PolicyEngine` | built-in default | custom engine |
 

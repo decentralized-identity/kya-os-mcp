@@ -509,6 +509,8 @@ export function signCardCredential<T extends Record<string, unknown>>(
  */
 function withDataIntegrityContext<T extends Record<string, unknown>>(credential: T): T {
   const context: unknown = credential['@context'];
-  if (!Array.isArray(context) || context[0] !== VC_1_1_CONTEXT || context.includes(DATA_INTEGRITY_CONTEXT)) return credential;
-  return { ...credential, '@context': [...(context as unknown[]), DATA_INTEGRITY_CONTEXT] };
+  if (!Array.isArray(context) || context[0] !== VC_1_1_CONTEXT) return credential;
+  const entries: readonly unknown[] = context;
+  if (entries.some((entry) => entry === DATA_INTEGRITY_CONTEXT)) return credential;
+  return { ...credential, '@context': [...entries, DATA_INTEGRITY_CONTEXT] };
 }

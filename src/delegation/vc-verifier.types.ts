@@ -94,6 +94,15 @@ export interface VerifyDelegationVCOptions {
 export interface DIDResolver {
   resolve(did: string): Promise<DIDDocument | null>;
   /**
+   * The DID methods this resolver serves, by name, as `['webvh']`. Optional, and read for did:webvh
+   * alone: the delegation middleware asks the host's own resolver, `delegation.didResolver`, for a
+   * did:webvh DID only when this list names `webvh`, and then takes its answer as final, a document
+   * or none (SPEC-ENTITY-CARD.md §5.5). `DidWebvhResolver` and `createDidWebvhResolver` declare
+   * `['webvh']`. A resolver that wraps one of them declares it too, as
+   * `methods: inner.methods`, or the middleware resolves did:webvh DIDs with its own resolver.
+   */
+  readonly methods?: readonly string[];
+  /**
    * Why this resolver's last resolution of `did` found no document, or `undefined` when it found
    * one, was never asked, or cannot say. Optional: the verifier reads a resolver without it as
    * before. These resolvers of the library have it: `DidWebResolver` and `createDidWebResolver`,

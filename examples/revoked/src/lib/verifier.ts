@@ -26,10 +26,19 @@ import {
   makeFetchProvider,
 } from './wiring.js';
 
-/** The plain DID resolver over the fetch provider — cheqd DIDs on-chain. */
-export function makeDidResolver(fetchProvider: ReturnType<typeof makeFetchProvider>): DIDResolver {
+/**
+ * The plain DID resolver over the fetch provider, for cheqd DIDs on-chain. The provider also resolves
+ * did:key, did:web and did:webvh, and the resolver says so in `methods`: the delegation gate asks
+ * a resolver of the host's for a did:webvh DID only when it declares `webvh`, and otherwise decides
+ * one with its own resolver. The intersection type keeps it a `DIDResolver` of a release before
+ * `methods` too.
+ */
+export function makeDidResolver(
+  fetchProvider: ReturnType<typeof makeFetchProvider>,
+): DIDResolver & { readonly methods: readonly string[] } {
   return {
     resolve: (did: string) => fetchProvider.resolveDID(did),
+    methods: ['cheqd', 'key', 'web', 'webvh'],
   };
 }
 

@@ -28,6 +28,7 @@ const VALID_CATEGORIES: readonly VectorCategory[] = [
   'status-list',
   'did-key-resolution',
   'did-web-resolution',
+  'did-webvh-resolution',
   'card-proof',
   'entity-card',
   'audit-integrity',
@@ -155,6 +156,10 @@ function assertVector(
   if (!('input' in v)) {
     throw new Error(`Vector ${String(v['id'])} in ${source} is missing "input"`);
   }
+  if (category === 'did-webvh-resolution') {
+    const why = whyNotDidWebvhInput(v['input']);
+    if (why !== undefined) throw new Error(`Vector ${String(v['id'])} in ${source}: ${why}`);
+  }
   if (category === 'status-list') {
     try {
       assertStatusListConfiguration(v['input']);
@@ -165,6 +170,29 @@ function assertVector(
       );
     }
   }
+}
+
+/**
+ * Why `input` is no did:webvh resolution input, or `undefined` when it is one: `did` and `key` are
+ * non-empty strings, `log`, `previousLog` and `signedAt` strings when present, `signedAt` a date-time
+ * in UTC, and `requireWitnesses` a boolean when present.
+ */
+function whyNotDidWebvhInput(input: unknown): string | undefined {
+  if (!isPlainObject(input)) return 'a did-webvh-resolution input is an object';
+  for (const member of ['did', 'key']) {
+    const value = input[member];
+    if (typeof value !== 'string' || value.length === 0) return `a did-webvh-resolution input gives "${member}" as a non-empty string`;
+  }
+  for (const member of ['log', 'previousLog', 'signedAt']) {
+    if (input[member] !== undefined && typeof input[member] !== 'string') return `a did-webvh-resolution input gives "${member}" as a string`;
+  }
+  if (typeof input['signedAt'] === 'string' && !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?Z$/.test(input['signedAt'])) {
+    return 'a did-webvh-resolution input gives "signedAt" as an RFC 3339 date-time in UTC';
+  }
+  if (input['requireWitnesses'] !== undefined && typeof input['requireWitnesses'] !== 'boolean') {
+    return 'a did-webvh-resolution input gives "requireWitnesses" as a boolean';
+  }
+  return undefined;
 }
 
 /**

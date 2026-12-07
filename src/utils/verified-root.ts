@@ -6,7 +6,7 @@
  * private-network rule as any URL a presenter names is. Once the proof has verified, the root the
  * verifier pins has named it, so the read is the operator's own, as a URL `statusListIssuers` binds
  * is, and its host may be private, but only where that host is the root's own: the https origin,
- * host and port, its did:web DID names, from which its DID document is read. A root's word reaches
+ * host and port, its did:web or did:webvh DID names, from which its DID document or its log is read. A root's word reaches
  * no further than its own host, so a list it names on any other private host, and every list of a
  * root with no host of its own, such as a did:key root, is held to the rule unless the operator
  * binds it in `statusListIssuers`. The port counts, as it does in an origin binding: one machine
@@ -24,6 +24,7 @@
  */
 
 import { parseDidWeb } from '../delegation/did-web-url.js';
+import { parseDidWebvh } from '../delegation/did-webvh-url.js';
 import { operatorNamedRequests } from './operator-named.js';
 import { originBindingOf, statusListIssuersBind, type StatusCheckContext, type StatusListIssuers } from './statuslist-keeper.js';
 
@@ -110,13 +111,13 @@ export function operatorNamedHops(
 }
 
 /**
- * `url` when it is an https URL at the origin the did:web DID `root` names, `https://` and its host
- * with the port it writes, as an origin binding is written (`./statuslist-keeper`), and `undefined`
- * otherwise: for any other URL, and for a root that is no did:web DID, which names no host.
+ * `url` when it is an https URL at the origin the did:web or did:webvh DID `root` names, `https://`
+ * and its host with the port it writes, as an origin binding is written (`./statuslist-keeper`), and
+ * `undefined` otherwise: for any other URL, and for a root of another method, which names no host.
  */
 function onOwnHost(url: string | undefined, root: string | undefined): string | undefined {
   if (url === undefined || root === undefined) return undefined;
-  const host = parseDidWeb(root)?.domain;
+  const host = (parseDidWeb(root) ?? parseDidWebvh(root))?.domain;
   return host !== undefined && originBindingOf(url) === `https://${host}` ? url : undefined;
 }
 

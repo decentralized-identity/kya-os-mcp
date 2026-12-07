@@ -59,11 +59,11 @@ const TABLE: ReadonlyArray<readonly [string, string | undefined]> = [
   ['did:web:exämple.com', 'contains "ä", which a DID writes percent-encoded'],
   ['did:web:example.com:', 'ends with ":", so its last part is empty'],
   ['did:web:', 'has no method-specific id'],
-  ['did:ion:abc', 'uses "did:ion", not did:key or did:web'],
-  [
-    'did:webvh:QmWboSTA2BJ9CJEXqS881Q6nxSmjEksR5MUorrTfzRcUtD:example.com:e:1',
-    'uses "did:webvh", not did:key or did:web',
-  ],
+  ['did:webvh:QmWboSTA2BJ9CJEXqS881Q6nxSmjEksR5MUorrTfzRcUtD:example.com:e:1', undefined],
+  ['did:webvh:QmWboSTA2BJ9CJEXqS881Q6nxSmjEksR5MUorrTfzRcUtD:example.com', undefined],
+  ['did:webvh:QmWboSTA2BJ9CJEXqS881Q6nxSmjEksR5MUorrTfzRcUtD:example.com#key-1', 'is a DID URL: drop the "#key-1" fragment'],
+  ['did:webvh:', 'has no method-specific id'],
+  ['did:ion:abc', 'uses "did:ion", not did:key, did:web or did:webvh'],
   ['DID:web:example.com', 'starts with "DID:"; the scheme is written in lower case: "did:"'],
   ['did:web:ex%2', 'has a "%" not followed by two hex digits'],
 ];
@@ -129,8 +129,8 @@ describe.each(MEMBERS)('the Card member $member', ({ card, path }) => {
 });
 
 describe('the published Card schema', () => {
-  it('is published at identity/card/v1.2.0', () => {
-    expect(PUBLISHED.$id).toBe('https://schema.kya-os.org/v1/protocol/identity/card/v1.2.0');
+  it('is published at identity/card/v1.3.0', () => {
+    expect(PUBLISHED.$id).toBe('https://schema.kya-os.org/v1/protocol/identity/card/v1.3.0');
   });
 
   it('publishes for each DID member the pattern of Did', () => {

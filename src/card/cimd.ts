@@ -10,6 +10,8 @@
  *
  *   - `bindClientId` / `didFromClientId` — the W3C `did:web` ⇄ HTTPS bijection
  *     (`did:web:host:a:b` ⇄ `https://host/a/b`, the authority colon percent-encoded for ports).
+ *     A `did:webvh` binds one way, to the HTTPS URL of its location; a `client_id` names no SCID,
+ *     so `didFromClientId` never returns one, and a `did:webvh` client declares its DID.
  *   - `didKeyedJwks`        - DID-document `authentication` Ed25519 methods to an OKP JWK set
  *     (`kid` preserved), stripping any private `d` and skipping non-Ed25519 methods.
  *   - `toClientMetadata`    — PROJECT the card into the CIMD doc served at the `client_id` URL
@@ -28,6 +30,7 @@
  */
 
 import { isRecord } from '../utils/guards.js';
+import { didWebvhLocationUrl, isDidWebvh } from '../delegation/did-webvh-url.js';
 import { verificationMethodJwk } from '../delegation/verification-method-key.js';
 import { methodsUnder } from '../delegation/verification-relationship.js';
 import type { DIDDocument } from '../delegation/vc-verifier.types.js';
@@ -72,10 +75,19 @@ export interface CimdBindResult {
  *   `did:web:host:a:b`        → `https://host/a/b`
  *   `did:web:host%3A3000:a`   → `https://host:3000/a`   (authority colon percent-decoded)
  *   `did:web:host`            → `https://host`
+ * A `did:webvh` binds to the HTTPS URL of its location, the SCID left out (SPEC-ENTITY-CARD.md §7.1):
+ *   `did:webvh:{SCID}:host:a:b` -> `https://host/a/b`
+ * That direction alone: {@link didFromClientId} reads a `client_id` as a `did:web`, since it names
+ * no SCID, and a `did:webvh` and the `did:web` of its location are two DIDs.
  */
 export function bindClientId(did: string): string {
+  if (isDidWebvh(did)) {
+    const location = didWebvhLocationUrl(did);
+    if (location === null) throw new Error(`bindClientId: did:webvh "${did}" names no location`);
+    return location;
+  }
   if (!did.startsWith(DID_WEB_PREFIX)) {
-    throw new Error(`bindClientId: only did:web has an HTTPS client_id form (got "${did}")`);
+    throw new Error(`bindClientId: only did:web and did:webvh have an HTTPS client_id form (got "${did}")`);
   }
   const [authority, ...segments] = didWebSegments(did);
   if (!authority) throw new Error(`bindClientId: did:web "${did}" has no host authority`);
@@ -145,7 +157,7 @@ export function toClientMetadata(card: EntityCard, opts: { jwksUri: string }): C
  * card is `entityType: 'client'` and carries the CIMD coordinates when a `jwks_uri` is given.
  *
  * Fail-closed on origin: the document is served from `client_id`, so it can only speak for a
- * `did:web` on that origin. A declared `did:web` whose origin (host and port) differs from the
+ * `did:web` or `did:webvh` on that origin. A declared one whose origin (host and port) differs from the
  * `client_id`'s is rejected: it would be a document on one origin claiming another origin's
  * identity. Any `client_id` shape the CIMD draft allows on the same origin (a root with a trailing
  * slash, a query, an explicit `:443`, a root DID declared on a path `client_id`) is accepted. A
@@ -175,7 +187,7 @@ export function cardFromClientMetadata(meta: unknown): EntityCard {
 
 /**
  * Verify a CIMD binding against the entity's DID document, FAIL-CLOSED. Enforces:
- *   1. origin-equality — `did:web` host === `client_id` origin === `jwks_uri` origin
+ *   1. origin-equality - `did:web` (or `did:webvh` location) host === `client_id` origin === `jwks_uri` origin
  *      (a hostile CIMD pointing `jwks_uri` at another origin's keys fails here);
  *   2. a reciprocal `alsoKnownAs` bind — the DID document lists the `client_id` URL, so a
  *      CIMD cannot unilaterally claim a DID it does not control.
@@ -201,7 +213,7 @@ export function verifyCimdBind(cimd: CimdBinding, didDoc: unknown, expectedDid?:
   const jwksOrigin = safeOrigin(cimd.jwksUri, 'jwks_uri', reasons);
 
   if (didOrigin && clientOrigin && didOrigin !== clientOrigin) {
-    reasons.push(`origin mismatch: did:web (${didOrigin}) !== client_id (${clientOrigin})`);
+    reasons.push(`origin mismatch: ${isDidWebvh(did) ? 'did:webvh' : 'did:web'} (${didOrigin}) !== client_id (${clientOrigin})`);
   } else if (expectedDid !== undefined && didOrigin && clientOrigin && !sameUrl(bindClientId(did), cimd.clientId)) {
     reasons.push(`client_id "${cimd.clientId}" is not the HTTPS form of ${did} ("${bindClientId(did)}")`);
   }
@@ -225,14 +237,14 @@ function didWebSegments(did: string): string[] {
 
 /**
  * The DID for a derived card: a declared `_meta['org.kya-os/did']`, else minted from client_id.
- * A declared `did:web` must share the `client_id`'s origin, fail-closed (see
+ * A declared `did:web` or `did:webvh` must share the `client_id`'s origin, fail-closed (see
  * {@link cardFromClientMetadata}).
  */
 function didFromMeta(meta: Record<string, unknown>, clientId: string): string {
   const block = isRecord(meta._meta) ? meta._meta : undefined;
   const declared = block?.[KYA_OS_DID_META_KEY];
   if (typeof declared !== 'string') return didFromClientId(clientId);
-  if (declared.startsWith(DID_WEB_PREFIX)) {
+  if (declared.startsWith(DID_WEB_PREFIX) || isDidWebvh(declared)) {
     const declaredOrigin = urlOrigin(() => bindClientId(declared));
     const clientOrigin = urlOrigin(() => clientId);
     if (declaredOrigin === null || declaredOrigin !== clientOrigin) {
@@ -270,10 +282,10 @@ function vmToOkpJwk(vm: unknown): Ed25519PublicJwk | null {
   return okp;
 }
 
-/** The HTTPS origin of a `did:web`'s `client_id` form, or null (recording a reason). */
+/** The HTTPS origin of a `did:web`'s or a `did:webvh`'s `client_id` form, or null (recording a reason). */
 function safeDidOrigin(did: string, reasons: string[]): string | null {
-  if (!did.startsWith(DID_WEB_PREFIX)) {
-    reasons.push(`DID document id is not a did:web ("${did}")`);
+  if (!did.startsWith(DID_WEB_PREFIX) && !isDidWebvh(did)) {
+    reasons.push(`DID document id is not a did:web or a did:webvh ("${did}")`);
     return null;
   }
   try {

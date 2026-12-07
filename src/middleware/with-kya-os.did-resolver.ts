@@ -1,13 +1,25 @@
 /**
  * KYA-OS Middleware: the DID resolver the delegation gate verifies with. It asks the host's own
  * resolver first, then the resolver `delegation.didResolvers` configures for the DID's method, then
- * the built-in did:key and did:web resolvers, the network ones only while the verifier's deadline
+ * the built-in did:key, did:web and did:webvh resolvers, the network ones only while the verifier's deadline
  * holds, and goes on to the next whenever one finds no document. For each DID it reports the
  * failure of the first resolver it asked that reported one, so a refusal of the DID as unresolvable
  * shows the failure of a resolver the host chose before one of the gate's own, as
  * `DIDResolver.lastFailure` documents. A reported failure is a diagnosis: it never stops the
  * resolvers after it from being asked. A DID of a method none of them serves, with no resolver of
  * the host's to ask, is `invalid_document`: asking again cannot change that.
+ *
+ * A did:webvh DID is decided by one resolver, chosen by what the host declares, never by what a
+ * resolver answers (SPEC-ENTITY-CARD.md §5.5): the host's own resolver when its `methods` names
+ * `webvh`, or the resolver `delegation.didResolvers` configures for `webvh`, the two together being
+ * refused as the gate is built; otherwise the gate's own did:webvh resolver, under
+ * `delegation.didWebvh`. The resolver chosen decides the DID whatever it answers, and no other is
+ * asked for it: a did:webvh resolver holds a log to a policy, the witnesses it requires, and to a
+ * store of the versions it has seen, so asking another after one that found no document would take
+ * the DID under another policy and another store, and undo the refusal. The host's own resolver
+ * that does not declare `webvh` is never asked for a did:webvh DID; where no `delegation.didResolvers`
+ * entry holds a did:webvh policy of the host's either, the gate says so once, in a warning that
+ * names the two ways to keep one.
  *
  * A resolver of the host's that throws ends the resolution, and is answered as the verifier answers
  * the host's own resolver that throws: a `RefusalError` is passed on, for the refusal to take its
@@ -34,14 +46,37 @@ export interface GateDidResolvers {
   readonly didKey: DIDResolver;
   /** The built-in did:web resolver, when the middleware has a fetch provider to build it on. */
   readonly didWeb?: DIDResolver;
+  /** The built-in did:webvh resolver, when the middleware has a fetch provider to build it on. */
+  readonly didWebvh?: DIDResolver;
   /** How long the verifier waits on one resolution; no network resolver is asked once it has passed. */
   readonly dependencyTimeoutMs: number;
 }
 
-/** The gate's DID resolver over `resolvers`, with `lastFailure` reporting why it last found no document for a DID. */
+/**
+ * Throws a `TypeError` when both the host's own resolver, `custom`, declares did:webvh in its
+ * `methods` and `configured`, the resolvers `delegation.didResolvers` builds, has one for `webvh`:
+ * the gate decides a did:webvh DID with one resolver, and two that claim it leave the choice unsaid.
+ */
+function assertOneDidWebvhResolver(custom: DIDResolver | undefined, configured: Readonly<Record<string, DIDResolver>>): void {
+  const entry: DIDResolver | undefined = Object.hasOwn(configured, "webvh") ? configured["webvh"] : undefined;
+  if (custom !== undefined && declares(custom, "webvh") && entry !== undefined) {
+    throw new TypeError(
+      "[kya-os] delegation.didResolver declares did:webvh in its methods, and delegation.didResolvers.webvh is configured too: " +
+        "the gate decides a did:webvh DID with one resolver, so configure one of them",
+    );
+  }
+}
+
+/**
+ * The gate's DID resolver over `resolvers`, with `lastFailure` reporting why it last found no
+ * document for a DID. Throws as {@link assertOneDidWebvhResolver} does.
+ */
 export function createGateDidResolver(resolvers: GateDidResolvers): DIDResolver {
-  const { custom, configured, didKey, didWeb, dependencyTimeoutMs } = resolvers;
+  const { custom, configured, didKey, didWeb, didWebvh, dependencyTimeoutMs } = resolvers;
+  assertOneDidWebvhResolver(custom, configured);
   const failures = new DidResolutionFailures();
+  // Whether the host has been told its own resolver is passed over for did:webvh, which it is once.
+  let toldOfSkip = false;
 
   /**
    * The resolver `delegation.didResolvers` configures for `method`, when the registry holds one as
@@ -54,7 +89,8 @@ export function createGateDidResolver(resolvers: GateDidResolvers): DIDResolver 
   const serves = (did: string, method: string | null): boolean =>
     configuredFor(method) !== undefined ||
     did.startsWith("did:key:") ||
-    (didWeb !== undefined && did.startsWith("did:web:"));
+    (didWeb !== undefined && did.startsWith("did:web:")) ||
+    (didWebvh !== undefined && did.startsWith("did:webvh:"));
 
   return {
     async resolve(did: string) {
@@ -78,9 +114,22 @@ export function createGateDidResolver(resolvers: GateDidResolvers): DIDResolver 
         return document;
       };
 
-      if (custom) {
+      const webvh = did.startsWith("did:webvh:");
+      // The host's own resolver is asked for a did:webvh DID only when it declares the method, and
+      // then decides it, as the module says.
+      const askCustom = custom !== undefined && (!webvh || declares(custom, "webvh"));
+      if (webvh && custom !== undefined && !askCustom && configuredFor("webvh") === undefined && !toldOfSkip) {
+        toldOfSkip = true;
+        logger.warn(
+          "[kya-os] delegation.didResolver does not declare did:webvh in its methods, so the gate does not ask it for a did:webvh DID " +
+            "and decides one with its own did:webvh resolver, under delegation.didWebvh. To keep a did:webvh policy of the host's, " +
+            "give that resolver methods: ['webvh'], or configure it as delegation.didResolvers.webvh.",
+        );
+      }
+
+      if (askCustom) {
         const resolved = await ask(custom);
-        if (resolved) return settle(resolved);
+        if (resolved || webvh) return settle(resolved);
       }
 
       const method = getDidMethod(did);
@@ -88,7 +137,8 @@ export function createGateDidResolver(resolvers: GateDidResolvers): DIDResolver 
       if (configuredResolver) {
         try {
           const resolved = await ask(configuredResolver);
-          if (resolved) return settle(resolved);
+          // The did:webvh resolver the host configures decides the DID, as the module says.
+          if (resolved || webvh) return settle(resolved);
         } catch (error) {
           if (error instanceof RefusalError) throw error;
           failure ??= configuredResolverThrew(method, did, error);
@@ -104,13 +154,23 @@ export function createGateDidResolver(resolvers: GateDidResolvers): DIDResolver 
         return settle(await ask(didWeb));
       }
 
-      if (custom === undefined && !serves(did, method)) {
+      if (didWebvh && webvh && Date.now() < deadline) {
+        return settle(await ask(didWebvh));
+      }
+
+      if (!askCustom && !serves(did, method)) {
         failure = unservedMethod("the delegation gate", did);
       }
       return settle(null);
     },
     lastFailure: (did: string) => failures.get(did),
   };
+}
+
+/** Whether `resolver` declares that it serves `method`, in its `methods`. */
+function declares(resolver: DIDResolver, method: string): boolean {
+  const methods: unknown = resolver.methods;
+  return Array.isArray(methods) && methods.includes(method);
 }
 
 /**

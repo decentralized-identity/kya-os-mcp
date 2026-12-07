@@ -1,6 +1,6 @@
 /**
  * A pinned root's own status list may live on a private host, as an internal registry's does, when
- * that host is the root's own: the https origin, host and port, its did:web DID names. The URL is
+ * that host is the root's own: the https origin, host and port, its did:web or did:webvh DID names. The URL is
  * the root's word once the root credential's proof has verified, so the shipped checker then reads
  * it as a URL the operator named, through SafeFetch, still pinned. A list on any other private host,
  * and any list of a root with no host of its own, such as a did:key root, is held to the
@@ -161,6 +161,7 @@ describe("a pinned root's own list on a private host", () => {
     ["a did:web root, on its own host name at another port", () => parties(), 'https://lists.corp.example:8443/acme'],
     ["a did:web root with a port, on its own host name at the default port", () => parties('did:web:lists.corp.example%3A8443'), ROOT_LIST],
     ['a did:web root, on a host under its own', () => parties(), 'https://status.lists.corp.example/acme'],
+    ['a did:webvh root, on a private host other than its own', () => parties('did:webvh:QmScid:lists.corp.example'), REGISTRY_LIST],
   ])('refuses the list of %s before any connection, its proof verified', async (_case, cast, url) => {
     const p = cast();
     const net = network({ [url]: listAt(p.acme, url) });
@@ -178,7 +179,8 @@ describe("a pinned root's own list on a private host", () => {
   it.each([
     ['its own host and port, which its DID names', 'did:web:lists.corp.example%3A8443', 'https://lists.corp.example:8443/acme'],
     ['its own host, whatever path its DID names', 'did:web:lists.corp.example:tenants:acme', ROOT_LIST],
-  ])('reads the list of a did:web root on %s', async (_case, rootDid, url) => {
+    ['its own host, which its did:webvh DID names after its SCID', 'did:webvh:QmScid:lists.corp.example:tenants:acme', ROOT_LIST],
+  ])('reads the list of a did:web or did:webvh root on %s', async (_case, rootDid, url) => {
     const p = parties(rootDid);
     const net = network({ [url]: listAt(p.acme, url) });
     const verdict = await evaluateDelegationChain(chainOn(p, url, url), net.checker(), { resource: RESOURCE, now, resourceOwner: p.acme.did, verifyHopProof });

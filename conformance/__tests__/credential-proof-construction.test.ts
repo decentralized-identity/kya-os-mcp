@@ -13,7 +13,10 @@
  * directly rather than the library's verifier, because an outside implementer
  * builds from that text and the text has to match the bytes the suite ships.
  * It checks the specification's construction against those bytes; it is not
- * an implementation, and no adapter runs it.
+ * an implementation, and no adapter runs it. A did:webvh issuer's document is
+ * the document of its log's last entry, the one a live verification reads; the
+ * log itself is held to SPEC-ENTITY-CARD.md §5.5 by the did-webvh-resolution
+ * vectors, not here.
  */
 
 import { createPublicKey, verify } from 'node:crypto';
@@ -24,7 +27,7 @@ import { loadVectors } from '../loader.js';
 type Json = Record<string, unknown>;
 interface Proof { type: string; created: string; verificationMethod: string; proofPurpose?: string; proofValue: string }
 interface Credential extends Json { issuer: string | { id: string }; proof: Proof }
-interface Method { id: string; type?: unknown; controller?: unknown; publicKeyJwk: { x: string } }
+interface Method { id: string; type?: unknown; controller?: unknown; publicKeyJwk?: { x: string }; publicKeyMultibase?: string }
 interface DidDocument extends Json { id: string; verificationMethod?: Method[]; assertionMethod?: (string | Method)[] }
 interface Vector { id: string; input: Json }
 type DidDocuments = Record<string, DidDocument>;
@@ -70,10 +73,27 @@ function assertionKey(issuer: string, name: string, didDocuments: DidDocuments):
   return method;
 }
 
+const BASE58BTC = '123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz';
+
+/** The bytes of a base58btc string. */
+function base58Bytes(text: string): Buffer {
+  let value = 0n;
+  for (const character of text) value = value * 58n + BigInt(BASE58BTC.indexOf(character));
+  const hex = value === 0n ? '' : value.toString(16);
+  const zeros = text.length - text.replace(/^1+/, '').length;
+  return Buffer.concat([Buffer.alloc(zeros), Buffer.from(hex.length % 2 === 1 ? `0${hex}` : hex, 'hex')]);
+}
+
+/** The Ed25519 key `method` publishes, as the `x` of its JWK: its `publicKeyJwk`, or its Multikey (`z`, then `0xed01` and the key). */
+function ed25519X(method: Method): string {
+  if (method.publicKeyJwk !== undefined) return method.publicKeyJwk.x;
+  return base58Bytes((method.publicKeyMultibase ?? '').slice(1)).subarray(2).toString('base64url');
+}
+
 /** Whether `method`'s Ed25519 key made `signature`, unpadded base64url, over `data`. */
 function signedBy(method: Method | undefined, data: string, signature: string): boolean {
   if (method === undefined) return false;
-  const key = createPublicKey({ key: { kty: 'OKP', crv: 'Ed25519', x: method.publicKeyJwk.x }, format: 'jwk' });
+  const key = createPublicKey({ key: { kty: 'OKP', crv: 'Ed25519', x: ed25519X(method) }, format: 'jwk' });
   return verify(null, Buffer.from(data, 'utf8'), key, Buffer.from(signature, 'base64url'));
 }
 
@@ -128,7 +148,19 @@ const REFUSED = new Set([
   'status-list/issuer-document-id-mismatch statusLists[0]',
   'status-list/assertion-key-other-controller-list statusLists[0]',
   'status-list/assertion-key-defined-twice-list statusLists[0]',
+  'delegation-chain/did-webvh-issuer-rotated-key leaf',
+  'delegation-chain/did-webvh-issuer-signed-as-did-web leaf',
 ]);
+
+/**
+ * The issuer documents a vector gives: its `didDocuments`, and for each DID of its `didLogs`, the
+ * document of the log's last entry.
+ */
+function documentsOf(input: Json): DidDocuments {
+  const logs = Object.entries((input.didLogs ?? {}) as Record<string, string>);
+  const fromLogs = logs.map(([did, log]) => [did, (JSON.parse(log.trim().split('\n').at(-1)!) as { state: DidDocument }).state]);
+  return { ...(input.didDocuments as DidDocuments), ...Object.fromEntries(fromLogs) };
+}
 
 const vectors = loadVectors().filter(
   (v) => v.category === 'delegation-chain' || v.category === 'status-list',
@@ -137,13 +169,13 @@ const cases = vectors.flatMap((v) =>
   credentialsOf(v).map(([where, vc]) => ({
     name: `${v.id} ${where}`,
     vc,
-    didDocuments: v.input.didDocuments as DidDocuments,
+    didDocuments: documentsOf(v.input),
     refused: REFUSED.has(`${v.id} ${where}`),
   })),
 );
 const jwtCases = vectors.flatMap((v) =>
   typeof v.input.leaf === 'string'
-    ? [{ name: `${v.id} leaf`, jwt: v.input.leaf, didDocuments: v.input.didDocuments as DidDocuments, refused: REFUSED.has(`${v.id} leaf`) }]
+    ? [{ name: `${v.id} leaf`, jwt: v.input.leaf, didDocuments: documentsOf(v.input), refused: REFUSED.has(`${v.id} leaf`) }]
     : [],
 );
 

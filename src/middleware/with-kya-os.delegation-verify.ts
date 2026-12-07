@@ -9,6 +9,8 @@
 
 import { createDidKeyResolver } from "../delegation/did-key-resolver.js";
 import { createDidWebResolver } from "../delegation/did-web-resolver.js";
+import { createDidWebvhResolver } from "../delegation/did-webvh-resolver.js";
+import { readDidWebvhPolicy } from "../delegation/did-webvh-policy.js";
 import { dependencyTimeout, totalTimeout } from "../utils/deadline.js";
 import {
   buildDidResolverRegistry,
@@ -40,7 +42,8 @@ import {
 } from "../types/protocol.js";
 import { logger } from "../logging/index.js";
 import { TtlCache } from "../utils/ttl-cache.js";
-import { cacheCapacityOption, cacheTtlOption } from "../utils/cache-options.js";
+import { cacheTtlOption } from "../utils/cache-options.js";
+import { wholeNumberOption } from "../utils/whole-number-option.js";
 import { isRecord } from "../utils/guards.js";
 import { coded } from "../utils/refusal.js";
 import type {
@@ -137,18 +140,23 @@ export function createDelegationVerification(
   // Whether a tool may be wrapped without the list is decided as it is wrapped (./with-kya-os.root-issuers.ts).
   const trustedRootIssuers = delegationConfig?.trustedRootIssuers;
   assertTrustedRootIssuers(trustedRootIssuers, "delegation.");
-  // The operator names the roots it pins, so their did:web documents are read wherever they are.
+  // The operator names the roots it pins, so their did:web documents and did:webvh logs are read wherever they are.
   const pinnedRoots = trustedRootIssuers !== undefined ? { trustedRootIssuers } : {};
+  // Read once, so the gate's own resolver and the default provider's share one store.
+  const didWebvh = readDidWebvhPolicy(delegationConfig?.didWebvh, "delegation.didWebvh.");
   const didKeyResolver = createDidKeyResolver();
   // In development every resolver built here admits private and local hosts, whatever provider it reads through.
   const developing = development ? { development } : {};
   const fetchProvider =
     delegationConfig?.fetchProvider ??
     (typeof globalThis.fetch === "function"
-      ? new RuntimeFetchProvider({ dependencyTimeoutMs, ...developing, ...pinnedRoots })
+      ? new RuntimeFetchProvider({ dependencyTimeoutMs, ...developing, ...pinnedRoots, didWebvh })
       : undefined);
   const didWebResolver = fetchProvider
     ? createDidWebResolver(fetchProvider, { dependencyTimeoutMs, ...developing, ...pinnedRoots })
+    : undefined;
+  const didWebvhResolver = fetchProvider
+    ? createDidWebvhResolver(fetchProvider, { dependencyTimeoutMs, ...developing, ...pinnedRoots, ...didWebvh })
     : undefined;
   const configuredDidResolvers = buildDidResolverRegistry(
     delegationConfig?.didResolvers,
@@ -160,6 +168,7 @@ export function createDelegationVerification(
     configured: configuredDidResolvers,
     didKey: didKeyResolver,
     didWeb: didWebResolver,
+    didWebvh: didWebvhResolver,
     dependencyTimeoutMs,
   });
 
@@ -169,7 +178,7 @@ export function createDelegationVerification(
     statusListResolver: delegationConfig?.statusListResolver,
     // Checked here, so a refusal names the option as the middleware takes it.
     cacheTtl: cacheTtlOption(delegationConfig?.verificationCache?.ttlMs, "delegation.verificationCache.ttlMs"),
-    maxCacheSize: cacheCapacityOption(delegationConfig?.verificationCache?.maxEntries, "delegation.verificationCache.maxEntries"),
+    maxCacheSize: wholeNumberOption(delegationConfig?.verificationCache?.maxEntries, "delegation.verificationCache.maxEntries"),
     dependencyTimeoutMs,
   });
 

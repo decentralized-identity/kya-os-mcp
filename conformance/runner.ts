@@ -21,6 +21,7 @@ import type {
   ConformanceVector,
   DelegationChainInput,
   DidResolutionInput,
+  DidWebvhResolutionInput,
   EntityCardInput,
   ExpectedOutcome,
   NegotiationInput,
@@ -65,6 +66,8 @@ async function dispatch(
       return adapter.resolveDidKey(vector.input as DidResolutionInput);
     case 'did-web-resolution':
       return adapter.resolveDidWeb(vector.input as DidResolutionInput);
+    case 'did-webvh-resolution':
+      return adapter.resolveDidWebvh(vector.input as DidWebvhResolutionInput);
     case 'card-proof':
       return adapter.verifyCardProof(vector.input as CardProofInput);
     case 'entity-card':

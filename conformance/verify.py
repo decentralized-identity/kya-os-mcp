@@ -57,6 +57,18 @@ detached or with the spare bits of its signature set as well, and one held to th
 of another call with the same tool and arguments, one that names none, and one held to a request
 proof with no signed form must each fail for that reason and no other. The digest of the first
 request proof of Appendix C.5 must be the one Appendix C.6 gives.
+Every `did-webvh-resolution` vector is read by webvh_log.py: the DID's log is
+held to its SCID, its hash chain, each entry's proof under the update keys in
+force and their pre-rotation commitments, its version times, its witness
+threshold and its deactivation, then read at the entry in force when the
+evidence was signed, or at its last (SPEC-ENTITY-CARD.md 5.5). Each negative
+must fail for the reason it was made for and no other. A vector that serves the
+did:web document of the DID's location, which lists the key, must fail without
+that document ever being read. The did:webvh issuers of
+`delegation-chain/did-webvh-*` resolve from their logs the same way, and each
+delegation's signature is checked under the key its issuer lists; the card
+proof of `card-proof/did-webvh-kid` is checked as the golden one is, and the
+kid of `did-webvh-kid-of-parallel-did-web` names another DID than its proof's.
 
 Zero external dependencies: SHA-256 via `hashlib`, JCS via an exact RFC 8785 serializer
 (ECMAScript number formatting and UTF-16 code-unit object-key ordering, covering the full admitted
@@ -81,6 +93,7 @@ name. What it checks with is in the modules beside it, one job to each:
     delegation_cases.py  the cases the readings of 7.8 are held to beyond the vectors
     proof_cases.py       the cases a response proof is held to beyond the vectors
     status_list.py       a status list's authority, its proofs, its window and the bit an entry indexes
+    webvh_log.py         a did:webvh DID resolved from its log (SPEC-ENTITY-CARD.md 5.5)
 
     run:  python3 conformance/verify.py   (npm run conformance:verify:crosslang)
     exit: 0 on full parity, 1 on any mismatch.
@@ -114,6 +127,7 @@ from response_proof import jws_segment_json, proof_of_its_form
 from signed_form import credential_digest, parent_commitment
 from status_list import verify_input as verify_status_input
 from strict_json import jcs, read_json
+from webvh_log import issued_by_log, lists_assertion_key, verdict as webvh_verdict
 
 
 # SPEC.md Appendix C.6: the first request proof of Appendix C.5, sent with its payload, and the
@@ -152,6 +166,22 @@ def positive_vector(vector_file: dict) -> dict:
         if vector.get("expected") == "pass":
             return vector["input"]
     raise SystemExit("FAIL: card-proof.json has no positive (expected: pass) vector")
+
+
+class ReadInput(dict):
+    """A vector's input that keeps the name of each member a verdict reads."""
+
+    def __init__(self, members: dict):
+        super().__init__(members)
+        self.read = set()
+
+    def __getitem__(self, name):
+        self.read.add(name)
+        return super().__getitem__(name)
+
+    def get(self, name, default=None):
+        self.read.add(name)
+        return super().get(name, default)
 
 
 def vector_by_id(vector_file: dict, vector_id: str) -> dict:
@@ -560,6 +590,93 @@ def main() -> int:
                     signed_form_cases_hold()))
     results.append(("credential ids are read, and referred to, as 7.8 has them",
                     id_and_reference_cases_hold()))
+
+    # did:webvh (SPEC-ENTITY-CARD.md 5.5): each resolution vector read by webvh_log.py, every
+    # negative for the reason it was made for.
+    webvh_file = read_vector_file(HERE / "vectors" / "did-webvh-resolution.json")
+
+    def webvh(name: str) -> str:
+        return webvh_verdict(vector_by_id(webvh_file, "did-webvh-resolution/" + name))
+
+    def webvh_reasons(**expected: str) -> bool:
+        return all(webvh(name.replace("_", "-")) == reason for name, reason in expected.items())
+
+    def webvh_without_did_web(name: str) -> str:
+        """The reason of a vector whose did:web document of the DID's location lists the key: `read-did-web`
+        when the verdict read that document, or it lists no key, so the reason alone is not why."""
+        members = vector_by_id(webvh_file, "did-webvh-resolution/" + name)
+        if not lists_assertion_key(members["didWebDocument"], members["key"]):
+            return "read-did-web"
+        vector_input = ReadInput(members)
+        reason = webvh_verdict(vector_input)
+        return "read-did-web" if "didWebDocument" in vector_input.read else reason
+
+    results.append(("did:webvh log held whole: SCID, hash chain, each proof under the update keys in force",
+                    webvh_reasons(valid="resolved", valid_bare_host="resolved", prerotation_honoured="resolved")))
+    results.append(("did:webvh log whose first entry does not hash to the SCID the DID names",
+                    webvh_reasons(bad_scid="scid", scid_of_another_did="scid")))
+    results.append(("did:webvh entry that does not hash to its versionId, or whose proof does not verify",
+                    webvh_reasons(broken_hash_chain="hash-chain", bad_entry_proof="proof")))
+    results.append(("did:webvh entry signed by a key not in force, rotated out, or not committed to",
+                    webvh_reasons(update_key_not_in_force="update-key", update_key_rotated_out="update-key",
+                                  prerotation_broken="prerotation")))
+    results.append(("did:webvh entry made no later than the one before it",
+                    webvh_reasons(version_time_not_increasing="version-time")))
+    results.append(("did:webvh key rotated out verifies only evidence signed while it was in force",
+                    webvh_reasons(rotated_key_live="key", rotated_key_signed_before="resolved",
+                                  rotated_key_signed_after="key", signed_before_genesis="not-in-force")))
+    results.append(("did:webvh log older than one seen, or rewritten at a version seen",
+                    webvh_reasons(rollback="rollback", fork="fork", extends_seen="resolved")))
+    results.append(("did:webvh deactivation once seen is never rolled back",
+                    webvh_reasons(deactivated_rolled_back="rollback")))
+    results.append(("did:webvh log cut back is refused at a signing time too",
+                    webvh_reasons(rollback_signed_at="rollback")))
+    results.append(("did:webvh log of more than 1,000 entries is refused",
+                    webvh_reasons(log_too_long="too-long")))
+    results.append(("did:webvh log with a blank line is refused",
+                    webvh_reasons(log_blank_line="malformed")))
+    results.append(("did:webvh witness threshold met, and witnesses a verifier requires",
+                    webvh_reasons(witnessed="resolved", witness_approval_missing="witness",
+                                  witness_file_missing="unavailable", require_witnesses_unwitnessed="no-witnesses")))
+    results.append(("did:webvh DID deactivated verifies only evidence signed before",
+                    webvh_reasons(deactivated="deactivated", deactivated_signed_before="resolved",
+                                  deactivated_signed_after="deactivated")))
+    results.append(("did:webvh DID never resolves through the did:web DID of its location",
+                    webvh_without_did_web("parallel-did-web-only") == "unavailable"
+                    and webvh_without_did_web("also-known-as-joins-nothing") == "key"))
+    results.append(("every did-webvh-resolution vector has the verdict it expects",
+                    all((webvh_verdict(item["input"]) == "resolved") == (item["expected"] == "pass")
+                        for item in webvh_file["vectors"])))
+
+    webvh_chain_file = read_vector_file(HERE / "vectors" / "delegation-chain-webvh.json")
+
+    def issued(name: str) -> str:
+        item = vector_by_id(webvh_chain_file, "delegation-chain/did-webvh-" + name)
+        return issued_by_log(item["leaf"], item["didLogs"])
+
+    results.append(("delegation of a did:webvh issuer verified with the key its log lists now, and no other",
+                    issued("issuer") == "verified" and issued("issuer-rotated-key") == "proof"
+                    and issued("issuer-tampered-log") == "proof" and issued("issuer-signed-as-did-web") == "key"))
+
+    webvh_proof_file = read_vector_file(HERE / "vectors" / "card-proof-webvh.json")
+
+    def card_proof_signed(name: str) -> bool:
+        item = vector_by_id(webvh_proof_file, "card-proof/" + name)
+        signed = item["proof"]
+        head, empty, signature = (signed["jws"].split(".") + ["", "", ""])[:3]
+        signing_input = (head + "." + b64url_nopad(jcs(covered_claims(signed)))).encode("ascii")
+        key = padded_base64url_bytes(resolve_key(item["jwks"], signed["kid"])["x"])
+        return (empty == "" and card_proof_request_hash(item["request"]) == signed["requestHash"]
+                and ed25519_verify(key, signing_input, padded_base64url_bytes(signature)))
+
+    def kid_names_proof_did(name: str) -> bool:
+        signed = vector_by_id(webvh_proof_file, "card-proof/" + name)["proof"]
+        return signed["kid"].split("#")[0] == signed["did"]
+
+    results.append(("card proof whose kid is a did:webvh DID URL, and not one of the did:web DID of its location",
+                    card_proof_signed("did-webvh-kid") and kid_names_proof_did("did-webvh-kid")
+                    and card_proof_signed("did-webvh-kid-of-parallel-did-web")
+                    and not kid_names_proof_did("did-webvh-kid-of-parallel-did-web")))
 
     print(f"KYA-OS cross-language verifier (Python {sys.version.split()[0]}, stdlib-only)")
     print(f"  proof: {proof['prf']}  did: {proof['did']}")

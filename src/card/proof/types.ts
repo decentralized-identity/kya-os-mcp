@@ -95,7 +95,7 @@ export const CardProofMetaSchema = z.object({
   did: Did,
   // The signing key reference MUST carry a `#fragment` (a verificationMethod id); the runtime also
   // binds `kid.split('#')[0] === did`. did:key is base58btc, so the fragment is case-SENSITIVE.
-  kid: z.string().regex(/^did:(key|web):.+#.+$/, 'kid must be a DID with a #fragment (e.g. did:web:host#key-1)'),
+  kid: z.string().regex(/^did:(key|web|webvh):.+#.+$/, 'kid must be a DID with a #fragment (e.g. did:web:host#key-1)'),
   audience: Did,
   nonce: z.string().min(1).regex(BASE64URL, 'nonce must be base64url-safe (it is embedded verbatim in the RFC 9421 signature base)'),
   created: z.number().int().nonnegative(),

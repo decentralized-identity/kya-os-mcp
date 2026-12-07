@@ -8,7 +8,7 @@ import { DID_MAX_LENGTH, didPattern, whyNotDid } from '../utils/did-syntax.js';
  */
 
 /** The DID methods a Card's DID members take (SPEC-ENTITY-CARD.md §5.1), in the order a refusal lists them. */
-export const CARD_DID_METHODS = ['key', 'web'] as const;
+export const CARD_DID_METHODS = ['key', 'web', 'webvh'] as const;
 
 /** What a refusal of {@link Did} says should the DID rule name no reason, which it names for every value either check of `Did` refuses. */
 const NOT_A_DID = 'is not a DID';
@@ -215,7 +215,8 @@ export const ProofProfileSchema = z.union([
 
 /**
  * CIMD (draft-ietf-oauth-client-id-metadata-document) binding — the L1 on-ramp
- * coordinates. `clientId` is the `did:web` HTTPS form; `jwksUri` is the DID-keyed JWKS the
+ * coordinates. `clientId` is the HTTPS form of the `did:web` or `did:webvh` (SPEC-ENTITY-CARD.md §7.1);
+ * `jwksUri` is the DID-keyed JWKS the
  * AS validates `private_key_jwt` against (so OAuth client-auth IS a DID-key proof).
  */
 export const CimdBindingSchema = z

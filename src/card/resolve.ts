@@ -6,18 +6,21 @@
  * proof against it.
  *
  * The card's canonical home is the `KyaOsEntityCard` service entry on the entity's
- * `did:web` DID document, NOT a bespoke `/.well-known` file. `resolveCard` is multi-surface:
+ * `did:web` or `did:webvh` DID document, NOT a bespoke `/.well-known` file. `resolveCard` is
+ * multi-surface:
  *   - a `did:web` (or `{ did }`) resolves in TWO steps — `did.json` → the `KyaOsEntityCard`
  *     service entry → `card.json`;
+ *   - a `did:webvh` resolves in the same two steps from its log, `did.jsonl`, verified whole
+ *     (SPEC-ENTITY-CARD.md §5.5) before the service entry of its last entry is read;
  *   - `{ cardUrl }` fetches a `card.json` directly (the lazy-fetch target of a `cardRef`);
  *   - `{ serverMeta }` reads a server.json / catalog `_meta['org.kya-os/card']` entry — a
- *     `{ 'org.kya-os/cardRef' }` and a `did:web` inline summary DEREFERENCE the entity's canonical
+ *     `{ 'org.kya-os/cardRef' }` and a `did:web` or `did:webvh` inline summary DEREFERENCE the entity's canonical
  *     `card.json` (the summary is a discovery INDEX, its `id` names the DID, never trusted as an
  *     authoritative card); a `did:key` summary has no web home to dereference, so it is parsed
  *     directly — fail-closed because the summary carries the `revocation` kill switch and
  *     `delegationRef` (see `resolveFromServerMeta`);
  *   - `{ a2a }` follows an A2A AgentExtension's `params.cardUrl`;
- *   - `{ agentFacts }` two-steps from a NANDA AgentFacts `id` (a `did:web`).
+ *   - `{ agentFacts }` two-steps from a NANDA AgentFacts `id` (a `did:web` or `did:webvh`).
  *
  * EVERY outbound fetch goes through the injected `SafeFetch` seam (SSRF-hardened, https-only,
  * private-range-denied — see `src/utils/safe-fetch.ts`), because resolution now follows
@@ -25,6 +28,11 @@
  */
 
 import { didWebToUrl, parseDidWeb } from '../delegation/did-web-url.js';
+import { DID_RESOLUTION_TIMEOUT_MS } from '../delegation/did-resource-policy.js';
+import { resolveWebvhLog } from '../delegation/did-webvh-log.js';
+import { readDidWebvhPolicy, type DidWebvhPolicy, type ReadDidWebvhPolicy } from '../delegation/did-webvh-policy.js';
+import type { WebvhLogFailure } from '../delegation/did-webvh-session.js';
+import { isDidWebvh, parseDidWebvh } from '../delegation/did-webvh-url.js';
 import { describeValue } from '../utils/describe-value.js';
 import { whyNotDid } from '../utils/did-syntax.js';
 import { isRecord } from '../utils/guards.js';
@@ -52,7 +60,7 @@ export const KYA_OS_CARD_REF_KEY = 'org.kya-os/cardRef';
  */
 export const KYA_OS_CARD_WELL_KNOWN_PATH = '.well-known/kya-os-card.json';
 
-/** A non-DID reference form `resolveCard` accepts in addition to a bare `did:web` string. */
+/** A non-DID reference form `resolveCard` accepts in addition to a bare `did:web` or `did:webvh` string. */
 export type CardRef =
   | { did: string }
   | { cardUrl: string }
@@ -63,17 +71,31 @@ export type CardRef =
 export type ResolveCardInput = string | CardRef;
 
 export interface ResolveCardDeps {
-  /** SSRF-hardened fetch seam — every outbound request is routed through it. */
+  /**
+   * SSRF-hardened fetch seam: every outbound request is routed through it. A `did:webvh` log is
+   * read as text, so resolving one needs the `text()` `createSafeFetch` answers.
+   */
   fetch: SafeFetch;
+  /**
+   * How a `did:webvh` DID is held beyond its log's own checks (SPEC-ENTITY-CARD.md §5.5): whether
+   * its last entry must name witnesses, and where the last version of each log seen is kept, by
+   * default the store every verifier of the process shares, so that a log older than one seen by
+   * any of them, or rewritten at a version seen, is refused. A member it cannot read throws a
+   * `TypeError` naming it.
+   */
+  didWebvh?: DidWebvhPolicy;
 }
 
 /**
  * Discover an entity's card from any supported reference form. A `did:web` resolves in two
- * steps (`did.json` → `KyaOsEntityCard` service → `card.json`); the reference forms short-cut
+ * steps (`did.json` -> `KyaOsEntityCard` service -> `card.json`), and a `did:webvh` in the same two
+ * from its verified log (`did.jsonl` -> the last entry's document -> `card.json`); the reference forms short-cut
  * to the `card.json` URL (or an inline summary). `did:key` has no domain anchor, so a
  * `did:key` card must be supplied directly (e.g. via `parseCard`), never resolved.
- * A `did:web` that is not a DID as DID Core writes one, such as a key id with a `#` fragment, is
- * refused with the reason `whyNotDid` gives, before anything is fetched for it.
+ * A `did:web` or `did:webvh` that is not a DID as DID Core writes one, such as a key id with a `#`
+ * fragment, is refused with the reason `whyNotDid` gives, before anything is fetched for it. A
+ * `did:webvh` is never resolved through the `did:web` DID of its location, nor the other way round:
+ * they are two DIDs (SPEC-ENTITY-CARD.md §5.5).
  *
  * THROW CONTRACT (fail-closed — deliberately UNLIKE the DID-METHOD resolvers, which return
  * null so a failed method can be retried): every failure path REJECTS with a reasoned `Error`
@@ -89,49 +111,93 @@ export async function resolveCard(
   deps: ResolveCardDeps,
 ): Promise<EntityCard> {
   const { fetch } = deps;
-  if (typeof input === 'string') return resolveDidWeb(input, fetch);
-  if ('did' in input) return resolveDidWeb(input.did, fetch);
+  const webvh = readDidWebvhPolicy(deps.didWebvh, 'ResolveCardDeps.didWebvh.');
+  if (typeof input === 'string') return resolveDid(input, fetch, webvh);
+  if ('did' in input) return resolveDid(input.did, fetch, webvh);
   if ('cardUrl' in input) return fetchCard(input.cardUrl, fetch);
-  if ('serverMeta' in input) return resolveFromServerMeta(input.serverMeta, fetch);
+  if ('serverMeta' in input) return resolveFromServerMeta(input.serverMeta, fetch, webvh);
   if ('a2a' in input) return fetchCard(cardUrlFromA2A(input.a2a), fetch);
-  if ('agentFacts' in input) return resolveDidWeb(didFromAgentFacts(input.agentFacts), fetch);
+  if ('agentFacts' in input) return resolveDid(didFromAgentFacts(input.agentFacts), fetch, webvh);
   throw new Error('resolveCard: unrecognized reference form');
 }
 
-/** Two-step `did:web` resolution: `did.json` → `KyaOsEntityCard` service → `card.json`. */
-async function resolveDidWeb(did: string, fetch: SafeFetch): Promise<EntityCard> {
+/** Two-step resolution of a `did:web` or a `did:webvh`: its DID document -> `KyaOsEntityCard` service -> `card.json`. */
+async function resolveDid(did: string, fetch: SafeFetch, webvh: ReadDidWebvhPolicy): Promise<EntityCard> {
+  if (isDidWebvh(did)) return resolveDidWebvh(did, fetch, webvh);
   if (!did.startsWith('did:web:')) {
     throw new Error(
-      `resolveCard: only did:web is resolvable (got "${did}"); supply a did:key card directly`,
+      `resolveCard: only did:web and did:webvh are resolvable (got "${did}"); supply a did:key card directly`,
     );
   }
-  refuseMalformedDidWeb(did);
+  refuseMalformedDid(did, 'web');
   const didDoc = await fetchJson(didWebToUrl(did) ?? namesNoUrl('resolveCard', did), fetch);
   return fetchCard(cardEndpointFromDidDoc(didDoc, did), fetch, did);
 }
 
 /**
- * Refuses `did`, a value that starts `did:web:`, when it is not a DID as DID Core writes one, such
- * as a DID URL, with the reason {@link whyNotDid} gives, so nothing is fetched for it.
+ * Two-step `did:webvh` resolution: its log, `did.jsonl`, read through `fetch` and verified whole
+ * (SPEC-ENTITY-CARD.md §5.5) -> the `KyaOsEntityCard` service of its last entry's document ->
+ * `card.json`, bound to the DID as a `did:web` card is. A log that fails any check, is older than
+ * a version `webvh.versionsSeen` keeps, or whose last entry is deactivated, refuses the DID.
  */
-function refuseMalformedDidWeb(did: string): void {
-  const reason = whyNotDid(did, ['web']);
+async function resolveDidWebvh(did: string, fetch: SafeFetch, webvh: ReadDidWebvhPolicy): Promise<EntityCard> {
+  refuseMalformedDid(did, 'webvh');
+  if (parseDidWebvh(did) === null) {
+    throw new Error(
+      `resolveCard: ${describeValue(did)} names no URL: a did:webvh DID is its SCID and a location written as a did:web DID writes one`,
+    );
+  }
+  const resolution = await resolveWebvhLog(did, (url, timeoutMs) => readText(url, fetch, timeoutMs), {
+    ...webvh,
+    timeoutMs: DID_RESOLUTION_TIMEOUT_MS,
+  });
+  if (!resolution.ok) throw webvhFailure(did, resolution.failure);
+  return fetchCard(cardEndpointFromDidDoc(resolution.document, did), fetch, did);
+}
+
+/** The `Error` `resolveCard` throws for a `did:webvh` DID its log did not resolve. */
+function webvhFailure(did: string, failure: WebvhLogFailure): Error {
+  if (failure.kind === 'read' && failure.error instanceof Error && failure.error.message.startsWith('resolveCard:')) {
+    return failure.error;
+  }
+  return new Error(`resolveCard: the did:webvh DID "${did}" is refused: ${failure.reason} (fail-closed)`);
+}
+
+/**
+ * GET a URL through the SafeFetch seam and return its body as the text that was sent (throws on
+ * non-2xx), the read ended after `timeoutMs`, what the resolution has left of its deadline.
+ */
+async function readText(url: string, fetch: SafeFetch, timeoutMs: number): Promise<string> {
+  const res = await fetch(url, { signal: AbortSignal.timeout(timeoutMs) });
+  if (!res.ok) throw new Error(`resolveCard: GET ${url} -> ${res.status}`);
+  if (res.text === undefined) {
+    throw new Error(`resolveCard: GET ${url} answered no text(), which a did:webvh log is read as; pass the SafeFetch createSafeFetch returns`);
+  }
+  return res.text();
+}
+
+/**
+ * Refuses `did`, a value that starts `did:web:` or `did:webvh:`, when it is not a DID as DID Core
+ * writes one, such as a DID URL, with the reason {@link whyNotDid} gives, so nothing is fetched for it.
+ */
+function refuseMalformedDid(did: string, method: 'web' | 'webvh'): void {
+  const reason = whyNotDid(did, [method]);
   if (reason !== undefined) throw new Error(`resolveCard: ${describeValue(did)} ${reason}`);
 }
 
 /**
  * Read a server.json / catalog `_meta` block and resolve it fail-closed. An explicit
  * `org.kya-os/cardRef` is a lazy-fetch URL; an inline summary is a discovery INDEX handled by
- * `resolveInlineSummary` (dereference for `did:web`, parse-in-place for `did:key`).
+ * `resolveInlineSummary` (dereference for `did:web` and `did:webvh`, parse-in-place for `did:key`).
  */
-async function resolveFromServerMeta(serverMeta: unknown, fetch: SafeFetch): Promise<EntityCard> {
+async function resolveFromServerMeta(serverMeta: unknown, fetch: SafeFetch, webvh: ReadDidWebvhPolicy): Promise<EntityCard> {
   const entry = isRecord(serverMeta) ? serverMeta[KYA_OS_CARD_META_KEY] : undefined;
   if (entry === undefined) {
     throw new Error(`resolveCard: serverMeta has no "${KYA_OS_CARD_META_KEY}" entry`);
   }
   const ref = isRecord(entry) ? entry[KYA_OS_CARD_REF_KEY] : undefined;
   if (typeof ref === 'string') return fetchCard(ref, fetch);
-  return resolveInlineSummary(entry, fetch);
+  return resolveInlineSummary(entry, fetch, webvh);
 }
 
 /**
@@ -146,17 +212,20 @@ async function resolveFromServerMeta(serverMeta: unknown, fetch: SafeFetch): Pro
  *
  * SECURITY (§12.6): the `did:key` branch trusts the *presented* summary — a `did:key` has no
  * origin-served `card.json` to dereference, so an intermediary that strips `revocation` from an
- * unsigned `did:key` summary can hide a revocation. `did:web` is REQUIRED for revocable Entities.
+ * unsigned `did:key` summary can hide a revocation. `did:web` or `did:webvh` is REQUIRED for
+ * revocable Entities. A `did:webvh` summary has no card URL its DID names, so it dereferences
+ * through its verified log, as the `did:webvh` two-step does.
  */
-async function resolveInlineSummary(entry: unknown, fetch: SafeFetch): Promise<EntityCard> {
+async function resolveInlineSummary(entry: unknown, fetch: SafeFetch, webvh: ReadDidWebvhPolicy): Promise<EntityCard> {
   const id = isRecord(entry) ? entry.id : undefined;
   if (typeof id !== 'string') {
     throw new Error(`resolveCard: inline "${KYA_OS_CARD_META_KEY}" summary has no string id (DID)`);
   }
   if (id.startsWith('did:web:')) {
-    refuseMalformedDidWeb(id);
+    refuseMalformedDid(id, 'web');
     return fetchCard(cardUrlOf(id, 'resolveCard'), fetch, id);
   }
+  if (isDidWebvh(id)) return resolveDidWebvh(id, fetch, webvh);
   return parseCard(entry);
 }
 
@@ -205,7 +274,7 @@ async function fetchJson(url: string, fetch: SafeFetch): Promise<unknown> {
 
 /**
  * GET a `card.json` URL and validate it into an `EntityCard`. When `expectedDid` is supplied — every
- * DID-anchored resolve path (`did:web` two-step, inline `did:web` summary, AgentFacts) — BIND the
+ * DID-anchored resolve path (`did:web` and `did:webvh` two-step, inline summary, AgentFacts), BIND the
  * fetched card to it: its `id` MUST equal that DID (normalized), else FAIL CLOSED. This closes the
  * cross-origin confusion where a DID document's `KyaOsEntityCard` service entry points at a card for
  * a DIFFERENT DID (or a compromised third-party endpoint), which would otherwise attribute another
@@ -252,13 +321,19 @@ function cardUrlOf(did: string, who: string): string {
  * A bare `did:web:host` (an org root, incl. the default trusted issuer) resolves to the
  * well-known card path so the trust anchors can publish their own card via the shipped helpers,
  * and the emit projections agree with the summary-derive resolve path on this one URL. A
- * non-`did:web` DID (e.g. `did:key`) has no web home, so this throws with actionable guidance:
- * emit it onto the inline summary + AgentFacts surfaces, or supply an explicit `serviceEndpoint`.
+ * non-`did:web` DID has no conventional card URL, so this throws with actionable guidance: a
+ * `did:key` card is emitted onto the inline summary + AgentFacts surfaces, and a `did:webvh` card's
+ * URL is the one its log's `KyaOsEntityCard` service entry names, supplied as `serviceEndpoint`.
  * The DID is read as the did:web resolver reads it (`../delegation/did-web-url`), so one whose
  * host or path segments would decode to another resource, such as `did:web:host:a:..:b`, names
  * no URL, and this throws for it too.
  */
 export function didWebToCardUrl(did: string): string {
+  if (isDidWebvh(did)) {
+    throw new Error(
+      `didWebToCardUrl: a did:webvh has no conventional card URL (got "${did}"); supply the serviceEndpoint its log's ${KYA_OS_CARD_SERVICE_TYPE} service entry names`,
+    );
+  }
   if (!did.startsWith('did:web:')) {
     throw new Error(
       `didWebToCardUrl: only a did:web has a web card URL (got "${did}"); a did:key card has no web home — emit it onto the inline summary + AgentFacts surfaces, or supply an explicit serviceEndpoint`,

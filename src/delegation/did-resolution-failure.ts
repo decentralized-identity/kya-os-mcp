@@ -127,6 +127,14 @@ export function readFailureOf(error: unknown, url: string, timeoutMs: number): D
   return presentable(error) ? shownFailure(failure) : loggedFailure(failure);
 }
 
+/**
+ * A `deadline_exceeded` failure: the resolution of a DID, its reads and its checks together, did not
+ * finish within its deadline, as `detail` says. A deadline is shown, as a read's own deadline is.
+ */
+export function resolutionDeadlineFailure(detail: string): DidResolutionFailure {
+  return shownFailure({ cause: 'deadline_exceeded', detail });
+}
+
 /** An `invalid_document` failure decided from the DID alone: `detail` says what about it no resolution can change. */
 export function invalidDid(detail: string): DidResolutionFailure {
   return shownFailure({ cause: 'invalid_document', detail });

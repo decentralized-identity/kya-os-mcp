@@ -2,14 +2,14 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://schema.kya-os.org/v1/protocol/identity/card/v1.3.0",
   "title": "KYA-OS Entity Card",
-  "description": "A typed, DID-anchored identity card for a KYA-OS entity (mcp | agent | client | verifier | human). One canonical card is anchored by a `KyaOsEntityCard` service entry on the entity's did:web DID document and projected onto the four discovery surfaces the ecosystem already indexes (MCP server.json / catalog.json `_meta['org.kya-os/card']`, A2A AgentExtension, NANDA AgentFacts, and the MCP catalog entry). The card asserts identity + type + declared capabilities; everything trust-bearing (accountability, attested capabilities, KYC/KYB) is proven by referenced credentials, not self-claimed (claim-minimalism). The sender-constrained holder-of-key proof (`org.kya-os/proof.v1`) is NEVER on the static card — it rides per-request `_meta` on top (see detached-proof); `proofProfile` only names the profile a verifier should expect.",
+  "description": "A typed, DID-anchored identity card for a KYA-OS entity (mcp | agent | client | verifier | human). One canonical card is anchored by a `KyaOsEntityCard` service entry on the entity's did:web or did:webvh DID document and projected onto the four discovery surfaces the ecosystem already indexes (MCP server.json / catalog.json `_meta['org.kya-os/card']`, A2A AgentExtension, NANDA AgentFacts, and the MCP catalog entry). The card asserts identity + type + declared capabilities; everything trust-bearing (accountability, attested capabilities, KYC/KYB) is proven by referenced credentials, not self-claimed (claim-minimalism). The sender-constrained holder-of-key proof (`org.kya-os/proof.v1`) is NEVER on the static card; it rides per-request `_meta` on top (see detached-proof); `proofProfile` only names the profile a verifier should expect.",
   "type": "object",
   "required": ["id", "entityType", "name"],
   "properties": {
     "id": {
       "type": "string",
-      "pattern": "^did:(?:key|web):(?:(?:[A-Za-z0-9._-]|%[0-9A-Fa-f]{2})*:)*(?:[A-Za-z0-9._-]|%[0-9A-Fa-f]{2})+$",
-      "description": "The entity's DID. It is a DID as W3C DID Core §3.1 writes one, never a DID URL with a path, query or fragment. did:web cards are registry-anchored (trust tiers 1-2 + L2 + KYC/KYB eligible); did:key cards are self-asserted (dev/ephemeral; trust from holder-of-key-on-use only)."
+      "pattern": "^did:(?:key|web|webvh):(?:(?:[A-Za-z0-9._-]|%[0-9A-Fa-f]{2})*:)*(?:[A-Za-z0-9._-]|%[0-9A-Fa-f]{2})+$",
+      "description": "The entity's DID. It is a DID as W3C DID Core §3.1 writes one, never a DID URL with a path, query or fragment. did:web and did:webvh cards are registry-anchored (trust tiers 1-2 + L2 + KYC/KYB eligible); a did:webvh card's DID resolves from its verifiable log (SPEC-ENTITY-CARD 5.5), and a did:webvh and the did:web of the same location are two DIDs; did:key cards are self-asserted (dev/ephemeral; trust from holder-of-key-on-use only)."
     },
     "entityType": {
       "type": "string",
@@ -46,12 +46,12 @@
     },
     "responsibleParty": {
       "type": "string",
-      "pattern": "^did:(?:key|web):(?:(?:[A-Za-z0-9._-]|%[0-9A-Fa-f]{2})*:)*(?:[A-Za-z0-9._-]|%[0-9A-Fa-f]{2})+$",
-      "description": "DID of the entity ultimately accountable (= root issuerDid of the delegation chain; SPEC Responsible Party). SHOULD be did:web. Verified via delegationRef against the signed DelegationCredential, not self-asserted."
+      "pattern": "^did:(?:key|web|webvh):(?:(?:[A-Za-z0-9._-]|%[0-9A-Fa-f]{2})*:)*(?:[A-Za-z0-9._-]|%[0-9A-Fa-f]{2})+$",
+      "description": "DID of the entity ultimately accountable (= root issuerDid of the delegation chain; SPEC Responsible Party). SHOULD be did:web or did:webvh. Verified via delegationRef against the signed DelegationCredential, not self-asserted."
     },
     "principal": {
       "type": "string",
-      "pattern": "^did:(?:key|web):(?:(?:[A-Za-z0-9._-]|%[0-9A-Fa-f]{2})*:)*(?:[A-Za-z0-9._-]|%[0-9A-Fa-f]{2})+$",
+      "pattern": "^did:(?:key|web|webvh):(?:(?:[A-Za-z0-9._-]|%[0-9A-Fa-f]{2})*:)*(?:[A-Za-z0-9._-]|%[0-9A-Fa-f]{2})+$",
       "description": "Optional DID of the immediate delegator / authorizing human (the runtime userDid), when it differs from responsibleParty (SPEC Principal)."
     },
     "delegationRef": {
@@ -66,7 +66,7 @@
     "didDocument": {
       "type": "string",
       "format": "uri",
-      "description": "URL of the entity's DID document (the trust anchor for did:web; integrity derives from domain control). The DID document carries the `KyaOsEntityCard` service entry that anchors this card."
+      "description": "URL of the entity's DID document (the trust anchor for did:web; integrity derives from domain control), or of a did:webvh DID's log, whose integrity derives from its SCID, hash chain and entry proofs. The DID document carries the `KyaOsEntityCard` service entry that anchors this card."
     },
     "proofProfile": {
       "enum": ["org.kya-os/proof.v1", "org.kya-os/proof@1"],
@@ -74,7 +74,7 @@
     },
     "cimd": {
       "$ref": "#/$defs/CimdBinding",
-      "description": "L1 CIMD (draft-ietf-oauth-client-id-metadata-document) on-ramp coordinates binding the entity's did:web to its OAuth client identity and DID-keyed JWKS."
+      "description": "L1 CIMD (draft-ietf-oauth-client-id-metadata-document) on-ramp coordinates binding the entity's did:web or did:webvh to its OAuth client identity and DID-keyed JWKS."
     },
     "revocation": {
       "$ref": "#/$defs/BitstringStatusListEntry",
@@ -139,13 +139,13 @@
         },
         "subject": {
           "type": "string",
-          "pattern": "^did:(?:key|web):(?:(?:[A-Za-z0-9._-]|%[0-9A-Fa-f]{2})*:)*(?:[A-Za-z0-9._-]|%[0-9A-Fa-f]{2})+$",
+          "pattern": "^did:(?:key|web|webvh):(?:(?:[A-Za-z0-9._-]|%[0-9A-Fa-f]{2})*:)*(?:[A-Za-z0-9._-]|%[0-9A-Fa-f]{2})+$",
           "deprecated": true,
           "description": "Deprecated: not read. Schema identity/card/v1.2.0 had it as a label of the DID the attestation is about; a verifier reads the subject from the credential itself. Removed at 2.0.0."
         },
         "issuer": {
           "type": "string",
-          "pattern": "^did:(?:key|web):(?:(?:[A-Za-z0-9._-]|%[0-9A-Fa-f]{2})*:)*(?:[A-Za-z0-9._-]|%[0-9A-Fa-f]{2})+$",
+          "pattern": "^did:(?:key|web|webvh):(?:(?:[A-Za-z0-9._-]|%[0-9A-Fa-f]{2})*:)*(?:[A-Za-z0-9._-]|%[0-9A-Fa-f]{2})+$",
           "deprecated": true,
           "description": "Deprecated: not read. Schema identity/card/v1.2.0 had it as a label of the issuer DID; a verifier reads the issuer from the credential itself. Removed at 2.0.0."
         }
@@ -172,7 +172,7 @@
         "clientId": {
           "type": "string",
           "minLength": 1,
-          "description": "The OAuth client_id — the did:web HTTPS form (did:web:host:a:b ⇄ https://host/a/b). Its origin MUST equal the did:web host and the jwksUri origin (origin-equality, fail-closed)."
+          "description": "The OAuth client_id: the did:web HTTPS form (did:web:host:a:b <-> https://host/a/b), or the HTTPS URL of a did:webvh's location (did:webvh:{SCID}:host:a:b -> https://host/a/b). Its origin MUST equal the DID's host and the jwksUri origin (origin-equality, fail-closed)."
         },
         "jwksUri": {
           "type": "string",

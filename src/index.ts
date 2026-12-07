@@ -301,6 +301,30 @@ export {
 } from './delegation/did-web-resolver.js';
 
 export {
+  DidWebvhResolver,
+  createDidWebvhResolver,
+  isDidWebvh,
+  parseDidWebvh,
+  didWebvhLocationUrl,
+  type DidWebvhResolverOptions,
+  type DidWebvhResolveOptions,
+  type DidWebvhPolicy,
+  type ParsedDidWebvh,
+  WebvhVersionsSeen,
+  sharedWebvhVersionsSeen,
+  webvhVersionRefusal,
+  lastVersionOf,
+  DEFAULT_MAX_SEEN_DIDS,
+  DEFAULT_MAX_DEACTIVATED_DIDS,
+  type WebvhAdmitOptions,
+  type WebvhStoreCallOptions,
+  type WebvhVersionStore,
+  type WebvhVersionsSeenOptions,
+  type SeenWebvhVersion,
+  type CheckedWebvhLog,
+} from './delegation/did-webvh-resolver.js';
+
+export {
   verifyDidLinkage,
   type DidLinkageVerificationResult,
   type VerifyDidLinkageOptions,

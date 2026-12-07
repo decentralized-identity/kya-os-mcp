@@ -11,8 +11,8 @@ body: |-
     verifier also holds a credential to one kind and to the attestation
     context and reads the window at its own clock, and the capability
     verifier holds one to the capability context. Each trusts an issuer
-    only as the credential spells it in normal form, a `did:web` host in
-    lower case, and credentials checked at once share one resolution of
+    only as the credential spells it in normal form, a `did:web` host, or
+    a `did:webvh` DID's after its SCID, in lower case, and credentials checked at once share one resolution of
     their issuer, whatever resolver is given, so a Card costs at most one
     resolution per trusted issuer. The capability verifier checks a
     credential once per capability in a call, and `verifyCard` asks its

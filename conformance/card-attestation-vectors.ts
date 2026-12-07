@@ -45,6 +45,8 @@ const ATTESTATION_CONTEXT = 'https://kya-os.org/ns/attestation/v1';
 const CAPABILITY_CONTEXT = 'https://kya-os.org/ns/capability/v1';
 /** The context that maps the terms of a `DataIntegrityProof` (VC Data Integrity 1.0 §2.4.2). */
 const DATA_INTEGRITY_CONTEXT = 'https://w3id.org/security/data-integrity/v2';
+/** The context that maps the terms of a `BitstringStatusListEntry` (Bitstring Status List v1.0 §5.2). */
+const STATUS_LIST_CONTEXT = 'https://www.w3.org/ns/credentials/status/v1';
 const KYC = 'KYCCredential';
 const KYB = 'KYBCredential';
 
@@ -339,13 +341,18 @@ function unsignedCredential(spec: CredentialSpec): Record<string, unknown> {
 
 /**
  * The credential `spec` describes, unsigned, as an object: one of VC Data Model 1.1, whose base
- * context does not map the terms of its proof, lists the data integrity context after the
- * attestation context, as SPEC-ENTITY-CARD.md §4.1.2 **Context** says it SHOULD and as the
+ * context maps neither the terms of its proof nor those of a status entry, lists after the
+ * attestation context the status context when it states a `BitstringStatusListEntry`, then the
+ * data integrity context, as SPEC-ENTITY-CARD.md §4.1.2 **Context** says it SHOULD and as the
  * package's `signCardCredential` writes it, unless `spec` gives its contexts.
  */
 function objectDocument(spec: CredentialSpec): Record<string, unknown> {
-  const listsDataIntegrity = spec.contexts === undefined && spec.model === '1.1';
-  return unsignedCredential(listsDataIntegrity ? { ...spec, contexts: [VC_V1, ATTESTATION_CONTEXT, DATA_INTEGRITY_CONTEXT] } : spec);
+  if (spec.contexts !== undefined || spec.model !== '1.1') return unsignedCredential(spec);
+  const statesBitstringEntry = (Array.isArray(spec.status) ? spec.status : [spec.status]).some(
+    (entry) => typeof entry === 'object' && entry !== null && (entry as Record<string, unknown>).type === 'BitstringStatusListEntry',
+  );
+  const contexts = [VC_V1, ATTESTATION_CONTEXT, ...(statesBitstringEntry ? [STATUS_LIST_CONTEXT] : []), DATA_INTEGRITY_CONTEXT];
+  return unsignedCredential({ ...spec, contexts });
 }
 
 /** The credential `spec` describes, as an object its issuer signed. */
@@ -420,20 +427,15 @@ function withoutMember(record: Record<string, unknown>, name: string): Record<st
 }
 
 /**
- * 2^53, the least integer above 2^53 - 1, so not a safe integer, and no RFC 8785 form holds it
- * (SPEC.md §7.8). Binary64 holds it exactly and `JSON.stringify` writes it digit for digit,
- * 9007199254740992, so every JSON parser reads the file's text as this one integer.
+ * 2^53, the least integer above 2^53 - 1, so not a safe integer. RFC 8785 §3.2.2.3 writes it as
+ * ECMA-262 does and asks only that an issuer SHOULD avoid it (Appendix B). Binary64 holds it
+ * exactly and `JSON.stringify` writes it digit for digit, 9007199254740992, so every JSON parser
+ * reads the file's text as this one integer.
  */
 export const UNSAFE_INTEGER = 2 ** 53;
 
-/**
- * A KYB credential its issuer signed, whose subject was then given a `headcount` of
- * {@link UNSAFE_INTEGER}: the credential has no RFC 8785 form, so no proof could have signed it.
- */
-const NOT_SAFE_INTEGER: Record<string, unknown> = (() => {
-  const credential = objectCredential(kyb());
-  return { ...credential, credentialSubject: { ...(credential.credentialSubject as Record<string, unknown>), headcount: UNSAFE_INTEGER } };
-})();
+/** A string that is not well-formed Unicode: a high surrogate with no low surrogate after it. */
+const LONE_SURROGATE = 'Acme \uD800 Pay';
 
 /**
  * The credential `spec` describes as an object, its issuer having signed it with `signedContexts`
@@ -458,12 +460,15 @@ export function unservedIssuerJwt(header: Record<string, unknown>): string {
 }
 
 /**
- * A KYB credential as an object from {@link UNSERVED_WEB_ISSUER}, its proof made under
- * {@link UNSERVED_WEB_ISSUER_KEY} with its configuration changed by `configure` before signing:
- * well formed when `configure` changes nothing, so only the resolution of its issuer would fail.
+ * A KYB credential as an object from {@link UNSERVED_WEB_ISSUER}, with `changes`, its proof made
+ * under {@link UNSERVED_WEB_ISSUER_KEY} with its configuration changed by `configure` before
+ * signing: well formed when neither changes anything, so only the resolution of its issuer would fail.
  */
-export function unservedIssuerObject(configure: (proof: Record<string, unknown>) => Record<string, unknown> = (proof) => proof): Record<string, unknown> {
-  return signed(objectDocument(kyb({ issuerDid: UNSERVED_WEB_ISSUER })), KYB_ISSUER, UNSERVED_WEB_ISSUER_KEY, configure);
+export function unservedIssuerObject(
+  configure: (proof: Record<string, unknown>) => Record<string, unknown> = (proof) => proof,
+  changes: Partial<CredentialSpec> = {},
+): Record<string, unknown> {
+  return signed(objectDocument(kyb({ ...changes, issuerDid: UNSERVED_WEB_ISSUER })), KYB_ISSUER, UNSERVED_WEB_ISSUER_KEY, configure);
 }
 
 /** `credential` with its proof's `proofValue`, base58btc multibase, rewritten as base64url multibase: the same signature bytes. */
@@ -506,6 +511,8 @@ const kybOfParty = (required?: boolean): EntityCardRequirement => ({
   issuers: [PARTY_KYB_ISSUER.did],
   ...(required === undefined ? {} : { required }),
 });
+/** A requirement the Card need not meet of a KYB credential of the Entity from {@link UNSERVED_WEB_ISSUER}. */
+const unservedRequirement = (): EntityCardRequirement => ({ ...kybOfEntity(false), issuers: [UNSERVED_WEB_ISSUER] });
 const kycOfEntity = (required?: boolean): EntityCardRequirement => ({
   type: KYC,
   subject: 'entity',
@@ -515,10 +522,10 @@ const kycOfEntity = (required?: boolean): EntityCardRequirement => ({
 });
 
 /**
- * The codes that say a verifier could not decide, since a dependency failed and asking again may
- * succeed (SPEC-ENTITY-CARD.md §4.1.2): each is reported `transient`, and every other code not.
+ * The transient codes SPEC-ENTITY-CARD.md §4.1.2 lists, each saying something the verifier depends
+ * on failed, so asking again may decide otherwise: each is reported `transient`, and no other code.
  */
-const TRANSIENT_CODES: ReadonlySet<string> = new Set(['did_unavailable', 'status_unavailable', 'deadline_exceeded']);
+export const TRANSIENT_CODES: ReadonlySet<string> = new Set(['did_unavailable', 'status_unavailable', 'deadline_exceeded', 'runtime_error']);
 const transient = (code: string): boolean => TRANSIENT_CODES.has(code);
 
 const VERIFIED: EntityCardAttestationReport = { recognized: true, checked: true, verified: true };
@@ -639,28 +646,25 @@ function wellFormedVectors(): ConformanceVector[] {
       'A VC Data Model 1.1 KYB credential as an object that states an expirationDate and no issuanceDate',
       'Rule 1: VC Data Model 1.1 requires issuanceDate, which only a VC-JWT may state as its nbf, so this one is attestation_malformed',
       [KYB, signed(withoutMember(objectDocument(kyb({ model: '1.1' })), 'issuanceDate'), KYB_ISSUER)], 'attestation_malformed'),
-    ruleVector('attestation-number-not-safe-integer',
-      'A KYB credential whose subject was given, after its issuer signed it, a headcount of 9007199254740992, which is 2^53, the least integer above 2^53 - 1, beside the members a verifier reads',
-      'Rule 1: a credential as an object has an RFC 8785 form, so it holds no number that is not a safe integer; this one has none, and is attestation_malformed before its issuer is resolved or its proof read, though its subject states members a verifier does not read',
-      [KYB, NOT_SAFE_INTEGER], 'attestation_malformed'),
+    ruleVector('attestation-string-lone-surrogate',
+      'A KYB credential from did:web:kyb.example, an issuer the requirement names whose DID document the vector does not serve, whose subject states a legalName holding a lone high surrogate, its proof made over the form a canonicalizer that escapes it writes',
+      'Rule 1: a credential as an object has an RFC 8785 form, so it holds no string that is not well-formed Unicode; this one has none, so it is attestation_malformed before its issuer is resolved or its proof read, though its subject states members a verifier does not read',
+      [KYB, unservedIssuerObject(undefined, { subject: { id: ENTITY_DID, provider: 'Example KYB', legalName: LONE_SURROGATE } })], 'attestation_malformed',
+      { requirements: [unservedRequirement()] }),
     ruleVector('attestation-status-not-objects',
       'A KYB credential whose credentialStatus is the URL of its issuer\'s revocation list, a string, not an entry',
       'Rule 1: a credentialStatus is an object or an array of objects, so this one is attestation_malformed, before any list is read',
       [KYB, objectCredential(kyb({ status: REVOCATION_LIST_URL }))], 'attestation_malformed', { statusLists: STATUS_LISTS }),
+    ruleVector('attestation-status-no-type',
+      'A KYB credential from did:web:kyb.example, whose DID document the vector does not serve, with a revocation status entry that states no type',
+      'Rule 1: each status entry states its type, as VC Data Model 2.0 §4.10 and 1.1 §4.9 require, so this one is attestation_malformed, before its issuer is resolved or any list is read',
+      [KYB, unservedIssuerObject(undefined, { status: withoutMember(statusEntry('revocation', REVOCATION_LIST_URL, EXAMPLE_REVOCATION_INDEX), 'type') })], 'attestation_malformed',
+      { requirements: [unservedRequirement()], statusLists: STATUS_LISTS }),
     ruleVector('attestation-status-no-purpose',
-      'A KYB credential with a BitstringStatusListEntry that states no statusPurpose, at an index whose bit is clear in its issuer\'s revocation list',
-      'Rule 1: each status entry is a BitstringStatusListEntry that states one of the four purposes Bitstring Status List v1.0 defines, so this one is attestation_malformed, before any list is read, and is never read as a revocation entry',
-      [KYB, objectCredential(kyb({ status: withoutMember(statusEntry('revocation', REVOCATION_LIST_URL, EXAMPLE_REVOCATION_INDEX), 'statusPurpose') }))], 'attestation_malformed',
-      { statusLists: STATUS_LISTS }),
-    ruleVector('attestation-status-not-typed',
-      'A KYB credential with a revocation status entry whose type is StatusList2021Entry, at an index whose bit is clear in its issuer\'s revocation list',
-      'Rule 1: each status entry is a BitstringStatusListEntry, so this one is attestation_malformed, before any list is read, though the list it names is served and its bit is clear',
-      [KYB, objectCredential(kyb({ status: { ...statusEntry('revocation', REVOCATION_LIST_URL, EXAMPLE_REVOCATION_INDEX), type: 'StatusList2021Entry' } }))], 'attestation_malformed',
-      { statusLists: STATUS_LISTS }),
-    ruleVector('attestation-status-other-purpose',
-      'A KYB credential with a status entry of the purpose "expiry", which Bitstring Status List v1.0 does not define',
-      'Rule 1: each status entry states one of the purposes revocation, suspension, refresh and message, so one of any other purpose is attestation_malformed, before any list is read',
-      [KYB, objectCredential(kyb({ status: statusEntry('expiry', REVOCATION_LIST_URL, EXAMPLE_REVOCATION_INDEX) }))], 'attestation_malformed', { statusLists: STATUS_LISTS }),
+      'A KYB credential from did:web:kyb.example, whose DID document the vector does not serve, with a BitstringStatusListEntry that states no statusPurpose, at an index whose bit is clear in the revocation list',
+      'Rule 1: a BitstringStatusListEntry states its statusPurpose as a string, as Bitstring Status List v1.0 §2.1 requires, so this one is attestation_malformed, before its issuer is resolved or any list is read, and is never read as a revocation entry',
+      [KYB, unservedIssuerObject(undefined, { status: withoutMember(statusEntry('revocation', REVOCATION_LIST_URL, EXAMPLE_REVOCATION_INDEX), 'statusPurpose') })], 'attestation_malformed',
+      { requirements: [unservedRequirement()], statusLists: STATUS_LISTS }),
     ruleVector('attestation-context-appended-v2',
       'A human\'s KYC credential its issuer signed with the VC Data Model 2.0 base context alone as its @context, the attestation context appended after signing, its proof\'s @context as signed',
       'Rule 1: a credential as an object whose proof states an @context states that same @context; an eddsa-jcs-2022 proof is checked with its own @context in place of the credential\'s, so the appended context is not signed and anyone could have appended it: attestation_malformed, though the proof verifies over what was signed',
@@ -796,7 +800,7 @@ function proofVectors(): ConformanceVector[] {
  * whose proof fails one of them, so a verifier that resolved first would report the resolution's code.
  */
 function objectBeforeResolutionVectors(): ConformanceVector[] {
-  const unserved = { requirements: [{ ...kybOfEntity(false), issuers: [UNSERVED_WEB_ISSUER] }] };
+  const unserved = { requirements: [unservedRequirement()] };
   return [
     ruleVector('attestation-proof-cryptosuite-before-resolution',
       'A KYB credential as an object from did:web:kyb.example, an issuer the requirement names whose DID document the vector does not serve, whose DataIntegrityProof states the cryptosuite ecdsa-rdfc-2019',
@@ -897,6 +901,15 @@ function statusVectors(): ConformanceVector[] {
       'A KYB credential with a suspension entry, the vector giving the verifier no status lists and so no checker to read it',
       'Rule 7: a verifier with no checker for an entry\'s purpose cannot show the credential is not suspended, so it is configuration_error, which says nothing about the Entity',
       withStatus(statusEntry('suspension', SUSPENSION_LIST_URL, EXAMPLE_SUSPENSION_INDEX)), 'configuration_error'),
+    ruleVector('attestation-status-other-type',
+      'A KYB credential with a revocation status entry whose type is StatusList2021Entry, at an index whose bit is clear in its issuer\'s revocation list',
+      'Rule 7: this version defines no reading of an entry of another type than BitstringStatusListEntry, so the verifier has no checker for it and cannot show the credential is not revoked: configuration_error, before any list is read, though the list it names is served and its bit is clear',
+      withStatus({ ...statusEntry('revocation', REVOCATION_LIST_URL, EXAMPLE_REVOCATION_INDEX), type: 'StatusList2021Entry' }), 'configuration_error',
+      { statusLists: STATUS_LISTS }),
+    ruleVector('attestation-status-other-purpose',
+      'A KYB credential with a BitstringStatusListEntry of the purpose "expiry", which Bitstring Status List v1.0 lets an issuer name and does not define, at an index whose bit is clear in its issuer\'s revocation list',
+      'Rule 7: this version defines no reading of a purpose other than revocation, suspension, refresh and message, so the verifier has no checker for it: configuration_error, before any list is read',
+      withStatus(statusEntry('expiry', REVOCATION_LIST_URL, EXAMPLE_REVOCATION_INDEX)), 'configuration_error', { statusLists: STATUS_LISTS }),
   ];
 }
 
@@ -1168,6 +1181,14 @@ function validVectors(): ConformanceVector[] {
       'A 1.1 credential as an object SHOULD list the data integrity context (§4.1.2, Context), and one that does not is refused for nothing: every rule holds, so it verifies and meets the requirement',
       {
         card: card(AGENT, [[KYB, objectCredential(kyb({ model: '1.1', contexts: [VC_V1, ATTESTATION_CONTEXT] }))]]),
+        requireAttestations: [kybOfEntity()],
+        expected: { attestations: [VERIFIED], requiredAttestations: [met()] },
+      }),
+    vector('attestation-kyb-object-unsafe-integer',
+      'An agent\'s KYB credential as an object whose subject states a headcount of 9007199254740992, which is 2^53, the least integer above 2^53 - 1, its proof made over the RFC 8785 form that writes it digit for digit',
+      'RFC 8785 §3.2.2.3 writes every finite number as ECMA-262 does, and only asks an issuer to avoid an integer beyond 2^53 (Appendix B), so a verifier must not refuse the credential for holding one (§4.1.2 rule 1): it verifies and meets the requirement',
+      {
+        card: card(AGENT, [[KYB, objectCredential(kyb({ subject: { id: ENTITY_DID, provider: 'Example KYB', headcount: UNSAFE_INTEGER } }))]]),
         requireAttestations: [kybOfEntity()],
         expected: { attestations: [VERIFIED], requiredAttestations: [met()] },
       }),

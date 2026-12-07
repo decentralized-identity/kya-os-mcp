@@ -17,10 +17,12 @@ import { checkEddsaJcs2022Proof } from '../../src/card/data-integrity.js';
 import { ed25519SignerFromJwk, signCardCredential } from '../../src/card/index.js';
 import { createDidKeyResolver } from '../../src/delegation/did-key-resolver.js';
 import type { DIDDocument, DIDResolver } from '../../src/delegation/vc-verifier.types.js';
+import { REFUSAL_CODES, isTransientRefusal } from '../../src/refusal-codes.js';
 import { entityCardReportOf } from '../adapter-helpers.js';
 import { fixedParty } from '../crypto-kit.js';
 import {
   CARD_ATTESTATION_VECTOR_FILE,
+  TRANSIENT_CODES,
   UNSAFE_INTEGER,
   UNSERVED_WEB_ISSUER,
   UNSERVED_WEB_ISSUER_KEY,
@@ -55,11 +57,10 @@ const CASES = [
   'attestation-jwt-sub-not-subject',
   'attestation-v2-expiration-date',
   'attestation-v1-no-issuance-date',
-  'attestation-number-not-safe-integer',
+  'attestation-string-lone-surrogate',
   'attestation-status-not-objects',
+  'attestation-status-no-type',
   'attestation-status-no-purpose',
-  'attestation-status-not-typed',
-  'attestation-status-other-purpose',
   'attestation-context-appended-v2',
   'attestation-context-appended-v1',
   // Rule 2
@@ -106,6 +107,8 @@ const CASES = [
   'attestation-status-refresh',
   'attestation-status-message',
   'attestation-suspension-no-checker',
+  'attestation-status-other-type',
+  'attestation-status-other-purpose',
   // §9.2
   'capability-credential-context',
   'capability-credential-no-context',
@@ -143,6 +146,7 @@ const CASES = [
   'attestation-kyc-jwt-v2',
   'attestation-kyc-jwt-v1',
   'attestation-kyb-object-v1-no-data-integrity-context',
+  'attestation-kyb-object-unsafe-integer',
 ];
 
 describe('the committed Entity Card attestation vector file', () => {
@@ -152,14 +156,29 @@ describe('the committed Entity Card attestation vector file', () => {
     expect(vectorFileText(await cardAttestationVectorFile(), CARD_ATTESTATION_VECTOR_FILE, [])).toBe(committed);
   });
 
-  it('holds its number with no RFC 8785 form as an integer every JSON parser reads as written', async () => {
+  it('holds its integer beyond 2^53 - 1 as an integer every JSON parser reads as written', async () => {
     const committed = readFileSync(join(VECTORS_DIR, CARD_ATTESTATION_VECTOR_FILE), 'utf8');
     expect(committed.match(/"headcount": 9007199254740992\n/g)).toHaveLength(1);
-    const vector = (await attestationVectors()).find(({ id }) => id === 'entity-card/attestation-number-not-safe-integer')!;
+    const vector = (await attestationVectors()).find(({ id }) => id === 'entity-card/attestation-kyb-object-unsafe-integer')!;
     const [{ vc }] = (inputOf(vector).card as { attestations: [{ vc: { credentialSubject: { headcount: number } } }] }).attestations;
     expect(vc.credentialSubject.headcount).toBe(UNSAFE_INTEGER);
     expect(BigInt(vc.credentialSubject.headcount)).toBe(2n ** 53n);
     expect(Number.isSafeInteger(vc.credentialSubject.headcount)).toBe(false);
+  });
+
+  it('holds its lone surrogate escaped, as JSON writes it, which the loader reads back as the lone surrogate', async () => {
+    const committed = readFileSync(join(VECTORS_DIR, CARD_ATTESTATION_VECTOR_FILE), 'utf8');
+    expect(committed.match(/"legalName": "Acme \\ud800 Pay"/g)).toHaveLength(1);
+    const vector = (await attestationVectors()).find(({ id }) => id === 'entity-card/attestation-string-lone-surrogate')!;
+    const [{ vc }] = (inputOf(vector).card as { attestations: [{ vc: { credentialSubject: { legalName: string } } }] }).attestations;
+    expect(vc.credentialSubject.legalName).toBe('Acme \uD800 Pay');
+    expect(vc.credentialSubject.legalName.charCodeAt(5)).toBe(0xd800);
+    expect(Buffer.from(vc.credentialSubject.legalName, 'utf8').toString('utf8')).not.toBe(vc.credentialSubject.legalName);
+  });
+
+  it('states as transient exactly the codes the package says are', () => {
+    const codes = Object.values(REFUSAL_CODES) as string[];
+    expect(codes.filter((code) => isTransientRefusal(code)).sort()).toEqual([...TRANSIENT_CODES].sort());
   });
 
   it('signs a VC Data Model 1.1 credential as an object as the package\'s signCardCredential does, the data integrity context listed', async () => {
@@ -365,9 +384,15 @@ describe('the credentials from an issuer the vectors do not serve', () => {
     return { ...input, card: { ...(input.card as Record<string, unknown>), attestations: [{ type: 'KYBCredential', vc }] } };
   }
 
-  it('are did_unavailable when well formed, as an object and as a JWT, where each pre-resolution vector is refused for its proof', async () => {
+  it('are did_unavailable when well formed, as an object and as a JWT, where each pre-resolution vector is refused for its proof or its form', async () => {
     const wellFormed = [unservedIssuerObject(), unservedIssuerJwt({ alg: 'EdDSA', typ: 'vc+jwt', kid: UNSERVED_WEB_ISSUER_KEY })];
-    for (const id of ['entity-card/attestation-proof-cryptosuite-before-resolution', 'entity-card/attestation-jwt-alg-before-resolution']) {
+    for (const id of [
+      'entity-card/attestation-proof-cryptosuite-before-resolution',
+      'entity-card/attestation-jwt-alg-before-resolution',
+      'entity-card/attestation-string-lone-surrogate',
+      'entity-card/attestation-status-no-type',
+      'entity-card/attestation-status-no-purpose',
+    ]) {
       for (const vc of wellFormed) {
         const result = await entityCardReport(await carrying(id, vc));
         expect(result.attestations[0], id).toMatchObject({ verified: false, code: 'did_unavailable' });

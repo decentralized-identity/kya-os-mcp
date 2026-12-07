@@ -108,7 +108,7 @@
     "conformance:generate:webvh": "tsx conformance/webvh-vectors.ts",
     "conformance:verify:crosslang": "python3 conformance/verify.py",
     "conformance:typecheck": "tsc --noEmit -p conformance/tsconfig.json",
-    "lint": "eslint src adopters/run.mjs adopters/released-verifiers.mjs adopters/runner --ext .ts",
+    "lint": "eslint src adopters/run.mjs adopters/released-verifiers.mjs adopters/runner scripts/check-product-references.mjs --ext .ts",
     "clean": "rm -rf dist",
     "changie": "npx --yes changie@1.26.0",
     "prepublishOnly": "npm run clean && npm run build && npm run test",

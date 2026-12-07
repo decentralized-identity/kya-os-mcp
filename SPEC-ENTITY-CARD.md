@@ -1570,7 +1570,7 @@ shipped an equivalent.
 ### 15.7 Open coordination items
 
 The A2A extension-URI registration venue (§14.2); MCP registry acceptance of unknown `_meta`
-(§14.1); whether the AS (`example.com` / Vouched) emits RFC 9449 `cnf.jkt` today (else L3-minus,
+(§14.1); whether a deployed AS emits RFC 9449 `cnf.jkt` today (else L3-minus,
 §8.6); status-list hosting + cascading-walk cost (§10.3); a registry-signed offline `did:web`
 key-pin (§12.8); the per-route nonce policy (§12.2, §12.9); and whether the Card should carry a
 field enumerating the access-control mechanisms an Entity supports (raised in review; today the

@@ -152,7 +152,7 @@ export const REFUSAL_CODES = Object.freeze({
   attestation_suspended: 'attestation_suspended',
   /**
    * An Entity Card attestation's credential, or a capability's, is issued by a DID the verifier does
-   * not trust, or by one it trusts but spelled otherwise than `normalizeDid` writes it. A capability
+   * not trust, or by one it trusts but spelled otherwise than `didNormalForm` writes it. A capability
    * credential's issuers are the verifier's `trustedIssuers`; an attestation's are those the
    * relying party's requirements of its kind name, so one of a kind it does not require has none.
    */

@@ -230,6 +230,22 @@ describe('createAttestationVerifier', () => {
     expect(await verdictOf({ type: 'KYBCredential', vc: jwt }, ORG)).toEqual(refusedAs('key_not_authorized'));
   });
 
+  it('holds a proof to the details SPEC-ENTITY-CARD §4.1.2 rule 5 states', async () => {
+    const unsigned = unsignedCredential(issuer, { type: 'KYBCredential', subject: ORG });
+    const kyb = (vc: unknown) => verdictOf({ type: 'KYBCredential', vc }, ORG);
+    // A JWT's key: the one its kid names, as a DID URL or the fragment of one, or the issuer's first assertionMethod key.
+    expect(await kyb(jwtCredential(issuer, unsigned, { header: { kid: undefined } }))).toEqual({ verified: true });
+    expect(await kyb(jwtCredential(issuer, unsigned, { header: { kid: `#${issuer.method.split('#')[1]}` } }))).toEqual({ verified: true });
+    // Signed with EdDSA alone: an EdDSA signature under another alg is refused.
+    expect(await kyb(jwtCredential(issuer, unsigned, { header: { alg: 'ES256' } }))).toEqual(refusedAs('invalid_proof'));
+    // A JWT's iss alone names the issuer.
+    const { issuer: _named, ...unnamed } = unsigned;
+    expect(await kyb(jwtCredential(issuer, unnamed))).toEqual({ verified: true });
+    // A Data Integrity proof made for no purpose is not one made for assertionMethod.
+    const { proofPurpose: _purpose, ...purposeless } = kybCredential(issuer, ORG).proof as Record<string, unknown>;
+    expect(await kyb({ ...kybCredential(issuer, ORG), proof: purposeless })).toEqual(refusedAs('key_not_authorized'));
+  });
+
   it('refuses a proof that is not one eddsa-jcs-2022 proof as invalid_proof', async () => {
     const vc = kybCredential(issuer, ORG);
     const proof = vc.proof as Record<string, unknown>;

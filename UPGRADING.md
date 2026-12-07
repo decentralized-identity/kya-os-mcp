@@ -187,6 +187,7 @@ It admits any non-empty `type`, and keeps an attestation's `subject` and `issuer
 | `Attestation['type']` | `'IdentityVerification' \| 'CapabilityAttestation'` | `string`; `KNOWN_ATTESTATION_TYPES` and `isKnownAttestationType` name the kinds this version defines |
 
 The new refusal codes are `attestation_malformed`, `attestation_subject_mismatch`, `attestation_expired`, `attestation_not_yet_valid`, `attestation_revoked`, `attestation_suspended`, `untrusted_issuer` and `attestation_required`; none is transient.
+`Attestation['type']` is now a `string`, so an exhaustive `switch` over the two old kinds needs a `default` to compile.
 
 What to do, where it applies to you:
 
@@ -206,30 +207,35 @@ What to do, where it applies to you:
   An entry of purpose `refresh` or `message` is not read, and one of any other purpose is `attestation_malformed`.
   Name the issuers you trust for KYC and KYB in your requirements, below; `trustedIssuers` does not reach attestations.
 - **You require a verified KYC or KYB credential, or relied on `ok: false` for a Card whose KYC or KYB did not verify.**
-  Say so to `verifyCard`, and gate on `ok` as before:
+  Say so to `verifyCard`, and gate on `ok` and on whether each met requirement speaks for the caller:
 
   ```ts
   const result = await verifyCard(card, {
     ...deps,
     requireAttestations: [{ type: 'KYCCredential', subject: 'entity', issuers: ['did:web:kyc.example'], minLevel: 'IAL2' }],
   });
+  const admitted = result.ok && result.requiredAttestations!.every((requirement) => !requirement.met || requirement.forCaller);
   ```
 
   The Card is then `ok` only when a `KYCCredential` about the Entity, from `did:web:kyc.example`, at `IAL2` or above verified.
+  A Card is public, so whoever presents one gets the same `ok`: `forCaller` is `true` only when `result.proof` verified and its `did` is the Card's `id`, so the caller holds the Entity's key, and `admitted` above acts on a met requirement only then.
   For the credential of the Card's responsible party, such as an agent's operator, say `subject: 'responsibleParty'`; to trust one issuer for the Entity and another for its responsible party, state two requirements.
   Otherwise it is refused with the code of one that would have met the requirement had it verified, a transient one first, so a `did_unavailable` says to ask again, or with `attestation_required` when none could; `result.requiredAttestations` has one entry per requirement, saying whether it was met and why not.
   A `KYBCredential` takes no `minLevel`.
   A requirement without an `attestationVerifier`, of a kind this version does not define, with a `subject` other than `entity` or `responsibleParty`, with no `issuers` or one that is not a DID, with a `minLevel` that is not a level, with a `required` that is not a boolean, or with a member other than `type`, `subject`, `issuers`, `minLevel` and `required` makes `verifyCard` reject with a `TypeError`.
   To check a KYC or KYB credential where a Card carries one, without refusing a Card that carries none, add `required: false` to the requirement: it is checked and reported in `requiredAttestations` as any other, and leaves `ok` as it is.
   Without a requirement of its kind, no KYC or KYB credential is checked.
-  A met requirement says the Card's party passed the check, and a Card is public: act on it for a caller only when its `forCaller` is `true`, which says `result.proof` verified and its `did` is the Card's `id`.
   To compare two DIDs as `verifyCard` does, use `didNormalForm` and `sameDid` from `@kya-os/mcp/card`; the package root's `normalizeDid` only trims whitespace.
 - **You wrote an `attestationVerifier`.**
-  It keeps working, and is now asked only about a credential `verifyCard` has read, held to the Card and found from an issuer your requirements of its kind name for its subject, which it receives as `ctx.trustedIssuers`.
+  It is now asked only about a credential that a requirement of `requireAttestations` asks for: without one, `verifyCard` never calls it, and reports every attestation `checked: false`.
+  To have it check a Card's KYC or KYB credential without refusing a Card that carries none, state a requirement with `required: false`.
+  It is asked only about a credential `verifyCard` has read, held to the Card and found from an issuer that requirement names for its subject, which it receives as `ctx.trustedIssuers`.
+  Its type now admits the answer `AttestationVerdict` beside a boolean, so code that holds its answer to `boolean` no longer compiles: read `verified` from an object answer.
   It reads the validity window at its own clock.
   Answer `{ verified: false, code, reason }` to say why one did not verify.
   If it throws, `verifyCard` no longer rejects: that one entry is reported unverified, with `runtime_error` or the code the thrown refusal carries.
 - **You show a Card's attestations.**
+  State a requirement, with `required: false` where the Card need not carry the credential, for each kind and party you show: an attestation no requirement asks for is not checked, so it is never `verified: true`.
   Show as verified only an entry whose `verified` is `true`, and never one with `recognized: false`.
   An entry with `checked: false` was not checked, so count it neither for nor against the Entity.
   Count no transient code, nor `configuration_error`, against the Entity: each says the verifier could not decide.

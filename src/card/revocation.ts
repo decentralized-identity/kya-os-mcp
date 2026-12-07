@@ -314,7 +314,7 @@ export function createRevocationChecker(
       // A hop the operator named, bound by statusListIssuers or a verified pinned root's own list on
       // that root's own did:web origin, is read on any host.
       const operatorNamed = operatorNamedHops(statusListCredential, context ?? carriedContext(entry), statusListIssuers);
-      const credential = await fetchStatusList(statusListCredential, deps.fetch, operatorNamed);
+      const credential = await fetchStatusList(statusListCredential, deps.fetch, operatorNamed, deps.verifyStatusList !== undefined);
       const verdict =
         expectation === undefined
           ? acceptStatusPurpose(credential, wantedPurpose)
@@ -383,18 +383,44 @@ function boundContext(context: StatusCheckContext | undefined): StatusCheckConte
   return { ...context, credentialIssuer };
 }
 
+/** A compact JWS: three base64url parts, the last two of which may be empty. */
+const COMPACT_JWS = /^[A-Za-z0-9_-]+\.[A-Za-z0-9_-]*\.[A-Za-z0-9_-]*$/;
+
 /**
  * GET the status-list credential through SafeFetch (throws on non-2xx / non-object body), each hop
- * `operatorNamed` names read as one the operator named (`SafeFetchInit.operatorNamed`).
+ * `operatorNamed` names read as one the operator named (`SafeFetchInit.operatorNamed`). A list is
+ * read as a credential as an object, its proof embedded (SPEC.md §6.6), so a checker that verifies
+ * lists (`verifying`) refuses one secured as a compact JWT, as VC-JOSE-COSE secures one, as
+ * `status_signer_untrusted`: a list whose proof it cannot verify, which asking again will not
+ * change. Any other body that is not a JSON object cannot be decoded, and throws as before.
  */
 async function fetchStatusList(
   url: string,
   fetch: SafeFetch,
   operatorNamed: ((hop: string) => boolean) | undefined,
+  verifying: boolean,
 ): Promise<Record<string, unknown>> {
   const res = await (operatorNamed === undefined ? fetch(url) : fetch(url, { operatorNamed }));
   if (!res.ok) throw new Error(`revocation: status-list GET ${url} → ${res.status}`);
-  const body = await res.json();
+  // A fetch written without text() is read with json(), as SafeFetchResponse says.
+  const text = res.text === undefined ? undefined : (await res.text()).trim();
+  let body: unknown;
+  if (text === undefined) {
+    body = await res.json();
+  } else {
+    try {
+      body = JSON.parse(text);
+    } catch {
+      body = undefined;
+    }
+  }
+  const jws = (value: unknown): boolean => typeof value === 'string' && COMPACT_JWS.test(value);
+  if (verifying && (jws(text) || jws(body))) {
+    throw new RefusalError(
+      'status_signer_untrusted',
+      'revocation: the status list is secured as a compact JWT, and a list is read only as a credential as an object with an eddsa-jcs-2022 proof (SPEC.md §6.6)',
+    );
+  }
   if (!isRecord(body)) throw new Error('revocation: status-list credential is not an object');
   return body;
 }

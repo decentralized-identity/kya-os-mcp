@@ -10,6 +10,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { createDidKeyResolver } from '../../delegation/did-key-resolver.js';
 import { createDidWebResolver } from '../../delegation/did-web-resolver.js';
 import type { DIDDocument, DIDResolver } from '../../delegation/vc-verifier.types.js';
+import type { SafeFetch } from '../../utils/safe-fetch-types.js';
 import {
   createAttestationVerifier,
   createCapabilityVerifier,
@@ -462,6 +463,22 @@ describe('createAttestationVerifier', () => {
 
     it('is verified when the status list its issuer signed has its bit clear', async () => {
       expect(await verdictOf({ type: 'KYBCredential', vc: withStatus }, ORG, { statusListChecker: checkerOf() })).toEqual({ verified: true });
+    });
+
+    it('is refused as status_signer_untrusted, which asking again will not change, when its list is secured as a JWT, and as status_unavailable when its list is not JSON', async () => {
+      const list = statusList(issuer, []);
+      const encode = (value: unknown): string => Buffer.from(JSON.stringify(value)).toString('base64url');
+      const jwt = `${encode({ alg: 'EdDSA', typ: 'vc+jwt' })}.${encode(list)}.${Buffer.alloc(64).toString('base64url')}`;
+      const answering = (text: string): SafeFetch => async () => ({ ok: true, status: 200, json: async () => JSON.parse(text) as unknown, text: async () => text });
+      const verifying = (text: string) => createRevocationChecker({ fetch: answering(text), verifyStatusList: createStatusListProofVerifier({ didResolver }) });
+      for (const served of [jwt, `${jwt}\n`, JSON.stringify(jwt)]) {
+        expect(await verdictOf({ type: 'KYBCredential', vc: withStatus }, ORG, { statusListChecker: verifying(served) }), served).toEqual(refusedAs('status_signer_untrusted'));
+      }
+      expect(await verdictOf({ type: 'KYBCredential', vc: withStatus }, ORG, { statusListChecker: verifying('<html>busy</html>') })).toEqual(refusedAs('status_unavailable'));
+      // The same list as an object, served as text, is read.
+      expect(await verdictOf({ type: 'KYBCredential', vc: withStatus }, ORG, { statusListChecker: verifying(JSON.stringify(list)) })).toEqual({ verified: true });
+      // A checker that authenticates no list reads a JWT as it did, a body it cannot decode.
+      expect(await createRevocationChecker({ fetch: answering(jwt) })(ENTRY, { credentialIssuer: issuer.did })).toMatchObject({ code: 'status_unavailable' });
     });
 
     it('is refused as attestation_revoked when its bit is set', async () => {

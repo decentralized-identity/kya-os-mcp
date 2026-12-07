@@ -335,8 +335,9 @@ type AttestationRead = { verified: true } | ({ verified: false; reason?: string 
  * is `true`. One whose `verified` is `false` does not, with its `code` when that is a code of the
  * catalog, else `claim_unverified`, and its `reason` when that is a non-empty string, carried as a
  * refusal's reason is, bounded and free of control characters. An answer that is not an object, a
- * boolean among them, and one whose `verified` is not a boolean, is no verdict, so the seam is
- * misconfigured: it does not verify, with `configuration_error` and a reason. A boolean is refused
+ * boolean among them, one whose `verified` is not a boolean, and one whose `verified` is `true` and
+ * that states a `code`, is no verdict, so the seam is misconfigured: it does not verify, with
+ * `configuration_error` and a reason. A boolean is refused
  * because a verifier composed as `(await inner(...)) && other` answers `true` for `inner`'s refusal,
  * which is an object. An answer that throws when looked at does not verify, with `runtime_error`.
  * Each member is read once, inside the `try`, so nothing throws.
@@ -352,6 +353,9 @@ function readAttestationAnswer(answer: unknown): AttestationRead {
       return noVerdict(`${ATTESTATION_ANSWER} (${describeValue(answer)}) is not an AttestationVerdict, an object`);
     }
     const { verified, code, reason } = answer as Record<string, unknown>;
+    if (verified === true && code !== undefined) {
+      return noVerdict(`${ATTESTATION_ANSWER} states verified true and the code ${describeValue(code)}, which contradict each other`);
+    }
     if (verified === true) return { verified };
     if (verified !== false) {
       return noVerdict(`the verified member of ${ATTESTATION_ANSWER} (${describeValue(verified)}) is neither true nor false`);

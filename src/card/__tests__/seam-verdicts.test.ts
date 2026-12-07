@@ -71,6 +71,11 @@ describe('an attestation verifier whose answer is not a verdict', () => {
     ['{ verified: "true" }', { verified: 'true' }, 'the verified member of the attestation verifier\'s answer ("true") is neither true nor false'],
     ['undefined', undefined, "the attestation verifier's answer (of type undefined) is not an AttestationVerdict, an object"],
     ['null', null, "the attestation verifier's answer (of type null) is not an AttestationVerdict, an object"],
+    [
+      "{ verified: true, code: 'invalid_proof' }",
+      { verified: true, code: 'invalid_proof' },
+      'the attestation verifier\'s answer states verified true and the code "invalid_proof", which contradict each other',
+    ],
   ])('leaves the attestation unverified on %s, coded configuration_error, and the Card that requires it refused as such', async (_label, answer, reason) => {
     const result = await withAnswer('attestationVerifier', answer);
     expect(result).toMatchObject({ ok: false, code: 'configuration_error', transient: false });

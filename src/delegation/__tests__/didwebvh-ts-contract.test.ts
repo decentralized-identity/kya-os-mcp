@@ -1,6 +1,7 @@
 /**
- * What `./did-webvh-log` takes on trust from `didwebvh-ts` 3.2.1, pinned against the library itself,
- * so a bump of the library fails here before it changes a verdict.
+ * What `./did-webvh-method` and `./did-webvh-witness` take on trust from `didwebvh-ts` 3.2.1,
+ * pinned against the library itself, so a bump of the library fails here before it changes a
+ * verdict.
  *
  * The wrapper names the check a log fails by matching the words the library gives back in
  * `didResolutionMetadata.message`, the first of its patterns to match winning. Each case below drives
@@ -13,7 +14,7 @@
  * verifies, the bytes a proof signs, that an approval of a version approves every version before
  * it, and that it checks each kept proof once for each entry the proof can approve.
  *
- * A bump of `didwebvh-ts` needs every case here green, and the witness check in `./did-webvh-log`
+ * A bump of `didwebvh-ts` needs every case here green, and the witness check in `./did-webvh-witness`
  * read again against the library's `verifyWitnessProofs`.
  */
 
@@ -25,7 +26,8 @@ import * as didwebvh from 'didwebvh-ts';
 import type { DIDLogEntry } from 'didwebvh-ts';
 import { ed25519VerifyRaw } from '../../card/proof/canonical.js';
 import { base64urlEncodeFromBytes } from '../../utils/base64.js';
-import { logRefusal, resolveWebvhLog } from '../did-webvh-log.js';
+import { resolveWebvhLog } from '../did-webvh-log.js';
+import { logRefusal } from '../did-webvh-method.js';
 import { WebvhVersionsSeen } from '../did-webvh-seen.js';
 import {
   createWebvhLog,

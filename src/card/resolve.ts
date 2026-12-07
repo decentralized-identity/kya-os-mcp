@@ -29,7 +29,9 @@
 
 import { didWebToUrl, parseDidWeb } from '../delegation/did-web-url.js';
 import { DID_RESOLUTION_TIMEOUT_MS } from '../delegation/did-resource-policy.js';
-import { readDidWebvhPolicy, resolveWebvhLog, type DidWebvhPolicy, type ReadDidWebvhPolicy, type WebvhLogFailure } from '../delegation/did-webvh-log.js';
+import { resolveWebvhLog } from '../delegation/did-webvh-log.js';
+import { readDidWebvhPolicy, type DidWebvhPolicy, type ReadDidWebvhPolicy } from '../delegation/did-webvh-policy.js';
+import type { WebvhLogFailure } from '../delegation/did-webvh-session.js';
 import { isDidWebvh, parseDidWebvh } from '../delegation/did-webvh-url.js';
 import { describeValue } from '../utils/describe-value.js';
 import { whyNotDid } from '../utils/did-syntax.js';

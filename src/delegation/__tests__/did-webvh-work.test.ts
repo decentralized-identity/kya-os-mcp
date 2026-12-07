@@ -283,7 +283,7 @@ describe('the bounds an operator sets on a did:webvh resolution', { timeout: 30_
   it.each([0, -1, 1.5, Number.NaN, Number.POSITIVE_INFINITY, '10', null])('refuses %s as either bound, naming the option', (value) => {
     for (const name of ['maxLogEntries', 'maxSignatureChecks'] as const) {
       expect(() => new DidWebvhResolver(serving({}), { [name]: value as unknown as number })).toThrow(
-        new RegExp(`^\\[kya-os\\] DidWebvhResolverOptions\\.${name} must be a whole number of 1 or more \\(got `),
+        new RegExp(`^\\[kya-os\\] DidWebvhResolverOptions\\.${name} must be a whole number greater than 0 \\(got `),
       );
     }
   });

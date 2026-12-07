@@ -10,7 +10,7 @@
 import { createDidKeyResolver } from "../delegation/did-key-resolver.js";
 import { createDidWebResolver } from "../delegation/did-web-resolver.js";
 import { createDidWebvhResolver } from "../delegation/did-webvh-resolver.js";
-import { readDidWebvhPolicy } from "../delegation/did-webvh-log.js";
+import { readDidWebvhPolicy } from "../delegation/did-webvh-policy.js";
 import { dependencyTimeout, totalTimeout } from "../utils/deadline.js";
 import {
   buildDidResolverRegistry,
@@ -42,7 +42,8 @@ import {
 } from "../types/protocol.js";
 import { logger } from "../logging/index.js";
 import { TtlCache } from "../utils/ttl-cache.js";
-import { cacheCapacityOption, cacheTtlOption } from "../utils/cache-options.js";
+import { cacheTtlOption } from "../utils/cache-options.js";
+import { wholeNumberOption } from "../utils/whole-number-option.js";
 import { isRecord } from "../utils/guards.js";
 import { coded } from "../utils/refusal.js";
 import type {
@@ -177,7 +178,7 @@ export function createDelegationVerification(
     statusListResolver: delegationConfig?.statusListResolver,
     // Checked here, so a refusal names the option as the middleware takes it.
     cacheTtl: cacheTtlOption(delegationConfig?.verificationCache?.ttlMs, "delegation.verificationCache.ttlMs"),
-    maxCacheSize: cacheCapacityOption(delegationConfig?.verificationCache?.maxEntries, "delegation.verificationCache.maxEntries"),
+    maxCacheSize: wholeNumberOption(delegationConfig?.verificationCache?.maxEntries, "delegation.verificationCache.maxEntries"),
     dependencyTimeoutMs,
   });
 

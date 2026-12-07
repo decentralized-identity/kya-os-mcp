@@ -25,7 +25,8 @@ import { readRevoked } from '../utils/revocation-answer.js';
 import { carriedContext, carryingContext } from '../utils/status-check-carrier.js';
 import type { StatusListResolver } from './vc-verifier.types.js';
 import { TtlCache } from '../utils/ttl-cache.js';
-import { cacheCapacityOption, requiredCacheTtlOption } from '../utils/cache-options.js';
+import { requiredCacheTtlOption } from '../utils/cache-options.js';
+import { wholeNumberOption } from '../utils/whole-number-option.js';
 import { describeValue } from '../utils/describe-value.js';
 import { RefusalError } from '../utils/refusal.js';
 
@@ -50,7 +51,7 @@ export function withStatusCache(
 ): StatusListResolver {
   const cache = new TtlCache<boolean>({
     ttlMs: requiredCacheTtlOption(options.maxStalenessMs, 'maxStalenessMs'),
-    maxEntries: cacheCapacityOption(options.maxEntries, 'maxEntries') ?? 1000,
+    maxEntries: wholeNumberOption(options.maxEntries, 'maxEntries') ?? 1000,
   });
 
   return {

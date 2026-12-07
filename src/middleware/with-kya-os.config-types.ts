@@ -28,7 +28,7 @@ import type {
 import type { DIDResolverRegistry } from "../delegation/did-resolver-registry.js";
 import type { RevocationChecker } from "../delegation/chain-enforcement.js";
 import type { RequestBindingMode } from "../delegation/stated-delegation.js";
-import type { DidWebvhPolicy } from "../delegation/did-webvh-log.js";
+import type { DidWebvhPolicy } from "../delegation/did-webvh-policy.js";
 import type { DelegationCredential, ResponseProofProfile } from "../types/protocol.js";
 
 export interface KyaOsIdentityConfig {

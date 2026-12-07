@@ -9,9 +9,19 @@
  */
 
 import { logger } from '../logging/index.js';
-import { answerWithinDeadline } from '../utils/deadline.js';
+import { answerWithinDeadline, describeTimeout } from '../utils/deadline.js';
 import { loggedWords } from '../utils/thrown-words.js';
 import type { CheckedWebvhLog, SeenWebvhVersion, WebvhVersionStore } from './did-webvh-seen.js';
+
+/** Why a resolution is refused whose store of the versions seen gave no answer within its deadline of `timeoutMs`. */
+export function storeUnansweredReason(timeoutMs: number): string {
+  return `the store of the versions of did:webvh logs this verifier has seen did not answer within the ${describeTimeout(timeoutMs)} of the resolution`;
+}
+
+/** Log, for the operator, that the store of the versions seen failed for `did` with `error`. */
+export function warnStoreFailed(did: string, error: unknown): void {
+  logger.warn(`[kya-os] The store of the did:webvh versions seen failed for ${did}: ${loggedWords(error)}`);
+}
 
 /** One call of the store, with the resolutions waiting on it. */
 interface PendingCall<T> {
@@ -63,7 +73,7 @@ function pendingCall<T>(store: WebvhVersionStore, key: string, did: string, abor
     settle();
     // A resolution waiting on the call logs its failure; one no resolution waits on is logged here,
     // unless it was aborted, when the store's failure is the end of the work it was told to stop.
-    if (call.waiting === 0 && !call.controller.signal.aborted) logger.warn(`[kya-os] The store of the did:webvh versions seen failed for ${did}: ${loggedWords(error)}`);
+    if (call.waiting === 0 && !call.controller.signal.aborted) warnStoreFailed(did, error);
   });
   return call;
 }

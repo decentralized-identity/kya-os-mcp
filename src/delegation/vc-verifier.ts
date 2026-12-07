@@ -38,7 +38,8 @@ import { canonicalizeJson } from "../utils/canonical-json.js";
 import { coded } from "../utils/refusal.js";
 import { dependencyTimeout } from "../utils/deadline.js";
 import { TtlCache } from "../utils/ttl-cache.js";
-import { cacheCapacityOption, cacheTtlOption } from "../utils/cache-options.js";
+import { cacheTtlOption } from "../utils/cache-options.js";
+import { wholeNumberOption } from "../utils/whole-number-option.js";
 
 // Re-export the shared type surface so existing imports of DIDResolver /
 // SignatureVerificationFunction / StatusListResolver / … are unchanged.
@@ -87,7 +88,7 @@ export class DelegationCredentialVerifier {
     this.cache = new TtlCache<SignatureCheck>({
       // `??`, not `||`: cacheTtl 0 means "no signature caching", not "the default".
       ttlMs: cacheTtlOption(options?.cacheTtl, "cacheTtl") ?? 60_000,
-      maxEntries: cacheCapacityOption(options?.maxCacheSize, "maxCacheSize") ?? 1000,
+      maxEntries: wholeNumberOption(options?.maxCacheSize, "maxCacheSize") ?? 1000,
     });
   }
 

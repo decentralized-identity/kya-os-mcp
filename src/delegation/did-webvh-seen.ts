@@ -34,6 +34,7 @@
  */
 
 import { describeOptionValue } from '../utils/describe-value.js';
+import { wholeNumberOption } from '../utils/whole-number-option.js';
 
 /**
  * How many DIDs a {@link WebvhVersionsSeen} keeps the last log version of, beside the pinned roots
@@ -145,23 +146,16 @@ export interface WebvhVersionStore {
 export interface WebvhVersionsSeenOptions {
   /**
    * How many DIDs it keeps the last log version of, beside the pinned roots and the deactivations:
-   * a whole number, 1 or more. Default {@link DEFAULT_MAX_SEEN_DIDS}. Any other value throws a
+   * a whole number greater than 0. Default {@link DEFAULT_MAX_SEEN_DIDS}. Any other value throws a
    * `TypeError` naming the option.
    */
   readonly maxDids?: number;
   /**
-   * How many deactivated DIDs it keeps, apart from every other DID: a whole number, 1 or more.
+   * How many deactivated DIDs it keeps, apart from every other DID: a whole number greater than 0.
    * Default {@link DEFAULT_MAX_DEACTIVATED_DIDS}. Any other value throws a `TypeError` naming the
    * option.
    */
   readonly maxDeactivatedDids?: number;
-}
-
-/** `value` as the option `name` of a {@link WebvhVersionsSeen}: a whole number, 1 or more, or `fallback` when it is left out. */
-function boundOption(value: unknown, name: string, fallback: number): number {
-  if (value === undefined) return fallback;
-  if (typeof value === 'number' && Number.isSafeInteger(value) && value >= 1) return value;
-  throw new TypeError(`[kya-os] WebvhVersionsSeenOptions.${name} must be a whole number of DIDs, 1 or more (got ${describeOptionValue(value)})`);
 }
 
 /**
@@ -184,8 +178,8 @@ export class WebvhVersionsSeen implements WebvhVersionStore {
   private readonly maxDeactivatedDids: number;
 
   constructor(options?: WebvhVersionsSeenOptions) {
-    this.maxDids = boundOption(options?.maxDids, 'maxDids', DEFAULT_MAX_SEEN_DIDS);
-    this.maxDeactivatedDids = boundOption(options?.maxDeactivatedDids, 'maxDeactivatedDids', DEFAULT_MAX_DEACTIVATED_DIDS);
+    this.maxDids = wholeNumberOption(options?.maxDids, 'WebvhVersionsSeenOptions.maxDids') ?? DEFAULT_MAX_SEEN_DIDS;
+    this.maxDeactivatedDids = wholeNumberOption(options?.maxDeactivatedDids, 'WebvhVersionsSeenOptions.maxDeactivatedDids') ?? DEFAULT_MAX_DEACTIVATED_DIDS;
   }
 
   admit(did: string, log: CheckedWebvhLog, options?: WebvhAdmitOptions): string | undefined {

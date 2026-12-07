@@ -63,7 +63,7 @@ import {
   isDidWeb,
 } from "../delegation/did-web-resolver.js";
 import { createDidWebvhResolver, isDidWebvh } from "../delegation/did-webvh-resolver.js";
-import { readDidWebvhPolicy, type DidWebvhPolicy, type ReadDidWebvhPolicy } from "../delegation/did-webvh-log.js";
+import { readDidWebvhPolicy, type DidWebvhPolicy, type ReadDidWebvhPolicy } from "../delegation/did-webvh-policy.js";
 import {
   buildDidResolverRegistry,
   type DIDResolverRegistry,

@@ -9,7 +9,7 @@
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import type { FetchProvider } from '../../providers/base.js';
 import { DidWebvhResolver } from '../did-webvh-resolver.js';
-import { MAX_CONCURRENT_WEBVH_VERIFICATIONS, MAX_WAITING_WEBVH_VERIFICATIONS } from '../did-webvh-log.js';
+import { MAX_CONCURRENT_WEBVH_VERIFICATIONS, MAX_WAITING_WEBVH_VERIFICATIONS } from '../did-webvh-slots.js';
 import { WebvhVersionsSeen } from '../did-webvh-seen.js';
 import { createWebvhLog, webvhKey, webvhLogText, webvhLogUrl, webvhWitnessFile, webvhWitnessUrl, type WebvhLog } from './helpers/webvh-logs.js';
 

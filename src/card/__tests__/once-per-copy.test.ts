@@ -18,6 +18,14 @@ describe('askOncePerCopy', () => {
     expect(ask).toHaveBeenCalledTimes(2);
   });
 
+  it('asks once for copies that hold an integer beyond 2^53, which RFC 8785 writes as any finite number', async () => {
+    const asked = new Map<string, Promise<number>>();
+    const ask = vi.fn(async () => 1);
+    await askOncePerCopy(asked, ['KYBCredential', { headcount: 2 ** 53 }], ask);
+    await askOncePerCopy(asked, ['KYBCredential', { headcount: 2 ** 53 }], ask);
+    expect(ask).toHaveBeenCalledTimes(1);
+  });
+
   it('asks on its own, every time, for a key that is not JSON', async () => {
     const cyclic: Record<string, unknown> = {};
     cyclic.self = cyclic;

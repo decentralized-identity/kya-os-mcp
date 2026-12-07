@@ -24,7 +24,7 @@
  */
 
 import { isCanonicalBase64url } from '../utils/base64-reading.js';
-import { CanonicalJsonError, canonicalizeJson } from '../utils/canonical-json.js';
+import { CanonicalJsonError, canonicalizeJson, type CanonicalJsonOptions } from '../utils/canonical-json.js';
 import { isDid } from '../utils/did-syntax.js';
 import { describeValue } from '../utils/describe-value.js';
 import { isRecord, issuerOf } from '../utils/guards.js';
@@ -44,18 +44,13 @@ export type SecuredCredential =
   | { readonly form: 'jwt'; readonly jwt: string; readonly alg: unknown; readonly kid?: string };
 
 /**
- * The purposes Bitstring Status List v1.0 §2.1 defines for a status entry. A `revocation` or
- * `suspension` entry says whether the credential holds; a `refresh` or `message` one does not.
+ * A status entry a credential states: the entry, and, for a `BitstringStatusListEntry`, the
+ * `statusPurpose` it states, any string, since Bitstring Status List v1.0 §2.1 lets an issuer name
+ * purposes beyond the four it defines. An entry of another type has no `purpose` read.
  */
-export const STATUS_PURPOSES = ['revocation', 'suspension', 'refresh', 'message'] as const;
-
-/** One of {@link STATUS_PURPOSES}. */
-export type StatusPurpose = (typeof STATUS_PURPOSES)[number];
-
-/** A status entry a credential states: the entry, and the purpose it states. */
 export interface StatedStatusEntry {
   readonly entry: Record<string, unknown>;
-  readonly purpose: StatusPurpose;
+  readonly purpose?: string;
 }
 
 /** One bound of a credential's window: the member that states it, what it states, and the instant. */
@@ -169,23 +164,29 @@ export function readCredential(vc: unknown): CredentialReading {
 function unsignedContext(vc: Record<string, unknown>): string | undefined {
   const { proof } = vc;
   if (!isRecord(proof) || proof['@context'] === undefined) return undefined;
-  return canonicalizeJson(proof['@context']) === canonicalizeJson(vc['@context'])
+  return canonicalizeJson(proof['@context'], RFC_8785) === canonicalizeJson(vc['@context'], RFC_8785)
     ? undefined
     : "the credential's proof signs an @context other than the one the credential states, so a context the credential lists is not signed";
 }
 
 /**
+ * How a credential a Card carries is canonicalized: as RFC 8785 itself writes it, any finite
+ * number included, since the third party that signs it need keep no profile of the library's.
+ */
+export const RFC_8785: CanonicalJsonOptions = { unsafeIntegers: true };
+
+/**
  * Why `vc` has no RFC 8785 form, or `undefined` when it has one. The `eddsa-jcs-2022` proof of a
  * credential as an object signs that form, so one without it can carry no proof that verifies: a
- * number that is not finite or not a safe integer, a string that is not well-formed Unicode, or
- * nesting deeper than the canonicalizer can write. Such a credential is refused when it is read,
+ * number that is not finite, a string that is not well-formed Unicode, or nesting deeper than the
+ * canonicalizer can write. RFC 8785 writes any finite number, an integer beyond 2^53 among them. Such a credential is refused when it is read,
  * after the reasons that name a member and before its issuer is resolved, so it is
  * `attestation_malformed` and never a check that could not decide. The reason names the kind of
  * value only, never a member the credential names.
  */
 function noCanonicalForm(vc: Record<string, unknown>): string | undefined {
   try {
-    canonicalizeJson(vc);
+    canonicalizeJson(vc, RFC_8785);
     return undefined;
   } catch (error) {
     // A CanonicalJsonError reads "Cannot canonicalize <kind> at <path>"; the stack running out is any other error.
@@ -338,9 +339,11 @@ function subjectOf(credentialSubject: unknown): Record<string, unknown> | undefi
 
 /**
  * The status entries `credentialStatus` states, none, the object it is, or each object of an array,
- * each a `BitstringStatusListEntry` that states one of {@link STATUS_PURPOSES} as its
- * `statusPurpose`, which Bitstring Status List v1.0 §2.1 requires of an entry; or, when it states
- * anything else, why it is malformed.
+ * each stating its `type`, a string or a non-empty array of strings, as VC Data Model 2.0 §4.10 and
+ * 1.1 §4.9 require, and a `BitstringStatusListEntry` its `statusPurpose`, a string, as Bitstring
+ * Status List v1.0 §2.1 requires; or, when it states anything else, why it is malformed. An entry of
+ * another type, or of a purpose the reader has no checker for, is well formed: whether it can be
+ * read is the verifier's to say.
  */
 function statusEntriesOf(credentialStatus: unknown): StatedStatusEntry[] | string {
   const entries = credentialStatus === undefined
@@ -351,14 +354,18 @@ function statusEntriesOf(credentialStatus: unknown): StatedStatusEntry[] | strin
   if (entries === undefined) return "the credential's credentialStatus is neither an object nor an array of objects";
   const stated: StatedStatusEntry[] = [];
   for (const entry of entries) {
-    if (entry.type !== BITSTRING_STATUS_LIST_ENTRY) {
-      return `the credential states a status entry whose type (${describeValue(entry.type)}) is not "${BITSTRING_STATUS_LIST_ENTRY}"`;
+    const { type } = entry;
+    const typed = typeof type === 'string' || (Array.isArray(type) && type.length > 0 && type.every((each) => typeof each === 'string'));
+    if (!typed) return `the credential states a status entry whose type (${describeValue(type)}) is neither a string nor an array of strings`;
+    if (type !== BITSTRING_STATUS_LIST_ENTRY) {
+      stated.push({ entry });
+      continue;
     }
     const purpose: unknown = entry.statusPurpose;
-    if (!STATUS_PURPOSES.includes(purpose as StatusPurpose)) {
-      return `the credential states a status entry whose statusPurpose (${describeValue(purpose)}) is none of "revocation", "suspension", "refresh" and "message"`;
+    if (typeof purpose !== 'string') {
+      return `the credential states a ${BITSTRING_STATUS_LIST_ENTRY} whose statusPurpose (${describeValue(purpose)}) is not a string`;
     }
-    stated.push({ entry, purpose: purpose as StatusPurpose });
+    stated.push({ entry, purpose });
   }
   return stated;
 }
@@ -440,12 +447,17 @@ export function expectationRefusal(stated: StatedCredential, expectation: Creden
 export function windowRefusal(stated: StatedCredential, nowMs: number): (Refusal & { readonly reason: string }) | undefined {
   const breach = windowBreach(stated.start?.ms, stated.end?.ms, nowMs, DEFAULT_MAX_CLOCK_SKEW_MS);
   if (breach === 'expired' && stated.end) {
-    return refusal('attestation_expired', `the credential expired: its ${stated.end.member} ${describeValue(stated.end.stated)} is in the past`);
+    return refusal('attestation_expired', `the credential expired: its ${stated.end.member} ${describeBound(stated.end.stated)} is in the past`);
   }
   if (breach === 'not_yet_valid' && stated.start) {
-    return refusal('attestation_not_yet_valid', `the credential is not yet valid: its ${stated.start.member} ${describeValue(stated.start.stated)} is in the future`);
+    return refusal('attestation_not_yet_valid', `the credential is not yet valid: its ${stated.start.member} ${describeBound(stated.start.stated)} is in the future`);
   }
   return undefined;
+}
+
+/** A window bound as the credential states it: a JWT's NumericDate as its number, any other as {@link describeValue} writes it. */
+function describeBound(stated: unknown): string {
+  return typeof stated === 'number' && Number.isFinite(stated) ? String(stated) : describeValue(stated);
 }
 
 /**

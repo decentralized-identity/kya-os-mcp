@@ -116,6 +116,30 @@ describe('createAttestationVerifier', () => {
     expect((await signCardCredential(listed, signer))['@context']).toEqual([VC_V1, ATTESTATION_V1, DATA_INTEGRITY]);
     const v2 = unsignedCredential(issuer, { type: 'KYBCredential', subject: ORG });
     expect((await signCardCredential(v2, signer))['@context']).toEqual([VC_V2, ATTESTATION_V1]);
+    // A 1.1 credential that states a BitstringStatusListEntry also lists the status context, which maps its terms.
+    const STATUS = 'https://www.w3.org/ns/credentials/status/v1';
+    const withStatus = { ...v11, credentialStatus: [{ type: 'StatusList2021Entry' }, ENTRY] };
+    expect((await signCardCredential(withStatus, signer))['@context']).toEqual([VC_V1, ATTESTATION_V1, STATUS, DATA_INTEGRITY]);
+    const integrityListed = { ...withStatus, '@context': [VC_V1, ATTESTATION_V1, DATA_INTEGRITY] };
+    expect((await signCardCredential(integrityListed, signer))['@context']).toEqual([VC_V1, ATTESTATION_V1, DATA_INTEGRITY, STATUS]);
+    const otherStatus = { ...v11, credentialStatus: { type: 'StatusList2021Entry' } };
+    expect((await signCardCredential(otherStatus, signer))['@context']).toEqual([VC_V1, ATTESTATION_V1, DATA_INTEGRITY]);
+    const v2Status = { ...v2, credentialStatus: ENTRY };
+    expect((await signCardCredential(v2Status, signer))['@context']).toEqual([VC_V2, ATTESTATION_V1]);
+  });
+
+  it('signs and verifies a credential that holds an integer beyond 2^53, which RFC 8785 writes as any finite number', async () => {
+    const signer = {
+      kid: issuer.method,
+      alg: 'EdDSA',
+      signRaw: async (data: Uint8Array) => (await import('node:crypto')).sign(null, data, issuer.privateKey).toString('base64url'),
+    } as never;
+    const vc = await signCardCredential(unsignedCredential(issuer, { type: 'KYBCredential', subject: ORG, claims: { headcount: 2 ** 53 } }), signer);
+    expect(await verdictOf({ type: 'KYBCredential', vc }, ORG)).toEqual({ verified: true });
+    // Read back from its JSON text, as a verifier receives it, it still verifies; one integer more, written after signing, does not.
+    expect(await verdictOf({ type: 'KYBCredential', vc: JSON.parse(JSON.stringify(vc)) }, ORG)).toEqual({ verified: true });
+    const changed = { ...vc, credentialSubject: { ...(vc.credentialSubject as object), headcount: 2 ** 53 + 2 } };
+    expect(await verdictOf({ type: 'KYBCredential', vc: changed }, ORG)).toEqual(refusedAs('invalid_proof'));
   });
 
   it('refuses a kind it does not check as claim_unverified', async () => {
@@ -396,9 +420,10 @@ describe('createAttestationVerifier', () => {
     });
 
     it.each<[string, Record<string, unknown>]>([
-      ['states no statusPurpose', { type: 'BitstringStatusListEntry', statusListIndex: '7', statusListCredential: STATUS_URL }],
-      ['is of another type', { ...ENTRY, type: 'StatusList2021Entry' }],
+      ['is a BitstringStatusListEntry that states no statusPurpose', { type: 'BitstringStatusListEntry', statusListIndex: '7', statusListCredential: STATUS_URL }],
+      ['is a BitstringStatusListEntry whose statusPurpose is not a string', { ...ENTRY, statusPurpose: ['revocation'] }],
       ['states no type', { statusPurpose: 'revocation', statusListIndex: '7', statusListCredential: STATUS_URL }],
+      ['states a type that is not a string', { ...ENTRY, type: 7 }],
     ])('is refused as attestation_malformed, before its issuer is resolved or a list read, when an entry %s', async (_name, entry) => {
       const resolve = vi.fn(didResolver.resolve.bind(didResolver));
       const checker = vi.fn(checkerOf());
@@ -498,13 +523,26 @@ describe('createAttestationVerifier', () => {
       expect(reads).not.toHaveBeenCalled();
     });
 
-    it('is refused as attestation_malformed for an entry of any other purpose, before any list is read', async () => {
+    it('is refused as configuration_error, no list read, for an entry of a purpose Bitstring Status List v1.0 lets an issuer name beyond the four it defines', async () => {
       const reads = vi.fn(checkerOf());
-      for (const statusPurpose of ['hold', 'Suspension', null, 7]) {
-        const odd = kybCredential(issuer, ORG, { credentialStatus: [revocation, { ...suspension, statusPurpose }] });
-        const verdict = await verdictOf({ type: 'KYBCredential', vc: odd }, ORG, { statusListChecker: reads, suspensionChecker: reads });
-        expect(verdict).toEqual(refusedAs('attestation_malformed'));
-        expect((verdict as { reason: string }).reason).toMatch(/^the credential states a status entry whose statusPurpose .* is none of "revocation", "suspension", "refresh" and "message"$/);
+      for (const statusPurpose of ['hold', 'Suspension', '']) {
+        const other = kybCredential(issuer, ORG, { credentialStatus: [revocation, { ...suspension, statusPurpose }] });
+        expect(await verdictOf({ type: 'KYBCredential', vc: other }, ORG, { statusListChecker: reads, suspensionChecker: reads })).toEqual({
+          verified: false,
+          code: 'configuration_error',
+          reason: `the credential states a status entry of the purpose ${JSON.stringify(statusPurpose)}, which this verifier has no checker to read`,
+        });
+      }
+      expect(reads).not.toHaveBeenCalled();
+    });
+
+    it('is refused as configuration_error, no list read, for an entry of another type than BitstringStatusListEntry, which it has no checker to read', async () => {
+      const reads = vi.fn(checkerOf());
+      for (const type of ['StatusList2021Entry', ['BitstringStatusListEntry', 'Extra']]) {
+        const other = kybCredential(issuer, ORG, { credentialStatus: [revocation, { ...revocation, type }] });
+        const verdict = await verdictOf({ type: 'KYBCredential', vc: other }, ORG, { statusListChecker: reads, suspensionChecker: reads });
+        expect(verdict).toEqual(refusedAs('configuration_error'));
+        expect((verdict as { reason: string }).reason).toMatch(/^the credential states a status entry of type .*, which this verifier has no checker to read$/);
       }
       expect(reads).not.toHaveBeenCalled();
     });

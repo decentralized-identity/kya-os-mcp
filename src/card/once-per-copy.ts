@@ -8,13 +8,14 @@ import { canonicalizeJson } from '../utils/canonical-json.js';
 
 /**
  * What `ask` answers for `key`, asked once for every key that is the same JSON, member order aside
- * (RFC 8785), within the life of `asked`, a map one check of one Card makes and drops; a key that
- * is not JSON is asked on its own. `ask` returns a promise and never throws.
+ * (RFC 8785, any finite number written as it writes one), within the life of `asked`, a map one
+ * check of one Card makes and drops; a key that is not JSON is asked on its own. `ask` returns a
+ * promise and never throws.
  */
 export function askOncePerCopy<T>(asked: Map<string, Promise<T>>, key: unknown, ask: () => Promise<T>): Promise<T> {
   let canonical: string;
   try {
-    canonical = canonicalizeJson(key);
+    canonical = canonicalizeJson(key, { unsafeIntegers: true });
   } catch {
     return ask();
   }

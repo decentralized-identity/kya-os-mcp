@@ -55,6 +55,7 @@ import {
   capabilityClaimsRefusal,
   expectationRefusal,
   readCredential,
+  RFC_8785,
   VC_1_1_CONTEXT,
   windowRefusal,
   type CredentialExpectation,
@@ -273,7 +274,7 @@ async function checkProof(stated: StatedCredential, options: CheckedOptions, tim
       : refusedCredential(signature.code, signature.reason ?? "the credential's JWT signature does not verify");
   }
   try {
-    const proof = await checkEddsaJcs2022Proof(secured.document, options.didResolver, ASSERTION_METHOD, timeoutMs);
+    const proof = await checkEddsaJcs2022Proof(secured.document, options.didResolver, ASSERTION_METHOD, timeoutMs, RFC_8785);
     return proof.valid ? verifiedCredential : refusedCredential(proof.code, `the credential's proof does not verify: ${proof.reason}`);
   } catch (error) {
     // Only a refusal of the issuer's DID document, coded by why, or a deadline reaches here.
@@ -287,10 +288,12 @@ async function checkProof(stated: StatedCredential, options: CheckedOptions, tim
  * Whether each status entry `stated` states of purpose `revocation` or `suspension` is read, within
  * what `left` says is left of the check's wait, and its bit is clear, with whether every one was
  * read live as `fresh` when any was read. An entry of purpose `refresh` or `message` says nothing of
- * whether the credential holds, so it is not read; reading the credential held each entry to one of
- * the four purposes. Which checker reads each entry is settled before any list is read: a
- * `revocation` entry by `statusListChecker` and a `suspension` one by `suspensionChecker`, and one
- * with no checker to read it is `configuration_error`. A status checker's refusal of an entry it does
+ * whether the credential holds, so it is not read. Which checker reads each entry is settled before
+ * any list is read: a `revocation` entry by `statusListChecker` and a `suspension` one by
+ * `suspensionChecker`; one with no checker to read it, an entry of another type than
+ * `BitstringStatusListEntry` or of a purpose Bitstring Status List v1.0 §2.1 does not define among
+ * them, is `configuration_error`, since the verifier then cannot show the credential holds and the
+ * credential is not at fault. A status checker's refusal of an entry it does
  * not read (`delegation_malformed`) is `attestation_malformed`, and a set bit (`delegation_revoked`,
  * or a revocation the checker gave no code for) is `attestation_revoked` for a revocation entry and
  * `attestation_suspended` for a suspension entry; every other code it gives is kept. Never throws.
@@ -299,6 +302,18 @@ async function checkStatus(stated: StatedCredential, options: CheckedOptions, le
   const reads: { entry: Record<string, unknown>; purpose: 'revocation' | 'suspension'; checker: BitstringRevocationChecker }[] = [];
   for (const { entry, purpose } of stated.statusEntries) {
     if (purpose === 'refresh' || purpose === 'message') continue;
+    if (purpose === undefined) {
+      return refusedCredential(
+        'configuration_error',
+        `the credential states a status entry of type ${describeValue(entry.type)}, which this verifier has no checker to read`,
+      );
+    }
+    if (purpose !== 'revocation' && purpose !== 'suspension') {
+      return refusedCredential(
+        'configuration_error',
+        `the credential states a status entry of the purpose ${describeValue(purpose)}, which this verifier has no checker to read`,
+      );
+    }
     const checker = purpose === 'suspension' ? options.suspensionChecker : options.statusListChecker;
     if (!checker) {
       return refusedCredential(
@@ -482,15 +497,20 @@ function freshest(freshness: readonly (boolean | undefined)[]): boolean | undefi
 /** The context that maps the terms of a `DataIntegrityProof` (W3C VC Data Integrity 1.0 §2.4.2). */
 const DATA_INTEGRITY_CONTEXT = 'https://w3id.org/security/data-integrity/v2';
 
+/** The context that maps the terms of a `BitstringStatusListEntry` (Bitstring Status List v1.0 §5.2). */
+const STATUS_LIST_CONTEXT = 'https://www.w3.org/ns/credentials/status/v1';
+
 /**
  * Sign a credential a Card carries, a KYC, KYB or capability credential, as its issuer, the issuing
  * side of {@link createAttestationVerifier} and {@link createCapabilityVerifier}: a
  * `DataIntegrityProof` of the `eddsa-jcs-2022` cryptosuite made for `assertionMethod`, which
- * states, and so signs, the credential's whole `@context`. A VC Data Model 1.1 credential, whose
- * base context does not define the proof's terms, is signed with
- * `https://w3id.org/security/data-integrity/v2` listed last in its `@context` when it does not
- * list it already, as VC Data Integrity 1.0 §2.4.2 asks of a document whose contexts do not map the
- * proof's terms (SPEC-ENTITY-CARD §4.1.2, **Context**).
+ * states, and so signs, the credential's whole `@context`, any finite number in it written as RFC
+ * 8785 writes it. A VC Data Model 1.1 credential, whose base context maps neither the proof's terms
+ * nor a status entry's, is signed with `https://www.w3.org/ns/credentials/status/v1` listed after
+ * its other contexts when it states a `BitstringStatusListEntry`, and
+ * `https://w3id.org/security/data-integrity/v2` last, each where it does not list it already, as
+ * VC Data Integrity 1.0 §2.4.2 asks of a document whose contexts do not map the proof's terms
+ * (SPEC-ENTITY-CARD §4.1.2, **Context**).
  * `signer.kid` must be a verification method of the credential's `issuer` that its DID document
  * lists under `assertionMethod`; any {@link ProofSigner} with `signRaw` works.
  */
@@ -499,18 +519,24 @@ export function signCardCredential<T extends Record<string, unknown>>(
   signer: ProofSigner,
   options: { created?: string } = {},
 ): Promise<T & { proof: EddsaJcs2022Proof }> {
-  return signEddsaJcs2022(withDataIntegrityContext(credential), signer, { proofPurpose: ASSERTION_METHOD, created: options.created });
+  return signEddsaJcs2022(withVc11Contexts(credential), signer, { proofPurpose: ASSERTION_METHOD, created: options.created, canonical: RFC_8785 });
 }
 
 /**
- * `credential`, with {@link DATA_INTEGRITY_CONTEXT} listed last in its `@context` when it is a VC
- * Data Model 1.1 credential, whose `@context` is an array that lists the 1.1 base context first, and
- * does not list it already; any other credential as it is.
+ * `credential`, when it is a VC Data Model 1.1 credential, whose `@context` is an array that lists
+ * the 1.1 base context first, with {@link STATUS_LIST_CONTEXT} listed after its contexts when it
+ * states a `BitstringStatusListEntry`, then {@link DATA_INTEGRITY_CONTEXT}, each only where it does
+ * not list it already; any other credential as it is.
  */
-function withDataIntegrityContext<T extends Record<string, unknown>>(credential: T): T {
+function withVc11Contexts<T extends Record<string, unknown>>(credential: T): T {
   const context: unknown = credential['@context'];
   if (!Array.isArray(context) || context[0] !== VC_1_1_CONTEXT) return credential;
   const entries: readonly unknown[] = context;
-  if (entries.some((entry) => entry === DATA_INTEGRITY_CONTEXT)) return credential;
-  return { ...credential, '@context': [...entries, DATA_INTEGRITY_CONTEXT] };
+  const status: unknown = credential.credentialStatus;
+  const statesBitstringEntry = (Array.isArray(status) ? status : [status]).some(
+    (entry) => isRecord(entry) && entry.type === 'BitstringStatusListEntry',
+  );
+  const wanted = [...(statesBitstringEntry ? [STATUS_LIST_CONTEXT] : []), DATA_INTEGRITY_CONTEXT];
+  const missing = wanted.filter((url) => !entries.some((entry) => entry === url));
+  return missing.length === 0 ? credential : { ...credential, '@context': [...entries, ...missing] };
 }

@@ -189,8 +189,10 @@ It admits any non-empty `type`, and keeps an attestation's `subject` and `issuer
 | `Attestation['type']` | `'IdentityVerification' \| 'CapabilityAttestation'` | `string`; `KNOWN_ATTESTATION_TYPES` and `isKnownAttestationType` name the kinds this version defines |
 
 The new refusal codes are `attestation_malformed`, `attestation_subject_mismatch`, `attestation_expired`, `attestation_not_yet_valid`, `attestation_revoked`, `attestation_suspended`, `untrusted_issuer` and `attestation_required`; none is transient.
+`RefusalCode` gains them, so a `Record<RefusalCode, string>` or an exhaustive `switch` over `RefusalCode` no longer compiles until it names them.
 `Attestation['type']` is now a `string`, so code that assigns it to the old union `'IdentityVerification' | 'CapabilityAttestation'`, or that switches over the two old kinds with no `default`, no longer compiles.
 Neither old kind counts for anything now, so remove that code, or give the `switch` a `default`.
+For the same reason `AttestationSchema.shape.type` is a `ZodString`, with no `options`; read the kinds this version defines from `KNOWN_ATTESTATION_TYPES`.
 
 What to do, where it applies to you:
 
@@ -199,10 +201,10 @@ What to do, where it applies to you:
   Make `id` the Entity's DID or its responsible party's, never the principal's, and put it on the Card as `{ type: 'KYCCredential', vc }` or `{ type: 'KYBCredential', vc }`, without `subject` or `issuer`.
   List `https://www.w3.org/ns/credentials/v2` first and `https://kya-os.org/ns/attestation/v1` second in its `@context`, list `VerifiableCredential` and one kind in its `type`, state its window as `validFrom` and `validUntil`, and spell your DID as its `issuer` in normal form, a `did:web` host in lower case.
   A VC Data Model 1.1 credential lists `https://www.w3.org/2018/credentials/v1` first instead, states `issuanceDate` and `expirationDate`, and as a JWT goes in a VC-JWT's `vc` claim; a 2.0 credential as a JWT is the payload itself.
-  A 1.1 credential as an object should also list `https://w3id.org/security/data-integrity/v2` after the attestation context, and `signCardCredential` adds it to one that does not.
+  A 1.1 credential as an object should also list after the attestation context `https://www.w3.org/ns/credentials/status/v1` when it states a `BitstringStatusListEntry`, then `https://w3id.org/security/data-integrity/v2`, and `signCardCredential` adds each to one that does not.
   Sign the `@context` you state: a credential whose proof states an `@context` other than the credential's own, such as one with a context appended after it was signed, is refused as `attestation_malformed`, and `signCardCredential` signs the whole `@context`.
   Sign a JWT with the `alg` `EdDSA`, and give it no `kid` or one of your own DID; any other is refused before your DID is resolved.
-  Make each status entry a `BitstringStatusListEntry` that states its `statusPurpose`.
+  Give each status entry a `type`, and a `BitstringStatusListEntry` its `statusPurpose`; a verifier reads only a `BitstringStatusListEntry` of the purpose `revocation` or `suspension`, and refuses a credential with another entry as `configuration_error`, which it cannot show holds.
   A verifier on an earlier release refuses a Card that carries either kind, since its schema admits only the two old ones, so carry them only for verifiers that have upgraded.
 - **You issue capability credentials.**
   List `https://kya-os.org/ns/capability/v1` second in a `CapabilityAttestationCredential`'s `@context`, right after its base context, as SPEC-ENTITY-CARD §9.2 now requires; `createCapabilityVerifier` refuses one that does not, and `CAPABILITY_CONTEXT_DOCUMENT` is that context's document.
@@ -211,7 +213,10 @@ What to do, where it applies to you:
   Pass `attestationVerifier: createAttestationVerifier({ didResolver, statusListChecker })` and `capabilityVerifier: createCapabilityVerifier({ didResolver, statusListChecker })`, with the issuers you trust for capability credentials as `trustedIssuers`.
   A credential that states a status needs the `statusListChecker`, and is reported `configuration_error` without one.
   One that states a `suspension` entry, as Bitstring Status List v1.0 lets an issuer pause a credential it may later restore, also needs a `suspensionChecker`, such as `createRevocationChecker` given `statusPurpose: 'suspension'` and the same `verifyStatusList`; a set bit is `attestation_suspended`.
-  An entry of purpose `refresh` or `message` is not read; an entry that is not a `BitstringStatusListEntry`, or that states no `statusPurpose` or one Bitstring Status List v1.0 does not define, is `attestation_malformed`, and its issuer is not resolved.
+  An entry of purpose `refresh` or `message` is not read.
+  An entry that states no `type`, or a `BitstringStatusListEntry` that states no `statusPurpose`, is `attestation_malformed`, and its issuer is not resolved.
+  An entry of another type, such as a `StatusList2021Entry`, or of a purpose Bitstring Status List v1.0 does not define, which it lets an issuer name, is `configuration_error`: the verifier has no checker to read it, and a system that scores Entities does not count it against the Entity.
+  A credential as an object is canonicalized as RFC 8785 writes it, so an integer beyond 2^53, which the library's own signed objects refuse, verifies in a credential a Card carries.
   Each verifier gives the check of one credential, the resolution of its issuer and each read of its status together, its `dependencyTimeoutMs`, 5 seconds by default; give `verifyCard` at least as long ([Deadlines](#a-dependency-that-can-take-longer-than-5-seconds-to-answer)).
   Name the issuers you trust for KYC and KYB in your requirements, below; `trustedIssuers` does not reach attestations.
 - **You require a verified KYC or KYB credential, or relied on `ok: false` for a Card whose KYC or KYB did not verify.**

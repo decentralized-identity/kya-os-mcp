@@ -103,6 +103,16 @@ describe('readCredential, a credential as an object', () => {
     ]);
   });
 
+  it('reads an entry of a purpose beyond the four Bitstring Status List v1.0 defines, and one of another type with no purpose, leaving them to the verifier', () => {
+    const other = { type: 'BitstringStatusListEntry', statusPurpose: 'hold', statusListIndex: '7', statusListCredential: 'https://kyb.example/status' };
+    const legacy = { type: 'StatusList2021Entry', statusPurpose: 'revocation', statusListIndex: '7', statusListCredential: 'https://kyb.example/status' };
+    expect(stated(credential({ credentialStatus: [other, legacy] })).statusEntries).toEqual([{ entry: other, purpose: 'hold' }, { entry: legacy }]);
+  });
+
+  it('reads an integer beyond 2^53, which RFC 8785 writes as any finite number', () => {
+    expect(stated(credential({ evidence: 2 ** 60 })).claims).toBeDefined();
+  });
+
   it('decides its window by the latest start and the earliest end, its proof.expires among the ends', () => {
     for (const vc of [
       credential({ validUntil: iso(10 * DAY_MS), proof: { type: 'DataIntegrityProof', expires: iso(3 * DAY_MS) } }),
@@ -157,24 +167,19 @@ describe('readCredential, a credential as an object', () => {
     ['a credentialStatus that is a string', credential({ credentialStatus: 'revoked' }), "the credential's credentialStatus is neither an object nor an array of objects"],
     ['a credentialStatus array that holds a string', credential({ credentialStatus: [{ type: 'BitstringStatusListEntry' }, 'revoked'] }), "the credential's credentialStatus is neither an object nor an array of objects"],
     [
-      'a status entry of another type',
-      credential({ credentialStatus: { type: 'StatusList2021Entry', statusPurpose: 'revocation' } }),
-      'the credential states a status entry whose type ("StatusList2021Entry") is not "BitstringStatusListEntry"',
-    ],
-    [
       'a status entry that states no type',
       credential({ credentialStatus: [{ type: 'BitstringStatusListEntry', statusPurpose: 'revocation' }, { statusPurpose: 'suspension' }] }),
-      'the credential states a status entry whose type (of type undefined) is not "BitstringStatusListEntry"',
+      'the credential states a status entry whose type (of type undefined) is neither a string nor an array of strings',
     ],
     [
-      'a status entry that states no statusPurpose',
+      'a status entry whose type is an empty array',
+      credential({ credentialStatus: { type: [], statusPurpose: 'revocation' } }),
+      'the credential states a status entry whose type (of type array) is neither a string nor an array of strings',
+    ],
+    [
+      'a BitstringStatusListEntry that states no statusPurpose',
       credential({ credentialStatus: { type: 'BitstringStatusListEntry' } }),
-      'the credential states a status entry whose statusPurpose (of type undefined) is none of "revocation", "suspension", "refresh" and "message"',
-    ],
-    [
-      'a status entry of a purpose Bitstring Status List does not define',
-      credential({ credentialStatus: { type: 'BitstringStatusListEntry', statusPurpose: 'revocation suspension' } }),
-      'the credential states a status entry whose statusPurpose ("revocation suspension") is none of "revocation", "suspension", "refresh" and "message"',
+      'the credential states a BitstringStatusListEntry whose statusPurpose (of type undefined) is not a string',
     ],
     [
       'a proof that signs an @context the credential appended to',
@@ -187,7 +192,6 @@ describe('readCredential, a credential as an object', () => {
       "the credential's proof signs an @context other than the one the credential states, so a context the credential lists is not signed",
     ],
     ['a number that is not finite', JSON.parse(JSON.stringify(credential()).replace('"credentialSubject":{', '"credentialSubject":{"x":1e400,')), 'the credential has no RFC 8785 form, which its proof would sign (non-finite number)'],
-    ['an integer past the safe range', credential({ evidence: 2 ** 60 }), 'the credential has no RFC 8785 form, which its proof would sign (unsafe integer)'],
     ['a string that is not well-formed Unicode', credential({ name: 'a\uD800' }), 'the credential has no RFC 8785 form, which its proof would sign (string with lone surrogate)'],
     ['a proof that holds a number that is not finite', credential({ proof: { type: 'DataIntegrityProof', x: Number.NaN } }), 'the credential has no RFC 8785 form, which its proof would sign (non-finite number)'],
     ['nesting deeper than can be written', JSON.parse(JSON.stringify(credential()).replace('"credentialSubject":{', `"credentialSubject":{"x":${'{"a":'.repeat(20_000)}1${'}'.repeat(20_000)},`)), 'the credential has no RFC 8785 form, which its proof would sign (nesting too deep to write)'],
@@ -214,7 +218,9 @@ describe('readCredential, a credential as a compact JWT', () => {
   const unsigned = unsignedCredential(issuer, { type: 'KYCCredential', subject: PERSON, claims: { verificationLevel: 'IAL2' } });
 
   it('reads the credential in its vc claim, with iss, sub and exp beside it, as secured by its signature', () => {
-    const jwt = jwtCredential(issuer, unsigned);
+    // An end with a fraction of a second, so exp, which drops the fraction, is the earlier end whatever the clock reads.
+    const validUntil = new Date(Math.floor(Date.now() / 1000) * 1000 + DAY_MS + 500).toISOString();
+    const jwt = jwtCredential(issuer, { ...unsigned, validUntil });
     const read = stated(jwt);
     expect(read).toMatchObject({
       types: ['VerifiableCredential', 'KYCCredential'],
@@ -470,6 +476,14 @@ describe('windowRefusal', () => {
       reason: `the credential is not yet valid: its validFrom "${vc.validFrom as string}" is in the future`,
       ...codedAs('attestation_not_yet_valid'),
     });
+  });
+
+  it('names a JWT credential\'s exp and nbf by the NumericDate it states', () => {
+    const now = Math.floor(Date.now() / 1000);
+    const expired = stated(jwtCredential(issuer, unsignedCredential(issuer, { type: 'KYCCredential', subject: PERSON, claims: { verificationLevel: 'IAL2' } }), { claims: { exp: now - 300 } }));
+    expect(windowRefusal(expired, Date.now())).toMatchObject({ reason: `the credential expired: its JWT exp ${now - 300} is in the past` });
+    const early = stated(jwtCredential(issuer, unsignedCredential(issuer, { type: 'KYCCredential', subject: PERSON, claims: { verificationLevel: 'IAL2' } }), { claims: { nbf: now + 300 } }));
+    expect(windowRefusal(early, Date.now())).toMatchObject({ reason: `the credential is not yet valid: its JWT nbf ${now + 300} is in the future` });
   });
 
   it('holds each bound with the 120 seconds a clock may be off', () => {

@@ -229,11 +229,11 @@ What to do, where it applies to you:
     ...deps,
     requireAttestations: [{ type: 'KYCCredential', subject: 'entity', issuers: ['did:web:kyc.example'], minLevel: 'IAL2' }],
   });
-  const admitted = result.ok && result.requiredAttestations!.every((requirement) => !requirement.met || requirement.forCaller);
+  const admitted = result.ok && result.requiredAttestations!.every((requirement) => requirement.required === false || (requirement.met && requirement.forCaller));
   ```
 
   The Card is then `ok` only when a `KYCCredential` about the Entity, from `did:web:kyc.example`, at `IAL2` or above verified.
-  A Card is public, so whoever presents one gets the same `ok`: `forCaller` is `true` only when `result.proof` verified and its `did` is the Card's `id`, so the caller holds the Entity's key, and `admitted` above acts on a met requirement only then.
+  A Card is public, so whoever presents one gets the same `ok`: `forCaller` is `true` only when `result.proof` verified and its `did` is the Card's `id`, so the caller holds the Entity's key, and `admitted` above acts on a met requirement only then; it skips a requirement with `required: false`, which refuses nothing, so a Card that carries such a credential admits whom the same Card without it would.
   For the credential of the Card's responsible party, such as an agent's operator, say `subject: 'responsibleParty'`; to trust one issuer for the Entity and another for its responsible party, state two requirements.
   Otherwise it is refused with the code of one that would have met the requirement had it verified, a transient one first, so a `did_unavailable` says to ask again, or with `attestation_required` when none could; `result.requiredAttestations` has one entry per requirement, saying whether it was met and why not.
   A `KYBCredential` takes no `minLevel`.

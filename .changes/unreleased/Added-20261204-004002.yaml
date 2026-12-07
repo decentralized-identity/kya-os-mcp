@@ -17,7 +17,11 @@ body: |-
     credential once per capability in a call, and `verifyCard` asks its
     attestation verifier once per attestation, however many copies a Card
     carries. `signCardCredential` signs a KYC, KYB or capability credential
-    as its issuer. An `attestationVerifier` may
+    as its issuer. Each reads a credential's `revocation` status entries
+    with `statusListChecker` and its `suspension` entries with
+    `suspensionChecker`, refusing a set bit as `attestation_revoked` or
+    `attestation_suspended`, and does not read a `refresh` or `message`
+    entry. An `attestationVerifier` may
     answer `{ verified, code?, reason? }` to say why a credential did not
     verify. `ATTESTATION_CONTEXT` and `ATTESTATION_CONTEXT_DOCUMENT` give
     the attestation context and its document.

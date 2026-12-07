@@ -186,7 +186,7 @@ It admits any non-empty `type`, and keeps an attestation's `subject` and `issuer
 | An entry of `VerifyCardResult.attestations` | `{ type, subject?, verified }` | `CardAttestationResult`: `{ type, verified, checked?, recognized?, issuer?, subject?, expiresAt?, claims?, code?, transient?, reason? }` |
 | `Attestation['type']` | `'IdentityVerification' \| 'CapabilityAttestation'` | `string`; `KNOWN_ATTESTATION_TYPES` and `isKnownAttestationType` name the kinds this version defines |
 
-The new refusal codes are `attestation_malformed`, `attestation_subject_mismatch`, `attestation_expired`, `attestation_not_yet_valid`, `attestation_revoked`, `untrusted_issuer` and `attestation_required`; none is transient.
+The new refusal codes are `attestation_malformed`, `attestation_subject_mismatch`, `attestation_expired`, `attestation_not_yet_valid`, `attestation_revoked`, `attestation_suspended`, `untrusted_issuer` and `attestation_required`; none is transient.
 
 What to do, where it applies to you:
 
@@ -199,6 +199,8 @@ What to do, where it applies to you:
 - **You verify Cards.**
   Pass `attestationVerifier: createAttestationVerifier({ didResolver, statusListChecker })` and `capabilityVerifier: createCapabilityVerifier({ didResolver, statusListChecker })`, with the issuers you trust for capability credentials as `trustedIssuers`.
   A credential that states a status needs the `statusListChecker`, and is reported `configuration_error` without one.
+  One that states a `suspension` entry, as Bitstring Status List v1.0 lets an issuer pause a credential it may later restore, also needs a `suspensionChecker`, such as `createRevocationChecker` given `statusPurpose: 'suspension'` and the same `verifyStatusList`; a set bit is `attestation_suspended`.
+  An entry of purpose `refresh` or `message` is not read, and one of any other purpose is `attestation_malformed`.
   Name the issuers you trust for KYC and KYB in your requirements, below; `trustedIssuers` does not reach attestations.
 - **You require a verified KYC or KYB credential, or relied on `ok: false` for a Card whose KYC or KYB did not verify.**
   Say so to `verifyCard`, and gate on `ok` as before:

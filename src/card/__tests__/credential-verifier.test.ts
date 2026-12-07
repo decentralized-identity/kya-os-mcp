@@ -32,7 +32,7 @@ import {
   signedCredential,
   unsignedCredential,
 } from './attestation-helpers.js';
-import { STATUS_URL, identity, serve, signEddsaJcs2022, statusList, type TestIdentity } from './signed-chain-helpers.js';
+import { STATUS_URL, identity, serve, serveAt, signEddsaJcs2022, statusList, type TestIdentity } from './signed-chain-helpers.js';
 
 const didResolver = createDidKeyResolver();
 const issuer = identity();
@@ -323,10 +323,92 @@ describe('createAttestationVerifier', () => {
     });
   });
 
+  describe('a credential that states a revocation and a suspension entry, as Bitstring Status List v1.0 Example 1 does', () => {
+    const REVOCATION_URL = 'https://kyb.example/credentials/status/3';
+    const SUSPENSION_URL = 'https://kyb.example/credentials/status/4';
+    const revocation = { id: `${REVOCATION_URL}#94567`, type: 'BitstringStatusListEntry', statusPurpose: 'revocation', statusListIndex: '94567', statusListCredential: REVOCATION_URL };
+    const suspension = { id: `${SUSPENSION_URL}#23452`, type: 'BitstringStatusListEntry', statusPurpose: 'suspension', statusListIndex: '23452', statusListCredential: SUSPENSION_URL };
+    const vc = kybCredential(issuer, ORG, { credentialStatus: [revocation, suspension] });
+    const listAt = (url: string, purpose: string, set: number[]) =>
+      statusList(issuer, set, { id: url, credentialSubject: { id: `${url}#list`, statusPurpose: purpose } });
+    /** The two checkers, over the issuer's revocation and suspension lists with `revoked` and `suspended` bits set. */
+    const checkers = (revoked: number[], suspended: number[]): Partial<CardCredentialVerifierOptions> => {
+      const fetch = serveAt({ [REVOCATION_URL]: listAt(REVOCATION_URL, 'revocation', revoked), [SUSPENSION_URL]: listAt(SUSPENSION_URL, 'suspension', suspended) });
+      const verifyStatusList = createStatusListProofVerifier({ didResolver });
+      return {
+        statusListChecker: createRevocationChecker({ fetch, verifyStatusList }),
+        suspensionChecker: createRevocationChecker({ fetch, verifyStatusList, statusPurpose: 'suspension' }),
+      };
+    };
+
+    it('is verified when both bits are clear, each entry read by the checker of its purpose', async () => {
+      expect(await verdictOf({ type: 'KYBCredential', vc }, ORG, checkers([23452], [94567]))).toEqual({ verified: true });
+    });
+
+    it('is refused as attestation_suspended when its suspension bit is set, and as attestation_revoked when its revocation bit is', async () => {
+      expect(await verdictOf({ type: 'KYBCredential', vc }, ORG, checkers([], [23452]))).toEqual({
+        verified: false,
+        code: 'attestation_suspended',
+        reason: 'the credential is suspended: its suspension status bit is set',
+      });
+      expect(await verdictOf({ type: 'KYBCredential', vc }, ORG, checkers([94567], []))).toEqual({
+        verified: false,
+        code: 'attestation_revoked',
+        reason: 'the credential is revoked: its revocation status bit is set',
+      });
+      // Both set: the entries are read in the order the credential states them, and the first set bit is the verdict.
+      expect(await verdictOf({ type: 'KYBCredential', vc }, ORG, checkers([94567], [23452]))).toEqual(refusedAs('attestation_revoked'));
+      const suspensionFirst = kybCredential(issuer, ORG, { credentialStatus: [suspension, revocation] });
+      expect(await verdictOf({ type: 'KYBCredential', vc: suspensionFirst }, ORG, checkers([94567], [23452]))).toEqual(refusedAs('attestation_suspended'));
+    });
+
+    it('says a checker that suspends with no code reports it suspended', async () => {
+      const clear: BitstringRevocationChecker = async () => ({ revoked: false, fresh: true });
+      const bare: BitstringRevocationChecker = async () => ({ revoked: true, fresh: true });
+      expect(await verdictOf({ type: 'KYBCredential', vc }, ORG, { statusListChecker: clear, suspensionChecker: bare })).toEqual({
+        verified: false,
+        code: 'attestation_suspended',
+        reason: 'the status list checker reports the credential suspended',
+      });
+    });
+
+    it('is refused as configuration_error with no suspensionChecker, before any list is read', async () => {
+      const reads = vi.fn(checkerOf());
+      expect(await verdictOf({ type: 'KYBCredential', vc }, ORG, { statusListChecker: reads })).toEqual({
+        verified: false,
+        code: 'configuration_error',
+        reason: 'the credential states a suspension status and no suspensionChecker was supplied to read it',
+      });
+      expect(reads).not.toHaveBeenCalled();
+    });
+
+    it('does not read a refresh or a message entry, which says nothing of whether the credential holds', async () => {
+      const refresh = { ...revocation, statusPurpose: 'refresh' };
+      const message = { ...suspension, statusPurpose: 'message', statusSize: 2, statusMessage: [{ status: '0x0', message: 'pending' }] };
+      const reads = vi.fn(checkerOf());
+      const unread = kybCredential(issuer, ORG, { credentialStatus: [refresh, message] });
+      expect(await verdictOf({ type: 'KYBCredential', vc: unread }, ORG)).toEqual({ verified: true });
+      expect(await verdictOf({ type: 'KYBCredential', vc: unread }, ORG, { statusListChecker: reads, suspensionChecker: reads })).toEqual({ verified: true });
+      expect(reads).not.toHaveBeenCalled();
+    });
+
+    it('is refused as attestation_malformed for an entry of any other purpose, before any list is read', async () => {
+      const reads = vi.fn(checkerOf());
+      for (const statusPurpose of ['hold', 'Suspension', null, 7]) {
+        const odd = kybCredential(issuer, ORG, { credentialStatus: [revocation, { ...suspension, statusPurpose }] });
+        const verdict = await verdictOf({ type: 'KYBCredential', vc: odd }, ORG, { statusListChecker: reads, suspensionChecker: reads });
+        expect(verdict).toEqual(refusedAs('attestation_malformed'));
+        expect((verdict as { reason: string }).reason).toMatch(/^the credential states a status entry whose statusPurpose .* is none of "revocation", "suspension", "refresh" and "message"$/);
+      }
+      expect(reads).not.toHaveBeenCalled();
+    });
+  });
+
   it.each<[string, unknown, string]>([
     ['options that are not an object', null, 'createAttestationVerifier: options (a value of type null) is not an object'],
     ['no didResolver', {}, 'createAttestationVerifier: didResolver (a value of type undefined) is not a DIDResolver, an object with a resolve method'],
     ['a statusListChecker that is not a function', { didResolver, statusListChecker: {} }, 'createAttestationVerifier: statusListChecker (a value of type object) is not a function'],
+    ['a suspensionChecker that is not a function', { didResolver, suspensionChecker: 'yes' }, 'createAttestationVerifier: suspensionChecker (a value "yes") is not a function'],
     ['a now that is not a function', { didResolver, now: 5 }, 'createAttestationVerifier: now (5) is not a function'],
   ])('throws a TypeError for %s', (_name, options, message) => {
     expect(() => createAttestationVerifier(options as CardCredentialVerifierOptions)).toThrow(new TypeError(`[kya-os] ${message}`));
@@ -420,6 +502,18 @@ describe('createCapabilityVerifier', () => {
   it('leaves a capability whose credential is revoked unverified', async () => {
     const vc = capabilityCredential(issuer, ENTITY, 'plan', { credentialStatus: ENTRY });
     expect(await verify([{ name: 'plan', attestations: [{ vc }] }], { statusListChecker: checkerOf([7]) })).toEqual({ verified: [], unverified: ['plan'] });
+  });
+
+  it('leaves a capability whose credential is suspended unverified, and verifies it once the suspension is lifted', async () => {
+    const vc = capabilityCredential(issuer, ENTITY, 'plan', { credentialStatus: { ...ENTRY, statusPurpose: 'suspension' } });
+    const suspensionOf = (set: number[]) =>
+      createRevocationChecker({
+        fetch: serve(statusList(issuer, set, { credentialSubject: { statusPurpose: 'suspension' } })),
+        verifyStatusList: createStatusListProofVerifier({ didResolver }),
+        statusPurpose: 'suspension',
+      });
+    expect(await verify([{ name: 'plan', attestations: [{ vc }] }], { suspensionChecker: suspensionOf([7]) })).toEqual({ verified: [], unverified: ['plan'] });
+    expect(await verify([{ name: 'plan', attestations: [{ vc }] }], { suspensionChecker: suspensionOf([]) })).toEqual({ verified: ['plan'], unverified: [], fresh: true });
   });
 
   it('leaves a capability whose attestations are not an array of objects unverified', async () => {

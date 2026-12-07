@@ -12,9 +12,11 @@
  * spelled as `didNormalForm` writes it (`untrusted_issuer`); its proof verifies under a key its
  * issuer's DID document lists under `assertionMethod`, so a credential the issuer did not sign is
  * never reported as its credential gone out of date; it is inside its window at the verifier's
- * clock; and each status entry it states is read and not revoked
- * (`attestation_revoked`). Only an issuer it trusts is resolved, and a status is read only once the
- * proof has verified, so a credential that merely names an issuer costs no resolution and no read.
+ * clock; and each status entry it states of purpose `revocation` or `suspension` is read and its
+ * bit is clear (`attestation_revoked`, `attestation_suspended`), while an entry of purpose
+ * `refresh` or `message`, which says nothing of whether the credential holds, is not read. Only an
+ * issuer it trusts is resolved, and a status is read only once the proof has verified, so a
+ * credential that merely names an issuer costs no resolution and no read.
  * Credentials checked at once share one resolution of an issuer, and the capability verifier checks
  * a credential once however many times the capabilities it is asked about carry it, as `verifyCard`
  * asks its attestation verifier once about each, so copies of one credential cost what one does.
@@ -72,8 +74,17 @@ export interface CardCredentialVerifierOptions {
    * that verifies the list reads it only from that issuer, or from the one its `statusListIssuers`
    * binds the URL to. Without it, a credential that states a status is not verified
    * (`configuration_error`), since nothing shows it is not revoked; one that states none needs none.
+   * It reads each entry of purpose `revocation`, and each that states no purpose.
    */
   statusListChecker?: BitstringRevocationChecker;
+  /**
+   * Reads each status entry of purpose `suspension` a credential states, e.g. `createRevocationChecker`
+   * given `statusPurpose: 'suspension'` and `verifyStatusList`, asked as `statusListChecker` is. A set
+   * bit refuses the credential as `attestation_suspended`. Without it, a credential that states a
+   * suspension entry is not verified (`configuration_error`), since nothing shows it is not
+   * suspended; one that states none needs none.
+   */
+  suspensionChecker?: BitstringRevocationChecker;
   /**
    * How long, in milliseconds, each issuer DID resolution and each status read may take: a number
    * greater than 0 and at most 2,147,483,647. Default 5,000. Any other value throws a `TypeError`
@@ -89,6 +100,7 @@ export interface CardCredentialVerifierOptions {
 interface CheckedOptions {
   readonly didResolver: DIDResolver;
   readonly statusListChecker: BitstringRevocationChecker | undefined;
+  readonly suspensionChecker: BitstringRevocationChecker | undefined;
   readonly timeoutMs: number;
   readonly now: () => number;
 }
@@ -106,18 +118,21 @@ function refusedCredential(code: RefusalCode, reason: string): CredentialVerdict
 }
 
 /**
- * The options checked: `didResolver` must have a `resolve` method, `statusListChecker` and `now`,
- * when given, must be functions, and `dependencyTimeoutMs` must be one a verifier can wait.
+ * The options checked: `didResolver` must have a `resolve` method, `statusListChecker`,
+ * `suspensionChecker` and `now`, when given, must be functions, and `dependencyTimeoutMs` must be one a verifier can wait.
  * @throws TypeError naming the option that is not one it can use.
  */
 function checkedOptions(options: CardCredentialVerifierOptions, factory: string): CheckedOptions {
   if (!isRecord(options)) throw new TypeError(`[kya-os] ${factory}: options (${describeOptionValue(options)}) is not an object`);
-  const { didResolver, statusListChecker, now } = options;
+  const { didResolver, statusListChecker, suspensionChecker, now } = options;
   if (!isRecord(didResolver) || typeof didResolver.resolve !== 'function') {
     throw new TypeError(`[kya-os] ${factory}: didResolver (${describeOptionValue(didResolver)}) is not a DIDResolver, an object with a resolve method`);
   }
   if (statusListChecker !== undefined && typeof statusListChecker !== 'function') {
     throw new TypeError(`[kya-os] ${factory}: statusListChecker (${describeOptionValue(statusListChecker)}) is not a function`);
+  }
+  if (suspensionChecker !== undefined && typeof suspensionChecker !== 'function') {
+    throw new TypeError(`[kya-os] ${factory}: suspensionChecker (${describeOptionValue(suspensionChecker)}) is not a function`);
   }
   if (now !== undefined && typeof now !== 'function') {
     throw new TypeError(`[kya-os] ${factory}: now (${describeOptionValue(now)}) is not a function`);
@@ -126,6 +141,7 @@ function checkedOptions(options: CardCredentialVerifierOptions, factory: string)
   return {
     didResolver: coalescing(didResolver as unknown as DIDResolver, timeoutMs),
     statusListChecker,
+    suspensionChecker,
     timeoutMs,
     now: now ?? Date.now,
   };
@@ -223,18 +239,55 @@ async function checkProof(stated: StatedCredential, options: CheckedOptions): Pr
 }
 
 /**
- * Whether each status entry `stated` states is read and not revoked, with whether every one was
- * read live as `fresh`. A status checker's refusal of an entry it does not read
- * (`delegation_malformed`) is `attestation_malformed`, and a set bit (`delegation_revoked`, or a
- * revocation the checker gave no code for) is `attestation_revoked`; every other code it gives is
- * kept. Never throws.
+ * How a status entry is read, by the `statusPurpose` it states, of those Bitstring Status List
+ * v1.0 defines: one of `revocation`, or one that states none, as the library's checker reads it, by
+ * `statusListChecker`, and one of `suspension` by `suspensionChecker`. One of `refresh` or `message`
+ * says nothing of whether the credential holds, so it is not read. Any other purpose is no reading.
+ */
+type StatusReading = 'revocation' | 'suspension' | 'not read';
+
+function statusReadingOf(purpose: unknown): StatusReading | undefined {
+  if (purpose === undefined || purpose === 'revocation') return 'revocation';
+  if (purpose === 'suspension') return 'suspension';
+  if (purpose === 'refresh' || purpose === 'message') return 'not read';
+  return undefined;
+}
+
+/**
+ * Whether each status entry `stated` states of purpose `revocation` or `suspension` is read and its
+ * bit is clear, with whether every one was read live as `fresh` when any was read. Each entry's
+ * purpose and checker are settled before any list is read: an entry of a purpose this version does
+ * not define is `attestation_malformed`, and one with no checker to read it `configuration_error`.
+ * A status checker's refusal of an entry it does not read (`delegation_malformed`) is
+ * `attestation_malformed`, and a set bit (`delegation_revoked`, or a revocation the checker gave no
+ * code for) is `attestation_revoked` for a revocation entry and `attestation_suspended` for a
+ * suspension entry; every other code it gives is kept. Never throws.
  */
 async function checkStatus(stated: StatedCredential, options: CheckedOptions): Promise<CredentialVerdict> {
-  if (stated.statusEntries.length === 0) return verifiedCredential;
-  const checker = options.statusListChecker;
-  if (!checker) return refusedCredential('configuration_error', 'the credential states a status and no statusListChecker was supplied to read it');
-  let fresh = true;
+  const reads: { entry: Record<string, unknown>; purpose: 'revocation' | 'suspension'; checker: BitstringRevocationChecker }[] = [];
   for (const entry of stated.statusEntries) {
+    const purpose = statusReadingOf(entry.statusPurpose);
+    if (purpose === undefined) {
+      return refusedCredential(
+        'attestation_malformed',
+        `the credential states a status entry whose statusPurpose ${describeValue(entry.statusPurpose)} is none of "revocation", "suspension", "refresh" and "message"`,
+      );
+    }
+    if (purpose === 'not read') continue;
+    const checker = purpose === 'suspension' ? options.suspensionChecker : options.statusListChecker;
+    if (!checker) {
+      return refusedCredential(
+        'configuration_error',
+        purpose === 'suspension'
+          ? 'the credential states a suspension status and no suspensionChecker was supplied to read it'
+          : 'the credential states a status and no statusListChecker was supplied to read it',
+      );
+    }
+    reads.push({ entry, purpose, checker });
+  }
+  if (reads.length === 0) return verifiedCredential;
+  let fresh = true;
+  for (const { entry, purpose, checker } of reads) {
     let asked: Awaited<ReturnType<typeof checkWithinDeadline>>;
     try {
       asked = await checkWithinDeadline(checker, entry as RevocationStatusEntry, { credentialIssuer: stated.issuer }, options.timeoutMs);
@@ -245,8 +298,8 @@ async function checkStatus(stated: StatedCredential, options: CheckedOptions): P
     const status = readRevocationAnswer(asked.answer);
     if (status.revoked === undefined) return refusedCredential('status_unavailable', `the credential's status could not be read: ${status.unreadable}`);
     if (status.revoked) {
-      const code = statusRefusalCode(status.code);
-      return refusedCredential(code, status.reason ? sanitizeForMessage(status.reason, WRAPPED_REASON_LENGTH) : statusReason(status.code));
+      const code = statusRefusalCode(status.code, purpose);
+      return refusedCredential(code, status.reason ? sanitizeForMessage(status.reason, WRAPPED_REASON_LENGTH) : statusReason(status.code, purpose));
     }
     fresh &&= status.fresh;
   }
@@ -255,18 +308,26 @@ async function checkStatus(stated: StatedCredential, options: CheckedOptions): P
 
 /**
  * Why a credential's status refused it, when its checker gave no reason: a set bit for
- * `delegation_revoked`; for no code, only that the checker reports it revoked, since the
- * `RevocationStatus` contract lets that mean a set bit or a status not proven clear.
+ * `delegation_revoked`; for no code, only that the checker reports it revoked or suspended, since
+ * the `RevocationStatus` contract lets that mean a set bit or a status not proven clear.
  */
-function statusReason(code: RefusalCode | undefined): string {
-  if (code === 'delegation_revoked') return 'the credential is revoked: its status bit is set';
-  if (code === undefined) return 'the status list checker reports the credential revoked';
+function statusReason(code: RefusalCode | undefined, purpose: 'revocation' | 'suspension'): string {
+  const state = purpose === 'suspension' ? 'suspended' : 'revoked';
+  if (code === 'delegation_revoked') return `the credential is ${state}: its ${purpose} status bit is set`;
+  if (code === undefined) return `the status list checker reports the credential ${state}`;
   return "the credential's status could not be proven clear";
 }
 
-/** The code a credential's status refusal carries, from the code its checker gave, as {@link checkStatus} says. */
-function statusRefusalCode(code: RefusalCode | undefined): RefusalCode {
-  if (code === undefined || code === 'delegation_revoked') return 'attestation_revoked';
+/**
+ * The code a credential's status refusal carries, from the code its checker gave for an entry of
+ * `purpose`, as {@link checkStatus} says. A revocation with no code is read as a set bit, though the
+ * `RevocationStatus` contract also lets it mean a status not proven clear: every reader of that
+ * contract in the library reads it so (`./revocation-chain.ts`, `./verify-revocation.ts` and
+ * `../delegation/chain-reasons.ts`), so one checker's answer means one thing wherever it is read,
+ * and either meaning refuses the credential. A checker that gives a code is read by it.
+ */
+function statusRefusalCode(code: RefusalCode | undefined, purpose: 'revocation' | 'suspension'): RefusalCode {
+  if (code === undefined || code === 'delegation_revoked') return purpose === 'suspension' ? 'attestation_suspended' : 'attestation_revoked';
   if (code === 'delegation_malformed') return 'attestation_malformed';
   return code;
 }

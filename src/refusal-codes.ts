@@ -139,8 +139,17 @@ export const REFUSAL_CODES = Object.freeze({
   attestation_expired: 'attestation_expired',
   /** An Entity Card attestation's credential, or a capability's, is before a start it states. */
   attestation_not_yet_valid: 'attestation_not_yet_valid',
-  /** An Entity Card attestation's credential, or a capability's, is revoked: its status bit is set. */
+  /**
+   * An Entity Card attestation's credential, or a capability's, is revoked: the bit of a status
+   * entry of purpose `revocation` is set.
+   */
   attestation_revoked: 'attestation_revoked',
+  /**
+   * An Entity Card attestation's credential, or a capability's, is suspended: the bit of a status
+   * entry of purpose `suspension` is set. Its issuer may lift a suspension, so the credential may
+   * verify again once that bit is clear.
+   */
+  attestation_suspended: 'attestation_suspended',
   /**
    * An Entity Card attestation's credential, or a capability's, is issued by a DID the verifier does
    * not trust, or by one it trusts but spelled otherwise than `normalizeDid` writes it. A capability

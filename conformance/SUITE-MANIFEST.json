@@ -1,91 +1,95 @@
 {
-  "suiteVersion": "1.16.0",
-  "vectorSetHash": "sha256:f80eaf35d56bac4aeb52cd489299dbadce012b9df2c9372a19501516dc812bf4",
-  "vectorCount": 270,
+  "suiteVersion": "1.17.0",
+  "vectorSetHash": "sha256:b9a6df199d709b208750364e2f8ef7a223dee0a13fe74cd1dd4ba27ebe288c14",
+  "vectorCount": 320,
   "files": [
     [
       "audit-integrity.json",
-      "f5be41ab0badb7cd209eeea5c2db8ee2089a1860da91a1b06bdf158fa70df3d6"
+      "cc044089ec443e23dff49a54a16e60f1a0a5e5808c76386488477302d4c293ae"
     ],
     [
       "card-proof-webvh.json",
-      "d0be2624ed5aeaa3d0fc1e2c8607849db5df0c4bb0fbf17f1e62ed29dedf1ef1"
+      "6a7cfe05f4505e46bd5932dde9f3b415aa6111239da5dee682865a3eb06f17d8"
     ],
     [
       "card-proof.json",
-      "5c316cdec9d20c35b53254e6bacbf159a0e45370f9dff2ee24188ac644464fb0"
+      "418698bee693cb748bfc0ec7c90def0f08b5e587b5b3ca5cc1f7050b30398612"
     ],
     [
       "delegation-chain-key-relationship.json",
-      "812224484421c2fa00f5b1aaa5aa5dfee1a385137826fa3caaa929c3998a1e19"
+      "5a5038e9d4d104b903894087109b970f36239c8d1ee68efc194eb72b66b707c7"
     ],
     [
       "delegation-chain-parent-commitment.json",
-      "17489702c9abb051c7cabe222ad99e8ad9c2043f67933ef4fc38a68808fa66ed"
+      "abf2ae2afe0f778e4883c801064f9283a92e0d922bff5516afaad01caec356e9"
     ],
     [
       "delegation-chain-webvh.json",
-      "5d23ba691276fd7f1a65efeab537b044066e25d573fd1a1ca8ddb9b8436f8204"
+      "64843224db6e0e6f861f91bef8d2a9321e48a3bb67aa33896c819d8e2351d70b"
     ],
     [
       "delegation-chain.json",
-      "97fb45c9886fef52b594810d986e43274dc375166db859cf5bcc2cae3f291790"
+      "732ffd1930458f6d0744e9290c9765bfd5406a9ec5aa32e90977c48a7bb8fefa"
     ],
     [
       "did-key-resolution.json",
-      "aa3e38f40a7e5b98bf636a1d7b47cbc4a8e9097e3e82ed5783e3e8bf556c056a"
+      "3ac3013f64e3ac9ec78c2d1d59f344764c1e14f0221ce5868fc94dcc5f69deb6"
     ],
     [
       "did-web-resolution.json",
-      "5b0b2a5fb1b220ef513de30abdb9d5e61a3d630666ed00c2a5e05c2929133901"
+      "052c01b9b218ce8c1fcc07da2c04a0e26dffb7b807c6f851e321b5cd6a51c768"
     ],
     [
       "did-webvh-resolution.json",
-      "c9adf1d24d33dcf3c28a312f2b3415c944a1b2d0a04d03d2a9df495d9811cd58"
+      "ea60b9966cc10a95f097f5e822b7b56b88b4b791931fe6be2beb7fd17d9f535b"
+    ],
+    [
+      "entity-card-attestation.json",
+      "871ec108161412f23dccc10092ecd50eb69a4860d338eaf671fd819feb88eb4f"
     ],
     [
       "entity-card-webvh.json",
-      "4a9fcc9e30b244f6a82556d64c927c827d69f38844487cf961bd4d6e969803e4"
+      "0c44585c82fcad4ac38408d632f56c41ba59b28f70722662334414984ab32e41"
     ],
     [
       "entity-card.json",
-      "ae0e4c96a6a38d7559028dbb41bac166864b161fdb9f455e2c868a6a9cfb0801"
+      "d1bc55c60dced02381ef27cd3f5515c2d9e0345c41c19d1b53c5ed4065d7fa80"
     ],
     [
       "negotiation.json",
-      "f9363feded1728df62fdc89db44a7ec9049068e060150afc9f116af8d650ccb2"
+      "089a4c2f341c959586aa58fc5280c9c299b105624b427419736b2a66016bee70"
     ],
     [
       "signed-proof-key-relationship.json",
-      "ad9f4988104719db8f475dcfa532e856099b3d1172ebfb4b6b6b37e186763b36"
+      "261dbb033824c0e7ea200c4fbacb1d167f4adbb1622424403d7d2c8b8128714c"
     ],
     [
       "signed-proof-request-binding.json",
-      "bb90111687ef7bcb1a010ba8a7abbab38119f50725740f6be901ae82c4c0a428"
+      "496d9d6e5390aed6b0d30efaa845dce895da81616ec4bf3bdbc977cce9b06075"
     ],
     [
       "signed-proof-response-proof.json",
-      "047479e965c6acd81aaa01e3a1142cdec8859eed128246e196542b5d1f221be3"
+      "b71a9ffc6c47082d5fc9681d231801f7222ebaef4855b856e43b973db2af6658"
     ],
     [
       "signed-proof.json",
-      "82a2c4910eeecdd637377da4b120edf34fd9ff858cff8d2f411ca915b4d13ab4"
+      "5999b8f15112d841564b80511cd65e72aa867b6499e2c3e250c70ec92a2cfdfd"
     ],
     [
       "status-list-authority.json",
-      "01834f8be414ad35a5d98b992f78179f6be71722071f28ee80f6b3fb0d4120a6"
+      "c9126536add9a8b570fc6a95c222a7cb50f524cd53fcb6ae68594dee7c0fe353"
     ],
     [
       "status-list-key-relationship.json",
-      "9ce236a62c12b14fa5dd306ea91d6c56e809fe0cc934eda05b32ffcbc7be8f60"
+      "fca2d9bc800c0661da0bf8b14d67f08d31fd5cee4bd19383304a234256d94545"
     ],
     [
       "status-list-validity.json",
-      "1fad6003745dd04e270c4f5e78c3609e6bcd71871a77e10e07dea74a1def07ba"
+      "074ca1a00c1de4be519239e2ad7fa20936bac337dd6368d3beab5c7c71d5704e"
     ],
     [
       "status-list.json",
-      "fd5825d57334cc2fd2b17de67cb60262a662245674cf20f5e7329043db64d858"
+      "d7004d99450dd00f6255969026df9d214c34a07ea54c7357ea67fcf798a069cd"
     ]
   ],
   "pinnedAt": {

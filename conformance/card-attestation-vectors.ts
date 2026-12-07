@@ -1,0 +1,859 @@
+#!/usr/bin/env node
+/**
+ * Deterministic generator for `conformance/vectors/entity-card-attestation.json` (suite 1.17.0):
+ * the attestation rules of SPEC-ENTITY-CARD.md §4.1.2, one vector for each case of its **Checks**
+ * and of **Deciding a requirement**, and the capability context of §9.2.
+ *
+ * Every credential, JWT and status list here is signed by this file, with `node:crypto` and
+ * `json-canonicalize`, never by the package under test, by did:key parties whose TEST-ONLY keys are
+ * the SHA-256 of fixed labels ({@link fixedParty}), at fixed times around {@link T0_MS}. Ed25519
+ * signs deterministically, and each status list is compressed by the fixed DEFLATE encoder below,
+ * not by a zlib whose output may change between versions, so re-running writes the same bytes. No
+ * issuer is resolved over a network: each is a did:key, or a DID a verifier refuses before it
+ * would resolve it.
+ *
+ *   run:  tsx conformance/card-attestation-vectors.ts   (pnpm run conformance:generate:card-attestation)
+ */
+
+import { createHash, createPrivateKey, sign, type KeyObject } from 'node:crypto';
+import { pathToFileURL } from 'node:url';
+import { canonicalize } from 'json-canonicalize';
+import { buildCardProof, ed25519SignerFromJwk, KYA_OS_CARD_PROOF_META_KEY, type Ed25519PrivateJwk } from '../src/card/index.js';
+import { base58Encode } from '../src/utils/base58.js';
+import { AGENT_A, AUDIENCE, DELEGATION_CHAIN, ENTITY_DID, ENTITY_KEY, KID, NONCE, OWNER, REQUEST, RESOURCE, T0_MS } from './card-fixtures.js';
+import { fixedParty, type KeyedParty } from './crypto-kit.js';
+import type {
+  CardProofInput,
+  ConformanceVector,
+  EntityCardAccountabilityInput,
+  EntityCardAttestationExpectation,
+  EntityCardExpectation,
+  EntityCardInput,
+  EntityCardRequirement,
+  EntityCardRequirementExpectation,
+  VectorFile,
+} from './types.js';
+import { SUITE_VERSION, writeVectorFile } from './vector-files.js';
+
+/** The file this generator writes. */
+export const CARD_ATTESTATION_VECTOR_FILE = 'entity-card-attestation.json';
+
+// ── Contexts and kinds, as SPEC-ENTITY-CARD.md §4.1.2, §9.2 and §14.3 name them ─────────────────
+const VC_V2 = 'https://www.w3.org/ns/credentials/v2';
+const VC_V1 = 'https://www.w3.org/2018/credentials/v1';
+const ATTESTATION_CONTEXT = 'https://kya-os.org/ns/attestation/v1';
+const CAPABILITY_CONTEXT = 'https://kya-os.org/ns/capability/v1';
+const KYC = 'KYCCredential';
+const KYB = 'KYBCredential';
+
+// ── Parties ─────────────────────────────────────────────────────────────────────────────────────
+const party = (name: string): KeyedParty => fixedParty(`org.kya-os/conformance/attestation/${name}`);
+/** The issuer a relying party trusts for a person's KYC credential. */
+const KYC_ISSUER = party('kyc-issuer');
+/** The issuer a relying party trusts for the Entity's KYB credential, and the keeper of its status lists. */
+const KYB_ISSUER = party('kyb-issuer');
+/** The issuer a relying party trusts for the responsible party's KYB credential, and only for it. */
+const PARTY_KYB_ISSUER = party('responsible-party-kyb-issuer');
+/** The issuer the verifier trusts for capability credentials (§9.5). */
+const CAPABILITY_ISSUER = party('capability-issuer');
+/** Whoever signs a credential that names another issuer. */
+const FORGER = party('forger');
+/** The person a human Entity's Card is about. */
+const PERSON = party('person');
+/** A caller that presents a Card that is not its own. */
+const OTHER_CALLER = party('other-caller');
+
+/** An Entity whose Card a credential about it was copied from. */
+const OTHER_ENTITY = 'did:web:example.com:agents:other-agent';
+/** A did:web issuer spelled with its host in upper case: the same DID as the one a requirement names, not in normal form. */
+const MISSPELT_WEB_ISSUER = 'did:web:KYB.example';
+const NORMAL_WEB_ISSUER = 'did:web:kyb.example';
+/** A did:webvh issuer whose location is spelled with its host in upper case; its SCID is as written. */
+const WEBVH_SCID = 'QmQMUhfnw2CVdT78AMNctNhispT5Y3XVHryT5ceEZfZgTS';
+const MISSPELT_WEBVH_ISSUER = `did:webvh:${WEBVH_SCID}:KYB.example`;
+const NORMAL_WEBVH_ISSUER = `did:webvh:${WEBVH_SCID}:kyb.example`;
+
+// ── Times: the verifier's clock is T0_MS, 2026-06-30T12:00:00Z ───────────────────────────────────
+const VALID_FROM = '2026-01-01T00:00:00Z';
+const VALID_UNTIL = '2027-01-01T00:00:00Z';
+/** An end before T0_MS, past any clock tolerance. */
+const ENDED = '2026-06-01T00:00:00Z';
+/** A start after T0_MS, past any clock tolerance. */
+const STARTS_LATER = '2026-12-01T00:00:00Z';
+/** When each proof was made. */
+const SIGNED_AT = '2026-01-01T00:00:00Z';
+const numericDate = (dateTime: string): number => Date.parse(dateTime) / 1000;
+
+// ── Signing ─────────────────────────────────────────────────────────────────────────────────────
+const base64url = (base64: string): string => Buffer.from(base64, 'base64').toString('base64url');
+
+/** `signer`'s key as a JWK, its private part the seed its label hashes to. */
+function privateJwkOf(signer: KeyedParty): Ed25519PrivateJwk {
+  return { kty: 'OKP', crv: 'Ed25519', x: base64url(signer.publicKey), d: base64url(signer.privateKey) };
+}
+
+function keyOf(signer: KeyedParty): KeyObject {
+  return createPrivateKey({ key: privateJwkOf(signer), format: 'jwk' });
+}
+
+/**
+ * `document` with a `DataIntegrityProof` of the `eddsa-jcs-2022` cryptosuite made for
+ * `assertionMethod` by `signer`, under `verificationMethod` (its own key by default): the signature
+ * over the SHA-256 of the proof's configuration, its `@context` the document's, followed by the
+ * SHA-256 of the document, each in its RFC 8785 form.
+ */
+function signed<T extends Record<string, unknown>>(
+  document: T,
+  signer: KeyedParty,
+  verificationMethod: string = signer.kid,
+): T & { proof: Record<string, unknown> } {
+  const proof = {
+    type: 'DataIntegrityProof',
+    cryptosuite: 'eddsa-jcs-2022',
+    created: SIGNED_AT,
+    verificationMethod,
+    proofPurpose: 'assertionMethod',
+    '@context': document['@context'],
+  };
+  const hash = (value: unknown): Buffer => createHash('sha256').update(canonicalize(value)).digest();
+  const signature = sign(null, Buffer.concat([hash(proof), hash(document)]), keyOf(signer));
+  return { ...document, proof: { ...proof, proofValue: `z${base58Encode(new Uint8Array(signature))}` } };
+}
+
+/** A compact JWT of `payload` under `header`, signed with EdDSA by `signer`. */
+function compactJwt(header: Record<string, unknown>, payload: Record<string, unknown>, signer: KeyedParty): string {
+  const part = (value: unknown): string => Buffer.from(JSON.stringify(value), 'utf8').toString('base64url');
+  const signingInput = `${part(header)}.${part(payload)}`;
+  return `${signingInput}.${sign(null, Buffer.from(signingInput, 'ascii'), keyOf(signer)).toString('base64url')}`;
+}
+
+/** `jwt` with its signature rewritten by `rewrite`. */
+function withSignature(jwt: string, rewrite: (signature: string) => string): string {
+  const [header, payload, signature] = jwt.split('.') as [string, string, string];
+  return `${header}.${payload}.${rewrite(signature)}`;
+}
+
+/** An Ed25519 signature of 86 characters with the four spare bits of its last character set: the same bytes, another spelling. */
+function spareBitsSet(signature: string): string {
+  const alphabet = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_';
+  if (signature.length !== 86) throw new Error('expected the 86 characters of an Ed25519 signature');
+  const written = alphabet[alphabet.indexOf(signature.at(-1)!) | 0b1111]!;
+  if (written === signature.at(-1)) throw new Error('expected a signature whose spare bits are clear');
+  return `${signature.slice(0, -1)}${written}`;
+}
+
+// ── Status lists (W3C Bitstring Status List v1.0) ───────────────────────────────────────────────
+
+/** Writes DEFLATE's bits (RFC 1951 §3.1.1): values least significant bit first, Huffman codes most significant first. */
+class BitWriter {
+  private readonly bytes: number[] = [];
+  private current = 0;
+  private filled = 0;
+
+  value(value: number, count: number): void {
+    for (let at = 0; at < count; at += 1) this.bit((value >>> at) & 1);
+  }
+
+  code(code: number, length: number): void {
+    for (let at = length - 1; at >= 0; at -= 1) this.bit((code >>> at) & 1);
+  }
+
+  finish(): number[] {
+    if (this.filled > 0) this.bytes.push(this.current);
+    return this.bytes;
+  }
+
+  private bit(bit: number): void {
+    this.current |= bit << this.filled;
+    this.filled += 1;
+    if (this.filled === 8) {
+      this.bytes.push(this.current);
+      this.current = 0;
+      this.filled = 0;
+    }
+  }
+}
+
+/** A literal/length symbol in DEFLATE's fixed Huffman code (RFC 1951 §3.2.6). */
+function fixedSymbol(writer: BitWriter, symbol: number): void {
+  if (symbol <= 143) writer.code(0x30 + symbol, 8);
+  else if (symbol <= 255) writer.code(0x190 + symbol - 144, 9);
+  else if (symbol <= 279) writer.code(symbol - 256, 7);
+  else writer.code(0xc0 + symbol - 280, 8);
+}
+
+/** The first length each length symbol from 257 stands for, and its extra bits (RFC 1951 §3.2.5). */
+const LENGTH_BASES = [3, 4, 5, 6, 7, 8, 9, 10, 11, 13, 15, 17, 19, 23, 27, 31, 35, 43, 51, 59, 67, 83, 99, 115, 131, 163, 195, 227, 258];
+const LENGTH_EXTRA_BITS = [0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 2, 2, 2, 2, 3, 3, 3, 3, 4, 4, 4, 4, 5, 5, 5, 5, 0];
+
+/** A copy of the byte before, `length` times (3 to 258): its length symbol and extra bits, then distance 1. */
+function repeatPrevious(writer: BitWriter, length: number): void {
+  let index = LENGTH_BASES.length - 1;
+  while (LENGTH_BASES[index]! > length) index -= 1;
+  fixedSymbol(writer, 257 + index);
+  writer.value(length - LENGTH_BASES[index]!, LENGTH_EXTRA_BITS[index]!);
+  writer.code(0, 5); // distance code 0: distance 1
+}
+
+/** `data` as one final DEFLATE block of fixed Huffman codes, each run of a byte a literal and copies of it. */
+function deflateFixed(data: Uint8Array): number[] {
+  const writer = new BitWriter();
+  writer.value(1, 1); // BFINAL
+  writer.value(1, 2); // BTYPE 01: fixed Huffman codes
+  let at = 0;
+  while (at < data.length) {
+    const byte = data[at]!;
+    let run = 1;
+    while (at + run < data.length && data[at + run] === byte) run += 1;
+    fixedSymbol(writer, byte);
+    let rest = run - 1;
+    while (rest >= 3) {
+      // Leave no rest of one or two bytes, which no copy can take.
+      const length = rest > 258 && rest < 261 ? rest - 3 : Math.min(rest, 258);
+      repeatPrevious(writer, length);
+      rest -= length;
+    }
+    for (; rest > 0; rest -= 1) fixedSymbol(writer, byte);
+    at += run;
+  }
+  fixedSymbol(writer, 256); // end of block
+  return writer.finish();
+}
+
+/** The CRC-32 GZIP's trailer states (RFC 1952 §8). */
+function crc32(data: Uint8Array): number {
+  let crc = 0xffffffff;
+  for (const byte of data) {
+    crc ^= byte;
+    for (let bit = 0; bit < 8; bit += 1) crc = (crc >>> 1) ^ (0xedb88320 & -(crc & 1));
+  }
+  return (crc ^ 0xffffffff) >>> 0;
+}
+
+/**
+ * `data` as a GZIP member (RFC 1952): no name, no time, the operating system unknown, so it is the
+ * same on every platform.
+ */
+export function gzipFixed(data: Uint8Array): Uint8Array {
+  const littleEndian = (value: number): number[] => [value & 0xff, (value >>> 8) & 0xff, (value >>> 16) & 0xff, (value >>> 24) & 0xff];
+  const header = [0x1f, 0x8b, 0x08, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0xff];
+  return Uint8Array.from([...header, ...deflateFixed(data), ...littleEndian(crc32(data)), ...littleEndian(data.length)]);
+}
+
+/** 16 KiB, the 131,072 entries Bitstring Status List v1.0 §6.1 sets as a list's least. */
+const LIST_BYTES = 16 * 1024;
+const STATUS_BASE = 'https://kyb.example/credentials/status';
+/** The KYB issuer's revocation list, as in Bitstring Status List v1.0 Example 1. */
+const REVOCATION_LIST_URL = `${STATUS_BASE}/3`;
+/** The KYB issuer's suspension list, as in Example 1. */
+const SUSPENSION_LIST_URL = `${STATUS_BASE}/4`;
+/** A list no vector serves. */
+const UNSERVED_LIST_URL = `${STATUS_BASE}/9`;
+/** The indices Example 1 names, whose bits are clear. */
+const EXAMPLE_REVOCATION_INDEX = 94567;
+const EXAMPLE_SUSPENSION_INDEX = 23452;
+/** An index whose bit is set in each list. */
+const REVOKED_INDEX = 1001;
+const SUSPENDED_INDEX = 2002;
+
+/** A status list of `purpose` at `url`, its bits at `set` set, kept and signed by the KYB issuer. */
+function statusList(url: string, purpose: string, set: readonly number[]): Record<string, unknown> {
+  const bits = new Uint8Array(LIST_BYTES);
+  for (const index of set) bits[index >>> 3] = bits[index >>> 3]! | (0x80 >>> (index & 7));
+  return signed(
+    {
+      '@context': [VC_V2],
+      id: url,
+      type: ['VerifiableCredential', 'BitstringStatusListCredential'],
+      issuer: KYB_ISSUER.did,
+      validFrom: VALID_FROM,
+      validUntil: VALID_UNTIL,
+      credentialSubject: {
+        id: `${url}#list`,
+        type: 'BitstringStatusList',
+        statusPurpose: purpose,
+        encodedList: `u${Buffer.from(gzipFixed(bits)).toString('base64url')}`,
+      },
+    },
+    KYB_ISSUER,
+  );
+}
+
+const STATUS_LISTS: Record<string, unknown> = {
+  [REVOCATION_LIST_URL]: statusList(REVOCATION_LIST_URL, 'revocation', [REVOKED_INDEX]),
+  [SUSPENSION_LIST_URL]: statusList(SUSPENSION_LIST_URL, 'suspension', [SUSPENDED_INDEX]),
+};
+
+/** A Bitstring status entry of `purpose`, at `index` of the list at `url`. */
+function statusEntry(purpose: string, url: string, index: number): Record<string, unknown> {
+  return { id: `${url}#${index}`, type: 'BitstringStatusListEntry', statusPurpose: purpose, statusListIndex: String(index), statusListCredential: url };
+}
+
+// ── Credentials ─────────────────────────────────────────────────────────────────────────────────
+
+type DataModel = '2.0' | '1.1';
+
+interface CredentialSpec {
+  /** The kind it lists, or the types it lists, `VerifiableCredential` first. */
+  kind: string;
+  types?: string[];
+  issuer: KeyedParty;
+  /** The issuer it names, when that is not `issuer`'s did:key. */
+  issuerDid?: string;
+  subject: Record<string, unknown>;
+  model?: DataModel;
+  contexts?: string[];
+  start?: string;
+  end?: string;
+  status?: unknown;
+}
+
+/** The credential `spec` describes, unsigned, its window stated with its data model's members. */
+function unsignedCredential(spec: CredentialSpec): Record<string, unknown> {
+  const model = spec.model ?? '2.0';
+  const [start, end] = [spec.start ?? VALID_FROM, spec.end ?? VALID_UNTIL];
+  return {
+    '@context': spec.contexts ?? [model === '2.0' ? VC_V2 : VC_V1, ATTESTATION_CONTEXT],
+    type: spec.types ?? ['VerifiableCredential', spec.kind],
+    issuer: spec.issuerDid ?? spec.issuer.did,
+    ...(model === '2.0' ? { validFrom: start, validUntil: end } : { issuanceDate: start, expirationDate: end }),
+    credentialSubject: spec.subject,
+    ...(spec.status === undefined ? {} : { credentialStatus: spec.status }),
+  };
+}
+
+/** The credential `spec` describes, as an object its issuer signed. */
+function objectCredential(spec: CredentialSpec): Record<string, unknown> {
+  return signed(unsignedCredential(spec), spec.issuer);
+}
+
+/**
+ * The credential `spec` describes, as a compact JWT its issuer signed: a VC Data Model 2.0
+ * credential as the payload (VC-JOSE-COSE), or a 1.1 credential in a VC-JWT's `vc` claim, its
+ * issuer, subject and window stated as `iss`, `sub`, `nbf` and `exp` (VC Data Model 1.1 §6.3.1).
+ */
+function jwtCredential(spec: CredentialSpec): string {
+  const credential = unsignedCredential(spec);
+  if ((spec.model ?? '2.0') === '2.0') return compactJwt({ alg: 'EdDSA', typ: 'vc+jwt', kid: spec.issuer.kid }, credential, spec.issuer);
+  const { id: subject, ...claims } = spec.subject;
+  return compactJwt(
+    { alg: 'EdDSA', typ: 'JWT', kid: spec.issuer.kid },
+    {
+      iss: spec.issuer.did,
+      sub: subject,
+      nbf: numericDate(spec.start ?? VALID_FROM),
+      exp: numericDate(spec.end ?? VALID_UNTIL),
+      vc: { '@context': credential['@context'], type: credential.type, credentialSubject: claims },
+    },
+    spec.issuer,
+  );
+}
+
+/** The KYB credential of the Entity of {@link AGENT}, from the issuer trusted for it, with `changes`. */
+const kyb = (changes: Partial<CredentialSpec> = {}): CredentialSpec => ({
+  kind: KYB,
+  issuer: KYB_ISSUER,
+  subject: { id: ENTITY_DID, provider: 'Example KYB' },
+  ...changes,
+});
+
+/** The KYC credential of {@link PERSON}, at IAL2, from the issuer trusted for it, with `changes`. */
+const kyc = (changes: Partial<CredentialSpec> = {}): CredentialSpec => ({
+  kind: KYC,
+  issuer: KYC_ISSUER,
+  subject: { id: PERSON.did, verificationLevel: 'IAL2', provider: 'Example KYC' },
+  ...changes,
+});
+
+/** The KYB credential of the responsible party, {@link OWNER}, from the issuer trusted for it. */
+const partyKyb = (): CredentialSpec => ({ kind: KYB, issuer: PARTY_KYB_ISSUER, subject: { id: OWNER, provider: 'Example KYB' } });
+
+/** A capability credential that `payments.transfer` is the Entity's, listing `contexts`. */
+function capabilityCredential(contexts: string[]): Record<string, unknown> {
+  return signed(
+    {
+      '@context': contexts,
+      type: ['VerifiableCredential', 'CapabilityAttestationCredential'],
+      issuer: CAPABILITY_ISSUER.did,
+      validFrom: VALID_FROM,
+      validUntil: VALID_UNTIL,
+      credentialSubject: { id: ENTITY_DID, capability: 'payments.transfer' },
+    },
+    CAPABILITY_ISSUER,
+  );
+}
+
+// ── Cards ───────────────────────────────────────────────────────────────────────────────────────
+
+const AGENT = { id: ENTITY_DID, entityType: 'agent', name: 'Acme Pay Agent', kid: KID, proofProfile: 'org.kya-os/proof.v1' };
+const HUMAN = { id: PERSON.did, entityType: 'human', name: 'Alice' };
+/** The agent's Card naming its responsible party, which its delegation chain binds. */
+const ACCOUNTABLE = { ...AGENT, responsibleParty: OWNER, delegationRef: 'urn:zcap:root>urn:zcap:del1' };
+
+/** The accountability the Card's delegation chain recomputes to: the responsible party bound. */
+const BOUND: EntityCardAccountabilityInput = { resourceOwner: OWNER, resource: RESOURCE, chain: DELEGATION_CHAIN, proofDid: ENTITY_DID, now: T0_MS };
+/** The same chain held to a proof by another DID than its leaf invoker: the join fails, and the party is not bound. */
+const JOIN_BROKEN: EntityCardAccountabilityInput = { ...BOUND, proofDid: AGENT_A };
+
+type Attestation = [type: string, vc: unknown];
+
+function card(base: Record<string, unknown>, attestations: readonly Attestation[]): Record<string, unknown> {
+  return attestations.length === 0 ? base : { ...base, attestations: attestations.map(([type, vc]) => ({ type, vc })) };
+}
+
+// ── Requirements and what is reported ───────────────────────────────────────────────────────────
+
+const kybOfEntity = (required?: boolean): EntityCardRequirement => ({
+  type: KYB,
+  subject: 'entity',
+  issuers: [KYB_ISSUER.did],
+  ...(required === undefined ? {} : { required }),
+});
+const kybOfParty = (required?: boolean): EntityCardRequirement => ({
+  type: KYB,
+  subject: 'responsibleParty',
+  issuers: [PARTY_KYB_ISSUER.did],
+  ...(required === undefined ? {} : { required }),
+});
+const kycOfEntity = (required?: boolean): EntityCardRequirement => ({
+  type: KYC,
+  subject: 'entity',
+  issuers: [KYC_ISSUER.did],
+  minLevel: 'IAL2',
+  ...(required === undefined ? {} : { required }),
+});
+
+const VERIFIED: EntityCardAttestationExpectation = { checked: true, verified: true };
+const NOT_CHECKED: EntityCardAttestationExpectation = { checked: false, verified: false };
+const refused = (code: string): EntityCardAttestationExpectation => ({ checked: true, verified: false, code });
+const met = (forCaller = false): EntityCardRequirementExpectation => ({ met: true, forCaller });
+const notMet = (code: string): EntityCardRequirementExpectation => ({ met: false, code });
+
+// ── Vectors ─────────────────────────────────────────────────────────────────────────────────────
+
+/**
+ * An `entity-card` vector at the verifier's clock {@link T0_MS}. It expects `fail` exactly when
+ * `expected` names the code the Card is refused with.
+ */
+function vector(
+  id: string,
+  description: string,
+  reason: string,
+  input: Omit<EntityCardInput, 'expected' | 'nowMs'> & { expected: EntityCardExpectation },
+): ConformanceVector {
+  const { expected, ...rest } = input;
+  return {
+    id: `entity-card/${id}`,
+    category: 'entity-card',
+    description,
+    expected: expected.code === undefined ? 'pass' : 'fail',
+    reason,
+    input: { ...rest, nowMs: T0_MS, expected } satisfies EntityCardInput,
+  };
+}
+
+/**
+ * A rule vector: the agent's Card carries one attestation, which a requirement that the Card need
+ * not meet asks for, so the Card is accepted and the attestation and the requirement are each
+ * reported with the code `code` and `requirementCode` say.
+ */
+function ruleVector(
+  id: string,
+  description: string,
+  reason: string,
+  attestation: Attestation,
+  code: string,
+  options: { requirementCode?: string; base?: Record<string, unknown>; requirements?: EntityCardRequirement[]; statusLists?: Record<string, unknown>; accountability?: EntityCardAccountabilityInput } = {},
+): ConformanceVector {
+  const requirements = options.requirements ?? [kybOfEntity(false)];
+  return vector(id, description, reason, {
+    card: card(options.base ?? AGENT, [attestation]),
+    ...(options.accountability ? { accountability: options.accountability } : {}),
+    requireAttestations: requirements,
+    ...(options.statusLists ? { statusLists: options.statusLists } : {}),
+    expected: {
+      attestations: [refused(code)],
+      requiredAttestations: requirements.map((_, index) => notMet(index === 0 ? (options.requirementCode ?? code) : 'attestation_required')),
+    },
+  });
+}
+
+/** A Card proof of {@link REQUEST} by `did`, as the caller sends it, and how the verifier holds it. */
+async function callerProof(did: string, kid: string, privateJwk: Ed25519PrivateJwk): Promise<CardProofInput> {
+  const signer = await ed25519SignerFromJwk({ did, kid, privateJwk });
+  const minted = await buildCardProof(REQUEST, signer, { audience: AUDIENCE, nonce: NONCE, now: () => T0_MS });
+  return {
+    proof: minted[KYA_OS_CARD_PROOF_META_KEY],
+    request: REQUEST,
+    jwks: { keys: [{ kty: 'OKP', crv: 'Ed25519', x: privateJwk.x, kid }] },
+    expectedAudience: AUDIENCE,
+    nowMs: T0_MS,
+    skewSeconds: 5,
+  };
+}
+
+/** Rule 1: a credential of one of the two forms, of one data model, each JWT part spelled one way. */
+function wellFormedVectors(): ConformanceVector[] {
+  const payloadJwt = jwtCredential(kyb());
+  return [
+    ruleVector('attestation-base-context-not-first',
+      'A KYB credential whose @context lists the attestation context before the VC Data Model 2.0 base context',
+      'Rule 1: a credential lists its data model\'s base context first, so this one is attestation_malformed; the requirement takes its code, since a credential that could not be read could have met it',
+      [KYB, objectCredential(kyb({ contexts: [ATTESTATION_CONTEXT, VC_V2] }))], 'attestation_malformed'),
+    ruleVector('attestation-jwt-payload-v1-credential',
+      'A KYB credential of VC Data Model 1.1 secured as the payload of a JWT, which VC-JOSE-COSE does for a 2.0 credential only',
+      'Rule 1: as a JWT, a 1.1 credential is in a VC-JWT\'s vc claim and a 2.0 credential is the payload, so this one is attestation_malformed',
+      [KYB, compactJwt({ alg: 'EdDSA', typ: 'vc+jwt', kid: KYB_ISSUER.kid }, unsignedCredential(kyb({ model: '1.1' })), KYB_ISSUER)], 'attestation_malformed'),
+    ruleVector('attestation-jwt-signature-padded',
+      'A KYB credential as a JWT whose signature is written with "==" after it',
+      'Rule 1: each part of a JWT is base64url as RFC 7515 §2 writes it, with no padding, so each JWT has one spelling; this one is attestation_malformed, though its signature bytes verify',
+      [KYB, withSignature(payloadJwt, (signature) => `${signature}==`)], 'attestation_malformed'),
+    ruleVector('attestation-jwt-signature-spare-bits',
+      'A KYB credential as a JWT whose signature has the four spare bits of its last character set',
+      'Rule 1: an encoder writes no set bits past the last byte (RFC 4648 §3.5), so this spelling of the same signature bytes is attestation_malformed',
+      [KYB, withSignature(payloadJwt, spareBitsSet)], 'attestation_malformed'),
+  ];
+}
+
+/** Rule 2: the credential lists the attestation's kind and no other, the context second, and a level. */
+function kindVectors(): ConformanceVector[] {
+  return [
+    ruleVector('attestation-type-other-kind',
+      'An attestation of type KYBCredential whose credential lists KYCCredential as its type, signed by the KYB issuer',
+      'Rule 2: the credential\'s own type lists the attestation\'s type, so the label on the Card is checked against what the issuer signed; this one is attestation_malformed',
+      [KYB, objectCredential(kyb({ kind: KYC, subject: { id: ENTITY_DID, verificationLevel: 'IAL2' } }))], 'attestation_malformed'),
+    ruleVector('attestation-type-two-kinds',
+      'A KYB credential whose type lists both KYBCredential and KYCCredential',
+      'Rule 2: a credential lists one kind this version defines, not two, so it cannot meet a requirement of each; this one is attestation_malformed',
+      [KYB, objectCredential(kyb({ types: ['VerifiableCredential', KYB, KYC], subject: { id: ENTITY_DID, verificationLevel: 'IAL2' } }))], 'attestation_malformed'),
+    ruleVector('attestation-context-not-second',
+      'A KYB credential whose @context lists another context between the base context and the attestation context',
+      'Rule 2: the attestation context comes right after the base context, where no other context can give its terms another meaning; this one is attestation_malformed',
+      [KYB, objectCredential(kyb({ contexts: [VC_V2, 'https://example.com/contexts/other/v1', ATTESTATION_CONTEXT] }))], 'attestation_malformed'),
+    ruleVector('attestation-kyc-level-not-a-level',
+      'A human\'s KYC credential whose verificationLevel is "high", not IAL1, IAL2 or IAL3',
+      'Rule 2: a KYC credential states its verificationLevel as one of IAL1, IAL2 and IAL3, so this one is attestation_malformed; a level it did not state as one is no reason it could not have met the requirement',
+      [KYC, objectCredential(kyc({ subject: { id: PERSON.did, verificationLevel: 'high' } }))], 'attestation_malformed',
+      { base: HUMAN, requirements: [kycOfEntity(false)] }),
+  ];
+}
+
+/** Rules 3 and 4: about a party the Card binds, from an issuer trusted for that kind and party, in normal form. */
+function partyAndIssuerVectors(): ConformanceVector[] {
+  const misspelt = (issuerDid: string): Record<string, unknown> =>
+    signed(unsignedCredential(kyb({ issuerDid })), KYB_ISSUER, `${issuerDid}#key-1`);
+  return [
+    ruleVector('attestation-subject-copied',
+      'A KYB credential the trusted issuer signed about another Entity, carried on this agent\'s Card',
+      'Rule 3: a credential about a party the Card is not bound to, such as one copied from another Card, does not count: attestation_subject_mismatch; it is about another party than the requirement\'s, so the requirement is attestation_required',
+      [KYB, objectCredential(kyb({ subject: { id: OTHER_ENTITY, provider: 'Example KYB' } }))], 'attestation_subject_mismatch',
+      { requirementCode: 'attestation_required' }),
+    ruleVector('attestation-kyc-about-agent',
+      'A KYC credential about the agent itself, on the agent\'s Card, which a requirement of a KYC credential of the Entity asks for',
+      'Rule 3: a KYC credential is about a person, and the Card\'s entityType is agent: attestation_subject_mismatch; step 3 of deciding the requirement gives attestation_required, since no KYC credential can be about an agent',
+      [KYC, objectCredential(kyc({ subject: { id: ENTITY_DID, verificationLevel: 'IAL2' } }))], 'attestation_subject_mismatch',
+      { requirementCode: 'attestation_required', requirements: [kycOfEntity(false)] }),
+    ruleVector('attestation-issuer-other-party',
+      'A KYB credential about the Entity from the issuer the relying party trusts only for the responsible party\'s KYB credential',
+      'Rule 4: an issuer one requirement names is trusted only for its kind and its party, so this one is untrusted_issuer for the Entity; neither requirement is met',
+      [KYB, objectCredential(kyb({ issuer: PARTY_KYB_ISSUER }))], 'untrusted_issuer',
+      { base: ACCOUNTABLE, accountability: BOUND, requirementCode: 'attestation_required', requirements: [kybOfEntity(false), kybOfParty(false)] }),
+    vector('attestation-issuer-not-normal-form',
+      'A KYB credential whose issuer is did:web:KYB.example, the requirement naming did:web:kyb.example',
+      'Rule 4: the two compare as one DID, but an issuer is trusted only spelled in normal form, its host in lower case, so this one is untrusted_issuer, before its DID is resolved; no issuer the requirement names issued it, so the requirement is attestation_required',
+      {
+        card: card(AGENT, [[KYB, misspelt(MISSPELT_WEB_ISSUER)]]),
+        requireAttestations: [{ ...kybOfEntity(false), issuers: [NORMAL_WEB_ISSUER] }],
+        expected: { attestations: [refused('untrusted_issuer')], requiredAttestations: [notMet('attestation_required')] },
+      }),
+    vector('attestation-issuer-webvh-not-normal-form',
+      'A KYB credential whose issuer is a did:webvh DID with its location\'s host in upper case, the requirement naming it in lower case',
+      'Rule 4: a did:webvh DID keeps its SCID as written and has its location after it read as a did:web DID\'s, so the two are one DID and only the lower-case spelling is trusted: untrusted_issuer, before its log is read',
+      {
+        card: card(AGENT, [[KYB, misspelt(MISSPELT_WEBVH_ISSUER)]]),
+        requireAttestations: [{ ...kybOfEntity(false), issuers: [NORMAL_WEBVH_ISSUER] }],
+        expected: { attestations: [refused('untrusted_issuer')], requiredAttestations: [notMet('attestation_required')] },
+      }),
+  ];
+}
+
+/** Rule 5: the proof verifies under a key the issuer lists, before the window is read. */
+function proofVectors(): ConformanceVector[] {
+  const forged = (changes: Partial<CredentialSpec> = {}): Record<string, unknown> => signed(unsignedCredential(kyb(changes)), FORGER);
+  const altered = objectCredential(kyb());
+  return [
+    ruleVector('attestation-forged',
+      'A KYB credential naming the trusted KYB issuer, signed by another party under its own key',
+      'Rule 5: the proof\'s verificationMethod is not a key of the issuer the credential names, so it is key_not_authorized, and the requirement takes that code',
+      [KYB, forged()], 'key_not_authorized'),
+    ruleVector('attestation-altered',
+      'A KYB credential its issuer signed, whose provider was changed after signing',
+      'Rule 5: the signature does not verify over the credential as carried, so it is invalid_proof',
+      [KYB, { ...altered, credentialSubject: { id: ENTITY_DID, provider: 'Another KYB' } }], 'invalid_proof'),
+    ruleVector('attestation-forged-expired',
+      'A forged KYB credential naming the trusted KYB issuer, whose validUntil has passed',
+      'Rule 5 comes before rule 6: a credential its issuer did not sign is refused for its proof, key_not_authorized, and never reported as that issuer\'s credential gone out of date',
+      [KYB, forged({ end: ENDED })], 'key_not_authorized'),
+  ];
+}
+
+/** Rule 6: the clock is inside the window, stated with the data model's own members. */
+function windowVectors(): ConformanceVector[] {
+  return (['2.0', '1.1'] as const).flatMap((model) => {
+    const [start, end] = model === '2.0' ? ['validFrom', 'validUntil'] : ['issuanceDate', 'expirationDate'];
+    const name = model === '2.0' ? 'v2' : 'v1';
+    return [
+      ruleVector(`attestation-expired-${name}`,
+        `A VC Data Model ${model} KYB credential whose ${end} is before the verifier's clock`,
+        `Rule 6: the clock is past the end ${end} states, beyond any clock tolerance, so it is attestation_expired`,
+        [KYB, objectCredential(kyb({ model, end: ENDED }))], 'attestation_expired'),
+      ruleVector(`attestation-not-yet-valid-${name}`,
+        `A VC Data Model ${model} KYB credential whose ${start} is after the verifier's clock`,
+        `Rule 6: the clock is before the start ${start} states, beyond any clock tolerance, so it is attestation_not_yet_valid`,
+        [KYB, objectCredential(kyb({ model, start: STARTS_LATER }))], 'attestation_not_yet_valid'),
+    ];
+  });
+}
+
+/** Rule 7: each revocation and suspension entry is read from its keeper's list, and no other purpose is. */
+function statusVectors(): ConformanceVector[] {
+  const withStatus = (status: unknown): Attestation => [KYB, objectCredential(kyb({ status }))];
+  const clearVector = (id: string, description: string, reason: string, status: unknown): ConformanceVector =>
+    vector(id, description, reason, {
+      card: card(AGENT, [withStatus(status)]),
+      requireAttestations: [kybOfEntity()],
+      statusLists: STATUS_LISTS,
+      expected: { attestations: [VERIFIED], requiredAttestations: [met()] },
+    });
+  return [
+    ruleVector('attestation-revoked',
+      'A KYB credential with a revocation entry whose bit is set in its issuer\'s list',
+      'Rule 7: the revocation bit is set, so it is attestation_revoked',
+      withStatus(statusEntry('revocation', REVOCATION_LIST_URL, REVOKED_INDEX)), 'attestation_revoked', { statusLists: STATUS_LISTS }),
+    ruleVector('attestation-suspended',
+      'A KYB credential with a suspension entry whose bit is set in its issuer\'s list',
+      'Rule 7: the suspension bit is set, so it is attestation_suspended, not attestation_revoked',
+      withStatus(statusEntry('suspension', SUSPENSION_LIST_URL, SUSPENDED_INDEX)), 'attestation_suspended', { statusLists: STATUS_LISTS }),
+    clearVector('attestation-status-example-1',
+      'A KYB credential with the two status entries of Bitstring Status List v1.0 Example 1, a revocation entry and a suspension entry, each bit clear',
+      'Rule 7: each entry is read from its own list, and neither bit is set, so the credential verifies and meets the requirement',
+      [statusEntry('revocation', REVOCATION_LIST_URL, EXAMPLE_REVOCATION_INDEX), statusEntry('suspension', SUSPENSION_LIST_URL, EXAMPLE_SUSPENSION_INDEX)]),
+    clearVector('attestation-status-refresh',
+      'A KYB credential with a status entry of the purpose refresh, naming a list the verifier cannot read',
+      'Rule 7: an entry of the purpose refresh says nothing of whether the credential holds, so it is not read, and the credential verifies',
+      statusEntry('refresh', UNSERVED_LIST_URL, 7)),
+    clearVector('attestation-status-message',
+      'A KYB credential with a status entry of the purpose message, naming a list the verifier cannot read',
+      'Rule 7: an entry of the purpose message says nothing of whether the credential holds, so it is not read, and the credential verifies',
+      { ...statusEntry('message', UNSERVED_LIST_URL, 7), statusSize: 2, statusMessage: [{ status: '0x0', message: 'active' }, { status: '0x1', message: 'pending' }] }),
+    ruleVector('attestation-status-other-purpose',
+      'A KYB credential with a status entry of the purpose "expiry", which Bitstring Status List v1.0 does not define',
+      'Rule 7: an entry of any purpose but revocation, suspension, refresh and message is attestation_malformed, decided before any list is read',
+      withStatus(statusEntry('expiry', REVOCATION_LIST_URL, EXAMPLE_REVOCATION_INDEX)), 'attestation_malformed', { statusLists: STATUS_LISTS }),
+  ];
+}
+
+/** §9.2: a capability credential lists the capability context right after its base context. */
+function capabilityVectors(): ConformanceVector[] {
+  const capabilityVector = (id: string, description: string, reason: string, contexts: string[], verified: string[]): ConformanceVector =>
+    vector(id, description, reason, {
+      card: { ...AGENT, capabilities: [{ name: 'payments.transfer', attestations: [{ vc: capabilityCredential(contexts) }] }] },
+      trustedIssuers: [CAPABILITY_ISSUER.did],
+      expected: { attestations: [], verifiedCapabilities: verified },
+    });
+  return [
+    capabilityVector('capability-credential-context',
+      'A capability credential for payments.transfer from a trusted issuer, listing the capability context right after the base context',
+      'SPEC-ENTITY-CARD.md §9.2: the credential verifies, so payments.transfer is a verified capability',
+      [VC_V2, CAPABILITY_CONTEXT], ['payments.transfer']),
+    capabilityVector('capability-credential-no-context',
+      'The same capability credential, signed without the capability context in its @context',
+      'SPEC-ENTITY-CARD.md §9.2: a capability credential lists the capability context, which defines its type and capability, so this one does not verify and payments.transfer stays self-declared; the Card is still accepted, at L1',
+      [VC_V2], []),
+  ];
+}
+
+/** The five steps of deciding a requirement, a requirement the Card need not meet, and the caller. */
+async function decisionVectors(): Promise<ConformanceVector[]> {
+  const untrusted: Attestation = [KYB, objectCredential(kyb({ issuer: FORGER }))];
+  const expired: Attestation = [KYB, objectCredential(kyb({ end: ENDED }))];
+  const unreadableStatus: Attestation = [KYB, objectCredential(kyb({ status: statusEntry('revocation', UNSERVED_LIST_URL, 7) }))];
+  const unreadable: Attestation = [KYB, objectCredential(kyb({ contexts: [ATTESTATION_CONTEXT, VC_V2] }))];
+  const valid: Attestation = [KYB, objectCredential(kyb())];
+  return [
+    vector('attestation-required-none-could-meet',
+      'A required KYB credential of the Entity, the Card carrying one from an issuer the requirement does not name',
+      'Step 5 of deciding a requirement: the attestation is untrusted_issuer, and from no issuer the requirement names it could not have met it, so the requirement is attestation_required, not its code, and the Card is refused with it',
+      {
+        card: card(AGENT, [untrusted]),
+        requireAttestations: [kybOfEntity()],
+        expected: { attestations: [refused('untrusted_issuer')], requiredAttestations: [notMet('attestation_required')], code: 'attestation_required' },
+      }),
+    vector('attestation-optional-none-could-meet',
+      'The same Card, the requirement stated with required false',
+      'A requirement whose required is false is decided and reported as any other, attestation_required here, and refuses nothing, so the Card is accepted',
+      {
+        card: card(AGENT, [untrusted]),
+        requireAttestations: [kybOfEntity(false)],
+        expected: { attestations: [refused('untrusted_issuer')], requiredAttestations: [notMet('attestation_required')] },
+      }),
+    vector('attestation-required-transient-first',
+      'A required KYB credential of the Entity, the Card carrying two that could have met it: an expired one, then one whose revocation list cannot be read',
+      'Step 5: of the candidates, the first whose code is transient decides, status_unavailable, since asking again may meet the requirement; the Card is refused with it',
+      {
+        card: card(AGENT, [expired, unreadableStatus]),
+        requireAttestations: [kybOfEntity()],
+        statusLists: STATUS_LISTS,
+        expected: {
+          attestations: [refused('attestation_expired'), refused('status_unavailable')],
+          requiredAttestations: [notMet('status_unavailable')],
+          code: 'status_unavailable',
+        },
+      }),
+    vector('attestation-optional-transient-first',
+      'The same Card, the requirement stated with required false',
+      'Step 5: the requirement is not met, with status_unavailable, the first transient candidate\'s code, not attestation_expired, the first candidate\'s; it refuses nothing',
+      {
+        card: card(AGENT, [expired, unreadableStatus]),
+        requireAttestations: [kybOfEntity(false)],
+        statusLists: STATUS_LISTS,
+        expected: { attestations: [refused('attestation_expired'), refused('status_unavailable')], requiredAttestations: [notMet('status_unavailable')] },
+      }),
+    vector('attestation-optional-read-candidate-first',
+      'A KYB credential that cannot be read, then an expired one, both candidates for a requirement the Card need not meet',
+      'Step 5: with no transient candidate, the first whose credential stated its subject, its issuer and a level decides: attestation_expired, not attestation_malformed',
+      {
+        card: card(AGENT, [unreadable, expired]),
+        requireAttestations: [kybOfEntity(false)],
+        expected: { attestations: [refused('attestation_malformed'), refused('attestation_expired')], requiredAttestations: [notMet('attestation_expired')] },
+      }),
+    vector('attestation-optional-below-level',
+      'A human\'s KYC credential at IAL1 that verifies, a requirement asking for IAL2 or above',
+      'Step 5: the attestation verified but is below the requirement\'s level, so it could not have met it: the attestation is reported verified, and the requirement is attestation_required',
+      {
+        card: card(HUMAN, [[KYC, objectCredential(kyc({ subject: { id: PERSON.did, verificationLevel: 'IAL1' } }))]]),
+        requireAttestations: [kycOfEntity(false)],
+        expected: { attestations: [VERIFIED], requiredAttestations: [notMet('attestation_required')] },
+      }),
+    vector('attestation-not-asked-kind',
+      'An agent\'s Card carrying a KYB credential and a KYC credential, the relying party requiring only a KYB credential',
+      'Not checked: an attestation of a kind no requirement names is not checked, and is reported so, with no code, though a KYC credential could not be about an agent',
+      {
+        card: card(AGENT, [valid, [KYC, objectCredential(kyc({ subject: { id: ENTITY_DID, verificationLevel: 'IAL2' } }))]]),
+        requireAttestations: [kybOfEntity()],
+        expected: { attestations: [VERIFIED, NOT_CHECKED], requiredAttestations: [met()] },
+      }),
+    vector('attestation-not-asked-party',
+      'An agent\'s Card carrying a KYB credential of the Entity and one of its bound responsible party, the relying party requiring only the Entity\'s',
+      'Not checked: a credential about the responsible party, where no requirement of its kind names that party, is not checked and has no code',
+      {
+        card: card(ACCOUNTABLE, [valid, [KYB, objectCredential(partyKyb())]]),
+        accountability: BOUND,
+        requireAttestations: [kybOfEntity()],
+        expected: { attestations: [VERIFIED, NOT_CHECKED], requiredAttestations: [met()] },
+      }),
+    vector('attestation-for-caller',
+      'A met KYB requirement, the call carrying a proof that verifies by the Card\'s own DID',
+      'A met requirement speaks for the caller when its proof verified and its DID is the Card\'s id: forCaller is true',
+      {
+        card: card(AGENT, [valid]),
+        requireAttestations: [kybOfEntity()],
+        callerProof: await callerProof(ENTITY_DID, KID, ENTITY_KEY),
+        expected: { attestations: [VERIFIED], requiredAttestations: [met(true)] },
+      }),
+    vector('attestation-not-for-caller',
+      'The same met requirement, the call carrying a proof that verifies by another DID, which presents a Card that is not its own',
+      'A Card is public: a proof by another DID than the Card\'s id does not make a met requirement speak for the caller, so forCaller is false',
+      {
+        card: card(AGENT, [valid]),
+        requireAttestations: [kybOfEntity()],
+        callerProof: await callerProof(OTHER_CALLER.did, OTHER_CALLER.kid, privateJwkOf(OTHER_CALLER)),
+        expected: { attestations: [VERIFIED], requiredAttestations: [met(false)] },
+      }),
+    vector('attestation-responsible-party-met',
+      'A required KYB credential of the responsible party, which the accountability check binds, from the issuer trusted for it',
+      'Step 4: the Card binds its responsible party, and a credential about it from an issuer the requirement names verified, so the requirement is met',
+      {
+        card: card(ACCOUNTABLE, [[KYB, objectCredential(partyKyb())]]),
+        accountability: BOUND,
+        requireAttestations: [kybOfParty()],
+        expected: { attestations: [VERIFIED], requiredAttestations: [met()] },
+      }),
+    vector('attestation-responsible-party-unbound',
+      'The same Card and credential, the accountability check refusing the responsible party because the chain\'s leaf invoker is not the proof\'s DID',
+      'Step 1: a check decided the Card does not bind its responsible party, so the credential about it is attestation_subject_mismatch and the requirement attestation_required; the Card is refused by its accountability',
+      {
+        card: card(ACCOUNTABLE, [[KYB, objectCredential(partyKyb())]]),
+        accountability: JOIN_BROKEN,
+        requireAttestations: [kybOfParty()],
+        expected: { attestations: [refused('attestation_subject_mismatch')], requiredAttestations: [notMet('attestation_required')], code: 'claim_unverified' },
+      }),
+    vector('attestation-responsible-party-undecided',
+      'The same Card and credential, the Card stating a revocation entry whose list cannot be read',
+      'Step 2: whether the Card binds its responsible party could not be decided, so the credential about it and the requirement both carry status_unavailable, the code of the check that could not decide, never attestation_subject_mismatch',
+      {
+        card: card({ ...ACCOUNTABLE, revocation: { statusListCredential: 'https://example.com/status/cards', statusListIndex: '3' } }, [[KYB, objectCredential(partyKyb())]]),
+        accountability: BOUND,
+        requireAttestations: [kybOfParty()],
+        statusLists: STATUS_LISTS,
+        expected: { attestations: [refused('status_unavailable')], requiredAttestations: [notMet('status_unavailable')], code: 'status_unavailable' },
+      }),
+    vector('attestation-responsible-party-not-named',
+      'A KYB requirement of the responsible party the Card need not meet, on a Card that names no responsible party',
+      'Step 1: the Card names no responsible party, so the requirement is attestation_required; required false, it refuses nothing',
+      {
+        card: AGENT,
+        requireAttestations: [kybOfParty(false)],
+        expected: { attestations: [], requiredAttestations: [notMet('attestation_required')] },
+      }),
+  ];
+}
+
+/** Valid KYC and KYB credentials, as objects and as JWTs, in both data models. */
+function validVectors(): ConformanceVector[] {
+  const forms = [
+    ['object', objectCredential],
+    ['jwt', jwtCredential],
+  ] as const;
+  const kinds = [
+    ['kyb', 'An agent\'s KYB credential', AGENT, kyb, kybOfEntity()],
+    ['kyc', 'A human\'s KYC credential at IAL2', HUMAN, kyc, kycOfEntity()],
+  ] as const;
+  return kinds.flatMap(([kind, what, base, spec, requirement]) =>
+    forms.flatMap(([form, secure]) =>
+      (['2.0', '1.1'] as const).map((model) =>
+        vector(`attestation-${kind}-${form}-${model === '2.0' ? 'v2' : 'v1'}`,
+          `${what} of VC Data Model ${model}, as ${form === 'object' ? 'an object with an eddsa-jcs-2022 proof' : model === '2.0' ? 'a JWT whose payload is the credential' : 'a VC-JWT holding it in its vc claim'}`,
+          'Every rule of §4.1.2 holds, so the attestation verifies and meets the requirement, which does not speak for a caller with no proof',
+          {
+            card: card(base, [[kind === 'kyb' ? KYB : KYC, secure(spec({ model }))]]),
+            requireAttestations: [requirement],
+            expected: { attestations: [VERIFIED], requiredAttestations: [met()] },
+          }),
+      ),
+    ),
+  );
+}
+
+/** The `entity-card-attestation.json` vector file. */
+export async function cardAttestationVectorFile(): Promise<VectorFile> {
+  return {
+    version: SUITE_VERSION,
+    category: 'entity-card',
+    vectors: [
+      ...wellFormedVectors(),
+      ...kindVectors(),
+      ...partyAndIssuerVectors(),
+      ...proofVectors(),
+      ...windowVectors(),
+      ...statusVectors(),
+      ...capabilityVectors(),
+      ...(await decisionVectors()),
+      ...validVectors(),
+    ],
+  };
+}
+
+if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) {
+  writeVectorFile(await cardAttestationVectorFile(), CARD_ATTESTATION_VECTOR_FILE);
+}

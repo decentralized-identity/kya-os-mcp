@@ -1,0 +1,173 @@
+/**
+ * The Entity Card attestation vectors (suite 1.17.0) hold SPEC-ENTITY-CARD.md §4.1.2 one case at a
+ * time: each rule of its **Checks**, each step of **Deciding a requirement**, and the capability
+ * context of §9.2. They are generated from fixed test keys at a fixed time, so the committed file is
+ * exactly what `pnpm run conformance:generate:card-attestation` writes. The runner sees only
+ * whether the Card was accepted; here the reference's whole report is held to what each vector
+ * states, a refused Card's included, and each status list to the bits it was made with.
+ */
+
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { gunzipSync } from 'node:zlib';
+import { describe, expect, it } from 'vitest';
+import { entityCardMismatch } from '../adapter-helpers.js';
+import { CARD_ATTESTATION_VECTOR_FILE, cardAttestationVectorFile, gzipFixed } from '../card-attestation-vectors.js';
+import { VECTORS_DIR, loadVectors } from '../loader.js';
+import { vectorFileText } from '../numbers-as-written.js';
+import { ReferenceConformanceAdapter, entityCardReport } from '../reference-adapter.js';
+import type { ConformanceVector, EntityCardExpectation, EntityCardInput } from '../types.js';
+
+/** The vectors of the file, as the loader reads them. */
+async function attestationVectors(): Promise<ConformanceVector[]> {
+  const ids = new Set((await cardAttestationVectorFile()).vectors.map(({ id }) => id));
+  return loadVectors().filter(({ id }) => ids.has(id));
+}
+
+const inputOf = (vector: ConformanceVector): EntityCardInput & { expected: EntityCardExpectation } =>
+  vector.input as EntityCardInput & { expected: EntityCardExpectation };
+
+/** The case of §4.1.2 each vector holds, by its id after `entity-card/`. */
+const CASES = [
+  // Rule 1
+  'attestation-base-context-not-first',
+  'attestation-jwt-payload-v1-credential',
+  'attestation-jwt-signature-padded',
+  'attestation-jwt-signature-spare-bits',
+  // Rule 2
+  'attestation-type-other-kind',
+  'attestation-type-two-kinds',
+  'attestation-context-not-second',
+  'attestation-kyc-level-not-a-level',
+  // Rules 3 and 4
+  'attestation-subject-copied',
+  'attestation-kyc-about-agent',
+  'attestation-issuer-other-party',
+  'attestation-issuer-not-normal-form',
+  'attestation-issuer-webvh-not-normal-form',
+  // Rule 5
+  'attestation-forged',
+  'attestation-altered',
+  'attestation-forged-expired',
+  // Rule 6
+  'attestation-expired-v2',
+  'attestation-not-yet-valid-v2',
+  'attestation-expired-v1',
+  'attestation-not-yet-valid-v1',
+  // Rule 7
+  'attestation-revoked',
+  'attestation-suspended',
+  'attestation-status-example-1',
+  'attestation-status-refresh',
+  'attestation-status-message',
+  'attestation-status-other-purpose',
+  // §9.2
+  'capability-credential-context',
+  'capability-credential-no-context',
+  // Deciding a requirement
+  'attestation-required-none-could-meet',
+  'attestation-optional-none-could-meet',
+  'attestation-required-transient-first',
+  'attestation-optional-transient-first',
+  'attestation-optional-read-candidate-first',
+  'attestation-optional-below-level',
+  'attestation-not-asked-kind',
+  'attestation-not-asked-party',
+  'attestation-for-caller',
+  'attestation-not-for-caller',
+  'attestation-responsible-party-met',
+  'attestation-responsible-party-unbound',
+  'attestation-responsible-party-undecided',
+  'attestation-responsible-party-not-named',
+  // Valid credentials, as objects and as JWTs, in both data models
+  'attestation-kyb-object-v2',
+  'attestation-kyb-object-v1',
+  'attestation-kyb-jwt-v2',
+  'attestation-kyb-jwt-v1',
+  'attestation-kyc-object-v2',
+  'attestation-kyc-object-v1',
+  'attestation-kyc-jwt-v2',
+  'attestation-kyc-jwt-v1',
+];
+
+describe('the committed Entity Card attestation vector file', () => {
+  it('is what its generator writes, on every run', async () => {
+    const committed = readFileSync(join(VECTORS_DIR, CARD_ATTESTATION_VECTOR_FILE), 'utf8').replace(/\r\n/g, '\n');
+    expect(vectorFileText(await cardAttestationVectorFile(), CARD_ATTESTATION_VECTOR_FILE, [])).toBe(committed);
+    expect(vectorFileText(await cardAttestationVectorFile(), CARD_ATTESTATION_VECTOR_FILE, [])).toBe(committed);
+  });
+
+  it('holds each case of SPEC-ENTITY-CARD.md §4.1.2 in a vector of its own', async () => {
+    const vectors = await attestationVectors();
+    expect(vectors.map(({ id }) => id)).toEqual(CASES.map((name) => `entity-card/${name}`));
+    expect(vectors.every(({ category }) => category === 'entity-card')).toBe(true);
+  });
+});
+
+describe('the reference verifier on the attestation vectors', () => {
+  it('reports what each vector states, and refuses a Card exactly when the vector expects fail', async () => {
+    for (const vector of await attestationVectors()) {
+      const input = inputOf(vector);
+      const report = await entityCardReport(input);
+      expect(entityCardMismatch(report, input.expected), vector.id).toBeUndefined();
+      expect(report.ok, vector.id).toBe(vector.expected === 'pass');
+      expect(report.code, vector.id).toBe(input.expected.code);
+    }
+  });
+
+  it('fails a Card it accepts when its report differs from the vector in one code', async () => {
+    const vector = (await attestationVectors()).find(({ id }) => id === 'entity-card/attestation-revoked')!;
+    const input = inputOf(vector);
+    const adapter = new ReferenceConformanceAdapter();
+    expect((await adapter.verifyEntityCard(input)).outcome).toBe('pass');
+    const another: EntityCardInput = {
+      ...input,
+      expected: { ...input.expected, attestations: [{ checked: true, verified: false, code: 'attestation_suspended' }] },
+    };
+    const result = await adapter.verifyEntityCard(another);
+    expect(result.outcome).toBe('fail');
+    expect(result.detail).toContain('attestation 0 code: expected attestation_suspended, got attestation_revoked');
+  });
+
+  it('fails a Card it accepts when a requirement it meets is said not to speak for the caller', async () => {
+    const vector = (await attestationVectors()).find(({ id }) => id === 'entity-card/attestation-for-caller')!;
+    const input = inputOf(vector);
+    const another: EntityCardInput = { ...input, expected: { ...input.expected, requiredAttestations: [{ met: true, forCaller: false }] } };
+    expect((await new ReferenceConformanceAdapter().verifyEntityCard(another)).outcome).toBe('fail');
+  });
+});
+
+describe('the status lists of the attestation vectors', () => {
+  it('inflate, with any GZIP reader, to 16 KiB with only the bits each was made with set', async () => {
+    const lists = new Map<string, Record<string, unknown>>();
+    for (const vector of await attestationVectors()) {
+      for (const [url, list] of Object.entries(inputOf(vector).statusLists ?? {})) lists.set(url, list as Record<string, unknown>);
+    }
+    const setBits = new Map<string, number[]>();
+    for (const [url, list] of lists) {
+      const { encodedList } = list.credentialSubject as { encodedList: string };
+      expect(encodedList.startsWith('u'), url).toBe(true);
+      const bits = gunzipSync(Buffer.from(encodedList.slice(1), 'base64url'));
+      expect(bits.length, url).toBe(16 * 1024);
+      const set: number[] = [];
+      bits.forEach((byte, at) => {
+        for (let bit = 0; bit < 8; bit += 1) if (byte & (0x80 >>> bit)) set.push(at * 8 + bit);
+      });
+      setBits.set(url, set);
+    }
+    expect(Object.fromEntries(setBits)).toEqual({
+      'https://kyb.example/credentials/status/3': [1001],
+      'https://kyb.example/credentials/status/4': [2002],
+    });
+  });
+
+  it('are compressed by an encoder whose output any GZIP reader inflates to its input', () => {
+    const runs = new Uint8Array(70_000);
+    runs.set([1, 2, 3, 3, 3, 3, 0xff], 500);
+    runs.fill(7, 40_000, 40_259);
+    runs.fill(9, 50_000, 50_260);
+    for (const data of [new Uint8Array(0), Uint8Array.of(5), Uint8Array.of(0, 0), runs]) {
+      expect(new Uint8Array(gunzipSync(gzipFixed(data)))).toEqual(data);
+    }
+  });
+});

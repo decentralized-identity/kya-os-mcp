@@ -18,6 +18,7 @@ Check these, where they apply to you:
 - You read `ProofMeta.sessionId`, or call `ProofGenerator.generateProof` with a session of your own: [ProofMeta.sessionId is optional](#proofmetasessionid-is-optional).
 - You issue KYC or KYB credentials, verify Card attestations, gate anything on a Card's attestations, or show them: [Attestations are checked against their own credential, and refuse the Card only where required](#attestations-are-checked-against-their-own-credential-and-refuse-the-card-only-where-required).
 - You load the Card or detached proof schema by its `$id`, implement the conformance adapter, mount a did:webvh Card, run several processes that resolve did:webvh DIDs, or resolve did:webvh on Node 20: [A Card DID may be a did:webvh](#a-card-did-may-be-a-didwebvh).
+- You run the conformance suite against an adapter of your own: [Conformance suite 1.17.0](#conformance-suite-1170).
 
 ### A Card request proof covers a call with no params by its method
 
@@ -314,6 +315,14 @@ The suite adds thirty-nine did:webvh vectors in four files, for 270 vectors, and
 An adapter written for suite 1.15.0 or earlier does not type-check against `conformance/types.ts` until it implements that method.
 The `delegation-chain` input may now carry `didLogs`, the log of each did:webvh DID, from which its issuer resolves.
 CONFORMANCE.md has the input of each vector and what each negative breaks.
+
+### Conformance suite 1.17.0
+
+The suite adds fifty `entity-card` vectors in `entity-card-attestation.json`, for 320 vectors: each rule of SPEC-ENTITY-CARD.md §4.1.2 a credential can break, each step of deciding a requirement, and the capability context of §9.2.
+It adds no adapter method, so an adapter written for suite 1.16.0 still type-checks against `conformance/types.ts`.
+The `entity-card` input may now carry `requireAttestations`, `statusLists`, `nowMs`, `callerProof` and `expected`, and a vector whose `expected` names no Card `code` passes only when the verifier accepts the Card and reports what `expected` states, so an adapter that does not read those members fails most of the file.
+Wire your attestation and capability verifiers to a resolver that reads a did:key from the DID itself, your status-list checkers to the vector's `statusLists`, and your clock to `nowMs`, and compare the report with `expected`, as the `entity-card` section of CONFORMANCE.md says.
+`pnpm run conformance:generate:card-attestation` writes the file, the same bytes on every run.
 
 ## From 1.25.0
 

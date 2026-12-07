@@ -16,9 +16,12 @@ body: |-
     status in that order, reports each attestation with its code, and
     changes the level for none. A requirement names a kind, whose
     credential it requires (`entity` or `responsibleParty`), the issuers
-    trusted for it and, for a `KYCCredential`, a lowest level; those
-    issuers are the only ones trusted for the kind, and an issuer is
-    trusted only in normal form. A Card that does not meet a requirement is
+    trusted for it, for a `KYCCredential` a lowest level, and whether the
+    Card must meet it; those issuers are the only ones trusted for the kind
+    and that party, and an issuer is trusted only in normal form. An
+    attestation no requirement asks for is not checked, and is reported as
+    not checked, with no code, and counts neither for nor against the
+    Entity. A Card that does not meet a requirement it must meet is
     refused, with the code of an attestation that would have met it had it
     verified, a transient one first, or `attestation_required`, and no
     other attestation refuses the Card. A met requirement speaks for a

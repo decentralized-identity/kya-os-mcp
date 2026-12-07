@@ -47,6 +47,35 @@ describe('verifyCard with requireAttestations', () => {
     }
   });
 
+  describe('a requirement that is required: false', () => {
+    it('checks an attestation it asks for and reports it met, the Card ok', async () => {
+      const result = await verifyCard(human(kyc('IAL3')), deps([kycOfEntity({ required: false })]));
+      expect(result.attestations[0]).toMatchObject({ verified: true });
+      expect(result.ok).toBe(true);
+      expect(result.requiredAttestations).toEqual([{ type: 'KYCCredential', subject: 'entity', issuers: [issuer.did], required: false, met: true }]);
+    });
+
+    it('reports itself unmet with the code of why and leaves the Card ok, where a Card carries no attestation it asks for or one that did not verify', async () => {
+      for (const card of [human(), human(expired())]) {
+        const result = await verifyCard(card, deps([kycOfEntity({ required: false })]));
+        expect(result.ok).toBe(true);
+        expect(result).not.toHaveProperty('code');
+        expect(result.requiredAttestations?.[0]).toMatchObject({ required: false, met: false });
+      }
+      const expiredOnly = await verifyCard(human(expired()), deps([kycOfEntity({ required: false })]));
+      expect(expiredOnly.requiredAttestations?.[0]).toMatchObject(codedAs('attestation_expired'));
+    });
+
+    it('leaves the Card refused with the code of a requirement that is required, and required: true is the default', async () => {
+      for (const required of [undefined, true]) {
+        const extra = required === undefined ? {} : { required };
+        const result = await verifyCard(human(expired()), deps([kycOfEntity({ required: false, minLevel: 'IAL3' }), { type: 'KYBCredential', subject: 'entity', issuers: [issuer.did], ...extra }]));
+        expect(result).toMatchObject({ ok: false, ...codedAs('attestation_required') });
+        expect(result.requiredAttestations?.map(({ met, code }) => [met, code])).toEqual([[false, 'attestation_expired'], [false, 'attestation_required']]);
+      }
+    });
+  });
+
   it('is ok when one attestation of the kind verified, though another did not', async () => {
     const result = await verifyCard(human(expired(), kyc('IAL2')), deps([kycOfEntity()]));
     expect(result.ok).toBe(true);
@@ -262,7 +291,7 @@ describe('verifyCard with requireAttestations', () => {
   it.each<[string, unknown, string]>([
     ['a value that is not an array', kycOfEntity(), 'requireAttestations must be an array of requirements, not of type object'],
     ['an entry that is not an object', ['KYCCredential'], 'requireAttestations[0] must be an object, not "KYCCredential"'],
-    ['a misspelt member, which would otherwise read as no level', [misspelt], 'requireAttestations[0] has the member "level", where a requirement has only type, subject, issuers and minLevel'],
+    ['a misspelt member, which would otherwise read as no level', [misspelt], 'requireAttestations[0] has the member "level", where a requirement has only type, subject, issuers, minLevel and required'],
     ['a kind this version does not define', [{ ...kycOfEntity(), type: 'IdentityVerification' }], 'requireAttestations[0].type must be one of KYCCredential, KYBCredential, not "IdentityVerification"'],
     ['no subject', [noSubject], 'requireAttestations[0].subject must be one of entity, responsibleParty, not of type undefined'],
     ['a subject that is not one', [{ ...kycOfEntity(), subject: 'principal' }], 'requireAttestations[0].subject must be one of entity, responsibleParty, not "principal"'],
@@ -271,6 +300,7 @@ describe('verifyCard with requireAttestations', () => {
     ['an issuer that is not a DID', [{ ...kycOfEntity(), issuers: [issuer.did, 'https://kyc.example'] }], 'requireAttestations[0].issuers[1] must be a DID, not "https://kyc.example"'],
     ['a level for a KYB credential', [{ type: 'KYBCredential', subject: 'responsibleParty', issuers: [issuer.did], minLevel: 'IAL2' }], 'requireAttestations[0].minLevel is taken only by a KYCCredential, since a KYBCredential states no level'],
     ['a level that is not one', [kycOfEntity({ minLevel: 'loa3' })], 'requireAttestations[0].minLevel must be one of IAL1, IAL2, IAL3, not "loa3"'],
+    ['a required that is not a boolean', [kycOfEntity({ required: 'no' })], 'requireAttestations[0].required must be true or false, not "no"'],
     ['a second requirement it cannot take', [kycOfEntity(), { ...kycOfEntity(), issuers: ['kyc'] }], 'requireAttestations[1].issuers[0] must be a DID, not "kyc"'],
   ])('rejects with a TypeError for %s, before asking anything', async (_name, requireAttestations, words) => {
     let asked = false;

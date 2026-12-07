@@ -136,11 +136,11 @@ describe('verifyCard', () => {
       { type: 'KYBCredential', subject: 'entity', issuers: [issuer.did] },
     ];
 
-    it('reports every attestation untrusted, and the card ok, when the relying party requires none', async () => {
+    it('checks no attestation, and leaves the card ok, when the relying party requires none', async () => {
       const res = await verifyCard(attested, accountable);
       expect(res.attestations).toEqual([
-        expect.objectContaining({ type: 'KYCCredential', issuer: issuer.did, subject: PERSON, verified: false, code: 'untrusted_issuer' }),
-        expect.objectContaining({ type: 'KYBCredential', issuer: issuer.did, subject: attested.id, verified: false, code: 'untrusted_issuer' }),
+        { type: 'KYCCredential', verified: false, checked: false },
+        { type: 'KYBCredential', verified: false, checked: false },
       ]);
       expect(res.ok).toBe(true);
     });

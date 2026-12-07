@@ -100,7 +100,7 @@ export interface AttestationVerdict {
  * defines whose credential it has read and held to the Card and to the relying party's requirements
  * (SPEC-ENTITY-CARD §4.1.2): its own type is the attestation's `type` and no other kind, it lists the
  * attestation context, it is about `ctx.subjectDid`, a party the Card is bound to, and its issuer is
- * one a requirement of its kind names, as are all of `ctx.trustedIssuers`. It answers an
+ * one a requirement of its kind about that party names, as are all of `ctx.trustedIssuers`. It answers an
  * {@link AttestationVerdict}, or a bare boolean, the DEPRECATED form, read as `{ verified }`; only a
  * literal `true` or `{ verified: true }` verifies. One that throws does not verify that attestation,
  * which is reported with `runtime_error`, or the code a thrown refusal carries, and `verifyCard`
@@ -113,16 +113,22 @@ export type AttestationVerifier = (
 
 /**
  * One attestation on the Card as {@link verifyCard} reports it (SPEC-ENTITY-CARD §4.1.2). `type` is
- * the attestation's. `recognized: false` marks one of a kind this version does not define: it was
- * not checked, and is reported with nothing else. For one of a kind it defines, `issuer`, `subject`
- * and `expiresAt` are what its credential states, when it could be read, and are the issuer's word
- * only when `verified` is `true`; `claims`, the members of the credential's subject, is reported
- * only then. One that did not verify carries the `code` of why, whether it is `transient`, and a
- * `reason`. A display shows as verified only an entry whose `verified` is `true`.
+ * the attestation's. `checked: false` marks one the relying party did not ask for, which was not
+ * checked and carries no code: one of a kind this version does not define, also marked
+ * `recognized: false`; one of a kind no requirement of `requireAttestations` names; and one whose
+ * credential is about a party of the Card no requirement of its kind names. For one of a kind this
+ * version defines, `issuer`, `subject` and `expiresAt` are what its credential states, when it was
+ * read, and are the issuer's word only when `verified` is `true`; `claims`, the members of the
+ * credential's subject, is reported only then. One that was checked and did not verify carries the
+ * `code` of why, whether it is `transient`, and a `reason`. A display shows as verified only an
+ * entry whose `verified` is `true`.
  */
 export interface CardAttestationResult extends RefusalCoding {
   type: string;
   verified: boolean;
+  /** `false` for an attestation that was not checked, since the relying party did not ask for it. */
+  checked?: false;
+  /** `false` for an attestation of a kind this version does not define. */
   recognized?: false;
   /** The DID of the credential's issuer. */
   issuer?: string;
@@ -199,9 +205,9 @@ export interface VerifyCardDeps {
    * Verifies an attestation's credential (a KYC or KYB credential), e.g. `createAttestationVerifier`.
    * Required when `requireAttestations` requires anything. It is asked only about one of a kind this
    * version defines ({@link KNOWN_ATTESTATION_TYPES}) whose credential `verifyCard` has read and held
-   * to the Card, and whose issuer a requirement of its kind names. An attestation that does not
-   * verify is reported with its code, and refuses the Card only when a requirement needs it
-   * (SPEC-ENTITY-CARD §4.1.2).
+   * to the Card, and whose issuer a requirement of its kind about its subject names. An attestation
+   * that does not verify is reported with its code, and refuses the Card only when a requirement
+   * that is not `required: false` needs it (SPEC-ENTITY-CARD §4.1.2).
    */
   attestationVerifier?: AttestationVerifier;
   /**
@@ -209,17 +215,19 @@ export interface VerifyCardDeps {
    * `[{ type: 'KYCCredential', subject: 'entity', minLevel: 'IAL2', issuers: ['did:web:kyc.example'] }]`.
    * Each names a kind of {@link KNOWN_ATTESTATION_TYPES}; whose credential it asks for, as `subject`:
    * the Entity's, or the Card's `responsibleParty`'s while the Card binds it; as `issuers`, the DIDs
-   * of the issuers it trusts for it; and, for a `KYCCredential` only, `minLevel`. The Card is then
-   * `ok` only when, for each, an attestation of its kind about that party, from one of those issuers,
-   * verified, at `minLevel` or above where it names one; otherwise it is refused with the code of an
-   * attestation that would have met it had it verified, a transient one first, or
-   * `attestation_required` when none would, and `requiredAttestations` says which requirement was
-   * not met and why. The level is not changed. The issuers the requirements of a kind name are the
-   * only ones trusted for that kind: `trustedIssuers` never is, and an attestation of a kind no
-   * requirement names is reported `untrusted_issuer`, with nothing resolved for it. A requirement
-   * with a member missing, another member, or a value it cannot take, and any requirement without an
-   * `attestationVerifier`, make `verifyCard` reject with a `TypeError`. Without it, no attestation
-   * refuses the Card.
+   * of the issuers it trusts for it; for a `KYCCredential` only, `minLevel`; and, as `required:
+   * false`, that the Card need not meet it. The Card is then `ok` only when, for each requirement
+   * that is not `required: false`, an attestation of its kind about that party, from one of those
+   * issuers, verified, at `minLevel` or above where it names one; otherwise it is refused with the
+   * code of an attestation that would have met it had it verified, a transient one first, or
+   * `attestation_required` when none would. `requiredAttestations` says of each requirement whether
+   * it was met and, when not, why. The level is not changed. The issuers the requirements of a kind
+   * and a party name are the only ones trusted for that kind and party: `trustedIssuers` never is.
+   * An attestation no requirement asks for, of a kind none names or about a party of the Card none
+   * of its kind names, is reported `checked: false`, with no code and nothing resolved for it. A
+   * requirement with a member missing, another member, or a value it cannot take, and any
+   * requirement without an `attestationVerifier`, make `verifyCard` reject with a `TypeError`.
+   * Without it, no attestation is checked and none refuses the Card.
    */
   requireAttestations?: readonly AttestationRequirement[];
   /** Verifies the accountability edge (delegationRef → responsibleParty, leaf-invoker join). */
@@ -252,7 +260,8 @@ export interface VerifyCardDeps {
   /**
    * The issuers trusted for capability credentials, given to the capability and accountability
    * verifiers. Default: `DEFAULT_TRUSTED_ISSUERS`. It is not trusted for attestations: a KYC or KYB
-   * credential is trusted only from the issuers a requirement of its kind names (`requireAttestations`).
+   * credential is trusted only from the issuers a requirement of its kind about its subject names
+   * (`requireAttestations`).
    */
   trustedIssuers?: readonly string[];
   /**
@@ -278,7 +287,8 @@ export interface VerifyCardDeps {
 /**
  * What {@link verifyCard} finds. A Card that is not `ok` carries the `code` of why, and whether it is
  * `transient`: with several refused, the code of the first that is not transient, else of the first,
- * in the order accountability, revocation, then each requirement of `requireAttestations` not met.
+ * in the order accountability, revocation, then each requirement of `requireAttestations` not met
+ * that is not `required: false`.
  * An `ok` Card carries neither. An attestation that does not verify carries its own code in
  * `attestations`, and leaves `ok` as it is unless a requirement needs its kind.
  */
@@ -301,13 +311,14 @@ export interface VerifyCardResult extends RefusalCoding {
   };
   /**
    * One entry per attestation on the Card, in the Card's order ({@link CardAttestationResult}). None
-   * affects the level, and none affects `ok` unless `requireAttestations` requires its kind
-   * (SPEC-ENTITY-CARD §4.1.2).
+   * affects the level, and none affects `ok` unless a requirement of `requireAttestations` that is
+   * not `required: false` needs it (SPEC-ENTITY-CARD §4.1.2).
    */
   attestations: CardAttestationResult[];
   /**
    * Present when `requireAttestations` was given: one entry per requirement, in its order, saying
    * whether it was met and, when not, the code and reason of why ({@link AttestationRequirementResult}).
+   * One that is `required: false` and not met leaves `ok` as it is.
    * A met requirement says the Card's Entity or responsible party passed the check. A Card is public
    * and any caller can present it, so a met requirement speaks for the caller only when `proof`
    * verified and its `did` is the Card's `id` (SPEC-ENTITY-CARD §4.1.2).
@@ -338,9 +349,9 @@ export interface VerifyCardResult extends RefusalCoding {
  * self-declared capabilities is still `ok`, just L1). A per-request proof affects the LEVEL, not `ok`;
  * a revoked card credential fails closed (`ok:false`, L1), and so does a card that declares
  * `revocation` when no `statusListChecker` is supplied to check it. An attestation never affects the
- * level, and affects `ok` only when `requireAttestations` requires its kind: each is reported with its
- * verdict and, when it did not verify, its code, and a Card that does not meet a requirement is not
- * `ok` (SPEC-ENTITY-CARD §4.1.2).
+ * level, and affects `ok` only when a requirement of `requireAttestations` needs it: each is reported
+ * with its verdict and, when it was checked and did not verify, its code, and a Card that does not
+ * meet a requirement that is not `required: false` is not `ok` (SPEC-ENTITY-CARD §4.1.2).
  */
 export async function verifyCard(card: EntityCard, deps: VerifyCardDeps): Promise<VerifyCardResult> {
   const trustedIssuers = deps.trustedIssuers ?? DEFAULT_TRUSTED_ISSUERS;
@@ -376,7 +387,7 @@ export async function verifyCard(card: EntityCard, deps: VerifyCardDeps): Promis
   const refused = decidingRefusal([
     ...(party?.refusal ? [party.refusal] : []),
     ...(revocation.revoked ? [revocation] : []),
-    ...(required ?? []).flatMap((requirement) => (requirement.met ? [] : [requirement])),
+    ...(required ?? []).flatMap((requirement) => (requirement.met || requirement.required === false ? [] : [requirement])),
   ]);
 
   return {

@@ -9,9 +9,11 @@ body: |-
     Otherwise it is refused with the code of an attestation that would have
     met the requirement had it verified, a transient one first, or the new
     code `attestation_required` when none would, and `requiredAttestations`
-    reports each requirement. The level is not changed. The issuers the
-    requirements of a kind name are the only ones trusted for it. A
-    requirement without an `attestationVerifier`, or with a member missing,
+    reports each requirement. The level is not changed. A requirement with
+    `required: false` is checked and reported, and refuses nothing. The
+    issuers the requirements of a kind name for a party are the only ones
+    trusted for that kind and party. A requirement without an
+    `attestationVerifier`, or with a member missing,
     another member, or a value it cannot take, makes `verifyCard` reject
     with a `TypeError`. A met requirement speaks for a caller only when the
     caller's proof verified and its DID is the Card's `id`. See

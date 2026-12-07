@@ -60,17 +60,17 @@ describe('attestation kinds (SPEC-ENTITY-CARD §4.1.2)', () => {
     }
   });
 
-  it('does not refuse a Card for an unrecognised kind, and reports it unrecognised with nothing else', async () => {
+  it('does not refuse a Card for an unrecognised kind, and reports it unchecked and unrecognised with nothing else', async () => {
     const res = await verifyCard({ ...BASE, attestations: [NEW_KIND] }, {});
     expect(res.ok).toBe(true);
-    expect(res.attestations).toEqual([{ type: 'AgentDeploymentCredential', verified: false, recognized: false }]);
+    expect(res.attestations).toEqual([{ type: 'AgentDeploymentCredential', verified: false, recognized: false, checked: false }]);
   });
 
   it('reads an attestation of a v1.2.0 label as a kind it does not recognise', async () => {
     const legacy: Attestation = { type: 'IdentityVerification', vc: KYB.vc };
     const res = await verifyCard({ ...BASE, attestations: [legacy] }, { attestationVerifier: async () => true });
     expect(res.ok).toBe(true);
-    expect(res.attestations).toEqual([{ type: 'IdentityVerification', verified: false, recognized: false }]);
+    expect(res.attestations).toEqual([{ type: 'IdentityVerification', verified: false, recognized: false, checked: false }]);
   });
 
   it('never hands an unrecognised kind to the attestation verifier', async () => {
@@ -93,7 +93,7 @@ describe('attestation kinds (SPEC-ENTITY-CARD §4.1.2)', () => {
     ]);
   });
 
-  it('leaves the Card ok with a recognised kind not required, reporting it untrusted without asking the verifier', async () => {
+  it('leaves the Card ok with a recognised kind not required, reporting it unchecked with no code, without asking the verifier', async () => {
     let asked = false;
     const attestationVerifier = async () => {
       asked = true;
@@ -102,13 +102,7 @@ describe('attestation kinds (SPEC-ENTITY-CARD §4.1.2)', () => {
     const res = await verifyCard({ ...BASE, attestations: [NEW_KIND, KYB] }, { attestationVerifier });
     expect(res.ok).toBe(true);
     expect(res).not.toHaveProperty('code');
-    expect(res.attestations[1]).toMatchObject({
-      type: 'KYBCredential',
-      verified: false,
-      reason: 'the relying party requires no KYBCredential, so trusts no issuer of one',
-      code: 'untrusted_issuer',
-      transient: false,
-    });
+    expect(res.attestations[1]).toEqual({ type: 'KYBCredential', verified: false, checked: false });
     expect(asked).toBe(false);
   });
 

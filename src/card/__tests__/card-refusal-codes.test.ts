@@ -237,11 +237,11 @@ describe('verifyCard', () => {
   it.each<[string, Partial<VerifyCardDeps>]>([
     ['with a verifier', {}],
     ['with no verifier', { attestationVerifier: undefined }],
-  ])('codes an attestation of a kind no requirement names untrusted_issuer, %s, and leaves the Card ok (SPEC-ENTITY-CARD §4.1.2)', async (_name, overrides) => {
+  ])('reports an attestation of a kind no requirement names unchecked, with no code, %s, and leaves the Card ok (SPEC-ENTITY-CARD §4.1.2)', async (_name, overrides) => {
     const result = await verifyCard(card, { ...passing, ...overrides });
     expect(result.ok).toBe(true);
     expect(result).not.toHaveProperty('code');
-    expect(result.attestations).toEqual([expect.objectContaining({ type: 'KYBCredential', verified: false, ...coded('untrusted_issuer') })]);
+    expect(result.attestations).toEqual([{ type: 'KYBCredential', verified: false, checked: false }]);
   });
 
   it('codes the revocation it reports as the checker coded it', async () => {

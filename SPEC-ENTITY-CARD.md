@@ -274,35 +274,41 @@ A credential about any other party, such as one copied from another Card, MUST N
 A check that decided the Card does not bind its `responsibleParty`, as one that found the Card revoked does, settles it, and a credential about the party is `attestation_subject_mismatch`.
 When no check decided so and one could not decide, its code transient or `configuration_error`, a credential about the `responsibleParty` is refused with that check's code, since asking again may bind the party.
 
-**Checks.** A Verifier checks an attestation of a kind it recognises in this order, and the first rule its credential breaks is its verdict, reported with the code named after the rule:
+**Not checked.** A Verifier checks an attestation only where its relying party asks for it.
+It MUST NOT check, and MUST report as not checked, with no code and nothing resolved for it, an attestation of a kind it does not recognise, one of a kind no requirement names (**Required kinds**), and one whose credential, once it keeps rules 1 and 2 below, is about the Card's `id` or its `responsibleParty` where no requirement of its kind names that party.
+A relying party that wants an attestation checked where a Card carries one, without refusing a Card that carries none, states a requirement that the Card need not meet.
+
+**Checks.** A Verifier checks any other attestation in this order, and the first rule its credential breaks is its verdict, reported with the code named after the rule:
 
 1. It is a credential of one of the two forms that names one issuer DID and one subject DID; each date it states is an RFC 3339 date-time with its offset from UTC (SPEC.md §6.6), and a JWT's `exp` and `nbf` each a finite NumericDate; its `credentialStatus`, when it states one, is an object or an array of objects; and a credential as an object has an RFC 8785 [RFC8785] form, the JSON its proof signs, so it holds no number that is not finite or not a safe integer, no string that is not well-formed Unicode, and no nesting deeper than the Verifier can write (`attestation_malformed`). A credential without that form can carry no proof that verifies, and is refused before its issuer is resolved, so it never reads as a check that could not decide.
 2. Its own `type` lists the attestation's `type` and no other kind this version defines, its `@context` is as **Context** says, and its subject's `verificationLevel` and `provider` are as the table above says for its kind (`attestation_malformed`).
 3. It is about a party the Card is bound to, and one its kind can be about (`attestation_subject_mismatch`, or the code of the check that could not decide whether the Card binds its `responsibleParty`).
-4. Its issuer is one the Verifier trusts for it, and the credential spells it in normal form (`untrusted_issuer`). For an attestation, the issuers trusted are those the relying party's requirements of its kind name (**Required kinds**), and for a kind no requirement names there are none; for a capability credential, they are the Verifier's trusted issuers (§9.5). The credential's issuer is compared with each as one DID, a `did:web` DID's host in any case and each segment in one percent-encoding, and is trusted only in normal form: a `did:web` DID with its host in lower case and each segment decoded and written again with ASCII letters, digits, `.`, `-` and `_` as they are and every other character as `%` and two upper-case hexadecimal digits per UTF-8 byte, which is always a DID; and any other DID as written. A resolver reads each spelling of a DID as a DID of its own, so a Verifier that trusted every spelling could be made to resolve one trusted issuer once per spelling (§12.12).
+4. Its issuer is one the Verifier trusts for it, and the credential spells it in normal form (`untrusted_issuer`). For an attestation, the issuers trusted are those the relying party's requirements of its kind name for the party its credential is about (**Required kinds**); for a capability credential, they are the Verifier's trusted issuers (§9.5). The credential's issuer is compared with each as one DID, a `did:web` DID's host in any case and each segment in one percent-encoding, and is trusted only in normal form: a `did:web` DID with its host in lower case and each segment decoded and written again with ASCII letters, digits, `.`, `-` and `_` as they are and every other character as `%` and two upper-case hexadecimal digits per UTF-8 byte, which is always a DID; and any other DID as written. A resolver reads each spelling of a DID as a DID of its own, so a Verifier that trusted every spelling could be made to resolve one trusted issuer once per spelling (§12.12).
 5. The Verifier's clock is inside its window: after the latest start it states, of `validFrom`, `issuanceDate` and a JWT's `nbf`, and before the earliest end, of `validUntil`, `expirationDate`, its proof's `expires` and a JWT's `exp` (`attestation_not_yet_valid`, `attestation_expired`). A Verifier MAY hold each bound with a clock tolerance of no more than 600 seconds; the reference holds both with 120 seconds.
 6. Its proof verifies under a key its issuer's DID document lists under `assertionMethod`: a `DataIntegrityProof` of the `eddsa-jcs-2022` cryptosuite made for `assertionMethod`, or a JWT's EdDSA signature (`invalid_proof` for a proof of another kind or a signature that does not verify; `key_not_authorized` for a key the issuer does not list under `assertionMethod`, or a proof made for another purpose; `did_invalid` for a listed key that is not a usable Ed25519 key; or the code of why the issuer's DID document could not be read).
 7. Each status entry it states is read, once its proof has verified, from a list whose keeper (SPEC.md §6.6) is the credential's issuer or the issuer the Verifier's configuration binds the list's URL to, and is not revoked (`attestation_revoked`; `attestation_malformed` for an entry the checker cannot read; the code of why the list could not be read; `configuration_error` when the Verifier has no checker to read it, since it then cannot show the credential is not revoked).
 
-The reference `verifyCard` applies rules 1 to 4 itself and asks its `attestationVerifier` about the credential's own subject, naming as trusted issuers those the requirements of its kind name.
+The reference `verifyCard` applies rules 1 to 4 itself and asks its `attestationVerifier` about the credential's own subject, naming as trusted issuers those the requirements of its kind name for that subject.
 The reference `createAttestationVerifier` applies all seven, and reads the window at its own clock, so one check reads one clock.
 
 **Refusing the Card.** An attestation supports a claim about the Entity or its responsible party, and gates the Card only where the relying party requires its kind.
-A Verifier MUST NOT change a Card's level for an attestation, and MUST NOT refuse a Card for one no requirement of its relying party needs: one of a kind it does not recognise, one of a kind no requirement names, or one that does not verify.
-It reports each attestation of a kind it recognises with whether it verified and, when not, the code of why, and MAY report one of a kind it does not recognise as unrecognised; it MUST NOT count that one.
+A Verifier MUST NOT change a Card's level for an attestation, and MUST NOT refuse a Card for one no requirement of its relying party needs: one not checked, or one that does not verify where no requirement it could meet gates the Card.
+It reports each attestation it checked with whether it verified and, when not, the code of why, and each it did not check as not checked, and MAY report one of a kind it does not recognise as unrecognised.
+A system that scores Entities MUST NOT count an attestation not checked, for or against the Entity.
 
 **Required kinds.** A relying party that requires a verified KYC or KYB credential states the requirement to its Verifier.
-A requirement names a kind this version defines, as `type`; whose credential it requires, as `subject`: `entity` for the Entity's, or `responsibleParty` for the Card's responsible party's; the DIDs of the issuers the relying party trusts for it, as `issuers`, at least one; and, for a `KYCCredential` only, the lowest `verificationLevel` it takes, as `minLevel`, in the order `IAL1`, `IAL2`, `IAL3`.
+A requirement names a kind this version defines, as `type`; whose credential it requires, as `subject`: `entity` for the Entity's, or `responsibleParty` for the Card's responsible party's; the DIDs of the issuers the relying party trusts for it, as `issuers`, at least one; for a `KYCCredential` only, the lowest `verificationLevel` it takes, as `minLevel`, in the order `IAL1`, `IAL2`, `IAL3`; and, as `required`, whether the Card must meet it, `true` when left out.
+A requirement whose `required` is `false` is checked and reported as any other, and refuses nothing.
 A requirement is met when an attestation of its kind on the Card verified, about its subject, from one of its issuers, at its level or above where it names one; a requirement of the `responsibleParty` is met only while the Card binds it (**Subject**), even where the Card names its own `id` as its `responsibleParty` and the attestation counts for the Entity.
 While the binding is not decided, the requirement is refused with the code of the check that could not decide it.
-An issuer one requirement names does not meet another, so a relying party that trusts one issuer for the Entity and another for its responsible party states two requirements.
-A Verifier MUST refuse a Card that does not meet a requirement, with the code of an attestation that did not verify and would have met it had it verified: a transient one first, since asking again may meet the requirement, then one whose credential was read, then one whose credential could not be read, each the first in the Card's order.
+An issuer one requirement names is trusted only for its kind and its party, and does not meet another requirement, so a relying party that trusts one issuer for the Entity and another for its responsible party states two requirements.
+A Verifier MUST refuse a Card that does not meet a requirement whose `required` is not `false`, with the code of an attestation that did not verify and would have met it had it verified: a transient one first, since asking again may meet the requirement, then one whose credential was read, then one whose credential could not be read, each the first in the Card's order.
 It MUST refuse the Card with `attestation_required` when no attestation could: the requirement's subject is the `responsibleParty` and the Card names none or a check decided that it does not bind it, its kind cannot be about the party the requirement names, or the Card carries no attestation of its kind about its subject, from one of its issuers, at its level.
 An attestation whose credential could not be read to state its subject, its issuer or a level could have met it, unless the Card cannot meet the requirement at all.
-A Verifier MUST NOT take a requirement it could not hold a Card to: of a kind it does not recognise, with a `subject` that is not one of the two, with no issuer or one that is not a DID, with a level on a kind that states none, or with another member, which may be a misspelt one.
+A Verifier MUST NOT take a requirement it could not hold a Card to: of a kind it does not recognise, with a `subject` that is not one of the two, with no issuer or one that is not a DID, with a level on a kind that states none, with a `required` that is not a boolean, or with another member, which may be a misspelt one.
 It MUST NOT take a requirement without the means to check the attestations it requires.
 The reference rejects each with a `TypeError` naming the requirement, and asks nothing.
-A relying party decides a requirement from the Verifier's answer to that requirement, never from an entry of the report alone: an entry reported verified is from an issuer some requirement of its kind names and about a party the Card is bound to, which need not be the issuer and the party this requirement names.
+A relying party decides a requirement from the Verifier's answer to that requirement, never from an entry of the report alone: an entry reported verified is from an issuer some requirement of its kind names for the party it is about, which need not be an issuer this requirement names, nor at its level.
 A met requirement says that the Card's Entity, or its responsible party, passed the check its issuer made.
 A Card is public, and any caller can present one, so a met requirement speaks for the caller only when the caller's per-request proof (§8) verified and its DID is the Card's `id`, compared as §11.1 step 2 compares them.
 A relying party that grants a caller anything for a met requirement MUST hold the caller to that proof.
@@ -865,7 +871,7 @@ The default trusted-issuer allowlist is `["did:web:example.com"]` (`DEFAULT_TRUS
 caller-overridable. A capability credential whose issuer is not on the allowlist, or is spelled
 other than in the normal form of §4.1.2 rule 4, is treated as unverified (`untrusted_issuer`).
 The allowlist does not govern attestations.
-An attestation's issuer is trusted only when a requirement of its kind names it (§4.1.2), and a Verifier MUST NOT fall back to the allowlist, or to any default, for an attestation.
+An attestation's issuer is trusted only when a requirement of its kind names it for the party the attestation is about (§4.1.2), and a Verifier MUST NOT fall back to the allowlist, or to any default, for an attestation.
 
 ---
 
@@ -1017,21 +1023,24 @@ than erroring open.
    it and step 5 did not find the Card revoked, so this step runs after step 5; a credential about
    the `responsibleParty` takes the code of step 3 or 5 when that step could not decide and neither
    decided that the Card does not bind the party. Each kind is
-   trusted only from the issuers the relying party's requirements of that kind name. Report each
-   with its code. One of a kind it does not recognise is not checked, and is at most reported as
-   unrecognised. No attestation affects the level, and one affects `ok` only through a
-   requirement of the relying party (step 6, §4.1.2).
+   trusted only from the issuers the relying party's requirements of that kind name for the party
+   the attestation is about. Report each with its code. One the relying party does not ask for,
+   of a kind the Verifier does not recognise, of a kind no requirement names, or about a party no
+   requirement of its kind names, is not checked, and is reported as not checked, with no code.
+   No attestation affects the level, and one affects `ok` only through a requirement of the
+   relying party (step 6, §4.1.2).
 5. **Card revocation** - if the Card declares `revocation`, live-check it with the status-list
    checker; unreachable, or outside the validity window the list states ⇒ `{ revoked: true, fresh: false }`
    (fail-closed), and no checker supplied ⇒ `{ revoked: true, fresh: false }` with code
    `configuration_error` (§10.3).
 6. **`ok`** = `accountabilityOk AND NOT revocation.revoked AND requirementsMet`, where
    `accountabilityOk = (no responsibleParty) OR accountability.verified`, and `requirementsMet` is
-   true when the relying party states no requirement, else when each it states is met (§4.1.2).
-   An attestation of a kind not required does not affect `ok`. A per-request proof affects the LEVEL,
+   true when each requirement the relying party states whose `required` is not `false` is met
+   (§4.1.2). An attestation no such requirement needs does not affect `ok`. A per-request proof affects the LEVEL,
    not `ok`; a revoked Card credential fails closed (`ok: false`).
    A Card that is not `ok` carries the code of the first refusal that is not transient, else of the
-   first, in the order step 3, step 5, then each requirement not met, in the relying party's order.
+   first, in the order step 3, step 5, then each requirement not met whose `required` is not
+   `false`, in the relying party's order.
 7. **Level** = `deriveConformanceLevel(demoteOnRevocation(check, revoked), proofFloor, (!revocation.checked OR revocation.fresh) AND accountabilityFresh AND capabilityFresh)` (§9.4).
    `accountabilityFresh` is `true` when the Card has no `responsibleParty`, or the accountability verdict (step 3) is not an object or omits `fresh`; otherwise it is `true` only when that `fresh` is the literal `true`.
    `capabilityFresh` is the capability verifier's `fresh` (step 1), `true` when omitted.
@@ -1085,8 +1094,9 @@ credential digest, `none`, or nothing.
 | Card declares `revocation`, no status-list checker supplied | `{ revoked: true, fresh: false }`, code `configuration_error` (fail-closed) ⇒ collapse to L1, `ok: false` |
 | Revoked Card / delegation credential | collapse to L1, `ok: false` |
 | Proof verifier throws | proof floor `{ ok: false }` (demotion) |
-| Attestation that does not verify, whose check throws, of a kind no requirement names, or of a kind the Verifier does not recognise | reported with its code (`runtime_error` for a check that throws, `untrusted_issuer` for a kind no requirement names), or as unrecognised; `ok` and level unaffected unless a requirement needs it (§4.1.2) |
-| A requirement of the relying party not met (§4.1.2) | `ok: false`, with the code of an attestation that would have met it had it verified, a transient one first, or `attestation_required`; level unaffected |
+| Attestation that does not verify, or whose check throws | reported with its code (`runtime_error` for a check that throws); `ok` and level unaffected unless a requirement needs it (§4.1.2) |
+| Attestation the relying party does not ask for: of a kind no requirement names, about a party no requirement of its kind names, or of a kind the Verifier does not recognise | not checked, and reported as not checked, with no code, or as unrecognised; nothing resolved, `ok` and level unaffected (§4.1.2) |
+| A requirement of the relying party not met (§4.1.2) | `ok: false`, with the code of an attestation that would have met it had it verified, a transient one first, or `attestation_required`, unless its `required` is `false`; level unaffected |
 
 ### 11.4 Request delegation verification (`verifyRequestDelegation`), exact order
 

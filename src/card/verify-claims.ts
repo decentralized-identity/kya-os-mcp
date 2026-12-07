@@ -8,10 +8,18 @@
  * revocation claim is read in `./verify-revocation`.
  */
 
-import { ATTESTATION_CONTEXT, KNOWN_ATTESTATION_TYPES, capabilityNames, isKnownAttestationType, type EntityCard, type KnownAttestationType } from './schema.js';
+import {
+  ATTESTATION_CONTEXT,
+  KNOWN_ATTESTATION_TYPES,
+  capabilityNames,
+  isKnownAttestationType,
+  type AttestationSubject,
+  type EntityCard,
+  type KnownAttestationType,
+} from './schema.js';
 import type { AttestationVerifier, CapabilityCheckResult, CardAttestationResult, VerifyCardDeps, VerifyCardResult } from './verify.js';
 import { ATTESTATION_KIND_RULES, expectationRefusal, expiresAtOf, readCredential } from './attestation-credential.js';
-import { issuersTrustedFor, type AttestationRequirement, type CheckedAttestation } from './attestation-requirements.js';
+import { issuersNamed, requirementsAsking, type AttestationRequirement, type CheckedAttestation } from './attestation-requirements.js';
 import { sameDid, untrustedIssuerReason } from './same-did.js';
 import { askOncePerCopy } from './once-per-copy.js';
 import type { ProofAssurance, ProofVerifyResult } from './proof/index.js';
@@ -216,17 +224,26 @@ function subjectRefusal(type: KnownAttestationType, subject: string, card: Entit
   return { reason, ...coded('attestation_subject_mismatch') };
 }
 
+/** The parties of `card` that `subject` is, as a requirement names them: the Entity, its `id`, and its `responsibleParty`. */
+function partiesOf(subject: string, card: EntityCard): AttestationSubject[] {
+  const parties: AttestationSubject[] = sameDid(subject, card.id) ? ['entity'] : [];
+  return card.responsibleParty !== undefined && sameDid(subject, card.responsibleParty) ? [...parties, 'responsibleParty'] : parties;
+}
+
 /**
  * Hold each attestation to the Card and to the relying party's requirements, and recompute it via
- * the injected seam (SPEC-ENTITY-CARD §4.1.2). One of a kind this version does not define is neither
- * read nor passed to the seam, and is reported with `recognized: false`. One of a kind it defines
- * has its credential read (`./attestation-credential`) and held, in this order, to the rules of
- * §4.1.2 a Verifier applies before any network: it lists the attestation's `type` as its own and no
- * other kind, lists {@link ATTESTATION_CONTEXT} after a base context, and keeps the rule of its kind;
- * it is about a party the Card is bound to ({@link subjectRefusal}); and its issuer is one a
- * requirement of its kind names, spelled as `normalizeDid` writes it, so that an attestation of a
- * kind no requirement names is trusted for nothing. Only one that keeps these rules is passed to the
- * seam, with those issuers as `trustedIssuers`, which decides its window, its proof and its status.
+ * the injected seam (SPEC-ENTITY-CARD §4.1.2). One the relying party does not ask for is not
+ * checked, is reported with `checked: false` and no code, and has nothing resolved for it: one of a
+ * kind this version does not define, also reported with `recognized: false`, and one of a kind no
+ * requirement names, neither read; and one whose credential, once read and held to the rules of its
+ * kind, is about a party of the Card no requirement of its kind names. Any other has its credential
+ * read (`./attestation-credential`) and held, in this order, to the rules of §4.1.2 a Verifier
+ * applies before any network: it lists the attestation's `type` as its own and no other kind, lists
+ * {@link ATTESTATION_CONTEXT} right after a base context, and keeps the rule of its kind; it is
+ * about a party the Card is bound to ({@link subjectRefusal}); and its issuer is one a requirement
+ * of its kind about that party names, spelled in normal form. Only one that keeps
+ * these rules is passed to the seam, with those issuers as `trustedIssuers`, which decides its
+ * window, its proof and its status.
  * The seam is asked once about each attestation however many times the Card carries it, as the same
  * kind and the same credential JSON, member order aside, and each copy is reported with its answer.
  * Each is reported with what its credential states and, when it did not verify, the code of why: the
@@ -249,7 +266,9 @@ export async function checkAttestations(
   return Promise.all(
     (card.attestations ?? []).map(async (attestation): Promise<CheckedAttestation> => {
       const { type } = attestation;
-      if (!isKnownAttestationType(type)) return { report: { type, verified: false, recognized: false } };
+      if (!isKnownAttestationType(type)) return { report: { type, verified: false, recognized: false, checked: false } };
+      // A kind no requirement names is not checked: its credential is not read, and nothing is resolved for it.
+      if (!(requirements ?? []).some((requirement) => requirement.type === type)) return { report: { type, verified: false, checked: false } };
       const reading = readCredential(attestation.vc);
       if ('refused' in reading) return { report: unverifiedAttestation(type, {}, reading.refused) };
       const { stated } = reading;
@@ -263,12 +282,15 @@ export async function checkAttestations(
         claimsRefusal: ATTESTATION_KIND_RULES[type].claimsRefusal,
       });
       if (broken) return unverified(broken);
+      const parties = partiesOf(stated.subject, card);
+      const asking = requirementsAsking(requirements, type, parties);
+      // One about a party of the Card no requirement of its kind names is not checked further. One
+      // about no party of the Card is a copy, which subjectRefusal refuses.
+      if (parties.length > 0 && asking.length === 0) return { report: { type, verified: false, checked: false, ...stating } };
       const unbound = subjectRefusal(type, stated.subject, card, binding);
       if (unbound) return unverified(unbound);
-      const trustedIssuers = issuersTrustedFor(requirements, type);
-      const untrusted = trustedIssuers.length === 0
-        ? `the relying party requires no ${type}, so trusts no issuer of one`
-        : untrustedIssuerReason(trustedIssuers, stated.issuer, `a requirement of ${type} names`);
+      const trustedIssuers = issuersNamed(asking);
+      const untrusted = untrustedIssuerReason(trustedIssuers, stated.issuer, `a requirement of ${type} about its subject names`);
       if (untrusted !== undefined) return unverified({ reason: untrusted, ...coded('untrusted_issuer') });
       let answer: unknown;
       try {

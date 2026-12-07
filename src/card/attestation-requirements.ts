@@ -5,9 +5,10 @@
  * Entity's, or the Card's responsible party's), the issuers the relying party trusts for it and, for
  * a `KYCCredential`, the lowest identity assurance level it takes. It is met when an attestation of
  * that kind on the Card, about that party and from one of those issuers, verified, at that level or
- * above where one is named. The issuers a relying party trusts for a kind are the ones its
- * requirements of that kind name, and no others: an attestation of a kind it does not require is
- * trusted for nothing, so nothing is resolved for it.
+ * above where one is named. One marked `required: false` is checked and reported, and refuses
+ * nothing. The issuers a relying party trusts for a kind and a party are the ones its requirements
+ * of that kind and party name, and no others: an attestation no requirement asks for is not checked,
+ * so nothing is resolved for it and it carries no code.
  */
 
 import { isDid } from '../utils/did-syntax.js';
@@ -47,6 +48,13 @@ export interface AttestationRequirement {
   readonly issuers: readonly string[];
   /** For a `KYCCredential`, the lowest `verificationLevel` it takes. */
   readonly minLevel?: IdentityAssuranceLevel;
+  /**
+   * Whether the Card must meet it to be `ok`: `true` when left out. One that is `false` names the
+   * issuers trusted for its kind and party, and is checked and reported as any other is, so a
+   * relying party can check an attestation where a Card carries one without refusing a Card that
+   * carries none.
+   */
+  readonly required?: boolean;
 }
 
 /**
@@ -67,14 +75,15 @@ export interface CheckedAttestation {
   readonly claims?: Readonly<Record<string, unknown>>;
 }
 
-const REQUIREMENT_MEMBERS: readonly string[] = ['type', 'subject', 'issuers', 'minLevel'];
+const REQUIREMENT_MEMBERS: readonly string[] = ['type', 'subject', 'issuers', 'minLevel', 'required'];
 
 /**
  * Why `value` is not a list of requirements, or `undefined` when it is one. Each requirement must
  * name a kind this version defines, a `subject` of {@link ATTESTATION_SUBJECTS} and, as `issuers`,
  * at least one DID; its `minLevel`, when stated, must be a level and is taken only by a
- * `KYCCredential`, since a `KYBCredential` states none; and it may have no other member, so a
- * misspelt member is refused rather than read as left out.
+ * `KYCCredential`, since a `KYBCredential` states none; its `required`, when stated, must be a
+ * boolean; and it may have no other member, so a misspelt member is refused rather than read as
+ * left out.
  */
 export function attestationRequirementsRefusal(value: unknown): string | undefined {
   if (!Array.isArray(value)) return `requireAttestations must be an array of requirements, not ${describeValue(value)}`;
@@ -82,8 +91,8 @@ export function attestationRequirementsRefusal(value: unknown): string | undefin
     const at = `requireAttestations[${index}]`;
     if (!isRecord(requirement)) return `${at} must be an object, not ${describeValue(requirement)}`;
     const stray = Object.keys(requirement).find((member) => !REQUIREMENT_MEMBERS.includes(member));
-    if (stray !== undefined) return `${at} has the member ${describeValue(stray)}, where a requirement has only type, subject, issuers and minLevel`;
-    const { type, subject, issuers, minLevel } = requirement;
+    if (stray !== undefined) return `${at} has the member ${describeValue(stray)}, where a requirement has only type, subject, issuers, minLevel and required`;
+    const { type, subject, issuers, minLevel, required } = requirement;
     if (typeof type !== 'string' || !isKnownAttestationType(type)) {
       return `${at}.type must be one of ${KNOWN_ATTESTATION_TYPES.join(', ')}, not ${describeValue(type)}`;
     }
@@ -95,6 +104,7 @@ export function attestationRequirementsRefusal(value: unknown): string | undefin
     }
     const notDid = (issuers as unknown[]).findIndex((issuer) => !isDid(issuer));
     if (notDid !== -1) return `${at}.issuers[${notDid}] must be a DID, not ${describeValue((issuers as unknown[])[notDid])}`;
+    if (required !== undefined && typeof required !== 'boolean') return `${at}.required must be true or false, not ${describeValue(required)}`;
     if (minLevel === undefined) continue;
     if (type !== 'KYCCredential') return `${at}.minLevel is taken only by a KYCCredential, since a ${type} states no level`;
     if (!(IDENTITY_ASSURANCE_LEVELS as readonly unknown[]).includes(minLevel)) {
@@ -114,11 +124,21 @@ export function assertAttestationRequirements(value: unknown, path = ''): assert
 }
 
 /**
- * The issuers `requirements` trust for an attestation of kind `type`: each one a requirement of that
- * kind names. None when no requirement is of that kind, or when there are no requirements.
+ * The requirements of `requirements` that ask for an attestation of kind `type` about one of
+ * `parties`, the parties of the Card its credential is about: none when the credential is about no
+ * party a requirement of its kind names, or there are no requirements.
  */
-export function issuersTrustedFor(requirements: readonly AttestationRequirement[] | undefined, type: KnownAttestationType): string[] {
-  return (requirements ?? []).filter((requirement) => requirement.type === type).flatMap((requirement) => [...requirement.issuers]);
+export function requirementsAsking(
+  requirements: readonly AttestationRequirement[] | undefined,
+  type: KnownAttestationType,
+  parties: readonly AttestationSubject[],
+): AttestationRequirement[] {
+  return (requirements ?? []).filter((requirement) => requirement.type === type && parties.includes(requirement.subject));
+}
+
+/** The issuers `requirements` name, each trusted for the kind and the party it names. */
+export function issuersNamed(requirements: readonly AttestationRequirement[]): string[] {
+  return requirements.flatMap((requirement) => [...requirement.issuers]);
 }
 
 /** The rank of a level in {@link IDENTITY_ASSURANCE_LEVELS}, or -1 for a value that is not one. */
@@ -156,14 +176,14 @@ export function checkAttestationRequirements(
   card: Pick<EntityCard, 'id' | 'entityType' | 'responsibleParty'>,
   binding: ResponsiblePartyBinding,
 ): AttestationRequirementResult[] {
-  return requirements.map(({ type, subject, issuers, minLevel }) => {
-    const required = { type, subject, issuers: [...issuers], ...(minLevel === undefined ? {} : { minLevel }) };
+  return requirements.map(({ type, subject, issuers, minLevel, required }) => {
+    const echoed = { type, subject, issuers: [...issuers], ...(minLevel === undefined ? {} : { minLevel }), ...(required === undefined ? {} : { required }) };
     const party = subject === 'entity' ? card.id : card.responsibleParty;
     // A party the Card names but does not bind can be met by nothing; one whose binding was not decided may be, asked again.
     if (subject === 'responsibleParty' && party !== undefined && !binding.bound) {
       return binding.undecided
-        ? { ...required, met: false, reason: `the Card's binding of its responsibleParty, whose ${type} it requires, was not decided: ${binding.why}`, ...binding.undecided }
-        : { ...required, met: false, reason: `the Card does not bind its responsibleParty, whose ${type} it requires: ${binding.why}`, ...coded('attestation_required') };
+        ? { ...echoed, met: false, reason: `the Card's binding of its responsibleParty, whose ${type} it requires, was not decided: ${binding.why}`, ...binding.undecided }
+        : { ...echoed, met: false, reason: `the Card does not bind its responsibleParty, whose ${type} it requires: ${binding.why}`, ...coded('attestation_required') };
     }
     // The kind may be about the party: for the Entity, or a responsibleParty that is the Entity, its kind must be what the Entity is.
     const possible = party !== undefined
@@ -181,7 +201,7 @@ export function checkAttestationRequirements(
         atLevel: atLevel(claims, minLevel),
       }));
     if (facts.some(({ report, about, listed, atLevel }) => report.verified && about === true && listed === true && atLevel === true)) {
-      return { ...required, met: true };
+      return { ...echoed, met: true };
     }
     const could = (fact: boolean | undefined): boolean => fact !== false;
     const refused = facts.filter(({ report, about, listed, atLevel }) => !report.verified && could(about) && could(listed) && could(atLevel));
@@ -198,6 +218,6 @@ export function checkAttestationRequirements(
     else if (!facts.some(({ about }) => about)) reason = `the Card carries no ${type} about the ${PARTY[subject]}`;
     else if (!facts.some(({ about, listed }) => about && listed)) reason = `no ${type} about the ${PARTY[subject]} is from an issuer the requirement names`;
     else reason = `each ${type} about the ${PARTY[subject]} from an issuer the requirement names states a level below ${minLevel}`;
-    return { ...required, met: false, reason, ...coded(code) };
+    return { ...echoed, met: false, reason, ...coded(code) };
   });
 }

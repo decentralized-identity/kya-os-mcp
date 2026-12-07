@@ -198,7 +198,8 @@ describe.each(DEADLINES)('%s', (_label, option, ms, stated) => {
       const required = await verifyCard(card, { ...answering, attestationVerifier: throwing });
       expect(required).toMatchObject({ ok: false, ...codedAs('runtime_error'), attestations: [{ type: 'KYBCredential', verified: false, ...codedAs('runtime_error') }] });
       const notRequired = await verifyCard(card, { ...answering, attestationVerifier: throwing, requireAttestations: undefined });
-      expect(notRequired).toMatchObject({ ok: true, attestations: [{ type: 'KYBCredential', verified: false, ...codedAs('untrusted_issuer') }] });
+      expect(notRequired).toMatchObject({ ok: true, attestations: [{ type: 'KYBCredential', verified: false, checked: false }] });
+      expect(notRequired.attestations[0]).not.toHaveProperty('code');
       expect(throwing).toHaveBeenCalledTimes(1);
     });
 

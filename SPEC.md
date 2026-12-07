@@ -1360,8 +1360,8 @@ A `KYBCredential` is about an organisation: its `credentialSubject` is `{ id, pr
 Each lists one of these kinds, not both, and lists `https://kya-os.org/ns/attestation/v1` in its `@context` after a base context, which defines each kind and member as a full IRI (SPEC-ENTITY-CARD.md §14.3).
 Each asserts the **fact** of the check, and for KYC its **level**, never raw PII.
 Its subject is the Entity, where its kind can be about the Card's `entityType` (KYC for a `human`, KYB for any other), or the Card's `responsibleParty` once the accountability check has verified it, never the `principal`.
-It is verified on the same signature, validity window and status path as an L2 capability credential, but trusted only from an issuer the relying party's requirement of its kind names, never from the capability trusted issuers.
-Its verdict, either way, is reported beside the Card's, and it refuses the Card only where a requirement needs it: a requirement names the kind, whose credential it requires (the Entity's or the `responsibleParty`'s), the issuers trusted for it and, for KYC, the lowest level (SPEC-ENTITY-CARD.md §4.1.2).
+It is verified on the same signature, validity window and status path as an L2 capability credential, but trusted only from an issuer the relying party's requirement of its kind names for the party it is about, never from the capability trusted issuers.
+It is checked only where a requirement asks for it, and its verdict is reported beside the Card's; it refuses the Card only where a requirement needs it: a requirement names the kind, whose credential it requires (the Entity's or the `responsibleParty`'s), the issuers trusted for it, for KYC the lowest level, and whether the Card must meet it (SPEC-ENTITY-CARD.md §4.1.2).
 
 ---
 

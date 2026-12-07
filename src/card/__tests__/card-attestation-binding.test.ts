@@ -108,7 +108,7 @@ describe('verifyCard, with the library attestation verifier', () => {
     expect(attestationVerifier).not.toHaveBeenCalled();
   });
 
-  it('gives a credential about the responsible party the code of the accountability check where neither check could decide', async () => {
+  it('gives a credential about the responsible party the code of the accountability check where neither check could decide and both codes are transient', async () => {
     const unreadable: BitstringRevocationChecker = async () => {
       throw new Error('status host down');
     };
@@ -118,6 +118,34 @@ describe('verifyCard, with the library attestation verifier', () => {
       reason: "the credential is about the Card's responsibleParty, whose binding to the Card was not decided: the accountability check refused it as deadline_exceeded",
       ...codedAs('deadline_exceeded'),
     });
+  });
+
+  it('gives a credential about the responsible party the code that is not transient where neither check could decide, whichever check gave it, since asking again cannot bind the party', async () => {
+    const unreadable: BitstringRevocationChecker = async () => {
+      throw new Error('status host down');
+    };
+    // The accountability check could not decide for want of configuration, the revocation check for now.
+    const misconfigured = await verifyCard(
+      { ...CARD, revocation: REVOCATION },
+      deps({ accountabilityVerifier: undefined, statusListChecker: unreadable }),
+    );
+    expect(misconfigured.attestations[0]).toMatchObject({
+      verified: false,
+      reason: "the credential is about the Card's responsibleParty, whose binding to the Card was not decided: the accountability check refused it as configuration_error",
+      ...codedAs('configuration_error'),
+    });
+    expect(misconfigured.requiredAttestations?.[0]).toMatchObject({ met: false, ...codedAs('configuration_error') });
+    // The accountability check could not decide for now, the revocation check for want of a checker.
+    const unchecked = await verifyCard(
+      { ...CARD, revocation: REVOCATION },
+      deps({ accountabilityVerifier: () => new Promise(() => {}), statusListChecker: undefined, dependencyTimeoutMs: 20 }),
+    );
+    expect(unchecked.attestations[0]).toMatchObject({
+      verified: false,
+      reason: "the credential is about the Card's responsibleParty, whose binding to the Card was not decided: the Card's revocation check refused the Card as configuration_error",
+      ...codedAs('configuration_error'),
+    });
+    expect(unchecked.requiredAttestations?.[0]).toMatchObject({ met: false, ...codedAs('configuration_error') });
   });
 
   it('gives a credential about the responsible party the code of a revocation check that could not read the Card status', async () => {

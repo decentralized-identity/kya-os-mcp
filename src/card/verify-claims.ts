@@ -172,8 +172,10 @@ function readAccountability(answer: unknown): AccountabilityRead {
  * is not revoked. When it does not, `why` says which check refused. A check that decided, such as
  * one that answered no or found the Card revoked, leaves the party unbound, whatever the other
  * check found. Only when every check that refused could not decide, its code transient or
- * `configuration_error`, is nothing known of the party, and `undecided` carries the first one's
- * refusal, since asking again may bind it.
+ * `configuration_error`, is nothing known of the party, and `undecided` carries the refusal of the
+ * first of them, accountability then revocation, whose code is not transient, else of the first, as
+ * a Card's own code is chosen: the party is bound only once both checks decide, so while one cannot
+ * decide until the verifier's configuration changes, asking again will not bind it.
  */
 export type ResponsiblePartyBinding = { readonly bound: true } | { readonly bound: false; readonly why: string; readonly undecided?: Coded };
 
@@ -196,7 +198,9 @@ export function responsiblePartyBinding(
   const [first] = refusals;
   if (first === undefined) return { bound: true };
   const decided = refusals.find(({ refusal }) => !undecided(refusal.code));
-  return decided ? { bound: false, why: decided.why } : { bound: false, why: first.why, undecided: first.refusal };
+  if (decided) return { bound: false, why: decided.why };
+  const lasting = refusals.find(({ refusal }) => !refusal.transient) ?? first;
+  return { bound: false, why: lasting.why, undecided: lasting.refusal };
 }
 
 /**

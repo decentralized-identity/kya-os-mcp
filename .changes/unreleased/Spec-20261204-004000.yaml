@@ -49,5 +49,5 @@ body: |-
     many times the Card carries it, and sets no maximum count of
     credentials. See UPGRADING.md, "Attestations are checked against their
     own credential, and refuse the Card only where required".
-    Conformance suite 1.17.0 adds sixty-nine vectors for these rules, for 339.
+    Conformance suite 1.17.0 adds seventy-three vectors for these rules, for 343.
 time: 2026-12-04T00:40:00.000000-06:00

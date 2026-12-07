@@ -19,7 +19,7 @@ import { createHash, createPrivateKey, sign, type KeyObject } from 'node:crypto'
 import { pathToFileURL } from 'node:url';
 import { canonicalize } from 'json-canonicalize';
 import { buildCardProof, ed25519SignerFromJwk, KYA_OS_CARD_PROOF_META_KEY, type Ed25519PrivateJwk } from '../src/card/index.js';
-import { base58Encode } from '../src/utils/base58.js';
+import { base58Decode, base58Encode } from '../src/utils/base58.js';
 import { AGENT_A, AUDIENCE, DELEGATION_CHAIN, ENTITY_DID, ENTITY_KEY, KID, NONCE, OWNER, REQUEST, RESOURCE, T0_MS } from './card-fixtures.js';
 import { fixedParty, type KeyedParty } from './crypto-kit.js';
 import type {
@@ -432,11 +432,30 @@ function appendedAfterSigning(spec: CredentialSpec, signedContexts: string[]): R
 }
 
 /** A did:web issuer the vectors name and serve no DID document for, so it cannot be resolved. */
-const UNSERVED_WEB_ISSUER = NORMAL_WEB_ISSUER;
+export const UNSERVED_WEB_ISSUER = NORMAL_WEB_ISSUER;
+
+/** The key of {@link UNSERVED_WEB_ISSUER} its credentials name, which no served document lists. */
+export const UNSERVED_WEB_ISSUER_KEY = `${UNSERVED_WEB_ISSUER}#key-1`;
 
 /** A KYB credential as a JWT from {@link UNSERVED_WEB_ISSUER}, under `header`. */
-function unservedIssuerJwt(header: Record<string, unknown>): string {
+export function unservedIssuerJwt(header: Record<string, unknown>): string {
   return compactJwt(header, unsignedCredential(kyb({ issuerDid: UNSERVED_WEB_ISSUER })), KYB_ISSUER);
+}
+
+/**
+ * A KYB credential as an object from {@link UNSERVED_WEB_ISSUER}, its proof made under
+ * {@link UNSERVED_WEB_ISSUER_KEY} with its configuration changed by `configure` before signing:
+ * well formed when `configure` changes nothing, so only the resolution of its issuer would fail.
+ */
+export function unservedIssuerObject(configure: (proof: Record<string, unknown>) => Record<string, unknown> = (proof) => proof): Record<string, unknown> {
+  return signed(objectDocument(kyb({ issuerDid: UNSERVED_WEB_ISSUER })), KYB_ISSUER, UNSERVED_WEB_ISSUER_KEY, configure);
+}
+
+/** `credential` with its proof's `proofValue`, base58btc multibase, rewritten as base64url multibase: the same signature bytes. */
+function proofValueAsBase64url(credential: Record<string, unknown>): Record<string, unknown> {
+  const proof = credential.proof as Record<string, unknown>;
+  const signature = base58Decode((proof.proofValue as string).slice(1));
+  return { ...credential, proof: { ...proof, proofValue: `u${Buffer.from(signature).toString('base64url')}` } };
 }
 
 // ── Cards ───────────────────────────────────────────────────────────────────────────────────────
@@ -722,13 +741,41 @@ function proofVectors(): ConformanceVector[] {
     ruleVector('attestation-jwt-alg-before-resolution',
       'A VC Data Model 2.0 KYB credential as a JWT from did:web:kyb.example, an issuer the requirement names whose DID document the vector does not serve, its header stating the alg ES256',
       'Rule 5: a JWT\'s alg is checked before its issuer is resolved, so this one is invalid_proof, never the code of the resolution that would fail',
-      [KYB, unservedIssuerJwt({ alg: 'ES256', typ: 'vc+jwt', kid: `${UNSERVED_WEB_ISSUER}#key-1` })], 'invalid_proof',
+      [KYB, unservedIssuerJwt({ alg: 'ES256', typ: 'vc+jwt', kid: UNSERVED_WEB_ISSUER_KEY })], 'invalid_proof',
       { requirements: [{ ...kybOfEntity(false), issuers: [UNSERVED_WEB_ISSUER] }] }),
     ruleVector('attestation-jwt-kid-before-resolution',
       'The same JWT from did:web:kyb.example, signed with the alg EdDSA, its header\'s kid a key of another DID',
       'Rule 5: that a JWT\'s kid is a DID URL of its issuer is checked before the issuer is resolved, so this one is key_not_authorized, never the code of the resolution that would fail',
       [KYB, unservedIssuerJwt({ alg: 'EdDSA', typ: 'vc+jwt', kid: FORGER.kid })], 'key_not_authorized',
       { requirements: [{ ...kybOfEntity(false), issuers: [UNSERVED_WEB_ISSUER] }] }),
+    ...objectBeforeResolutionVectors(),
+  ];
+}
+
+/**
+ * Rule 5's checks of a credential as an object that need no DID document, each made before the
+ * issuer is resolved: a KYB credential from {@link UNSERVED_WEB_ISSUER}, which cannot be resolved,
+ * whose proof fails one of them, so a verifier that resolved first would report the resolution's code.
+ */
+function objectBeforeResolutionVectors(): ConformanceVector[] {
+  const unserved = { requirements: [{ ...kybOfEntity(false), issuers: [UNSERVED_WEB_ISSUER] }] };
+  return [
+    ruleVector('attestation-proof-cryptosuite-before-resolution',
+      'A KYB credential as an object from did:web:kyb.example, an issuer the requirement names whose DID document the vector does not serve, whose DataIntegrityProof states the cryptosuite ecdsa-rdfc-2019',
+      'Rule 5: that the proof is one DataIntegrityProof of the eddsa-jcs-2022 cryptosuite is checked before the issuer is resolved, so this one is invalid_proof, never the code of the resolution that would fail',
+      [KYB, unservedIssuerObject((proof) => ({ ...proof, cryptosuite: 'ecdsa-rdfc-2019' }))], 'invalid_proof', unserved),
+    ruleVector('attestation-proof-purpose-before-resolution',
+      'The same credential from did:web:kyb.example, its proof made for authentication',
+      'Rule 5: that the proof is made for assertionMethod is checked before the issuer is resolved, so this one is key_not_authorized, never the code of the resolution that would fail',
+      [KYB, unservedIssuerObject((proof) => ({ ...proof, proofPurpose: 'authentication' }))], 'key_not_authorized', unserved),
+    ruleVector('attestation-proof-key-of-other-did-before-resolution',
+      'The same credential from did:web:kyb.example, its proof\'s verificationMethod a key of another DID',
+      'Rule 5: that the proof\'s verificationMethod is a DID URL of its issuer is checked before the issuer is resolved, so this one is key_not_authorized, never the code of the resolution that would fail',
+      [KYB, unservedIssuerObject((proof) => ({ ...proof, verificationMethod: FORGER.kid }))], 'key_not_authorized', unserved),
+    ruleVector('attestation-proof-value-before-resolution',
+      'The same credential from did:web:kyb.example, its proofValue the Ed25519 signature written as base64url multibase ("u"), not base58btc ("z")',
+      'Rule 5: that the proofValue is a base58btc multibase Ed25519 signature is checked before the issuer is resolved, so this one is invalid_proof, never the code of the resolution that would fail, though its bytes are the signature',
+      [KYB, proofValueAsBase64url(unservedIssuerObject())], 'invalid_proof', unserved),
   ];
 }
 

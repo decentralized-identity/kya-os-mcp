@@ -2597,6 +2597,310 @@
       }
     },
     {
+      "id": "entity-card/attestation-proof-cryptosuite-before-resolution",
+      "category": "entity-card",
+      "description": "A KYB credential as an object from did:web:kyb.example, an issuer the requirement names whose DID document the vector does not serve, whose DataIntegrityProof states the cryptosuite ecdsa-rdfc-2019",
+      "expected": "pass",
+      "reason": "Rule 5: that the proof is one DataIntegrityProof of the eddsa-jcs-2022 cryptosuite is checked before the issuer is resolved, so this one is invalid_proof, never the code of the resolution that would fail",
+      "input": {
+        "card": {
+          "id": "did:web:example.com:agents:acme-pay",
+          "entityType": "agent",
+          "name": "Acme Pay Agent",
+          "kid": "did:web:example.com:agents:acme-pay#key-1",
+          "proofProfile": "org.kya-os/proof.v1",
+          "attestations": [
+            {
+              "type": "KYBCredential",
+              "vc": {
+                "@context": [
+                  "https://www.w3.org/ns/credentials/v2",
+                  "https://kya-os.org/ns/attestation/v1"
+                ],
+                "type": [
+                  "VerifiableCredential",
+                  "KYBCredential"
+                ],
+                "issuer": "did:web:kyb.example",
+                "validFrom": "2026-01-01T00:00:00Z",
+                "validUntil": "2027-01-01T00:00:00Z",
+                "credentialSubject": {
+                  "id": "did:web:example.com:agents:acme-pay",
+                  "provider": "Example KYB"
+                },
+                "proof": {
+                  "type": "DataIntegrityProof",
+                  "cryptosuite": "ecdsa-rdfc-2019",
+                  "created": "2026-01-01T00:00:00Z",
+                  "verificationMethod": "did:web:kyb.example#key-1",
+                  "proofPurpose": "assertionMethod",
+                  "@context": [
+                    "https://www.w3.org/ns/credentials/v2",
+                    "https://kya-os.org/ns/attestation/v1"
+                  ],
+                  "proofValue": "z22TVErXK742NQw9ZFNqXYCR8oXnjVK2GCFfJnRvqU1pgrHCD5xKKAWUb5DmPdvNixPJ6ifMW3PYYPoi131fNJVnm"
+                }
+              }
+            }
+          ]
+        },
+        "requireAttestations": [
+          {
+            "type": "KYBCredential",
+            "subject": "entity",
+            "issuers": [
+              "did:web:kyb.example"
+            ],
+            "required": false
+          }
+        ],
+        "nowMs": 1782820800000,
+        "expected": {
+          "attestations": [
+            {
+              "checked": true,
+              "verified": false,
+              "code": "invalid_proof"
+            }
+          ],
+          "requiredAttestations": [
+            {
+              "met": false,
+              "code": "invalid_proof"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "entity-card/attestation-proof-purpose-before-resolution",
+      "category": "entity-card",
+      "description": "The same credential from did:web:kyb.example, its proof made for authentication",
+      "expected": "pass",
+      "reason": "Rule 5: that the proof is made for assertionMethod is checked before the issuer is resolved, so this one is key_not_authorized, never the code of the resolution that would fail",
+      "input": {
+        "card": {
+          "id": "did:web:example.com:agents:acme-pay",
+          "entityType": "agent",
+          "name": "Acme Pay Agent",
+          "kid": "did:web:example.com:agents:acme-pay#key-1",
+          "proofProfile": "org.kya-os/proof.v1",
+          "attestations": [
+            {
+              "type": "KYBCredential",
+              "vc": {
+                "@context": [
+                  "https://www.w3.org/ns/credentials/v2",
+                  "https://kya-os.org/ns/attestation/v1"
+                ],
+                "type": [
+                  "VerifiableCredential",
+                  "KYBCredential"
+                ],
+                "issuer": "did:web:kyb.example",
+                "validFrom": "2026-01-01T00:00:00Z",
+                "validUntil": "2027-01-01T00:00:00Z",
+                "credentialSubject": {
+                  "id": "did:web:example.com:agents:acme-pay",
+                  "provider": "Example KYB"
+                },
+                "proof": {
+                  "type": "DataIntegrityProof",
+                  "cryptosuite": "eddsa-jcs-2022",
+                  "created": "2026-01-01T00:00:00Z",
+                  "verificationMethod": "did:web:kyb.example#key-1",
+                  "proofPurpose": "authentication",
+                  "@context": [
+                    "https://www.w3.org/ns/credentials/v2",
+                    "https://kya-os.org/ns/attestation/v1"
+                  ],
+                  "proofValue": "z32av9sKWaw5iPd6hadgHFgyqysxC5EELTTKfzxzKXHkEgVBL14VHGTKULzX4GsxEKaHXHQgF2SQVwGzqV9VhS62y"
+                }
+              }
+            }
+          ]
+        },
+        "requireAttestations": [
+          {
+            "type": "KYBCredential",
+            "subject": "entity",
+            "issuers": [
+              "did:web:kyb.example"
+            ],
+            "required": false
+          }
+        ],
+        "nowMs": 1782820800000,
+        "expected": {
+          "attestations": [
+            {
+              "checked": true,
+              "verified": false,
+              "code": "key_not_authorized"
+            }
+          ],
+          "requiredAttestations": [
+            {
+              "met": false,
+              "code": "key_not_authorized"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "entity-card/attestation-proof-key-of-other-did-before-resolution",
+      "category": "entity-card",
+      "description": "The same credential from did:web:kyb.example, its proof's verificationMethod a key of another DID",
+      "expected": "pass",
+      "reason": "Rule 5: that the proof's verificationMethod is a DID URL of its issuer is checked before the issuer is resolved, so this one is key_not_authorized, never the code of the resolution that would fail",
+      "input": {
+        "card": {
+          "id": "did:web:example.com:agents:acme-pay",
+          "entityType": "agent",
+          "name": "Acme Pay Agent",
+          "kid": "did:web:example.com:agents:acme-pay#key-1",
+          "proofProfile": "org.kya-os/proof.v1",
+          "attestations": [
+            {
+              "type": "KYBCredential",
+              "vc": {
+                "@context": [
+                  "https://www.w3.org/ns/credentials/v2",
+                  "https://kya-os.org/ns/attestation/v1"
+                ],
+                "type": [
+                  "VerifiableCredential",
+                  "KYBCredential"
+                ],
+                "issuer": "did:web:kyb.example",
+                "validFrom": "2026-01-01T00:00:00Z",
+                "validUntil": "2027-01-01T00:00:00Z",
+                "credentialSubject": {
+                  "id": "did:web:example.com:agents:acme-pay",
+                  "provider": "Example KYB"
+                },
+                "proof": {
+                  "type": "DataIntegrityProof",
+                  "cryptosuite": "eddsa-jcs-2022",
+                  "created": "2026-01-01T00:00:00Z",
+                  "verificationMethod": "did:key:z6MkercGTJVb3pJSwagC1HLQdtXBiwLUKaEpwiqTKuAuLvqj#z6MkercGTJVb3pJSwagC1HLQdtXBiwLUKaEpwiqTKuAuLvqj",
+                  "proofPurpose": "assertionMethod",
+                  "@context": [
+                    "https://www.w3.org/ns/credentials/v2",
+                    "https://kya-os.org/ns/attestation/v1"
+                  ],
+                  "proofValue": "zC4jqhasVEC3ZzVZsnVe4PH3n7QBGc6NLfrSiqDAF3L1nsW1tg5aNd6HqwVSrYuRCNPSvEQ3ZhyWh7hXgPvoaspn"
+                }
+              }
+            }
+          ]
+        },
+        "requireAttestations": [
+          {
+            "type": "KYBCredential",
+            "subject": "entity",
+            "issuers": [
+              "did:web:kyb.example"
+            ],
+            "required": false
+          }
+        ],
+        "nowMs": 1782820800000,
+        "expected": {
+          "attestations": [
+            {
+              "checked": true,
+              "verified": false,
+              "code": "key_not_authorized"
+            }
+          ],
+          "requiredAttestations": [
+            {
+              "met": false,
+              "code": "key_not_authorized"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "entity-card/attestation-proof-value-before-resolution",
+      "category": "entity-card",
+      "description": "The same credential from did:web:kyb.example, its proofValue the Ed25519 signature written as base64url multibase (\"u\"), not base58btc (\"z\")",
+      "expected": "pass",
+      "reason": "Rule 5: that the proofValue is a base58btc multibase Ed25519 signature is checked before the issuer is resolved, so this one is invalid_proof, never the code of the resolution that would fail, though its bytes are the signature",
+      "input": {
+        "card": {
+          "id": "did:web:example.com:agents:acme-pay",
+          "entityType": "agent",
+          "name": "Acme Pay Agent",
+          "kid": "did:web:example.com:agents:acme-pay#key-1",
+          "proofProfile": "org.kya-os/proof.v1",
+          "attestations": [
+            {
+              "type": "KYBCredential",
+              "vc": {
+                "@context": [
+                  "https://www.w3.org/ns/credentials/v2",
+                  "https://kya-os.org/ns/attestation/v1"
+                ],
+                "type": [
+                  "VerifiableCredential",
+                  "KYBCredential"
+                ],
+                "issuer": "did:web:kyb.example",
+                "validFrom": "2026-01-01T00:00:00Z",
+                "validUntil": "2027-01-01T00:00:00Z",
+                "credentialSubject": {
+                  "id": "did:web:example.com:agents:acme-pay",
+                  "provider": "Example KYB"
+                },
+                "proof": {
+                  "type": "DataIntegrityProof",
+                  "cryptosuite": "eddsa-jcs-2022",
+                  "created": "2026-01-01T00:00:00Z",
+                  "verificationMethod": "did:web:kyb.example#key-1",
+                  "proofPurpose": "assertionMethod",
+                  "@context": [
+                    "https://www.w3.org/ns/credentials/v2",
+                    "https://kya-os.org/ns/attestation/v1"
+                  ],
+                  "proofValue": "u_xn9FyMB-VUayX_PSn0tAAUp8nWU9uyY0nR0c0rBFuqgy6kpSmLzDXUk0-LS1Dlc_-7rCs2SoLscL6cSTOs3AA"
+                }
+              }
+            }
+          ]
+        },
+        "requireAttestations": [
+          {
+            "type": "KYBCredential",
+            "subject": "entity",
+            "issuers": [
+              "did:web:kyb.example"
+            ],
+            "required": false
+          }
+        ],
+        "nowMs": 1782820800000,
+        "expected": {
+          "attestations": [
+            {
+              "checked": true,
+              "verified": false,
+              "code": "invalid_proof"
+            }
+          ],
+          "requiredAttestations": [
+            {
+              "met": false,
+              "code": "invalid_proof"
+            }
+          ]
+        }
+      }
+    },
+    {
       "id": "entity-card/attestation-expired-v2",
       "category": "entity-card",
       "description": "A VC Data Model 2.0 KYB credential whose validUntil is before the verifier's clock",

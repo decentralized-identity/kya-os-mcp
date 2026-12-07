@@ -16,9 +16,19 @@ import { readCredential } from '../../src/card/attestation-credential.js';
 import { checkEddsaJcs2022Proof } from '../../src/card/data-integrity.js';
 import { ed25519SignerFromJwk, signCardCredential } from '../../src/card/index.js';
 import { createDidKeyResolver } from '../../src/delegation/did-key-resolver.js';
+import type { DIDDocument, DIDResolver } from '../../src/delegation/vc-verifier.types.js';
 import { entityCardReportOf } from '../adapter-helpers.js';
 import { fixedParty } from '../crypto-kit.js';
-import { CARD_ATTESTATION_VECTOR_FILE, UNSAFE_INTEGER, cardAttestationVectorFile, gzipFixed } from '../card-attestation-vectors.js';
+import {
+  CARD_ATTESTATION_VECTOR_FILE,
+  UNSAFE_INTEGER,
+  UNSERVED_WEB_ISSUER,
+  UNSERVED_WEB_ISSUER_KEY,
+  cardAttestationVectorFile,
+  gzipFixed,
+  unservedIssuerJwt,
+  unservedIssuerObject,
+} from '../card-attestation-vectors.js';
 import { VECTORS_DIR, loadVectors } from '../loader.js';
 import { vectorFileText } from '../numbers-as-written.js';
 import { ReferenceConformanceAdapter, entityCardReport } from '../reference-adapter.js';
@@ -72,6 +82,10 @@ const CASES = [
   'attestation-jwt-alg-not-eddsa',
   'attestation-jwt-alg-before-resolution',
   'attestation-jwt-kid-before-resolution',
+  'attestation-proof-cryptosuite-before-resolution',
+  'attestation-proof-purpose-before-resolution',
+  'attestation-proof-key-of-other-did-before-resolution',
+  'attestation-proof-value-before-resolution',
   // Rule 6
   'attestation-expired-v2',
   'attestation-not-yet-valid-v2',
@@ -282,6 +296,41 @@ describe('the credentials whose context was appended after signing', () => {
       expect(await checkEddsaJcs2022Proof(vc, createDidKeyResolver(), 'assertionMethod'), id).toEqual({ valid: true });
       expect(readCredential(vc), id).toMatchObject({ refused: { code: 'attestation_malformed' } });
     }
+  });
+});
+
+describe('the credentials from an issuer the vectors do not serve', () => {
+  /** The input of the vector `id`, its Card carrying `vc` as its one KYB attestation. */
+  async function carrying(id: string, vc: unknown): Promise<EntityCardInput> {
+    const input = inputOf((await attestationVectors()).find((vector) => vector.id === id)!);
+    return { ...input, card: { ...(input.card as Record<string, unknown>), attestations: [{ type: 'KYBCredential', vc }] } };
+  }
+
+  it('are did_unavailable when well formed, as an object and as a JWT, where each pre-resolution vector is refused for its proof', async () => {
+    const wellFormed = [unservedIssuerObject(), unservedIssuerJwt({ alg: 'EdDSA', typ: 'vc+jwt', kid: UNSERVED_WEB_ISSUER_KEY })];
+    for (const id of ['entity-card/attestation-proof-cryptosuite-before-resolution', 'entity-card/attestation-jwt-alg-before-resolution']) {
+      for (const vc of wellFormed) {
+        const result = await entityCardReport(await carrying(id, vc));
+        expect(result.attestations[0], id).toMatchObject({ verified: false, code: 'did_unavailable' });
+      }
+    }
+  });
+
+  it('verify, when well formed as an object, under a DID document that lists the key', async () => {
+    const issuer = fixedParty('org.kya-os/conformance/attestation/kyb-issuer');
+    const document = {
+      '@context': ['https://www.w3.org/ns/did/v1'],
+      id: UNSERVED_WEB_ISSUER,
+      verificationMethod: [{
+        id: UNSERVED_WEB_ISSUER_KEY,
+        type: 'JsonWebKey2020',
+        controller: UNSERVED_WEB_ISSUER,
+        publicKeyJwk: { kty: 'OKP', crv: 'Ed25519', x: Buffer.from(issuer.publicKey, 'base64').toString('base64url') },
+      }],
+      assertionMethod: [UNSERVED_WEB_ISSUER_KEY],
+    } as unknown as DIDDocument;
+    const resolver: DIDResolver = { resolve: async (did) => (did === UNSERVED_WEB_ISSUER ? document : null) };
+    expect(await checkEddsaJcs2022Proof(unservedIssuerObject(), resolver, 'assertionMethod')).toEqual({ valid: true });
   });
 });
 

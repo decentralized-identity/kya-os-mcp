@@ -298,7 +298,7 @@ describe('createAttestationVerifier', () => {
     expect(await kyb({ ...kybCredential(issuer, ORG), proof: purposeless })).toEqual(refusedAs('key_not_authorized'));
   });
 
-  it('refuses a JWT it can never verify, for its alg or its kid, before it resolves the issuer, so an issuer that is down changes nothing', async () => {
+  it('refuses a JWT it can never verify, for its alg, its JWS extensions or its kid, before it resolves the issuer, so an issuer that is down changes nothing', async () => {
     const unsigned = unsignedCredential(issuer, { type: 'KYBCredential', subject: ORG });
     const resolve = vi.fn(async (): Promise<DIDDocument | null> => {
       throw new Error('ECONNRESET');
@@ -308,14 +308,33 @@ describe('createAttestationVerifier', () => {
       [{ alg: 'ES256' }, 'invalid_proof'],
       [{ alg: 'none' }, 'invalid_proof'],
       [{ alg: undefined }, 'invalid_proof'],
+      [{ crit: ['b64'], b64: false }, 'invalid_proof'],
+      [{ b64: false }, 'invalid_proof'],
+      [{ crit: ['exp'], exp: 1 }, 'invalid_proof'],
       [{ kid: identity().method }, 'key_not_authorized'],
       [{ kid: '' }, 'key_not_authorized'],
+      [{ kid: '#' }, 'key_not_authorized'],
+      [{ kid: issuer.method.split('#')[1] }, 'key_not_authorized'],
+      [{ kid: issuer.did }, 'key_not_authorized'],
+      [{ kid: `${issuer.did}#` }, 'key_not_authorized'],
+      [{ kid: `${issuer.did}?versionId=1#${issuer.method.split('#')[1]}` }, 'key_not_authorized'],
+      [{ kid: `${issuer.did}/keys#${issuer.method.split('#')[1]}` }, 'key_not_authorized'],
     ] as const) {
       expect(await verdictOf({ type: 'KYBCredential', vc: jwtCredential(issuer, unsigned, { header }) }, ORG, down), JSON.stringify(header)).toEqual(
         refusedAs(code),
       );
     }
     expect(resolve).not.toHaveBeenCalled();
+    expect(await verdictOf({ type: 'KYBCredential', vc: jwtCredential(issuer, unsigned, { header: { crit: ['b64'], b64: false } }) }, ORG, down)).toEqual({
+      verified: false,
+      code: 'invalid_proof',
+      reason: `the credential's JWT header states "crit" and "b64", and a credential's JWT uses no JWS extension: RFC 7797 §7 forbids a JWT "b64", and "crit" names extensions this version does not define`,
+    });
+    expect(await verdictOf({ type: 'KYBCredential', vc: jwtCredential(issuer, unsigned, { header: { kid: issuer.did } }) }, ORG, down)).toEqual({
+      verified: false,
+      code: 'key_not_authorized',
+      reason: `the JWT kid "${issuer.did}" is not a key of the issuer "${issuer.did}": neither the issuer's DID, then "#" and a fragment, nor "#" and a fragment alone`,
+    });
     // A kid of the issuer's, as a DID URL or the fragment of one, is left to the issuer's DID document.
     for (const kid of [issuer.method, `#${issuer.method.split('#')[1]}`]) {
       expect(await verdictOf({ type: 'KYBCredential', vc: jwtCredential(issuer, unsigned, { header: { kid } }) }, ORG, down)).toEqual(
@@ -337,6 +356,47 @@ describe('createAttestationVerifier', () => {
     expect(resolve).not.toHaveBeenCalled();
     // The same credential signed with the context it states verifies.
     expect(await verdictOf({ type: 'KYCCredential', vc: kycCredential(issuer, PERSON, 'IAL3') }, PERSON)).toEqual({ verified: true });
+  });
+
+  it('refuses a proof that states previousProof, or whose verificationMethod is not the issuer\'s DID then # and a fragment, before it resolves the issuer', async () => {
+    const vc = kybCredential(issuer, ORG);
+    const proof = vc.proof as Record<string, unknown>;
+    const fragment = issuer.method.split('#')[1];
+    const resolve = vi.fn(didResolver.resolve.bind(didResolver));
+    for (const [change, code] of [
+      [{ previousProof: 'urn:uuid:1' }, 'invalid_proof'],
+      [{ previousProof: null }, 'invalid_proof'],
+      [{ verificationMethod: issuer.did }, 'key_not_authorized'],
+      [{ verificationMethod: `${issuer.did}#` }, 'key_not_authorized'],
+      [{ verificationMethod: `#${fragment}` }, 'key_not_authorized'],
+      [{ verificationMethod: fragment }, 'key_not_authorized'],
+      [{ verificationMethod: `${issuer.did}?versionId=1#${fragment}` }, 'key_not_authorized'],
+      [{ verificationMethod: `${issuer.did}/keys#${fragment}` }, 'key_not_authorized'],
+    ] as const) {
+      const verdict = await verdictOf({ type: 'KYBCredential', vc: { ...vc, proof: { ...proof, ...change } } }, ORG, { didResolver: { resolve } });
+      expect(verdict, JSON.stringify(change)).toEqual(refusedAs(code));
+    }
+    expect(resolve).not.toHaveBeenCalled();
+    expect(await verdictOf({ type: 'KYBCredential', vc: { ...vc, proof: { ...proof, previousProof: 'urn:uuid:1' } } }, ORG)).toEqual({
+      verified: false,
+      code: 'invalid_proof',
+      reason: `the credential's proof does not verify: The proof states previousProof "urn:uuid:1", so it is a member of a proof chain, not one proof`,
+    });
+    // The same proof, unchanged, verifies.
+    expect(await verdictOf({ type: 'KYBCredential', vc }, ORG)).toEqual({ verified: true });
+  });
+
+  it('refuses a VC Data Model 2.0 credential secured as a JWT payload that states no issuer, whatever its iss says', async () => {
+    const { issuer: _named, ...unnamed } = unsignedCredential(issuer, { type: 'KYBCredential', subject: ORG });
+    const vc = jwtCredential(issuer, unnamed, { form: 'payload', claims: { iss: issuer.did } });
+    expect(await verdictOf({ type: 'KYBCredential', vc }, ORG)).toEqual({
+      verified: false,
+      code: 'attestation_malformed',
+      reason: `the credential is a VC Data Model 2.0 credential, which must state its issuer (VC Data Model 2.0 §4.7), and states none: the JWT iss ("${issuer.did}") alone does not name it`,
+    });
+    // Stating its issuer, beside the same iss, it verifies.
+    const named = jwtCredential(issuer, unsignedCredential(issuer, { type: 'KYBCredential', subject: ORG }), { form: 'payload', claims: { iss: issuer.did } });
+    expect(await verdictOf({ type: 'KYBCredential', vc: named }, ORG)).toEqual({ verified: true });
   });
 
   it('refuses a proof whose created is not a date as invalid_proof, before it resolves the issuer', async () => {

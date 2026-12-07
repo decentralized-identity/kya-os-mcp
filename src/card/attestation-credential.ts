@@ -41,7 +41,14 @@ export const CAPABILITY_ATTESTATION_CREDENTIAL_TYPE = 'CapabilityAttestationCred
 /** How a credential is secured, and what its proof is checked over. */
 export type SecuredCredential =
   | { readonly form: 'data-integrity'; readonly document: Record<string, unknown> }
-  | { readonly form: 'jwt'; readonly jwt: string; readonly alg: unknown; readonly kid?: string };
+  | {
+      readonly form: 'jwt';
+      readonly jwt: string;
+      readonly alg: unknown;
+      readonly kid?: string;
+      /** The JWS extension members, `crit` and `b64`, its header states, when it states either. */
+      readonly extensions?: readonly ('crit' | 'b64')[];
+    };
 
 /**
  * Whether `entry` is a `BitstringStatusListEntry`: its `type` is that string or, as JSON-LD reads a
@@ -231,7 +238,14 @@ function readJwtCredential(jwt: string): CredentialReading {
       return malformed(`the JWT ${claim} ${describeValue(payload[claim])} is not a string`);
     }
   }
-  const secured: SecuredCredential = { form: 'jwt', jwt, alg: header.alg, ...(header.kid === undefined ? {} : { kid: header.kid as string }) };
+  const extensions = (['crit', 'b64'] as const).filter((name) => header[name] !== undefined);
+  const secured: SecuredCredential = {
+    form: 'jwt',
+    jwt,
+    alg: header.alg,
+    ...(header.kid === undefined ? {} : { kid: header.kid as string }),
+    ...(extensions.length === 0 ? {} : { extensions }),
+  };
   const timeOf = (claim: 'exp' | 'nbf'): StatedTime[] =>
     payload[claim] === undefined ? [] : [{ member: `JWT ${claim}`, stated: payload[claim], read: 'numeric-date' }];
   return readCredentialMembers(credential, secured, {
@@ -281,6 +295,11 @@ function readCredentialMembers(credential: Record<string, unknown>, secured: Sec
   }
   if (named !== undefined && envelope.iss !== undefined && named !== envelope.iss) {
     return malformed(`the credential's issuer ${describeValue(named)} is not the JWT iss ${describeValue(envelope.iss)}`);
+  }
+  if (envelope.jwt === 'payload' && named === undefined) {
+    return malformed(
+      `the credential is a VC Data Model 2.0 credential, which must state its issuer (VC Data Model 2.0 §4.7), and states none: the JWT iss (${describeValue(envelope.iss)}) alone does not name it`,
+    );
   }
   const issuer = envelope.iss ?? named;
   if (!isDid(issuer)) return malformed(`the credential names no issuer DID (${describeValue(issuer)})`);

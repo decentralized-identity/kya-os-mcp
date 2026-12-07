@@ -67,14 +67,18 @@ export interface EddsaJcs2022CheckOptions {
   /** How the document and the proof configuration are canonicalized; {@link canonicalizeJson} by default. */
   readonly canonical?: CanonicalJsonOptions;
   /**
-   * Refuse, as `invalid_proof` and before the issuer is resolved, a proof that states a `created`
-   * that is not an RFC 3339 date-time with its zone. VC Data Integrity 1.0 §2.1 makes `created` a
-   * `dateTimeStamp`, and verifying an `eddsa-jcs-2022` proof runs its proof configuration (Data
-   * Integrity EdDSA Cryptosuites v1.0 §3.3.2 step 6), which raises an error for a `created` that is
-   * not a date-time (§3.3.5 step 3). Off by default, so the proofs of delegations and status lists
-   * are read as before.
+   * Read the proof as SPEC-ENTITY-CARD.md §4.1.2 rule 5 reads a Card credential's, refusing before
+   * the issuer is resolved: a proof that states `previousProof`, a member of a proof chain and not
+   * one proof, whose chain VC Data Integrity 1.0 raises an error for when the proof it names is not
+   * there (`invalid_proof`); a `verificationMethod` that is not the issuer's DID, then `#` and a
+   * fragment of at least one character (`key_not_authorized`); and a `created` that is not an
+   * RFC 3339 date-time with its zone (`invalid_proof`), since VC Data Integrity 1.0 §2.1 makes
+   * `created` a `dateTimeStamp` and verifying an `eddsa-jcs-2022` proof runs its proof
+   * configuration (Data Integrity EdDSA Cryptosuites v1.0 §3.3.2 step 6), which raises an error for
+   * a `created` that is not a date-time (§3.3.5 step 3). Off by default, so the proofs of
+   * delegations and status lists are read as before.
    */
-  readonly readCreated?: boolean;
+  readonly cardCredential?: boolean;
 }
 
 /**
@@ -98,6 +102,10 @@ export async function checkEddsaJcs2022Proof(
   if (!isRecord(proof) || proof.type !== 'DataIntegrityProof' || proof.cryptosuite !== 'eddsa-jcs-2022') {
     return refusal('invalid_proof', 'The proof is not one DataIntegrityProof of the eddsa-jcs-2022 cryptosuite');
   }
+  const card = options.cardCredential === true;
+  if (card && proof.previousProof !== undefined) {
+    return refusal('invalid_proof', `The proof states previousProof ${describeValue(proof.previousProof)}, so it is a member of a proof chain, not one proof`);
+  }
   if (proof.proofPurpose !== proofPurpose) {
     return refusal('key_not_authorized', proofPurposeMismatch(proof, proofPurpose) ?? `Proof purpose is absent, not ${proofPurpose}`);
   }
@@ -107,14 +115,14 @@ export async function checkEddsaJcs2022Proof(
   }
   const issuer = issuerOf(document.issuer);
   const did = verificationMethod.split('#')[0];
-  if (!issuer || did !== issuer) {
+  if (!issuer || did !== issuer || (card && !namesIssuerKey(verificationMethod, issuer, false))) {
     return refusal('key_not_authorized', `Proof verificationMethod ${describeValue(verificationMethod)} is not a key of the issuer ${describeValue(issuer)}`);
   }
   const signature = proofSignature(proofValue);
   if (signature === undefined) {
     return refusal('invalid_proof', 'Proof proofValue is not a base58btc multibase Ed25519 signature');
   }
-  if (options.readCreated === true && proof.created !== undefined && parseDateTime(proof.created) === undefined) {
+  if (card && proof.created !== undefined && parseDateTime(proof.created) === undefined) {
     return refusal('invalid_proof', `Proof created ${describeValue(proof.created)} is not ${DATE_TIME_FORM}`);
   }
 
@@ -130,6 +138,16 @@ export async function checkEddsaJcs2022Proof(
   return (await eddsaJcs2022Verifies(document, proof, signature, jwk, options.canonical))
     ? { valid: true }
     : refusal('invalid_proof', 'The proof\'s signature does not verify');
+}
+
+/**
+ * Whether `keyId` names a key of `issuer` in a form SPEC-ENTITY-CARD.md §4.1.2 rule 5 reads: the
+ * issuer's DID as the same string, then `#` and a fragment of at least one character, so with no
+ * path or query; or, when `fragmentAlone`, as a JWT's `kid` may, `#` and such a fragment alone.
+ */
+export function namesIssuerKey(keyId: string, issuer: string, fragmentAlone: boolean): boolean {
+  if (fragmentAlone && keyId.startsWith('#')) return keyId.length > 1;
+  return keyId.startsWith(`${issuer}#`) && keyId.length > issuer.length + 1;
 }
 
 /** The Ed25519 signature `proofValue` holds as base58btc multibase, or `undefined` when it holds none. */

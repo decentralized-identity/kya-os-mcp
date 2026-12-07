@@ -63,7 +63,7 @@ import {
   type CredentialExpectation,
   type StatedCredential,
 } from './attestation-credential.js';
-import { checkEddsaJcs2022Proof, signEddsaJcs2022, type EddsaJcs2022Proof } from './data-integrity.js';
+import { checkEddsaJcs2022Proof, namesIssuerKey, signEddsaJcs2022, type EddsaJcs2022Proof } from './data-integrity.js';
 import type { ProofSigner } from './proof/types.js';
 import { askOncePerCopy } from './once-per-copy.js';
 import { checkWithinDeadline } from './revocation-deadline.js';
@@ -287,9 +287,18 @@ async function checkProof(stated: StatedCredential, options: CheckedOptions, tim
     if (!CREDENTIAL_JWT_ALGS.includes(secured.alg as string)) {
       return refusedCredential('invalid_proof', `the credential's JWT is signed with the alg ${describeValue(secured.alg)}, neither "EdDSA" nor "Ed25519"`);
     }
+    if (secured.extensions !== undefined) {
+      return refusedCredential(
+        'invalid_proof',
+        `the credential's JWT header states ${secured.extensions.map((name) => `"${name}"`).join(' and ')}, and a credential's JWT uses no JWS extension: RFC 7797 §7 forbids a JWT "b64", and "crit" names extensions this version does not define`,
+      );
+    }
     const { kid } = secured;
-    if (kid !== undefined && !kid.startsWith('#') && kid.split('#')[0] !== stated.issuer) {
-      return refusedCredential('key_not_authorized', `the JWT kid ${describeValue(kid)} is not a key of the issuer ${describeValue(stated.issuer)}`);
+    if (kid !== undefined && !namesIssuerKey(kid, stated.issuer, true)) {
+      return refusedCredential(
+        'key_not_authorized',
+        `the JWT kid ${describeValue(kid)} is not a key of the issuer ${describeValue(stated.issuer)}: neither the issuer's DID, then "#" and a fragment, nor "#" and a fragment alone`,
+      );
     }
     const signature = await checkVcJwtSignature(secured.jwt, stated.issuer, kid, options.didResolver, timeoutMs, CREDENTIAL_JWT_ALGS);
     return signature.valid
@@ -297,7 +306,7 @@ async function checkProof(stated: StatedCredential, options: CheckedOptions, tim
       : refusedCredential(signature.code, signature.reason ?? "the credential's JWT signature does not verify");
   }
   try {
-    const proof = await checkEddsaJcs2022Proof(secured.document, options.didResolver, ASSERTION_METHOD, timeoutMs, { canonical: RFC_8785, readCreated: true });
+    const proof = await checkEddsaJcs2022Proof(secured.document, options.didResolver, ASSERTION_METHOD, timeoutMs, { canonical: RFC_8785, cardCredential: true });
     return proof.valid ? verifiedCredential : refusedCredential(proof.code, `the credential's proof does not verify: ${proof.reason}`);
   } catch (error) {
     // Only a refusal of the issuer's DID document, coded by why, or a deadline reaches here.

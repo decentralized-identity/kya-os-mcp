@@ -175,6 +175,8 @@ An implementation that does not implement that profile ignores companion signatu
 |---|---|---|---|---|---|---|
 | Ed25519 | Base, REQUIRED | EdDSA over Curve25519 [RFC8032] | `EdDSA` | `kty` `OKP`, `crv` `Ed25519` | 32 bytes | 64 bytes |
 | ML-DSA-44 | Draft companion, SPEC-PQ.md §2 | ML-DSA [FIPS204] | `ML-DSA-44` | `kty` `AKP` [RFC9964] | 1,312 bytes | 2,420 bytes |
+| ML-DSA-65 | Draft companion, SPEC-PQ.md §2 | ML-DSA [FIPS204] | `ML-DSA-65` | `kty` `AKP` [RFC9964] | 1,952 bytes | 3,309 bytes |
+| ML-DSA-87 | Draft companion, SPEC-PQ.md §2 | ML-DSA [FIPS204] | `ML-DSA-87` | `kty` `AKP` [RFC9964] | 2,592 bytes | 4,627 bytes |
 | SLH-DSA-SHA2-128s | Draft companion, SPEC-PQ.md §2 | SLH-DSA [FIPS205] | `SLH-DSA-SHA2-128s` | `kty` `AKP` | 32 bytes | 7,856 bytes |
 
 An Ed25519 secret key is a 32-byte seed.
@@ -1837,6 +1839,7 @@ The other members of a §6.2 `proof` (`type`, `created`, `verificationMethod`, `
 A credential therefore has one digest however it was stored, re-serialized or presented.
 
 A value has no signed form when it is neither a compact JWS of three segments, the header and the payload not empty, nor an object carrying a `proof.proofValue`, or when its signature string is not a signature as step 1 reads one.
+The draft post-quantum profile (SPEC-PQ.md §3.2) gives its own verifiers a signed form for a credential whose `proof` is a proof set: the `proofValue` of the set's `eddsa-jcs-2022` proof.
 A credential object has none either when it nests deeper than the nesting bound below allows, or when `C` has no RFC 8785 form.
 `C` has none when it holds a string that is not well-formed Unicode, or a number that is not finite or is an integer of magnitude above 2^53 - 1, which a receiver need not read as an exact value (RFC 7493 §2.2).
 A number is first read as an IEEE 754 binary64 value, the form RFC 8785 serializes a number from (§3.2.2.3), and it is that value that is held to these rules, whatever the text the number was written as.

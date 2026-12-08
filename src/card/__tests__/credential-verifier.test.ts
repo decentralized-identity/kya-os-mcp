@@ -11,6 +11,7 @@ import { createDidKeyResolver } from '../../delegation/did-key-resolver.js';
 import { createDidWebResolver } from '../../delegation/did-web-resolver.js';
 import type { DIDDocument, DIDResolver } from '../../delegation/vc-verifier.types.js';
 import type { SafeFetch } from '../../utils/safe-fetch-types.js';
+import { DeadlineExceededError } from '../../utils/deadline.js';
 import {
   createAttestationVerifier,
   createCapabilityVerifier,
@@ -648,15 +649,38 @@ describe('createAttestationVerifier', () => {
       reads.mockClear();
       expect(await verdictOf({ type: 'KYBCredential', vc: kybCredential(issuer, ORG, { credentialStatus: [ENTRY, set] }) }, ORG, options)).toEqual(refusedAs('deadline_exceeded'));
       expect(reads).toHaveBeenCalledTimes(1);
+      // A timer may fire a little before a clock shows its time gone, so a read the wait's own timer
+      // ended spent the wait whatever the clock says: held still, the clocks show all of it left.
+      const clocks = [vi.spyOn(Date, 'now').mockReturnValue(Date.now()), vi.spyOn(performance, 'now').mockReturnValue(performance.now())];
+      try {
+        reads.mockClear();
+        expect(await verdictOf({ type: 'KYBCredential', vc: kybCredential(issuer, ORG, { credentialStatus: [ENTRY, set] }) }, ORG, options)).toEqual(refusedAs('deadline_exceeded'));
+        expect(reads).toHaveBeenCalledTimes(1);
+      } finally {
+        for (const clock of clocks) clock.mockRestore();
+      }
+    });
+
+    it('reads a later entry after a checker that threw a deadline of its own, since the wait it was given is not spent', async () => {
+      const set = { ...ENTRY, statusListIndex: '9' };
+      const reads = vi.fn<BitstringRevocationChecker>(async (entry) => {
+        if ((entry as { statusListIndex?: string }).statusListIndex === '9') return { revoked: true, fresh: true, code: 'delegation_revoked' };
+        throw new DeadlineExceededError('the status list host did not answer within its own deadline');
+      });
+      const options = { statusListChecker: reads, dependencyTimeoutMs: 5_000 };
+      expect(await verdictOf({ type: 'KYBCredential', vc: kybCredential(issuer, ORG, { credentialStatus: [ENTRY, set] }) }, ORG, options)).toEqual(refusedAs('attestation_revoked'));
+      expect(reads).toHaveBeenCalledTimes(2);
+      reads.mockClear();
+      expect(await verdictOf({ type: 'KYBCredential', vc: kybCredential(issuer, ORG, { credentialStatus: [ENTRY, { ...ENTRY, statusListIndex: '4' }] }) }, ORG, options)).toEqual(refusedAs('deadline_exceeded'));
     });
 
     it('is refused as deadline_exceeded, reading no later entry, when an entry read clear spends the wait', async () => {
       const set = { ...ENTRY, statusListIndex: '9' };
       const reads = vi.fn<BitstringRevocationChecker>(async (entry) => {
         if ((entry as { statusListIndex?: string }).statusListIndex === '9') return { revoked: true, fresh: true, code: 'delegation_revoked' };
-        // The read answers clear just as the check's wait is spent.
-        const spent = Date.now() + 1_000;
-        vi.spyOn(Date, 'now').mockReturnValue(spent);
+        // The read answers clear just as the check's wait, measured on the monotonic clock, is spent.
+        const spent = performance.now() + 1_000;
+        vi.spyOn(performance, 'now').mockReturnValue(spent);
         return { revoked: false, fresh: true };
       });
       try {

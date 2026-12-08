@@ -214,16 +214,32 @@ function coalescing(resolver: DIDResolver, timeoutMs: number): DIDResolver {
 }
 
 /**
- * The milliseconds left of a credential's check, which may wait `timeoutMs` in all on its
- * dependencies, its issuer's resolution and its status reads together, or `undefined` once none
- * is left. One budget for the whole check, rather than one for each wait, keeps the check inside
- * `timeoutMs` however many status entries the credential states.
+ * The wait of a credential's check, which may wait `timeoutMs` in all on its dependencies, its
+ * issuer's resolution and its status reads together. One budget for the whole check, rather than
+ * one for each wait, keeps the check inside `timeoutMs` however many status entries the credential
+ * states.
  */
-function waitBudget(timeoutMs: number): () => number | undefined {
-  const endsAt = Date.now() + timeoutMs;
-  return () => {
-    const left = endsAt - Date.now();
-    return left > 0 ? left : undefined;
+interface CredentialWait {
+  /** The milliseconds left, on a monotonic clock, or `undefined` once none is. */
+  left(): number | undefined;
+  /**
+   * Ends the wait: a read given all of it that the timer then ended has spent it, though a timer
+   * may fire a little before a clock shows its time gone.
+   */
+  spend(): void;
+}
+
+function waitBudget(timeoutMs: number): CredentialWait {
+  const endsAt = performance.now() + timeoutMs;
+  let spent = false;
+  return {
+    left: () => {
+      const left = endsAt - performance.now();
+      return !spent && left > 0 ? left : undefined;
+    },
+    spend: () => {
+      spent = true;
+    },
   };
 }
 
@@ -250,7 +266,7 @@ async function checkCredential(
   if (broken) return refusedCredential(broken.code, broken.reason);
   const untrusted = untrustedIssuerReason(trustedIssuers, stated.issuer, 'trustedIssuers lists');
   if (untrusted !== undefined) return refusedCredential('untrusted_issuer', untrusted);
-  const left = waitBudget(options.timeoutMs);
+  const wait = waitBudget(options.timeoutMs);
   // The proof before the window: a credential its issuer did not sign is reported as one, never
   // as an issuer's credential that has expired.
   const proof = await checkProof(stated, options, options.timeoutMs);
@@ -266,7 +282,7 @@ async function checkCredential(
   }
   const outside = windowRefusal(stated, nowMs);
   if (outside) return refusedCredential(outside.code, outside.reason);
-  return checkStatus(stated, options, left);
+  return checkStatus(stated, options, wait);
 }
 
 /**
@@ -329,7 +345,7 @@ async function checkProof(stated: StatedCredential, options: CheckedOptions, tim
 
 /**
  * Whether each status entry `stated` states of purpose `revocation` or `suspension` is read, within
- * what `left` says is left of the check's wait, and its bit is clear, with whether every one was
+ * what is left of the check's `wait`, and its bit is clear, with whether every one was
  * read live as `fresh` when any was read. An entry of purpose `refresh` or `message` says nothing of
  * whether the credential holds, so it is not read. Which checker reads each entry is settled before
  * any list is read: a `revocation` entry by `statusListChecker` and a `suspension` one by
@@ -343,9 +359,11 @@ async function checkProof(stated: StatedCredential, options: CheckedOptions, tim
  * read in the order the credential states them, and the first set bit is the verdict, though an
  * entry before it could not be read: a list that answers for the credential has shown it revoked or
  * suspended, and asking again cannot change that. Only when no entry's bit is set does a read that
- * failed decide, the first in that order. Never throws.
+ * failed decide, the first in that order. Each read is given all that is left of the wait, so one
+ * its timer ends has spent it, and no later entry is read (SPEC-ENTITY-CARD.md §4.1.2 rule 7); one
+ * whose checker threw a deadline of its own has not, and the next entry is read. Never throws.
  */
-async function checkStatus(stated: StatedCredential, options: CheckedOptions, left: () => number | undefined): Promise<CredentialVerdict> {
+async function checkStatus(stated: StatedCredential, options: CheckedOptions, wait: CredentialWait): Promise<CredentialVerdict> {
   const reads: { entry: Record<string, unknown>; purpose: 'revocation' | 'suspension'; checker: BitstringRevocationChecker }[] = [];
   for (const { entry, purpose } of stated.statusEntries) {
     if (purpose === 'refresh' || purpose === 'message') continue;
@@ -377,17 +395,29 @@ async function checkStatus(stated: StatedCredential, options: CheckedOptions, le
   // The first entry that could not be read, which decides only when no later entry's bit is set.
   let unread: CredentialVerdict | undefined;
   for (const { entry, purpose, checker } of reads) {
-    const timeoutMs = left();
+    const timeoutMs = wait.left();
     if (timeoutMs === undefined) return unread ?? outOfTime(options.timeoutMs, 'its status was read');
+    // Whether the checker itself threw, so that a deadline of its own is told from the wait's.
+    let threw = false;
+    const reading: BitstringRevocationChecker = async (...given) => {
+      try {
+        return await checker(...given);
+      } catch (error) {
+        threw = true;
+        throw error;
+      }
+    };
     let asked: Awaited<ReturnType<typeof checkWithinDeadline>>;
     try {
-      asked = await checkWithinDeadline(checker, entry as RevocationStatusEntry, { credentialIssuer: stated.issuer }, timeoutMs);
+      asked = await checkWithinDeadline(reading, entry as RevocationStatusEntry, { credentialIssuer: stated.issuer }, timeoutMs);
     } catch (error) {
       unread ??= refusedCredential(refusalCodeOf(error, 'status_unavailable'), "the credential's status could not be read: the status list checker threw");
       continue;
     }
     if ('expired' in asked) {
       unread ??= refusedCredential('deadline_exceeded', asked.expired);
+      // The read was given all the wait had left, so the timer that ended it spent the wait.
+      if (!threw) wait.spend();
       continue;
     }
     const status = readRevocationAnswer(asked.answer);

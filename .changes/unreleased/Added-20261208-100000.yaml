@@ -1,0 +1,20 @@
+kind: Added
+body: |-
+    **A did:webvh version store over your own storage, and a contract to
+    check one.** `createWebvhVersionStore(records)` makes the
+    `WebvhVersionStore` that `didWebvh.versionsSeen` takes from two calls
+    over storage every process of a deployment shares: `read`, the record
+    kept for a DID, and `compareAndSet`, which keeps a new record only
+    while the record kept is still the one read. It holds each log to the
+    record, keeps the log's last version with a compare-and-set, and reads
+    again when another verifier changed the record first; a record it
+    cannot read, or a read behind the record, fails the call, so the DID is
+    refused as unavailable. `evaluateWebvhVersionStoreContract`, from the
+    new `@kya-os/mcp/delegation/testing`, checks any store under any test
+    framework, or none: that it refuses older logs and forks, keeps a
+    deactivation, takes one of several forks admitted at once, shares what
+    it keeps and fails when its storage fails.
+    `examples/webvh-version-store` has stores over Postgres, Redis and
+    Durable Objects that pass it. See UPGRADING.md, "A Card DID may be a
+    did:webvh".
+time: 2026-12-08T10:00:00.000000-06:00

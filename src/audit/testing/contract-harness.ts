@@ -9,6 +9,8 @@ import type {
   SignedAuditEntryV1,
 } from '../types.js';
 
+export { check, expectContract, skip } from '../../utils/contract-check.js';
+
 export interface AuditProviderContractCheck {
   name: string;
   /**
@@ -38,28 +40,6 @@ export function digest(character: string): Digest {
 
 export function equalJson(left: unknown, right: unknown): boolean {
   return JSON.stringify(left) === JSON.stringify(right);
-}
-
-export function expectContract(condition: unknown, message: string): asserts condition {
-  if (!condition) throw new Error(message);
-}
-
-export async function check(
-  checks: AuditProviderContractCheck[],
-  name: string,
-  execute: () => Promise<void>,
-): Promise<void> {
-  try {
-    await execute();
-    checks.push({ name, passed: true });
-  } catch (error) {
-    checks.push({ name, passed: false, error });
-  }
-}
-
-/** Records the check `name` as not run, for `reason`. */
-export function skip(checks: AuditProviderContractCheck[], name: string, reason: string): void {
-  checks.push({ name, passed: true, skipped: reason });
 }
 
 export function report(

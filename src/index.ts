@@ -323,6 +323,10 @@ export {
   type SeenWebvhVersion,
   type CheckedWebvhLog,
 } from './delegation/did-webvh-resolver.js';
+export {
+  createWebvhVersionStore,
+  type WebvhVersionRecords,
+} from './delegation/did-webvh-records.js';
 
 export {
   verifyDidLinkage,

@@ -118,7 +118,9 @@ export interface WebvhAdmitOptions extends WebvhStoreCallOptions {
 /**
  * Where a verifier keeps the last version of each did:webvh log it has seen. The library keeps
  * them in a {@link WebvhVersionsSeen} in memory unless it is given another; one of an operator's,
- * backed by storage that outlives the process, implements these two methods over it. Either may
+ * backed by storage that outlives the process, implements these two methods over it, or is made by
+ * `createWebvhVersionStore` from a read and a compare-and-set of that storage, and is checked with
+ * `evaluateWebvhVersionStoreContract` from `@kya-os/mcp/delegation/testing`. Either method may
  * answer at once or with a promise. A store that throws, or rejects, refuses the DID it was asked
  * about as unavailable: no log is taken that the store could not hold to the version it keeps.
  */

@@ -324,7 +324,9 @@ Rules 1 to 4 need no DID document of the credential's issuer, so a credential th
    It then resolves the issuer:
    - (j) Its issuer's DID document is read (the code Appendix D.6 gives for why it could not be read).
    - (k) The key is one that document lists under `assertionMethod`: the key a credential as an object's `verificationMethod` names; the key a JWT's `kid` names, or, when its header states no `kid`, the first key the document lists under `assertionMethod` (`key_not_authorized`).
-   - (l) That key is a usable Ed25519 key (`did_invalid`).
+   - (l) That key is a usable Ed25519 key (`did_invalid`): a 32-byte Ed25519 public key (RFC 8032 [RFC8032] §5.1.5), stated as a `publicKeyJwk` whose `kty` is `OKP` and `crv` is `Ed25519`, or as a `publicKeyMultibase` or `publicKeyBase58` states one, that is no encoding of a point of small order, of order 1, 2, 4 or 8, its sign bit set or clear and its encoding canonical or not.
+     Under a key of small order the signature whose R is the identity point and whose S is 0 verifies for every message, since RFC 8032 §5.1.7 checks no order, so anyone could sign as the issuer.
+     Thirty-two bytes that encode no point of the curve pass this check, and no signature verifies under them (m), since RFC 8032 §5.1.7 decodes the key before it checks anything.
    - (m) The signature verifies under that key (`invalid_proof`).
 6. The Verifier's clock is inside its window: at or after the latest start it states, of `validFrom`, `issuanceDate` and a JWT's `nbf`, and at or before the earliest end, of `validUntil`, `expirationDate`, its proof's `expires` and a JWT's `exp` (`attestation_not_yet_valid`, `attestation_expired`). A Verifier MAY hold each bound with a clock tolerance of no more than 600 seconds.
 7. Its status holds: each status entry it states of the `statusPurpose` `revocation` or `suspension` [BITSTRING-STATUS-LIST] is read, once its proof has verified, and its bit is clear.

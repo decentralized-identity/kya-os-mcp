@@ -6948,6 +6948,1282 @@
       }
     },
     {
+      "id": "entity-card/attestation-issuer-document-other-id",
+      "category": "entity-card",
+      "description": "A KYB credential from did:web:attestations.example whose proof names key-1, signed under it, the DID document served for the issuer one whose id is did:web:other.example",
+      "expected": "pass",
+      "reason": "Appendix D.6: what was read is not a document of the DID when its id is another DID, whatever resolver read it, so the credential is did_invalid",
+      "input": {
+        "card": {
+          "id": "did:web:example.com:agents:acme-pay",
+          "entityType": "agent",
+          "name": "Acme Pay Agent",
+          "kid": "did:web:example.com:agents:acme-pay#key-1",
+          "proofProfile": "org.kya-os/proof.v1",
+          "attestations": [
+            {
+              "type": "KYBCredential",
+              "vc": {
+                "@context": [
+                  "https://www.w3.org/ns/credentials/v2",
+                  "https://kya-os.org/ns/attestation/v1"
+                ],
+                "type": [
+                  "VerifiableCredential",
+                  "KYBCredential"
+                ],
+                "issuer": "did:web:attestations.example",
+                "validFrom": "2026-01-01T00:00:00Z",
+                "validUntil": "2027-01-01T00:00:00Z",
+                "credentialSubject": {
+                  "id": "did:web:example.com:agents:acme-pay",
+                  "provider": "Example KYB"
+                },
+                "proof": {
+                  "type": "DataIntegrityProof",
+                  "cryptosuite": "eddsa-jcs-2022",
+                  "created": "2026-01-01T00:00:00Z",
+                  "verificationMethod": "did:web:attestations.example#key-1",
+                  "proofPurpose": "assertionMethod",
+                  "@context": [
+                    "https://www.w3.org/ns/credentials/v2",
+                    "https://kya-os.org/ns/attestation/v1"
+                  ],
+                  "proofValue": "z5YSrUjdnXdv7p9C8TCBvUzwJYcrbXdqH3oDTzhLLXhykTbM35CDMs9xY4HJ5ELvCPVb6PuENBVvb3AkouAHokiGC"
+                }
+              }
+            }
+          ]
+        },
+        "requireAttestations": [
+          {
+            "type": "KYBCredential",
+            "subject": "entity",
+            "issuers": [
+              "did:web:attestations.example"
+            ],
+            "required": false
+          }
+        ],
+        "didDocuments": {
+          "did:web:attestations.example": {
+            "@context": [
+              "https://www.w3.org/ns/did/v1"
+            ],
+            "id": "did:web:other.example",
+            "verificationMethod": [
+              {
+                "id": "did:web:attestations.example#key-1",
+                "type": "JsonWebKey2020",
+                "controller": "did:web:attestations.example",
+                "publicKeyJwk": {
+                  "kty": "OKP",
+                  "crv": "Ed25519",
+                  "x": "uAm0JdAoYcTfZjVqQzN73FyDXOmsiC-vbYtxya7cTCk"
+                }
+              }
+            ],
+            "assertionMethod": [
+              "did:web:attestations.example#key-1"
+            ]
+          }
+        },
+        "nowMs": 1782820800000
+      },
+      "expectedReport": {
+        "attestations": [
+          {
+            "recognized": true,
+            "checked": true,
+            "verified": false,
+            "code": "did_invalid",
+            "transient": false
+          }
+        ],
+        "requiredAttestations": [
+          {
+            "met": false,
+            "code": "did_invalid",
+            "transient": false
+          }
+        ]
+      }
+    },
+    {
+      "id": "entity-card/attestation-jwt-issuer-document-other-id",
+      "category": "entity-card",
+      "description": "The same credential as a JWT whose kid names key-1, the DID document served for the issuer one whose id is did:web:other.example",
+      "expected": "pass",
+      "reason": "Appendix D.6: what was read is not a document of the DID when its id is another DID, whatever resolver read it, so the credential is did_invalid, for a credential as a JWT as for one as an object",
+      "input": {
+        "card": {
+          "id": "did:web:example.com:agents:acme-pay",
+          "entityType": "agent",
+          "name": "Acme Pay Agent",
+          "kid": "did:web:example.com:agents:acme-pay#key-1",
+          "proofProfile": "org.kya-os/proof.v1",
+          "attestations": [
+            {
+              "type": "KYBCredential",
+              "vc": "eyJhbGciOiJFZERTQSIsInR5cCI6InZjK2p3dCIsImtpZCI6ImRpZDp3ZWI6YXR0ZXN0YXRpb25zLmV4YW1wbGUja2V5LTEifQ.eyJAY29udGV4dCI6WyJodHRwczovL3d3dy53My5vcmcvbnMvY3JlZGVudGlhbHMvdjIiLCJodHRwczovL2t5YS1vcy5vcmcvbnMvYXR0ZXN0YXRpb24vdjEiXSwidHlwZSI6WyJWZXJpZmlhYmxlQ3JlZGVudGlhbCIsIktZQkNyZWRlbnRpYWwiXSwiaXNzdWVyIjoiZGlkOndlYjphdHRlc3RhdGlvbnMuZXhhbXBsZSIsInZhbGlkRnJvbSI6IjIwMjYtMDEtMDFUMDA6MDA6MDBaIiwidmFsaWRVbnRpbCI6IjIwMjctMDEtMDFUMDA6MDA6MDBaIiwiY3JlZGVudGlhbFN1YmplY3QiOnsiaWQiOiJkaWQ6d2ViOmV4YW1wbGUuY29tOmFnZW50czphY21lLXBheSIsInByb3ZpZGVyIjoiRXhhbXBsZSBLWUIifX0.4d7KUQZbUkbcFvs_kdRaRqm9RorhWsao7ipVV87dNBF3RlMW248LCiezPHukWFCF37n-X3sIXRlgvLHepQkRAQ"
+            }
+          ]
+        },
+        "requireAttestations": [
+          {
+            "type": "KYBCredential",
+            "subject": "entity",
+            "issuers": [
+              "did:web:attestations.example"
+            ],
+            "required": false
+          }
+        ],
+        "didDocuments": {
+          "did:web:attestations.example": {
+            "@context": [
+              "https://www.w3.org/ns/did/v1"
+            ],
+            "id": "did:web:other.example",
+            "verificationMethod": [
+              {
+                "id": "did:web:attestations.example#key-1",
+                "type": "JsonWebKey2020",
+                "controller": "did:web:attestations.example",
+                "publicKeyJwk": {
+                  "kty": "OKP",
+                  "crv": "Ed25519",
+                  "x": "uAm0JdAoYcTfZjVqQzN73FyDXOmsiC-vbYtxya7cTCk"
+                }
+              }
+            ],
+            "assertionMethod": [
+              "did:web:attestations.example#key-1"
+            ]
+          }
+        },
+        "nowMs": 1782820800000
+      },
+      "expectedReport": {
+        "attestations": [
+          {
+            "recognized": true,
+            "checked": true,
+            "verified": false,
+            "code": "did_invalid",
+            "transient": false
+          }
+        ],
+        "requiredAttestations": [
+          {
+            "met": false,
+            "code": "did_invalid",
+            "transient": false
+          }
+        ]
+      }
+    },
+    {
+      "id": "entity-card/attestation-issuer-document-method-no-type",
+      "category": "entity-card",
+      "description": "A KYB credential from did:web:attestations.example whose proof names key-1, signed under it, the DID document served for the issuer one whose verification method key-1 states no type",
+      "expected": "pass",
+      "reason": "Appendix D.6: a document whose verificationMethod lists a method with no type is not a document of the DID, so the credential is did_invalid",
+      "input": {
+        "card": {
+          "id": "did:web:example.com:agents:acme-pay",
+          "entityType": "agent",
+          "name": "Acme Pay Agent",
+          "kid": "did:web:example.com:agents:acme-pay#key-1",
+          "proofProfile": "org.kya-os/proof.v1",
+          "attestations": [
+            {
+              "type": "KYBCredential",
+              "vc": {
+                "@context": [
+                  "https://www.w3.org/ns/credentials/v2",
+                  "https://kya-os.org/ns/attestation/v1"
+                ],
+                "type": [
+                  "VerifiableCredential",
+                  "KYBCredential"
+                ],
+                "issuer": "did:web:attestations.example",
+                "validFrom": "2026-01-01T00:00:00Z",
+                "validUntil": "2027-01-01T00:00:00Z",
+                "credentialSubject": {
+                  "id": "did:web:example.com:agents:acme-pay",
+                  "provider": "Example KYB"
+                },
+                "proof": {
+                  "type": "DataIntegrityProof",
+                  "cryptosuite": "eddsa-jcs-2022",
+                  "created": "2026-01-01T00:00:00Z",
+                  "verificationMethod": "did:web:attestations.example#key-1",
+                  "proofPurpose": "assertionMethod",
+                  "@context": [
+                    "https://www.w3.org/ns/credentials/v2",
+                    "https://kya-os.org/ns/attestation/v1"
+                  ],
+                  "proofValue": "z5YSrUjdnXdv7p9C8TCBvUzwJYcrbXdqH3oDTzhLLXhykTbM35CDMs9xY4HJ5ELvCPVb6PuENBVvb3AkouAHokiGC"
+                }
+              }
+            }
+          ]
+        },
+        "requireAttestations": [
+          {
+            "type": "KYBCredential",
+            "subject": "entity",
+            "issuers": [
+              "did:web:attestations.example"
+            ],
+            "required": false
+          }
+        ],
+        "didDocuments": {
+          "did:web:attestations.example": {
+            "@context": [
+              "https://www.w3.org/ns/did/v1"
+            ],
+            "id": "did:web:attestations.example",
+            "verificationMethod": [
+              {
+                "id": "did:web:attestations.example#key-1",
+                "controller": "did:web:attestations.example",
+                "publicKeyJwk": {
+                  "kty": "OKP",
+                  "crv": "Ed25519",
+                  "x": "uAm0JdAoYcTfZjVqQzN73FyDXOmsiC-vbYtxya7cTCk"
+                }
+              }
+            ],
+            "assertionMethod": [
+              "did:web:attestations.example#key-1"
+            ]
+          }
+        },
+        "nowMs": 1782820800000
+      },
+      "expectedReport": {
+        "attestations": [
+          {
+            "recognized": true,
+            "checked": true,
+            "verified": false,
+            "code": "did_invalid",
+            "transient": false
+          }
+        ],
+        "requiredAttestations": [
+          {
+            "met": false,
+            "code": "did_invalid",
+            "transient": false
+          }
+        ]
+      }
+    },
+    {
+      "id": "entity-card/attestation-issuer-document-controller-array",
+      "category": "entity-card",
+      "description": "A KYB credential from did:web:attestations.example whose proof names key-1, signed under it, the DID document served for the issuer one whose verification method key-1 states its controller as a list of the issuer's DID",
+      "expected": "pass",
+      "reason": "Appendix D.6: a method whose controller is not a non-empty string does not conform, so the document is not a document of the DID and the credential is did_invalid",
+      "input": {
+        "card": {
+          "id": "did:web:example.com:agents:acme-pay",
+          "entityType": "agent",
+          "name": "Acme Pay Agent",
+          "kid": "did:web:example.com:agents:acme-pay#key-1",
+          "proofProfile": "org.kya-os/proof.v1",
+          "attestations": [
+            {
+              "type": "KYBCredential",
+              "vc": {
+                "@context": [
+                  "https://www.w3.org/ns/credentials/v2",
+                  "https://kya-os.org/ns/attestation/v1"
+                ],
+                "type": [
+                  "VerifiableCredential",
+                  "KYBCredential"
+                ],
+                "issuer": "did:web:attestations.example",
+                "validFrom": "2026-01-01T00:00:00Z",
+                "validUntil": "2027-01-01T00:00:00Z",
+                "credentialSubject": {
+                  "id": "did:web:example.com:agents:acme-pay",
+                  "provider": "Example KYB"
+                },
+                "proof": {
+                  "type": "DataIntegrityProof",
+                  "cryptosuite": "eddsa-jcs-2022",
+                  "created": "2026-01-01T00:00:00Z",
+                  "verificationMethod": "did:web:attestations.example#key-1",
+                  "proofPurpose": "assertionMethod",
+                  "@context": [
+                    "https://www.w3.org/ns/credentials/v2",
+                    "https://kya-os.org/ns/attestation/v1"
+                  ],
+                  "proofValue": "z5YSrUjdnXdv7p9C8TCBvUzwJYcrbXdqH3oDTzhLLXhykTbM35CDMs9xY4HJ5ELvCPVb6PuENBVvb3AkouAHokiGC"
+                }
+              }
+            }
+          ]
+        },
+        "requireAttestations": [
+          {
+            "type": "KYBCredential",
+            "subject": "entity",
+            "issuers": [
+              "did:web:attestations.example"
+            ],
+            "required": false
+          }
+        ],
+        "didDocuments": {
+          "did:web:attestations.example": {
+            "@context": [
+              "https://www.w3.org/ns/did/v1"
+            ],
+            "id": "did:web:attestations.example",
+            "verificationMethod": [
+              {
+                "id": "did:web:attestations.example#key-1",
+                "type": "JsonWebKey2020",
+                "controller": [
+                  "did:web:attestations.example"
+                ],
+                "publicKeyJwk": {
+                  "kty": "OKP",
+                  "crv": "Ed25519",
+                  "x": "uAm0JdAoYcTfZjVqQzN73FyDXOmsiC-vbYtxya7cTCk"
+                }
+              }
+            ],
+            "assertionMethod": [
+              "did:web:attestations.example#key-1"
+            ]
+          }
+        },
+        "nowMs": 1782820800000
+      },
+      "expectedReport": {
+        "attestations": [
+          {
+            "recognized": true,
+            "checked": true,
+            "verified": false,
+            "code": "did_invalid",
+            "transient": false
+          }
+        ],
+        "requiredAttestations": [
+          {
+            "met": false,
+            "code": "did_invalid",
+            "transient": false
+          }
+        ]
+      }
+    },
+    {
+      "id": "entity-card/attestation-issuer-document-other-method-no-type",
+      "category": "entity-card",
+      "description": "A KYB credential from did:web:attestations.example whose proof names key-1, signed under it, the DID document served for the issuer one that also lists a verification method key-2, which states no type and which the proof does not name",
+      "expected": "pass",
+      "reason": "Appendix D.6: a document is held to every method its verificationMethod lists, so one that does not conform makes it no document of the DID and the credential did_invalid, though the key the proof names conforms",
+      "input": {
+        "card": {
+          "id": "did:web:example.com:agents:acme-pay",
+          "entityType": "agent",
+          "name": "Acme Pay Agent",
+          "kid": "did:web:example.com:agents:acme-pay#key-1",
+          "proofProfile": "org.kya-os/proof.v1",
+          "attestations": [
+            {
+              "type": "KYBCredential",
+              "vc": {
+                "@context": [
+                  "https://www.w3.org/ns/credentials/v2",
+                  "https://kya-os.org/ns/attestation/v1"
+                ],
+                "type": [
+                  "VerifiableCredential",
+                  "KYBCredential"
+                ],
+                "issuer": "did:web:attestations.example",
+                "validFrom": "2026-01-01T00:00:00Z",
+                "validUntil": "2027-01-01T00:00:00Z",
+                "credentialSubject": {
+                  "id": "did:web:example.com:agents:acme-pay",
+                  "provider": "Example KYB"
+                },
+                "proof": {
+                  "type": "DataIntegrityProof",
+                  "cryptosuite": "eddsa-jcs-2022",
+                  "created": "2026-01-01T00:00:00Z",
+                  "verificationMethod": "did:web:attestations.example#key-1",
+                  "proofPurpose": "assertionMethod",
+                  "@context": [
+                    "https://www.w3.org/ns/credentials/v2",
+                    "https://kya-os.org/ns/attestation/v1"
+                  ],
+                  "proofValue": "z5YSrUjdnXdv7p9C8TCBvUzwJYcrbXdqH3oDTzhLLXhykTbM35CDMs9xY4HJ5ELvCPVb6PuENBVvb3AkouAHokiGC"
+                }
+              }
+            }
+          ]
+        },
+        "requireAttestations": [
+          {
+            "type": "KYBCredential",
+            "subject": "entity",
+            "issuers": [
+              "did:web:attestations.example"
+            ],
+            "required": false
+          }
+        ],
+        "didDocuments": {
+          "did:web:attestations.example": {
+            "@context": [
+              "https://www.w3.org/ns/did/v1"
+            ],
+            "id": "did:web:attestations.example",
+            "verificationMethod": [
+              {
+                "id": "did:web:attestations.example#key-1",
+                "type": "JsonWebKey2020",
+                "controller": "did:web:attestations.example",
+                "publicKeyJwk": {
+                  "kty": "OKP",
+                  "crv": "Ed25519",
+                  "x": "uAm0JdAoYcTfZjVqQzN73FyDXOmsiC-vbYtxya7cTCk"
+                }
+              },
+              {
+                "id": "did:web:attestations.example#key-2",
+                "controller": "did:web:attestations.example",
+                "publicKeyJwk": {
+                  "kty": "OKP",
+                  "crv": "Ed25519",
+                  "x": "ivnfIvsjyTobCvmtt5LFB2fFivg_5tyymhEICH3rT28"
+                }
+              }
+            ],
+            "assertionMethod": [
+              "did:web:attestations.example#key-1"
+            ]
+          }
+        },
+        "nowMs": 1782820800000
+      },
+      "expectedReport": {
+        "attestations": [
+          {
+            "recognized": true,
+            "checked": true,
+            "verified": false,
+            "code": "did_invalid",
+            "transient": false
+          }
+        ],
+        "requiredAttestations": [
+          {
+            "met": false,
+            "code": "did_invalid",
+            "transient": false
+          }
+        ]
+      }
+    },
+    {
+      "id": "entity-card/attestation-jwt-issuer-document-other-method-no-type",
+      "category": "entity-card",
+      "description": "The same credential as a JWT whose kid names key-1, the DID document served for the issuer one that also lists a verification method key-2, which states no type and which the proof does not name",
+      "expected": "pass",
+      "reason": "Appendix D.6: a document is held to every method its verificationMethod lists, so one that does not conform makes it no document of the DID and the credential did_invalid, though the key the proof names conforms, for a credential as a JWT as for one as an object",
+      "input": {
+        "card": {
+          "id": "did:web:example.com:agents:acme-pay",
+          "entityType": "agent",
+          "name": "Acme Pay Agent",
+          "kid": "did:web:example.com:agents:acme-pay#key-1",
+          "proofProfile": "org.kya-os/proof.v1",
+          "attestations": [
+            {
+              "type": "KYBCredential",
+              "vc": "eyJhbGciOiJFZERTQSIsInR5cCI6InZjK2p3dCIsImtpZCI6ImRpZDp3ZWI6YXR0ZXN0YXRpb25zLmV4YW1wbGUja2V5LTEifQ.eyJAY29udGV4dCI6WyJodHRwczovL3d3dy53My5vcmcvbnMvY3JlZGVudGlhbHMvdjIiLCJodHRwczovL2t5YS1vcy5vcmcvbnMvYXR0ZXN0YXRpb24vdjEiXSwidHlwZSI6WyJWZXJpZmlhYmxlQ3JlZGVudGlhbCIsIktZQkNyZWRlbnRpYWwiXSwiaXNzdWVyIjoiZGlkOndlYjphdHRlc3RhdGlvbnMuZXhhbXBsZSIsInZhbGlkRnJvbSI6IjIwMjYtMDEtMDFUMDA6MDA6MDBaIiwidmFsaWRVbnRpbCI6IjIwMjctMDEtMDFUMDA6MDA6MDBaIiwiY3JlZGVudGlhbFN1YmplY3QiOnsiaWQiOiJkaWQ6d2ViOmV4YW1wbGUuY29tOmFnZW50czphY21lLXBheSIsInByb3ZpZGVyIjoiRXhhbXBsZSBLWUIifX0.4d7KUQZbUkbcFvs_kdRaRqm9RorhWsao7ipVV87dNBF3RlMW248LCiezPHukWFCF37n-X3sIXRlgvLHepQkRAQ"
+            }
+          ]
+        },
+        "requireAttestations": [
+          {
+            "type": "KYBCredential",
+            "subject": "entity",
+            "issuers": [
+              "did:web:attestations.example"
+            ],
+            "required": false
+          }
+        ],
+        "didDocuments": {
+          "did:web:attestations.example": {
+            "@context": [
+              "https://www.w3.org/ns/did/v1"
+            ],
+            "id": "did:web:attestations.example",
+            "verificationMethod": [
+              {
+                "id": "did:web:attestations.example#key-1",
+                "type": "JsonWebKey2020",
+                "controller": "did:web:attestations.example",
+                "publicKeyJwk": {
+                  "kty": "OKP",
+                  "crv": "Ed25519",
+                  "x": "uAm0JdAoYcTfZjVqQzN73FyDXOmsiC-vbYtxya7cTCk"
+                }
+              },
+              {
+                "id": "did:web:attestations.example#key-2",
+                "controller": "did:web:attestations.example",
+                "publicKeyJwk": {
+                  "kty": "OKP",
+                  "crv": "Ed25519",
+                  "x": "ivnfIvsjyTobCvmtt5LFB2fFivg_5tyymhEICH3rT28"
+                }
+              }
+            ],
+            "assertionMethod": [
+              "did:web:attestations.example#key-1"
+            ]
+          }
+        },
+        "nowMs": 1782820800000
+      },
+      "expectedReport": {
+        "attestations": [
+          {
+            "recognized": true,
+            "checked": true,
+            "verified": false,
+            "code": "did_invalid",
+            "transient": false
+          }
+        ],
+        "requiredAttestations": [
+          {
+            "met": false,
+            "code": "did_invalid",
+            "transient": false
+          }
+        ]
+      }
+    },
+    {
+      "id": "entity-card/attestation-issuer-document-methods-not-a-list",
+      "category": "entity-card",
+      "description": "A KYB credential from did:web:attestations.example whose proof names key-1, signed under it, the DID document served for the issuer one whose verificationMethod is the method key-1 itself, not a list of it",
+      "expected": "pass",
+      "reason": "Appendix D.6: a verificationMethod that is not a list of conforming methods makes the document no document of the DID, so the credential is did_invalid",
+      "input": {
+        "card": {
+          "id": "did:web:example.com:agents:acme-pay",
+          "entityType": "agent",
+          "name": "Acme Pay Agent",
+          "kid": "did:web:example.com:agents:acme-pay#key-1",
+          "proofProfile": "org.kya-os/proof.v1",
+          "attestations": [
+            {
+              "type": "KYBCredential",
+              "vc": {
+                "@context": [
+                  "https://www.w3.org/ns/credentials/v2",
+                  "https://kya-os.org/ns/attestation/v1"
+                ],
+                "type": [
+                  "VerifiableCredential",
+                  "KYBCredential"
+                ],
+                "issuer": "did:web:attestations.example",
+                "validFrom": "2026-01-01T00:00:00Z",
+                "validUntil": "2027-01-01T00:00:00Z",
+                "credentialSubject": {
+                  "id": "did:web:example.com:agents:acme-pay",
+                  "provider": "Example KYB"
+                },
+                "proof": {
+                  "type": "DataIntegrityProof",
+                  "cryptosuite": "eddsa-jcs-2022",
+                  "created": "2026-01-01T00:00:00Z",
+                  "verificationMethod": "did:web:attestations.example#key-1",
+                  "proofPurpose": "assertionMethod",
+                  "@context": [
+                    "https://www.w3.org/ns/credentials/v2",
+                    "https://kya-os.org/ns/attestation/v1"
+                  ],
+                  "proofValue": "z5YSrUjdnXdv7p9C8TCBvUzwJYcrbXdqH3oDTzhLLXhykTbM35CDMs9xY4HJ5ELvCPVb6PuENBVvb3AkouAHokiGC"
+                }
+              }
+            }
+          ]
+        },
+        "requireAttestations": [
+          {
+            "type": "KYBCredential",
+            "subject": "entity",
+            "issuers": [
+              "did:web:attestations.example"
+            ],
+            "required": false
+          }
+        ],
+        "didDocuments": {
+          "did:web:attestations.example": {
+            "@context": [
+              "https://www.w3.org/ns/did/v1"
+            ],
+            "id": "did:web:attestations.example",
+            "verificationMethod": {
+              "id": "did:web:attestations.example#key-1",
+              "type": "JsonWebKey2020",
+              "controller": "did:web:attestations.example",
+              "publicKeyJwk": {
+                "kty": "OKP",
+                "crv": "Ed25519",
+                "x": "uAm0JdAoYcTfZjVqQzN73FyDXOmsiC-vbYtxya7cTCk"
+              }
+            },
+            "assertionMethod": [
+              "did:web:attestations.example#key-1"
+            ]
+          }
+        },
+        "nowMs": 1782820800000
+      },
+      "expectedReport": {
+        "attestations": [
+          {
+            "recognized": true,
+            "checked": true,
+            "verified": false,
+            "code": "did_invalid",
+            "transient": false
+          }
+        ],
+        "requiredAttestations": [
+          {
+            "met": false,
+            "code": "did_invalid",
+            "transient": false
+          }
+        ]
+      }
+    },
+    {
+      "id": "entity-card/attestation-key-controller-other-did",
+      "category": "entity-card",
+      "description": "A KYB credential from did:web:attestations.example whose proof names key-1, signed under it, the DID document served for the issuer one whose verification method key-1 names did:web:other.example as its controller",
+      "expected": "pass",
+      "reason": "Rule 5(k): the key is a conforming method whose controller is the issuer's DID, so a key another DID controls is key_not_authorized, though its signature verifies",
+      "input": {
+        "card": {
+          "id": "did:web:example.com:agents:acme-pay",
+          "entityType": "agent",
+          "name": "Acme Pay Agent",
+          "kid": "did:web:example.com:agents:acme-pay#key-1",
+          "proofProfile": "org.kya-os/proof.v1",
+          "attestations": [
+            {
+              "type": "KYBCredential",
+              "vc": {
+                "@context": [
+                  "https://www.w3.org/ns/credentials/v2",
+                  "https://kya-os.org/ns/attestation/v1"
+                ],
+                "type": [
+                  "VerifiableCredential",
+                  "KYBCredential"
+                ],
+                "issuer": "did:web:attestations.example",
+                "validFrom": "2026-01-01T00:00:00Z",
+                "validUntil": "2027-01-01T00:00:00Z",
+                "credentialSubject": {
+                  "id": "did:web:example.com:agents:acme-pay",
+                  "provider": "Example KYB"
+                },
+                "proof": {
+                  "type": "DataIntegrityProof",
+                  "cryptosuite": "eddsa-jcs-2022",
+                  "created": "2026-01-01T00:00:00Z",
+                  "verificationMethod": "did:web:attestations.example#key-1",
+                  "proofPurpose": "assertionMethod",
+                  "@context": [
+                    "https://www.w3.org/ns/credentials/v2",
+                    "https://kya-os.org/ns/attestation/v1"
+                  ],
+                  "proofValue": "z5YSrUjdnXdv7p9C8TCBvUzwJYcrbXdqH3oDTzhLLXhykTbM35CDMs9xY4HJ5ELvCPVb6PuENBVvb3AkouAHokiGC"
+                }
+              }
+            }
+          ]
+        },
+        "requireAttestations": [
+          {
+            "type": "KYBCredential",
+            "subject": "entity",
+            "issuers": [
+              "did:web:attestations.example"
+            ],
+            "required": false
+          }
+        ],
+        "didDocuments": {
+          "did:web:attestations.example": {
+            "@context": [
+              "https://www.w3.org/ns/did/v1"
+            ],
+            "id": "did:web:attestations.example",
+            "verificationMethod": [
+              {
+                "id": "did:web:attestations.example#key-1",
+                "type": "JsonWebKey2020",
+                "controller": "did:web:other.example",
+                "publicKeyJwk": {
+                  "kty": "OKP",
+                  "crv": "Ed25519",
+                  "x": "uAm0JdAoYcTfZjVqQzN73FyDXOmsiC-vbYtxya7cTCk"
+                }
+              }
+            ],
+            "assertionMethod": [
+              "did:web:attestations.example#key-1"
+            ]
+          }
+        },
+        "nowMs": 1782820800000
+      },
+      "expectedReport": {
+        "attestations": [
+          {
+            "recognized": true,
+            "checked": true,
+            "verified": false,
+            "code": "key_not_authorized",
+            "transient": false
+          }
+        ],
+        "requiredAttestations": [
+          {
+            "met": false,
+            "code": "key_not_authorized",
+            "transient": false
+          }
+        ]
+      }
+    },
+    {
+      "id": "entity-card/attestation-jwt-key-controller-other-did",
+      "category": "entity-card",
+      "description": "The same credential as a JWT whose kid names key-1, the DID document served for the issuer one whose verification method key-1 names did:web:other.example as its controller",
+      "expected": "pass",
+      "reason": "Rule 5(k): the key is a conforming method whose controller is the issuer's DID, so a key another DID controls is key_not_authorized, though its signature verifies, for a credential as a JWT as for one as an object",
+      "input": {
+        "card": {
+          "id": "did:web:example.com:agents:acme-pay",
+          "entityType": "agent",
+          "name": "Acme Pay Agent",
+          "kid": "did:web:example.com:agents:acme-pay#key-1",
+          "proofProfile": "org.kya-os/proof.v1",
+          "attestations": [
+            {
+              "type": "KYBCredential",
+              "vc": "eyJhbGciOiJFZERTQSIsInR5cCI6InZjK2p3dCIsImtpZCI6ImRpZDp3ZWI6YXR0ZXN0YXRpb25zLmV4YW1wbGUja2V5LTEifQ.eyJAY29udGV4dCI6WyJodHRwczovL3d3dy53My5vcmcvbnMvY3JlZGVudGlhbHMvdjIiLCJodHRwczovL2t5YS1vcy5vcmcvbnMvYXR0ZXN0YXRpb24vdjEiXSwidHlwZSI6WyJWZXJpZmlhYmxlQ3JlZGVudGlhbCIsIktZQkNyZWRlbnRpYWwiXSwiaXNzdWVyIjoiZGlkOndlYjphdHRlc3RhdGlvbnMuZXhhbXBsZSIsInZhbGlkRnJvbSI6IjIwMjYtMDEtMDFUMDA6MDA6MDBaIiwidmFsaWRVbnRpbCI6IjIwMjctMDEtMDFUMDA6MDA6MDBaIiwiY3JlZGVudGlhbFN1YmplY3QiOnsiaWQiOiJkaWQ6d2ViOmV4YW1wbGUuY29tOmFnZW50czphY21lLXBheSIsInByb3ZpZGVyIjoiRXhhbXBsZSBLWUIifX0.4d7KUQZbUkbcFvs_kdRaRqm9RorhWsao7ipVV87dNBF3RlMW248LCiezPHukWFCF37n-X3sIXRlgvLHepQkRAQ"
+            }
+          ]
+        },
+        "requireAttestations": [
+          {
+            "type": "KYBCredential",
+            "subject": "entity",
+            "issuers": [
+              "did:web:attestations.example"
+            ],
+            "required": false
+          }
+        ],
+        "didDocuments": {
+          "did:web:attestations.example": {
+            "@context": [
+              "https://www.w3.org/ns/did/v1"
+            ],
+            "id": "did:web:attestations.example",
+            "verificationMethod": [
+              {
+                "id": "did:web:attestations.example#key-1",
+                "type": "JsonWebKey2020",
+                "controller": "did:web:other.example",
+                "publicKeyJwk": {
+                  "kty": "OKP",
+                  "crv": "Ed25519",
+                  "x": "uAm0JdAoYcTfZjVqQzN73FyDXOmsiC-vbYtxya7cTCk"
+                }
+              }
+            ],
+            "assertionMethod": [
+              "did:web:attestations.example#key-1"
+            ]
+          }
+        },
+        "nowMs": 1782820800000
+      },
+      "expectedReport": {
+        "attestations": [
+          {
+            "recognized": true,
+            "checked": true,
+            "verified": false,
+            "code": "key_not_authorized",
+            "transient": false
+          }
+        ],
+        "requiredAttestations": [
+          {
+            "met": false,
+            "code": "key_not_authorized",
+            "transient": false
+          }
+        ]
+      }
+    },
+    {
+      "id": "entity-card/attestation-key-duplicate-id",
+      "category": "entity-card",
+      "description": "A KYB credential from did:web:attestations.example whose proof names key-1, signed under it, the DID document served for the issuer one that lists the method key-1 twice in its verificationMethod",
+      "expected": "pass",
+      "reason": "Rule 5(k): an id more than one method has names no method, even where each is the same, so the credential is key_not_authorized",
+      "input": {
+        "card": {
+          "id": "did:web:example.com:agents:acme-pay",
+          "entityType": "agent",
+          "name": "Acme Pay Agent",
+          "kid": "did:web:example.com:agents:acme-pay#key-1",
+          "proofProfile": "org.kya-os/proof.v1",
+          "attestations": [
+            {
+              "type": "KYBCredential",
+              "vc": {
+                "@context": [
+                  "https://www.w3.org/ns/credentials/v2",
+                  "https://kya-os.org/ns/attestation/v1"
+                ],
+                "type": [
+                  "VerifiableCredential",
+                  "KYBCredential"
+                ],
+                "issuer": "did:web:attestations.example",
+                "validFrom": "2026-01-01T00:00:00Z",
+                "validUntil": "2027-01-01T00:00:00Z",
+                "credentialSubject": {
+                  "id": "did:web:example.com:agents:acme-pay",
+                  "provider": "Example KYB"
+                },
+                "proof": {
+                  "type": "DataIntegrityProof",
+                  "cryptosuite": "eddsa-jcs-2022",
+                  "created": "2026-01-01T00:00:00Z",
+                  "verificationMethod": "did:web:attestations.example#key-1",
+                  "proofPurpose": "assertionMethod",
+                  "@context": [
+                    "https://www.w3.org/ns/credentials/v2",
+                    "https://kya-os.org/ns/attestation/v1"
+                  ],
+                  "proofValue": "z5YSrUjdnXdv7p9C8TCBvUzwJYcrbXdqH3oDTzhLLXhykTbM35CDMs9xY4HJ5ELvCPVb6PuENBVvb3AkouAHokiGC"
+                }
+              }
+            }
+          ]
+        },
+        "requireAttestations": [
+          {
+            "type": "KYBCredential",
+            "subject": "entity",
+            "issuers": [
+              "did:web:attestations.example"
+            ],
+            "required": false
+          }
+        ],
+        "didDocuments": {
+          "did:web:attestations.example": {
+            "@context": [
+              "https://www.w3.org/ns/did/v1"
+            ],
+            "id": "did:web:attestations.example",
+            "verificationMethod": [
+              {
+                "id": "did:web:attestations.example#key-1",
+                "type": "JsonWebKey2020",
+                "controller": "did:web:attestations.example",
+                "publicKeyJwk": {
+                  "kty": "OKP",
+                  "crv": "Ed25519",
+                  "x": "uAm0JdAoYcTfZjVqQzN73FyDXOmsiC-vbYtxya7cTCk"
+                }
+              },
+              {
+                "id": "did:web:attestations.example#key-1",
+                "type": "JsonWebKey2020",
+                "controller": "did:web:attestations.example",
+                "publicKeyJwk": {
+                  "kty": "OKP",
+                  "crv": "Ed25519",
+                  "x": "uAm0JdAoYcTfZjVqQzN73FyDXOmsiC-vbYtxya7cTCk"
+                }
+              }
+            ],
+            "assertionMethod": [
+              "did:web:attestations.example#key-1"
+            ]
+          }
+        },
+        "nowMs": 1782820800000
+      },
+      "expectedReport": {
+        "attestations": [
+          {
+            "recognized": true,
+            "checked": true,
+            "verified": false,
+            "code": "key_not_authorized",
+            "transient": false
+          }
+        ],
+        "requiredAttestations": [
+          {
+            "met": false,
+            "code": "key_not_authorized",
+            "transient": false
+          }
+        ]
+      }
+    },
+    {
+      "id": "entity-card/attestation-key-embedded-and-listed",
+      "category": "entity-card",
+      "description": "A KYB credential from did:web:attestations.example whose proof names key-1, signed under it, the DID document served for the issuer one that lists the method key-1 in its verificationMethod and embeds the same method under assertionMethod",
+      "expected": "pass",
+      "reason": "Rule 5(k): the key is looked for among the methods in verificationMethod and those assertionMethod embeds, so one in both is an id two methods have, which names no method, and the credential is key_not_authorized",
+      "input": {
+        "card": {
+          "id": "did:web:example.com:agents:acme-pay",
+          "entityType": "agent",
+          "name": "Acme Pay Agent",
+          "kid": "did:web:example.com:agents:acme-pay#key-1",
+          "proofProfile": "org.kya-os/proof.v1",
+          "attestations": [
+            {
+              "type": "KYBCredential",
+              "vc": {
+                "@context": [
+                  "https://www.w3.org/ns/credentials/v2",
+                  "https://kya-os.org/ns/attestation/v1"
+                ],
+                "type": [
+                  "VerifiableCredential",
+                  "KYBCredential"
+                ],
+                "issuer": "did:web:attestations.example",
+                "validFrom": "2026-01-01T00:00:00Z",
+                "validUntil": "2027-01-01T00:00:00Z",
+                "credentialSubject": {
+                  "id": "did:web:example.com:agents:acme-pay",
+                  "provider": "Example KYB"
+                },
+                "proof": {
+                  "type": "DataIntegrityProof",
+                  "cryptosuite": "eddsa-jcs-2022",
+                  "created": "2026-01-01T00:00:00Z",
+                  "verificationMethod": "did:web:attestations.example#key-1",
+                  "proofPurpose": "assertionMethod",
+                  "@context": [
+                    "https://www.w3.org/ns/credentials/v2",
+                    "https://kya-os.org/ns/attestation/v1"
+                  ],
+                  "proofValue": "z5YSrUjdnXdv7p9C8TCBvUzwJYcrbXdqH3oDTzhLLXhykTbM35CDMs9xY4HJ5ELvCPVb6PuENBVvb3AkouAHokiGC"
+                }
+              }
+            }
+          ]
+        },
+        "requireAttestations": [
+          {
+            "type": "KYBCredential",
+            "subject": "entity",
+            "issuers": [
+              "did:web:attestations.example"
+            ],
+            "required": false
+          }
+        ],
+        "didDocuments": {
+          "did:web:attestations.example": {
+            "@context": [
+              "https://www.w3.org/ns/did/v1"
+            ],
+            "id": "did:web:attestations.example",
+            "verificationMethod": [
+              {
+                "id": "did:web:attestations.example#key-1",
+                "type": "JsonWebKey2020",
+                "controller": "did:web:attestations.example",
+                "publicKeyJwk": {
+                  "kty": "OKP",
+                  "crv": "Ed25519",
+                  "x": "uAm0JdAoYcTfZjVqQzN73FyDXOmsiC-vbYtxya7cTCk"
+                }
+              }
+            ],
+            "assertionMethod": [
+              {
+                "id": "did:web:attestations.example#key-1",
+                "type": "JsonWebKey2020",
+                "controller": "did:web:attestations.example",
+                "publicKeyJwk": {
+                  "kty": "OKP",
+                  "crv": "Ed25519",
+                  "x": "uAm0JdAoYcTfZjVqQzN73FyDXOmsiC-vbYtxya7cTCk"
+                }
+              }
+            ]
+          }
+        },
+        "nowMs": 1782820800000
+      },
+      "expectedReport": {
+        "attestations": [
+          {
+            "recognized": true,
+            "checked": true,
+            "verified": false,
+            "code": "key_not_authorized",
+            "transient": false
+          }
+        ],
+        "requiredAttestations": [
+          {
+            "met": false,
+            "code": "key_not_authorized",
+            "transient": false
+          }
+        ]
+      }
+    },
+    {
+      "id": "entity-card/attestation-key-embedded-no-type",
+      "category": "entity-card",
+      "description": "A KYB credential from did:web:attestations.example whose proof names key-1, signed under it, the DID document served for the issuer one that embeds the method key-1 under assertionMethod with no type, and lists no verificationMethod",
+      "expected": "pass",
+      "reason": "Rule 5(k): a method assertionMethod embeds is held to conforming as the key, and it is not the document's fault (Appendix D.6), so one with no type names no key and the credential is key_not_authorized",
+      "input": {
+        "card": {
+          "id": "did:web:example.com:agents:acme-pay",
+          "entityType": "agent",
+          "name": "Acme Pay Agent",
+          "kid": "did:web:example.com:agents:acme-pay#key-1",
+          "proofProfile": "org.kya-os/proof.v1",
+          "attestations": [
+            {
+              "type": "KYBCredential",
+              "vc": {
+                "@context": [
+                  "https://www.w3.org/ns/credentials/v2",
+                  "https://kya-os.org/ns/attestation/v1"
+                ],
+                "type": [
+                  "VerifiableCredential",
+                  "KYBCredential"
+                ],
+                "issuer": "did:web:attestations.example",
+                "validFrom": "2026-01-01T00:00:00Z",
+                "validUntil": "2027-01-01T00:00:00Z",
+                "credentialSubject": {
+                  "id": "did:web:example.com:agents:acme-pay",
+                  "provider": "Example KYB"
+                },
+                "proof": {
+                  "type": "DataIntegrityProof",
+                  "cryptosuite": "eddsa-jcs-2022",
+                  "created": "2026-01-01T00:00:00Z",
+                  "verificationMethod": "did:web:attestations.example#key-1",
+                  "proofPurpose": "assertionMethod",
+                  "@context": [
+                    "https://www.w3.org/ns/credentials/v2",
+                    "https://kya-os.org/ns/attestation/v1"
+                  ],
+                  "proofValue": "z5YSrUjdnXdv7p9C8TCBvUzwJYcrbXdqH3oDTzhLLXhykTbM35CDMs9xY4HJ5ELvCPVb6PuENBVvb3AkouAHokiGC"
+                }
+              }
+            }
+          ]
+        },
+        "requireAttestations": [
+          {
+            "type": "KYBCredential",
+            "subject": "entity",
+            "issuers": [
+              "did:web:attestations.example"
+            ],
+            "required": false
+          }
+        ],
+        "didDocuments": {
+          "did:web:attestations.example": {
+            "@context": [
+              "https://www.w3.org/ns/did/v1"
+            ],
+            "id": "did:web:attestations.example",
+            "verificationMethod": [],
+            "assertionMethod": [
+              {
+                "id": "did:web:attestations.example#key-1",
+                "controller": "did:web:attestations.example",
+                "publicKeyJwk": {
+                  "kty": "OKP",
+                  "crv": "Ed25519",
+                  "x": "uAm0JdAoYcTfZjVqQzN73FyDXOmsiC-vbYtxya7cTCk"
+                }
+              }
+            ]
+          }
+        },
+        "nowMs": 1782820800000
+      },
+      "expectedReport": {
+        "attestations": [
+          {
+            "recognized": true,
+            "checked": true,
+            "verified": false,
+            "code": "key_not_authorized",
+            "transient": false
+          }
+        ],
+        "requiredAttestations": [
+          {
+            "met": false,
+            "code": "key_not_authorized",
+            "transient": false
+          }
+        ]
+      }
+    },
+    {
+      "id": "entity-card/attestation-key-other-relationship-embeds",
+      "category": "entity-card",
+      "description": "A KYB credential from did:web:attestations.example whose proof names key-1, signed under it, the DID document served for the issuer one that embeds the method key-1 under authentication alone and lists \"#key-1\" under assertionMethod by reference",
+      "expected": "pass",
+      "reason": "Rule 5(k): the key is never looked for among the methods another relationship embeds, so a reference under assertionMethod to a method authentication alone embeds names no key, and the credential is key_not_authorized",
+      "input": {
+        "card": {
+          "id": "did:web:example.com:agents:acme-pay",
+          "entityType": "agent",
+          "name": "Acme Pay Agent",
+          "kid": "did:web:example.com:agents:acme-pay#key-1",
+          "proofProfile": "org.kya-os/proof.v1",
+          "attestations": [
+            {
+              "type": "KYBCredential",
+              "vc": {
+                "@context": [
+                  "https://www.w3.org/ns/credentials/v2",
+                  "https://kya-os.org/ns/attestation/v1"
+                ],
+                "type": [
+                  "VerifiableCredential",
+                  "KYBCredential"
+                ],
+                "issuer": "did:web:attestations.example",
+                "validFrom": "2026-01-01T00:00:00Z",
+                "validUntil": "2027-01-01T00:00:00Z",
+                "credentialSubject": {
+                  "id": "did:web:example.com:agents:acme-pay",
+                  "provider": "Example KYB"
+                },
+                "proof": {
+                  "type": "DataIntegrityProof",
+                  "cryptosuite": "eddsa-jcs-2022",
+                  "created": "2026-01-01T00:00:00Z",
+                  "verificationMethod": "did:web:attestations.example#key-1",
+                  "proofPurpose": "assertionMethod",
+                  "@context": [
+                    "https://www.w3.org/ns/credentials/v2",
+                    "https://kya-os.org/ns/attestation/v1"
+                  ],
+                  "proofValue": "z5YSrUjdnXdv7p9C8TCBvUzwJYcrbXdqH3oDTzhLLXhykTbM35CDMs9xY4HJ5ELvCPVb6PuENBVvb3AkouAHokiGC"
+                }
+              }
+            }
+          ]
+        },
+        "requireAttestations": [
+          {
+            "type": "KYBCredential",
+            "subject": "entity",
+            "issuers": [
+              "did:web:attestations.example"
+            ],
+            "required": false
+          }
+        ],
+        "didDocuments": {
+          "did:web:attestations.example": {
+            "@context": [
+              "https://www.w3.org/ns/did/v1"
+            ],
+            "id": "did:web:attestations.example",
+            "verificationMethod": [],
+            "assertionMethod": [
+              "#key-1"
+            ],
+            "authentication": [
+              {
+                "id": "did:web:attestations.example#key-1",
+                "type": "JsonWebKey2020",
+                "controller": "did:web:attestations.example",
+                "publicKeyJwk": {
+                  "kty": "OKP",
+                  "crv": "Ed25519",
+                  "x": "uAm0JdAoYcTfZjVqQzN73FyDXOmsiC-vbYtxya7cTCk"
+                }
+              }
+            ]
+          }
+        },
+        "nowMs": 1782820800000
+      },
+      "expectedReport": {
+        "attestations": [
+          {
+            "recognized": true,
+            "checked": true,
+            "verified": false,
+            "code": "key_not_authorized",
+            "transient": false
+          }
+        ],
+        "requiredAttestations": [
+          {
+            "met": false,
+            "code": "key_not_authorized",
+            "transient": false
+          }
+        ]
+      }
+    },
+    {
       "id": "entity-card/attestation-key-authentication-only",
       "category": "entity-card",
       "description": "A KYB credential from did:web:attestations.example whose proof names a key its DID document lists under authentication, not assertionMethod, signed under that key",
@@ -12589,6 +13865,164 @@
             "met": false,
             "code": "status_signer_untrusted",
             "transient": false
+          }
+        ]
+      }
+    },
+    {
+      "id": "entity-card/attestation-status-unreadable-codes-in-order-reversed",
+      "category": "entity-card",
+      "description": "The same two entries in the other order: first the one at a list the vector does not serve, then the one at a list its issuer secured as a compact JWT",
+      "expected": "pass",
+      "reason": "Rule 7: the first entry that could not be read decides, whichever code it gives, so this one is the transient status_unavailable of the first entry, not the status_signer_untrusted of the second, which a verifier that preferred a code that asking again will not change would give",
+      "input": {
+        "card": {
+          "id": "did:web:example.com:agents:acme-pay",
+          "entityType": "agent",
+          "name": "Acme Pay Agent",
+          "kid": "did:web:example.com:agents:acme-pay#key-1",
+          "proofProfile": "org.kya-os/proof.v1",
+          "attestations": [
+            {
+              "type": "KYBCredential",
+              "vc": {
+                "@context": [
+                  "https://www.w3.org/ns/credentials/v2",
+                  "https://kya-os.org/ns/attestation/v1"
+                ],
+                "type": [
+                  "VerifiableCredential",
+                  "KYBCredential"
+                ],
+                "issuer": "did:key:z6Mkfy5141yWewXMBeeYJDigtRJuy3mucY1dnYpCL28C3d5i",
+                "validFrom": "2026-01-01T00:00:00Z",
+                "validUntil": "2027-01-01T00:00:00Z",
+                "credentialSubject": {
+                  "id": "did:web:example.com:agents:acme-pay",
+                  "provider": "Example KYB"
+                },
+                "credentialStatus": [
+                  {
+                    "id": "https://kyb.example/credentials/status/9#1001",
+                    "type": "BitstringStatusListEntry",
+                    "statusPurpose": "revocation",
+                    "statusListIndex": "1001",
+                    "statusListCredential": "https://kyb.example/credentials/status/9"
+                  },
+                  {
+                    "id": "https://kyb.example/credentials/status/7#94567",
+                    "type": "BitstringStatusListEntry",
+                    "statusPurpose": "revocation",
+                    "statusListIndex": "94567",
+                    "statusListCredential": "https://kyb.example/credentials/status/7"
+                  }
+                ],
+                "proof": {
+                  "type": "DataIntegrityProof",
+                  "cryptosuite": "eddsa-jcs-2022",
+                  "created": "2026-01-01T00:00:00Z",
+                  "verificationMethod": "did:key:z6Mkfy5141yWewXMBeeYJDigtRJuy3mucY1dnYpCL28C3d5i#z6Mkfy5141yWewXMBeeYJDigtRJuy3mucY1dnYpCL28C3d5i",
+                  "proofPurpose": "assertionMethod",
+                  "@context": [
+                    "https://www.w3.org/ns/credentials/v2",
+                    "https://kya-os.org/ns/attestation/v1"
+                  ],
+                  "proofValue": "z3eonV9zbr36ztQ1h45esVZkB6UfJawxonzj6HvjmfL6z1qo5BGZSgJjA7TNTQ6sapUvDfSBg2MNvQLSe8sDku2Gj"
+                }
+              }
+            }
+          ]
+        },
+        "requireAttestations": [
+          {
+            "type": "KYBCredential",
+            "subject": "entity",
+            "issuers": [
+              "did:key:z6Mkfy5141yWewXMBeeYJDigtRJuy3mucY1dnYpCL28C3d5i"
+            ],
+            "required": false
+          }
+        ],
+        "statusLists": {
+          "https://kyb.example/credentials/status/3": {
+            "@context": [
+              "https://www.w3.org/ns/credentials/v2"
+            ],
+            "id": "https://kyb.example/credentials/status/3",
+            "type": [
+              "VerifiableCredential",
+              "BitstringStatusListCredential"
+            ],
+            "issuer": "did:key:z6Mkfy5141yWewXMBeeYJDigtRJuy3mucY1dnYpCL28C3d5i",
+            "validFrom": "2026-01-01T00:00:00Z",
+            "validUntil": "2027-01-01T00:00:00Z",
+            "credentialSubject": {
+              "id": "https://kyb.example/credentials/status/3#list",
+              "type": "BitstringStatusList",
+              "statusPurpose": "revocation",
+              "encodedList": "uH4sIAAAAAAAA_2MYSODAMApGwSgYBaNgFIyCUTAKRsEoGAWjYBSMglEwCkbBKBgFo2AUjIJRMApGwSgYBaNgFIyCUTAKRsEoGAWjYBSMglEwCkbBKBgFo2AUjIJRMApGwSgYBaNgFIyCUTAKRsEoGAWjYBSMAiAAAGP98nwAQAAA"
+            },
+            "proof": {
+              "type": "DataIntegrityProof",
+              "cryptosuite": "eddsa-jcs-2022",
+              "created": "2026-01-01T00:00:00Z",
+              "verificationMethod": "did:key:z6Mkfy5141yWewXMBeeYJDigtRJuy3mucY1dnYpCL28C3d5i#z6Mkfy5141yWewXMBeeYJDigtRJuy3mucY1dnYpCL28C3d5i",
+              "proofPurpose": "assertionMethod",
+              "@context": [
+                "https://www.w3.org/ns/credentials/v2"
+              ],
+              "proofValue": "z3gH1eikaVeM1ANwbTMh95m67C8RitJkGdAo5pRoNQ9qRw3uGnoHJDGN7Lx2SwU7wYcyY4CqwY9o6jfD2AnKXdbbA"
+            }
+          },
+          "https://kyb.example/credentials/status/4": {
+            "@context": [
+              "https://www.w3.org/ns/credentials/v2"
+            ],
+            "id": "https://kyb.example/credentials/status/4",
+            "type": [
+              "VerifiableCredential",
+              "BitstringStatusListCredential"
+            ],
+            "issuer": "did:key:z6Mkfy5141yWewXMBeeYJDigtRJuy3mucY1dnYpCL28C3d5i",
+            "validFrom": "2026-01-01T00:00:00Z",
+            "validUntil": "2027-01-01T00:00:00Z",
+            "credentialSubject": {
+              "id": "https://kyb.example/credentials/status/4#list",
+              "type": "BitstringStatusList",
+              "statusPurpose": "suspension",
+              "encodedList": "uH4sIAAAAAAAA_2MYsUCBYRSMglEwCkbBKBgFo2AUjIJRMApGwSgYBaNgFIyCUTAKRsEoGAWjYBSMglEwCkbBKBgFo2AUjIJRMApGwSgYBaNgFIyCUTAKRsEoGAWjYBSMglEwCkbBKBgFo2AUjIJRMApGwSgYLAAAGFkvtgBAAAA"
+            },
+            "proof": {
+              "type": "DataIntegrityProof",
+              "cryptosuite": "eddsa-jcs-2022",
+              "created": "2026-01-01T00:00:00Z",
+              "verificationMethod": "did:key:z6Mkfy5141yWewXMBeeYJDigtRJuy3mucY1dnYpCL28C3d5i#z6Mkfy5141yWewXMBeeYJDigtRJuy3mucY1dnYpCL28C3d5i",
+              "proofPurpose": "assertionMethod",
+              "@context": [
+                "https://www.w3.org/ns/credentials/v2"
+              ],
+              "proofValue": "z2m1vfD3ht6gE7RcML1ByUXPLrt9wJev9apRsdRRuaYdr5uKswKDgxRzLmecyHh6kfYHVFY3X7wassowdeSbpWik7"
+            }
+          },
+          "https://kyb.example/credentials/status/7": "eyJhbGciOiJFZERTQSIsInR5cCI6InZjK2p3dCIsImtpZCI6ImRpZDprZXk6ejZNa2Z5NTE0MXlXZXdYTUJlZVlKRGlndFJKdXkzbXVjWTFkbllwQ0wyOEMzZDVpI3o2TWtmeTUxNDF5V2V3WE1CZWVZSkRpZ3RSSnV5M211Y1kxZG5ZcENMMjhDM2Q1aSJ9.eyJAY29udGV4dCI6WyJodHRwczovL3d3dy53My5vcmcvbnMvY3JlZGVudGlhbHMvdjIiXSwiaWQiOiJodHRwczovL2t5Yi5leGFtcGxlL2NyZWRlbnRpYWxzL3N0YXR1cy83IiwidHlwZSI6WyJWZXJpZmlhYmxlQ3JlZGVudGlhbCIsIkJpdHN0cmluZ1N0YXR1c0xpc3RDcmVkZW50aWFsIl0sImlzc3VlciI6ImRpZDprZXk6ejZNa2Z5NTE0MXlXZXdYTUJlZVlKRGlndFJKdXkzbXVjWTFkbllwQ0wyOEMzZDVpIiwidmFsaWRGcm9tIjoiMjAyNi0wMS0wMVQwMDowMDowMFoiLCJ2YWxpZFVudGlsIjoiMjAyNy0wMS0wMVQwMDowMDowMFoiLCJjcmVkZW50aWFsU3ViamVjdCI6eyJpZCI6Imh0dHBzOi8va3liLmV4YW1wbGUvY3JlZGVudGlhbHMvc3RhdHVzLzcjbGlzdCIsInR5cGUiOiJCaXRzdHJpbmdTdGF0dXNMaXN0Iiwic3RhdHVzUHVycG9zZSI6InJldm9jYXRpb24iLCJlbmNvZGVkTGlzdCI6InVINHNJQUFBQUFBQUFfMk1ZQmFOZ0ZJeUNVVEFLUnNFb0dBV2pZQlNNZ2xFd0NrYkJLQmdGbzJBVWpJSlJNQXBHd1NnWUJhTmdGSXlDVVRBS1JzRW9HQVdqWUJTTWdsRXdDa2JCS0JnRm8yQVVqSUpSTUFwR3dTZ1lCYU5nRkl5Q1VUQUtSc0VvR0FXallCU01nbEV3Q2tiQmdBTUFodEpVcXdCQUFBQSJ9fQ.Xsar4IgJELuYZMs8hy4aNIRAWeuGpBMdOalYaSOTLR5dnpAL9WtOg3v1UE3uavpglmhvNuI0Yio4q5_TuoKBCw"
+        },
+        "nowMs": 1782820800000
+      },
+      "expectedReport": {
+        "attestations": [
+          {
+            "recognized": true,
+            "checked": true,
+            "verified": false,
+            "code": "status_unavailable",
+            "transient": true
+          }
+        ],
+        "requiredAttestations": [
+          {
+            "met": false,
+            "code": "status_unavailable",
+            "transient": true
           }
         ]
       }

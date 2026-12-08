@@ -31,6 +31,7 @@ import { DATE_TIME_FORM, parseDateTime } from '../utils/rfc3339.js';
 import { base58Decode, base58Encode } from '../utils/base58.js';
 import { base64urlDecodeToBytes } from '../utils/base64.js';
 import { verificationMethodJwk } from '../delegation/verification-method-key.js';
+import { notADocumentOf } from '../delegation/verification-method-shape.js';
 import { statedEd25519Jwk } from './stated-key.js';
 import type { DIDDocument, DIDResolver } from '../delegation/vc-verifier.types.js';
 import {
@@ -135,7 +136,7 @@ export async function checkEddsaJcs2022Proof(
     return refusal('invalid_proof', `Proof created ${describeValue(proof.created)} is not ${DATE_TIME_FORM}`);
   }
 
-  const didDocument = await issuerDocument(didResolver, did, verificationMethod, timeoutMs);
+  const didDocument = await issuerDocument(didResolver, did, verificationMethod, timeoutMs, card || options.statedKeys === true);
   const method = retrieveVerificationMethod(didDocument, did, verificationMethod, proofPurpose);
   if (method === undefined) {
     return refusal('key_not_authorized', `Verification method ${describeValue(verificationMethod)} not found under ${proofPurpose} of ${describeValue(did)}`);
@@ -259,10 +260,12 @@ export async function verifyEddsaJcs2022Proof(
  * not resolve issuer DID`, with the code of the cause the resolver reports and its detail where a
  * refusal shows it, or `did_invalid` when the limits refused it. A resolver that throws is
  * `did_unavailable`, unless its error carries a code of its own, and its words are logged, never
- * shown, the refusal saying the log has them; a deadline that passes rejects as it does.
+ * shown, the refusal saying the log has them; a deadline that passes rejects as it does. Where
+ * `heldToDocumentOfDid`, as for a credential a Card carries and a status list read for one, a
+ * document that is not one of `did` ({@link notADocumentOf}) is refused as `did_invalid` too.
  */
 async function issuerDocument(
-  didResolver: DIDResolver, did: string, key: string, timeoutMs: number | undefined,
+  didResolver: DIDResolver, did: string, key: string, timeoutMs: number | undefined, heldToDocumentOfDid = false,
 ): Promise<DIDDocument> {
   const unresolved = (why: string): string => `${unresolvedIssuer(did)}${why}`;
   let resolved: ExplainedResolution;
@@ -274,6 +277,9 @@ async function issuerDocument(
     throw new RefusalError(refusalCodeOf(error, 'did_unavailable'), unresolved(WITHHELD_SUFFIX));
   }
   if (resolved.document === null) throw new RefusalError(resolved.code, unresolved(resolved.why));
+  // SPEC-ENTITY-CARD.md Appendix D.6: what was read is not a document of the DID, whatever resolver read it.
+  const notOfDid = heldToDocumentOfDid ? notADocumentOf(resolved.document, did) : undefined;
+  if (notOfDid !== undefined) throw new RefusalError('did_invalid', unresolved(`; the document the resolver gave ${notOfDid}`));
   return resolved.document;
 }
 

@@ -172,8 +172,9 @@ export const REFUSAL_CODES = Object.freeze({
    * resolver for a credential that has a status, no `resolveDelegationChain` for a re-delegated
    * credential, no verifier for an Entity Card's accountability or attestations, or no status list
    * checker for an Entity Card that declares a revocation entry; an option such as `trustedRootIssuers`, `maxChainLength` or `dependencyTimeoutMs` has
-   * a value it cannot use; or a checker that wraps a library checker passed on neither the context
-   * nor the entry it was given. For `caveatRefusal`, also a verdict that carries no `caveats` and
+   * a value it cannot use; a checker that wraps a library checker passed on neither the context
+   * nor the entry it was given; or a status list checker with `verifyStatusList` whose fetch answers
+   * no `text()`, for a body that is not JSON, which it cannot tell from a list secured as a compact JWT. For `caveatRefusal`, also a verdict that carries no `caveats` and
    * `unknownCaveats` to hold the call to, or a caveat the library does not interpret that the host
    * does not enforce.
    */

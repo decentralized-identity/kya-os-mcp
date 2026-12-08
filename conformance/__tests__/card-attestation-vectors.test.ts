@@ -28,12 +28,14 @@ import {
   UNSERVED_WEB_ISSUER,
   UNSERVED_WEB_ISSUER_KEY,
   cardAttestationVectorFile,
+  cardAttestationVectorGroups,
   gzipFixed,
   unservedIssuerJwt,
   unservedIssuerObject,
   unservedIssuerVcJwt,
 } from '../card-attestation-vectors.js';
 import { VECTORS_DIR, loadVectors } from '../loader.js';
+import { SUITE_VERSION } from '../vector-files.js';
 import { vectorFileText } from '../numbers-as-written.js';
 import { ReferenceConformanceAdapter, entityCardReport } from '../reference-adapter.js';
 import { entityCardReportMismatch, runConformance } from '../runner.js';
@@ -144,6 +146,19 @@ const CASES = [
   'attestation-jwt-no-kid',
   'attestation-jwt-no-kid-second-key',
   'attestation-jwt-kid-fragment-alone',
+  'attestation-issuer-document-other-id',
+  'attestation-jwt-issuer-document-other-id',
+  'attestation-issuer-document-method-no-type',
+  'attestation-issuer-document-controller-array',
+  'attestation-issuer-document-other-method-no-type',
+  'attestation-jwt-issuer-document-other-method-no-type',
+  'attestation-issuer-document-methods-not-a-list',
+  'attestation-key-controller-other-did',
+  'attestation-jwt-key-controller-other-did',
+  'attestation-key-duplicate-id',
+  'attestation-key-embedded-and-listed',
+  'attestation-key-embedded-no-type',
+  'attestation-key-other-relationship-embeds',
   'attestation-key-authentication-only',
   'attestation-key-p256',
   'attestation-key-small-order',
@@ -200,6 +215,7 @@ const CASES = [
   'attestation-status-revoked-then-unreadable',
   'attestation-status-unreadable-then-clear',
   'attestation-status-unreadable-codes-in-order',
+  'attestation-status-unreadable-codes-in-order-reversed',
   'attestation-status-index-past-end',
   'attestation-status-index-not-digits-unserved',
   'attestation-status-index-not-digits-no-checker',
@@ -528,6 +544,27 @@ describe('the runner on the attestation vectors', () => {
     const adapter = new ChangedReport(vectorOf(vectors, id), (report) => ({ ...report, requiredAttestations: [{ met: true, forCaller: false }] }));
     expect(await failedBy(adapter, vectors)).toEqual([id]);
   });
+
+  it('fails a vector that gives no requirement whose report lists one, and only that one', async () => {
+    const id = 'entity-card/attestation-unknown-kind-alone';
+    const vectors = await attestationVectors();
+    expect(vectorOf(vectors, id).expectedReport?.requiredAttestations).toBeUndefined();
+    const adapter = new ChangedReport(vectorOf(vectors, id), (report) => ({ ...report, requiredAttestations: [{ met: true, forCaller: true }] }));
+    expect(await failedBy(adapter, vectors)).toEqual([id]);
+  });
+
+  it('fails a vector whose verified capabilities the adapter reports as other values that join to the same text, and only that one', async () => {
+    const vectors = await attestationVectors();
+    for (const [id, verifiedCapabilities] of [
+      ['entity-card/capability-credential-context', [['payments.transfer']]],
+      ['entity-card/capability-credential-no-context', ['']],
+      ['entity-card/capability-credential-no-context', [[]]],
+    ] as const) {
+      expect(String(vectorOf(vectors, id).expectedReport?.verifiedCapabilities)).toBe(String(verifiedCapabilities));
+      const adapter = new ChangedReport(vectorOf(vectors, id), (report) => ({ ...report, verifiedCapabilities: verifiedCapabilities as unknown as string[] }));
+      expect(await failedBy(adapter, vectors), JSON.stringify(verifiedCapabilities)).toEqual([id]);
+    }
+  });
 });
 
 describe('the credentials whose context was appended after signing', () => {
@@ -583,42 +620,31 @@ describe('the credentials from an issuer the vectors do not serve', () => {
     return { ...input, card: { ...(input.card as Record<string, unknown>), attestations: [{ type: 'KYBCredential', vc }] } };
   }
 
-  // It verifies three credentials in the setting of each of thirty vectors: about a second alone,
-  // and five under the whole suite's load, so its timeout guards against a hang and bounds nothing.
-  it('are did_unavailable when well formed, as an object and as a JWT, where each pre-resolution vector is refused for its proof or its form', { timeout: 30_000 }, async () => {
+  // It verifies three credentials in the setting of each vector refused before it would resolve the
+  // issuer no vector serves: about two seconds alone, and more under the whole suite's load, so its
+  // timeout guards against a hang and bounds nothing.
+  it('are did_unavailable when well formed, as an object and as a JWT, where each pre-resolution vector is refused for its proof or its form', { timeout: 60_000 }, async () => {
     const wellFormed = [unservedIssuerObject(), unservedIssuerJwt({ alg: 'EdDSA', typ: 'vc+jwt', kid: UNSERVED_WEB_ISSUER_KEY }), unservedIssuerVcJwt()];
-    for (const id of [
-      'entity-card/attestation-forged',
-      'entity-card/attestation-forged-expired',
-      'entity-card/attestation-proof-no-purpose',
-      'entity-card/attestation-proof-cryptosuite-before-resolution',
-      'entity-card/attestation-jwt-alg-before-resolution',
-      'entity-card/attestation-jwt-kid-bare-fragment-before-resolution',
-      'entity-card/attestation-jwt-crit-b64-before-resolution',
-      'entity-card/attestation-jwt-signature-short-before-resolution',
-      'entity-card/attestation-jwt-signature-empty-before-resolution',
-      'entity-card/attestation-proof-previous-proof-before-resolution',
-      'entity-card/attestation-proof-key-no-fragment-before-resolution',
-      'entity-card/attestation-proof-created-date-only',
-      'entity-card/attestation-proof-created-before-resolution',
-      'entity-card/attestation-string-lone-surrogate',
-      'entity-card/attestation-status-no-type',
-      'entity-card/attestation-status-type-empty',
-      'entity-card/attestation-status-no-purpose',
-      'entity-card/attestation-type-no-verifiable-credential',
-      'entity-card/attestation-issuer-not-a-did',
-      'entity-card/attestation-subject-not-a-did',
-      'entity-card/attestation-subject-array-of-two',
-      'entity-card/attestation-v2-valid-until-no-offset',
-      'entity-card/attestation-v1-expiration-date-no-offset',
-      'entity-card/attestation-proof-expires-date-only',
-      'entity-card/attestation-proof-expires-number',
-      'entity-card/attestation-jwt-exp-not-numeric-date',
-      'entity-card/attestation-jwt-nbf-not-numeric-date',
-      'entity-card/attestation-provider-empty',
-      'entity-card/attestation-issuer-percent-encoded',
-      'entity-card/attestation-jwt-kid-hash-alone-before-resolution',
-    ]) {
+    const vectors = await attestationVectors();
+    const refusedBeforeResolution = vectors.filter((vector) => {
+      const report = vector.expectedReport as EntityCardReport;
+      const requirements = (inputOf(vector).requireAttestations ?? []) as { issuers?: string[] }[];
+      return report.didResolutions === 0 && report.attestations[0]?.checked !== false
+        && requirements.some(({ issuers }) => issuers?.includes(UNSERVED_WEB_ISSUER));
+    });
+    // Of the vectors that state no resolution, these are not refused before it for their proof or
+    // form under a requirement naming that issuer: one names a did:webvh issuer, two the issuer the
+    // vectors serve, and two carry a credential no verifier checks.
+    expect(vectors
+      .filter((vector) => (vector.expectedReport as EntityCardReport).didResolutions === 0 && !refusedBeforeResolution.includes(vector))
+      .map(({ id }) => id)).toEqual([
+      'entity-card/attestation-issuer-webvh-not-normal-form',
+      'entity-card/attestation-jwt-duplicate-kid-last-read',
+      'entity-card/attestation-jwt-duplicate-issuer-last-read',
+      'entity-card/attestation-unknown-kind-alone',
+      'entity-card/attestation-legacy-identity-verification',
+    ]);
+    for (const { id } of refusedBeforeResolution) {
       for (const vc of wellFormed) {
         const result = await entityCardReport(await carrying(id, vc));
         expect(result.attestations[0], id).toMatchObject({ verified: false, code: 'did_unavailable' });
@@ -702,5 +728,122 @@ describe('the status lists of the attestation vectors', () => {
     for (const data of [new Uint8Array(0), Uint8Array.of(5), Uint8Array.of(0, 0), runs]) {
       expect(new Uint8Array(gunzipSync(gzipFixed(data)))).toEqual(data);
     }
+  });
+});
+
+describe('what CONFORMANCE.md says of the attestation vectors', () => {
+  const ONES = ['zero', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten', 'eleven', 'twelve',
+    'thirteen', 'fourteen', 'fifteen', 'sixteen', 'seventeen', 'eighteen', 'nineteen'];
+  const TENS = ['', '', 'twenty', 'thirty', 'forty', 'fifty', 'sixty', 'seventy', 'eighty', 'ninety'];
+  /** `n`, below a thousand, in words, as the document writes a count. */
+  const inWords = (n: number): string => n < 20 ? ONES[n]!
+    : n < 100 ? TENS[Math.floor(n / 10)]! + (n % 10 ? `-${ONES[n % 10]}` : '')
+      : `${ONES[Math.floor(n / 100)]} hundred${n % 100 ? ` and ${inWords(n % 100)}` : ''}`;
+  const InWords = (n: number): string => inWords(n).replace(/^./, (first) => first.toUpperCase());
+
+  const docLines = (name: string): string[] => readFileSync(join(VECTORS_DIR, '..', '..', name), 'utf8').replace(/\r\n/g, '\n').split('\n');
+  /** The lines of the attestation section of CONFORMANCE.md, from its suite's line to its Python checks. */
+  function section(): string[] {
+    const lines = docLines('CONFORMANCE.md');
+    const first = lines.findIndex((line) => line.startsWith('Suite 1.17.0 adds the '));
+    const last = lines.findIndex((line, at) => at > first && line.startsWith('The second Python check'));
+    expect(first, 'the section opens').toBeGreaterThan(-1);
+    expect(last, 'the section closes').toBeGreaterThan(first);
+    return lines.slice(first, last);
+  }
+  /** The line of `lines` that opens with `opening`, which the test fails on unless there is one. */
+  function lineOpening(lines: string[], opening: string): string {
+    const found = lines.filter((line) => line.startsWith(opening));
+    expect(found, `one line opens with "${opening}"`).toHaveLength(1);
+    return found[0]!;
+  }
+  const shortId = (id: string): string => id.replace(/^entity-card\/(attestation-)?/, '');
+  /** The vectors `text` names, of those in `ids`, each written with or without `attestation-`. */
+  const named = (text: string, ids: Set<string>): Set<string> =>
+    new Set([...text.matchAll(/`([a-z0-9-]+)`/g)].map(([, name]) => name!.replace(/^attestation-/, '')).filter((name) => ids.has(name)));
+  const sorted = (names: Iterable<string>): string[] => [...names].sort();
+  const reportOf = (vector: ConformanceVector): EntityCardReport => vector.expectedReport as EntityCardReport;
+
+  it('counts the vectors of each group in the line that opens its paragraphs, which name each of them and none of another group', async () => {
+    const groups = await cardAttestationVectorGroups();
+    const lines = section();
+    const allIds = new Set(Object.values(groups).flat().map(({ id }) => shortId(id)));
+    const paragraphs: [keyof typeof groups, string, RegExp][] = [
+      ['rule1', `Rule 1 has ${inWords(groups.rule1.length)}:`, /^Rule 2 has /],
+      ['rule2', `Rule 2 has ${inWords(groups.rule2.length)}:`, /^Rules 3 and 4 have /],
+      ['rules3And4', `Rules 3 and 4 have ${inWords(groups.rules3And4.length)}.`, /^Rule 5 has /],
+      ['rule5', `Rule 5 has ${inWords(groups.rule5.length)}.`, /^Rule 6 has /],
+      ['rule6', `Rule 6 has ${inWords(groups.rule6.length)}:`, /^Rule 7 has /],
+      ['rule7', `Rule 7 has ${inWords(groups.rule7.length)}:`, /^[A-Z][a-z-]* hold a capability credential /],
+      ['capability', `${InWords(groups.capability.length)} hold a capability credential to §9.2`, /^[A-Z][a-z-]* hold \*\*Deciding a requirement\*\*/],
+      ['decision', `${InWords(groups.decision.length)} hold **Deciding a requirement**:`, /^[A-Z][a-z-]* hold \*\*Not checked\*\*/],
+      ['notChecked', `${InWords(groups.notChecked.length)} hold **Not checked**`, /^[A-Z][a-z-]* state `didResolutions: 0`/],
+      ['valid', `${InWords(groups.valid.length)} are valid credentials that each meet their requirement.`, /^[A-Z][a-z-]* expect `fail`/],
+    ];
+    for (const [group, opening, next] of paragraphs) {
+      const first = lines.indexOf(lineOpening(lines, opening));
+      const end = lines.findIndex((line, at) => at > first && next.test(line));
+      expect(end, `the paragraphs of ${group} end`).toBeGreaterThan(first);
+      expect(sorted(named(lines.slice(first, end).join('\n'), allIds)), group).toEqual(sorted(groups[group].map(({ id }) => shortId(id))));
+    }
+  });
+
+  it('counts the vectors of the seven rules, those that verify and meet their requirement and those that do not, under a requirement the Card need not meet', async () => {
+    const groups = await cardAttestationVectorGroups();
+    const rules = [groups.rule1, groups.rule2, groups.rules3And4, groups.rule5, groups.rule6, groups.rule7].flat();
+    const verifies = (vector: ConformanceVector): boolean => reportOf(vector).attestations.every(({ verified }) => verified);
+    for (const vector of rules) {
+      const requirements = (inputOf(vector).requireAttestations ?? []) as { required?: boolean }[];
+      expect(requirements.length, vector.id).toBeGreaterThan(0);
+      if (verifies(vector)) expect(reportOf(vector).requiredAttestations?.every(({ met }) => met), vector.id).toBe(true);
+      else expect(requirements.every(({ required }) => required === false), vector.id).toBe(true);
+    }
+    const lines = section();
+    lineOpening(lines, `${InWords(rules.length)} hold the seven rules of **Checks** one case at a time.`);
+    const kept = rules.filter(verifies).length;
+    expect(lineOpening(lines, `${InWords(rules.length - kept)} carry a credential that does not verify, under a requirement the Card need not meet,`))
+      .toContain(`, and ${inWords(kept)} carry one that verifies and meets its requirement,`);
+  });
+
+  it('counts and names the vectors that state how many DIDs were resolved, each 0', async () => {
+    const groups = await cardAttestationVectorGroups();
+    const all = Object.values(groups).flat();
+    const ids = new Set(all.map(({ id }) => shortId(id)));
+    const stated = all.filter((vector) => reportOf(vector).didResolutions !== undefined);
+    expect(stated.every((vector) => reportOf(vector).didResolutions === 0)).toBe(true);
+    const ruleOne = groups.rule1.filter((vector) => stated.includes(vector));
+    const beforeResolution = groups.rule5.filter((vector) => stated.includes(vector) && vector.id.endsWith('-before-resolution'));
+    const lines = section();
+    const ruleOneLine = lineOpening(lines, `${InWords(ruleOne.length)} of them, `);
+    expect(sorted(named(ruleOneLine, ids))).toEqual(sorted(ruleOne.map(({ id }) => shortId(id))));
+    const line = lineOpening(lines, `${InWords(stated.length)} state \`didResolutions: 0\``);
+    expect(line).toContain(` the ${inWords(ruleOne.length)} refused by rule 1 `);
+    expect(line).toContain(` the ${inWords(beforeResolution.length)} \`-before-resolution\` vectors of rule 5.`);
+    expect(sorted(new Set([...named(line, ids), ...named(ruleOneLine, ids), ...beforeResolution.map(({ id }) => shortId(id))])))
+      .toEqual(sorted(stated.map(({ id }) => shortId(id))));
+  });
+
+  it('counts and names the vectors that expect fail', async () => {
+    const all = Object.values(await cardAttestationVectorGroups()).flat();
+    const failing = all.filter(({ expected }) => expected === 'fail');
+    const line = lineOpening(section(), `${InWords(failing.length)} expect \`fail\`, `);
+    expect(sorted(named(line, new Set(all.map(({ id }) => shortId(id)))))).toEqual(sorted(failing.map(({ id }) => shortId(id))));
+  });
+
+  it('counts the Cards of a human whose id is a did:key, and names those whose credential meets its requirement', async () => {
+    const all = Object.values(await cardAttestationVectorGroups()).flat();
+    const didKey = all.filter((vector) => String((inputOf(vector).card as { id?: unknown }).id).startsWith('did:key:'));
+    const meeting = didKey.filter((vector) => (reportOf(vector).requiredAttestations ?? []).some(({ met }) => met));
+    const line = lineOpening(section(), `${InWords(didKey.length)} vectors verify the Card of a human whose \`id\` is a did:key, and in ${inWords(meeting.length)}, `);
+    expect(sorted(named(line, new Set(all.map(({ id }) => shortId(id)))))).toEqual(sorted(meeting.map(({ id }) => shortId(id))));
+  });
+
+  it('states, while the suite is 1.17.0, the vectors it adds and the suite\'s total', async () => {
+    if (SUITE_VERSION !== '1.17.0') return;
+    const added = (await cardAttestationVectorFile()).vectors.length;
+    const total = loadVectors().length;
+    lineOpening(section(), `Suite 1.17.0 adds the ${added} vectors of \`entity-card-attestation.json\`, for ${total} vectors total `);
+    expect(docLines('UPGRADING.md').join('\n')).toContain(`The suite adds ${added} \`entity-card\` vectors in \`entity-card-attestation.json\`, for ${total} vectors:`);
+    expect(JSON.parse(readFileSync(join(VECTORS_DIR, '..', 'SUITE-MANIFEST.json'), 'utf8')).vectorCount).toBe(total);
   });
 });

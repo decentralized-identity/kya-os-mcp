@@ -125,23 +125,26 @@ export function entityCardReportMismatch(
     differ(`attestation ${index} code`, wanted.code, got?.['code']);
     if (wanted.transient !== undefined) differ(`attestation ${index} transient`, wanted.transient, got?.['transient']);
   });
-  if (expected.requiredAttestations !== undefined) {
-    const requirements: unknown[] = Array.isArray(report.requiredAttestations) ? report.requiredAttestations : [];
-    differ('requirements reported', expected.requiredAttestations.length, requirements.length);
-    expected.requiredAttestations.forEach((wanted, index) => {
-      if (index >= requirements.length) return;
-      const got = requirements[index] as Partial<Record<string, unknown>> | null;
-      differ(`requirement ${index} met`, wanted.met, got?.['met']);
-      if (wanted.met && got?.['met'] === true) differ(`requirement ${index} forCaller`, wanted.forCaller, got['forCaller']);
-      if (!wanted.met && got?.['met'] === false) {
-        differ(`requirement ${index} code`, wanted.code, got['code']);
-        if (wanted.transient !== undefined) differ(`requirement ${index} transient`, wanted.transient, got['transient']);
-      }
-    });
-  }
+  // A vector that states no requirements gave the verifier none, so a report of any is another report.
+  const requirements: unknown[] = Array.isArray(report.requiredAttestations) ? report.requiredAttestations : [];
+  const wantedRequirements = expected.requiredAttestations ?? [];
+  differ('requirements reported', wantedRequirements.length, requirements.length);
+  wantedRequirements.forEach((wanted, index) => {
+    if (index >= requirements.length) return;
+    const got = requirements[index] as Partial<Record<string, unknown>> | null;
+    differ(`requirement ${index} met`, wanted.met, got?.['met']);
+    if (wanted.met && got?.['met'] === true) differ(`requirement ${index} forCaller`, wanted.forCaller, got['forCaller']);
+    if (!wanted.met && got?.['met'] === false) {
+      differ(`requirement ${index} code`, wanted.code, got['code']);
+      if (wanted.transient !== undefined) differ(`requirement ${index} transient`, wanted.transient, got['transient']);
+    }
+  });
   if (expected.verifiedCapabilities !== undefined) {
-    const capabilities = Array.isArray(report.verifiedCapabilities) ? report.verifiedCapabilities : [];
-    differ('verified capabilities', expected.verifiedCapabilities.join(', '), capabilities.join(', '));
+    const capabilities: unknown[] = Array.isArray(report.verifiedCapabilities) ? report.verifiedCapabilities : [];
+    differ('verified capabilities reported', expected.verifiedCapabilities.length, capabilities.length);
+    expected.verifiedCapabilities.forEach((wanted, index) => {
+      if (index < capabilities.length) differ(`verified capability ${index}`, wanted, capabilities[index]);
+    });
   }
   differ('Card code', expected.code, report.code);
   if (expected.transient !== undefined) differ('Card transient', expected.transient, report.transient);

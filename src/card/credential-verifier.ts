@@ -41,7 +41,8 @@
  * among them, which say the verifier could not decide, never that the credential is bad.
  */
 
-import { checkVcJwtSignature } from '../delegation/vc-jwt-signature.js';
+import { checkVcJwtSignature, type IssuerKeyReading } from '../delegation/vc-jwt-signature.js';
+import { notADocumentOf } from '../delegation/verification-method-shape.js';
 import type { DIDDocument, DIDResolver } from '../delegation/vc-verifier.types.js';
 import { ASSERTION_METHOD } from '../delegation/verification-relationship.js';
 import type { RefusalCode } from '../refusal-codes.js';
@@ -73,10 +74,17 @@ import { statusEntryReadingRefusal } from '../utils/status-entry-reading.js';
 import { statedEd25519Jwk } from './stated-key.js';
 import { markOwnDeadline } from './credential-verifier-mark.js';
 import type { BitstringRevocationChecker, RevocationStatusEntry } from './revocation.js';
-import { readsUnauthenticatedStatusLists } from './status-checker-mark.js';
+import { readsUnauthenticatedStatusLists, statusPurposeRead } from './status-checker-mark.js';
 import { untrustedIssuerReason } from './same-did.js';
 import { ATTESTATION_CONTEXT, CAPABILITY_CONTEXT, KNOWN_ATTESTATION_TYPES, isKnownAttestationType } from './schema.js';
 import type { AttestationVerdict, AttestationVerifier, CapabilityCheckResult, CapabilityVerifier } from './verify.js';
+
+/**
+ * How a credential as a JWT has its issuer's key read, as SPEC-ENTITY-CARD.md §4.1.2 rule 5 reads
+ * it: from a document of the issuer (Appendix D.6), the key its verification method states as rule
+ * 5(l) reads it.
+ */
+const CARD_ISSUER_KEY: IssuerKeyReading = { methodKey: statedEd25519Jwk, documentRefusal: notADocumentOf };
 
 /** Options of {@link createAttestationVerifier} and {@link createCapabilityVerifier}. */
 export interface CardCredentialVerifierOptions {
@@ -158,10 +166,16 @@ function checkedOptions(options: CardCredentialVerifierOptions, factory: string)
   if (suspensionChecker !== undefined && typeof suspensionChecker !== 'function') {
     throw new TypeError(`[kya-os] ${factory}: suspensionChecker (${describeOptionValue(suspensionChecker)}) is not a function`);
   }
-  for (const [name, checker] of [['statusListChecker', statusListChecker], ['suspensionChecker', suspensionChecker]] as const) {
+  for (const [name, checker, asked] of [['statusListChecker', statusListChecker, 'revocation'], ['suspensionChecker', suspensionChecker, 'suspension']] as const) {
     if (readsUnauthenticatedStatusLists(checker)) {
       throw new TypeError(
         `[kya-os] ${factory}: ${name} is a createRevocationChecker with no verifyStatusList, which reads a status list whoever serves it at the entry's URL, so a list nobody signed could show a revoked credential as clear; give it verifyStatusList, which reads each list only from its keeper (SPEC.md §6.6)`,
+      );
+    }
+    const read = statusPurposeRead(checker);
+    if (read !== undefined && read !== asked) {
+      throw new TypeError(
+        `[kya-os] ${factory}: ${name} is a createRevocationChecker built with statusPurpose ${describeValue(read)}, and it is asked about ${asked} entries alone, which it would refuse every one of as malformed; build it with statusPurpose "${asked}"`,
       );
     }
   }
@@ -330,7 +344,7 @@ async function checkProof(stated: StatedCredential, options: CheckedOptions, tim
     if (signatureBytes !== ED25519_SIGNATURE_BYTES) {
       return refusedCredential('invalid_proof', `the credential's JWT signature is ${signatureBytes} bytes, not the ${ED25519_SIGNATURE_BYTES} of an Ed25519 signature`);
     }
-    const signature = await checkVcJwtSignature(secured.jwt, stated.issuer, kid, options.didResolver, timeoutMs, CREDENTIAL_JWT_ALGS, statedEd25519Jwk);
+    const signature = await checkVcJwtSignature(secured.jwt, stated.issuer, kid, options.didResolver, timeoutMs, CREDENTIAL_JWT_ALGS, CARD_ISSUER_KEY);
     return signature.valid
       ? verifiedCredential
       : refusedCredential(signature.code, signature.reason ?? "the credential's JWT signature does not verify");
@@ -403,47 +417,68 @@ async function checkStatus(stated: StatedCredential, options: CheckedOptions, wa
   let fresh = true;
   // The first entry that could not be read, which decides only when no later entry's bit is set.
   let unread: CredentialVerdict | undefined;
-  for (const { entry, purpose, checker } of reads) {
+  for (const read of reads) {
     const timeoutMs = wait.left();
     if (timeoutMs === undefined) return unread ?? outOfTime(options.timeoutMs, 'its status was read');
-    // Whether the checker itself threw, so that a deadline of its own is told from the wait's.
-    let threw = false;
-    const reading: BitstringRevocationChecker = async (...given) => {
-      try {
-        return await checker(...given);
-      } catch (error) {
-        threw = true;
-        throw error;
-      }
-    };
-    let asked: Awaited<ReturnType<typeof checkWithinDeadline>>;
-    try {
-      asked = await checkWithinDeadline(reading, entry as RevocationStatusEntry, { credentialIssuer: stated.issuer }, timeoutMs);
-    } catch (error) {
-      unread ??= refusedCredential(refusalCodeOf(error, 'status_unavailable'), "the credential's status could not be read: the status list checker threw");
+    const answer = await readStatusEntry(read, stated.issuer, timeoutMs, wait);
+    if ('fresh' in answer) {
+      fresh &&= answer.fresh;
       continue;
     }
-    if ('expired' in asked) {
-      unread ??= refusedCredential('deadline_exceeded', asked.expired);
-      // The read was given all the wait had left, so the timer that ended it spent the wait.
-      if (!threw) wait.spend();
-      continue;
-    }
-    const status = readRevocationAnswer(asked.answer);
-    if (status.revoked === undefined) {
-      unread ??= refusedCredential('status_unavailable', `the credential's status could not be read: ${status.unreadable}`);
-      continue;
-    }
-    if (status.revoked) {
-      const code = statusRefusalCode(status.code, purpose);
-      const refused = refusedCredential(code, status.reason ? sanitizeForMessage(status.reason, WRAPPED_REASON_LENGTH) : statusReason(status.code, purpose));
-      if (code === 'attestation_revoked' || code === 'attestation_suspended') return refused;
-      unread ??= refused;
-      continue;
-    }
-    fresh &&= status.fresh;
+    // A set bit is the verdict, though an earlier entry could not be read; any other refusal is
+    // kept only when no entry before it could be read, on every path here, so the first decides.
+    if (answer.bitSet) return answer.refused;
+    unread ??= answer.refused;
   }
   return unread ?? { verified: true, fresh };
+}
+
+/** What one status entry's read came to: its bit clear, and whether fresh; or a refusal, and whether a bit was set. */
+type EntryAnswer = { readonly fresh: boolean } | { readonly refused: CredentialVerdict; readonly bitSet: boolean };
+
+/**
+ * Read one status entry with its checker, within `timeoutMs`: its bit clear, a set bit that refuses
+ * the credential whatever came before it, or a refusal for an entry that could not be read, the
+ * checker's code mapped to the credential's as {@link statusRefusalCode} maps it, whether the
+ * checker answered it or threw it.
+ */
+async function readStatusEntry(
+  { entry, purpose, checker }: { entry: Record<string, unknown>; purpose: 'revocation' | 'suspension'; checker: BitstringRevocationChecker },
+  credentialIssuer: string,
+  timeoutMs: number,
+  wait: CredentialWait,
+): Promise<EntryAnswer> {
+  const unreadAs = (code: RefusalCode, reason: string): EntryAnswer => ({ refused: refusedCredential(code, reason), bitSet: false });
+  // Whether the checker itself threw, so that a deadline of its own is told from the wait's.
+  let threw = false;
+  const reading: BitstringRevocationChecker = async (...given) => {
+    try {
+      return await checker(...given);
+    } catch (error) {
+      threw = true;
+      throw error;
+    }
+  };
+  let asked: Awaited<ReturnType<typeof checkWithinDeadline>>;
+  try {
+    asked = await checkWithinDeadline(reading, entry as RevocationStatusEntry, { credentialIssuer }, timeoutMs);
+  } catch (error) {
+    // A checker that threw read no bit, so a code that says one is set is not the credential's.
+    const code = statusRefusalCode(refusalCodeOf(error, 'status_unavailable'), purpose);
+    const read = code === 'attestation_revoked' || code === 'attestation_suspended' ? 'status_unavailable' : code;
+    return unreadAs(read, "the credential's status could not be read: the status list checker threw");
+  }
+  if ('expired' in asked) {
+    // The read was given all the wait had left, so the timer that ended it spent the wait.
+    if (!threw) wait.spend();
+    return unreadAs('deadline_exceeded', asked.expired);
+  }
+  const status = readRevocationAnswer(asked.answer);
+  if (status.revoked === undefined) return unreadAs('status_unavailable', `the credential's status could not be read: ${status.unreadable}`);
+  if (!status.revoked) return { fresh: status.fresh };
+  const code = statusRefusalCode(status.code, purpose);
+  const refused = refusedCredential(code, status.reason ? sanitizeForMessage(status.reason, WRAPPED_REASON_LENGTH) : statusReason(status.code, purpose));
+  return { refused, bitSet: code === 'attestation_revoked' || code === 'attestation_suspended' };
 }
 
 /**

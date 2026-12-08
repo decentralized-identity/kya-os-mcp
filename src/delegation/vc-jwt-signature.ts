@@ -9,7 +9,7 @@ import { compactVerify, importJWK } from "jose";
 import type { JWK } from "jose";
 import { DID_RESOLUTION_TIMEOUT_MS } from "./did-resource-limits.js";
 import { resolveExplained, unresolvedIssuer, type ExplainedResolution } from "./did-resolution-failure.js";
-import type { DIDResolver, VerificationMethod } from "./vc-verifier.types.js";
+import type { DIDDocument, DIDResolver, VerificationMethod } from "./vc-verifier.types.js";
 import type { SignatureCheck } from "./vc-verification-checks.js";
 import { verificationMethodJwk } from "./verification-method-key.js";
 import { assertionMethodRefusal, selectAssertionMethod } from "./verification-relationship.js";
@@ -25,12 +25,22 @@ function errMsg(err: unknown): string {
   return sanitizeForMessage(err instanceof Error ? err.message : String(err));
 }
 
+/** How {@link checkVcJwtSignature} reads an issuer's key from its DID document. */
+export interface IssuerKeyReading {
+  /** The key the selected verification method states, as a JWK, or `undefined` for none. */
+  methodKey?: (method: VerificationMethod) => { kty: string; crv: string; x: string } | undefined;
+  /** Why a resolved document is not one of the issuer `did`, or `undefined` when it is. */
+  documentRefusal?: (document: DIDDocument, did: string) => string | undefined;
+}
+
 /**
  * Check a VC-JWT's EdDSA envelope signature against the issuer's published key, as
  * `verifyVcJwtSignature` documents, with the refusal's code and whether it is transient typed as
  * always present. `algorithms` are the JWS `alg`s it takes, each an Ed25519 signature: `EdDSA`
- * alone by default, as a delegation is signed. `methodKey` reads the key the selected verification
- * method states: {@link verificationMethodJwk} by default, as a delegation's is read.
+ * alone by default, as a delegation is signed. `reading` says how the issuer's key is read: its
+ * `methodKey` reads the key the selected verification method states, {@link verificationMethodJwk}
+ * by default, as a delegation's is read; its `documentRefusal`, when given, says why a resolved
+ * document is not one of the issuer, which is then refused as `did_invalid`.
  */
 export async function checkVcJwtSignature(
   jwt: string,
@@ -39,8 +49,9 @@ export async function checkVcJwtSignature(
   didResolver: DIDResolver | undefined,
   timeoutMs: number = DID_RESOLUTION_TIMEOUT_MS,
   algorithms: readonly string[] = ["EdDSA"],
-  methodKey: (method: VerificationMethod) => { kty: string; crv: string; x: string } | undefined = verificationMethodJwk,
+  reading: IssuerKeyReading = {},
 ): Promise<SignatureCheck> {
+  const { methodKey = verificationMethodJwk, documentRefusal } = reading;
   const startTime = Date.now();
   const durationMs = (): number => Date.now() - startTime;
   const refused = (code: RefusalCode, reason: string): SignatureCheck => ({
@@ -69,6 +80,10 @@ export async function checkVcJwtSignature(
     return refused(resolved.code, `${unresolvedIssuer(issuerDid)}${resolved.why}`);
   }
   const didDoc = resolved.document;
+  const notOfIssuer = documentRefusal?.(didDoc, issuerDid);
+  if (notOfIssuer !== undefined) {
+    return refused("did_invalid", `${unresolvedIssuer(issuerDid)}; the document the resolver gave ${notOfIssuer}`);
+  }
 
   // VC-JOSE-COSE §4.1.1 makes `kid` a hint to the key that secured the credential; the relationship
   // is what lets that key issue it (W3C Controlled Identifiers v1.0 §3.3).

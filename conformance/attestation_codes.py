@@ -336,8 +336,10 @@ class Verifier:
 
     def resolve(self, did):
         """Appendix D.6 "Read failures": a DID document not served is `did_unavailable` ("the
-        resolver found no document and says no why"); one that is "not a document of the DID" is
-        `did_invalid`."""
+        resolver found no document and says no why"); one that is "not a document of the DID", "as
+        its `id` is not the DID, or its `verificationMethod`, where it states one, is not a list of
+        conforming verification methods, each a map whose `id`, `type` and `controller` are
+        non-empty strings", is `did_invalid`, "whatever resolver read it"."""
         self.did_resolutions += 1
         if isinstance(did, str) and did.startswith("did:key:"):
             return did_key_document(did)
@@ -346,7 +348,18 @@ class Verifier:
             raise Refusal("did_unavailable")
         if not isinstance(document, dict) or document.get("id") != did:
             raise Refusal("did_invalid")
+        if "verificationMethod" in document:
+            methods = document["verificationMethod"]
+            if not isinstance(methods, list) or not all(_conforming(method) for method in methods):
+                raise Refusal("did_invalid")
         return document
+
+
+def _conforming(method):
+    """A conforming verification method: "a map whose `id`, `type` and `controller` are non-empty
+    strings" (rule 5(k), Appendix D.6)."""
+    return isinstance(method, dict) and all(
+        isinstance(method.get(name), str) and method.get(name) for name in ("id", "type", "controller"))
 
 
 def did_key_document(did):
@@ -367,10 +380,11 @@ def _absolute(did, method_id):
 
 
 def assertion_method_key(document, did, method_id):
-    """SPEC.md 6.2 / 6.10: the method must be listed "under `assertionMethod`, by reference or
-    embedded"; it "is looked for only among those in `verificationMethod` and those
-    `assertionMethod` embeds"; "If more than one of them has the method's id ... the id names no
-    method"; its `controller` "MUST be the issuer's DID". Rule 5(k): otherwise `key_not_authorized`.
+    """Rule 5(k): the document lists the key under `assertionMethod` "by reference or embedded",
+    and "it is looked for only among the methods in `verificationMethod` and those
+    `assertionMethod` embeds"; it "is a conforming verification method" whose "`controller` is the
+    issuer's DID"; "An id that more than one of those methods has ... names no method". Otherwise
+    `key_not_authorized`.
     Rule 5(l): a listed key that is not a usable Ed25519 key is `did_invalid`."""
     listed = False
     embedded = []
@@ -388,7 +402,7 @@ def assertion_method_key(document, did, method_id):
     if len(candidates) != 1:
         raise Refusal("key_not_authorized")
     method = candidates[0]
-    if not all(isinstance(method.get(name), str) and method.get(name) for name in ("id", "type", "controller")):
+    if not _conforming(method):
         raise Refusal("key_not_authorized")
     if method.get("controller") != did:
         raise Refusal("key_not_authorized")

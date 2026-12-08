@@ -23,6 +23,8 @@ import { createStatusListProofVerifier } from '../status-list-proof.js';
 import type { Attestation, Capability } from '../schema.js';
 import { verifyCard, type AttestationVerdict } from '../verify.js';
 import { codedAs } from '../../__tests__/utils/refusal-coding.js';
+import { RefusalError } from '../../utils/refusal.js';
+import type { RefusalCode } from '../../refusal-codes.js';
 import {
   ATTESTATION_V1,
   CAPABILITY_V1,
@@ -50,6 +52,9 @@ const ENTRY = { type: 'BitstringStatusListEntry', statusPurpose: 'revocation', s
 /** A status list checker that reads `issuer`'s list, with `revoked` bits set, verifying its proof. */
 const checkerOf = (revoked: number[] = [], signer: TestIdentity = issuer): BitstringRevocationChecker =>
   createRevocationChecker({ fetch: serve(statusList(signer, revoked)), verifyStatusList: createStatusListProofVerifier({ didResolver }) });
+/** A suspension checker over the issuer's list with `suspended` bits set, as `checkerOf` is a revocation one. */
+const suspensionCheckerOf = (suspended: number[] = []): BitstringRevocationChecker =>
+  createRevocationChecker({ fetch: serve(statusList(issuer, suspended)), statusPurpose: 'suspension', verifyStatusList: createStatusListProofVerifier({ didResolver }) });
 
 const never = <T>(): Promise<T> => new Promise<T>(() => undefined);
 
@@ -520,6 +525,16 @@ describe('createAttestationVerifier', () => {
       });
     });
 
+    it('gives a code a checker throws as the credential\'s, as one it answers: a malformed entry as attestation_malformed, and never a bit it did not read', async () => {
+      const throwing = (code: RefusalCode): BitstringRevocationChecker => async () => { throw new RefusalError(code, 'refused'); };
+      const answering = (code: RefusalCode): BitstringRevocationChecker => async () => ({ revoked: true, fresh: false, code, reason: 'refused' });
+      for (const checker of [throwing, answering]) {
+        expect(await verdictOf({ type: 'KYBCredential', vc: withStatus }, ORG, { statusListChecker: checker('delegation_malformed') })).toMatchObject({ verified: false, code: 'attestation_malformed' });
+      }
+      expect(await verdictOf({ type: 'KYBCredential', vc: withStatus }, ORG, { statusListChecker: throwing('delegation_revoked') })).toMatchObject({ verified: false, code: 'status_unavailable' });
+      expect(await verdictOf({ type: 'KYBCredential', vc: withStatus }, ORG, { statusListChecker: answering('delegation_revoked') })).toMatchObject({ verified: false, code: 'attestation_revoked' });
+    });
+
     it('is refused as status_unavailable when the checker throws, and deadline_exceeded when it never answers', async () => {
       const throwing: BitstringRevocationChecker = async () => { throw new Error('boom'); };
       expect(await verdictOf({ type: 'KYBCredential', vc: withStatus }, ORG, { statusListChecker: throwing })).toEqual(refusedAs('status_unavailable'));
@@ -774,40 +789,46 @@ describe('createAttestationVerifier', () => {
       const refresh = { ...revocation, statusPurpose: 'refresh' };
       const message = { ...suspension, statusPurpose: 'message', statusSize: 2, statusMessage: [{ status: '0x0', message: 'pending' }] };
       const reads = vi.fn(checkerOf());
+      const readsSuspension = vi.fn(suspensionCheckerOf());
       const unread = kybCredential(issuer, ORG, { credentialStatus: [refresh, message] });
       expect(await verdictOf({ type: 'KYBCredential', vc: unread }, ORG)).toEqual({ verified: true });
-      expect(await verdictOf({ type: 'KYBCredential', vc: unread }, ORG, { statusListChecker: reads, suspensionChecker: reads })).toEqual({ verified: true });
+      expect(await verdictOf({ type: 'KYBCredential', vc: unread }, ORG, { statusListChecker: reads, suspensionChecker: readsSuspension })).toEqual({ verified: true });
       expect(reads).not.toHaveBeenCalled();
+      expect(readsSuspension).not.toHaveBeenCalled();
     });
 
     it('is refused as configuration_error, no list read, for an entry of a purpose Bitstring Status List v1.0 lets an issuer name beyond the four it defines', async () => {
       const reads = vi.fn(checkerOf());
+      const readsSuspension = vi.fn(suspensionCheckerOf());
       for (const statusPurpose of ['hold', 'Suspension', '']) {
         const other = kybCredential(issuer, ORG, { credentialStatus: [revocation, { ...suspension, statusPurpose }] });
-        expect(await verdictOf({ type: 'KYBCredential', vc: other }, ORG, { statusListChecker: reads, suspensionChecker: reads })).toEqual({
+        expect(await verdictOf({ type: 'KYBCredential', vc: other }, ORG, { statusListChecker: reads, suspensionChecker: readsSuspension })).toEqual({
           verified: false,
           code: 'configuration_error',
           reason: `the credential states a status entry of the purpose ${JSON.stringify(statusPurpose)}, which this verifier has no checker to read`,
         });
       }
       expect(reads).not.toHaveBeenCalled();
+      expect(readsSuspension).not.toHaveBeenCalled();
     });
 
     it('is refused as configuration_error, no list read, for an entry of another type than BitstringStatusListEntry, which it has no checker to read', async () => {
       const reads = vi.fn(checkerOf());
+      const readsSuspension = vi.fn(suspensionCheckerOf());
       for (const [type, named] of [
         ['StatusList2021Entry', '"StatusList2021Entry"'],
         [['StatusList2021Entry', 'ExtraStatusEntry'], '["StatusList2021Entry", "ExtraStatusEntry"]'],
         [['A', 'B', 'C', 'D'], '["A", "B", "C", ...]'],
       ] as const) {
         const other = kybCredential(issuer, ORG, { credentialStatus: [revocation, { ...revocation, type }] });
-        expect(await verdictOf({ type: 'KYBCredential', vc: other }, ORG, { statusListChecker: reads, suspensionChecker: reads })).toEqual({
+        expect(await verdictOf({ type: 'KYBCredential', vc: other }, ORG, { statusListChecker: reads, suspensionChecker: readsSuspension })).toEqual({
           verified: false,
           code: 'configuration_error',
           reason: `the credential states a status entry of the type ${named}, which this verifier has no checker to read`,
         });
       }
       expect(reads).not.toHaveBeenCalled();
+      expect(readsSuspension).not.toHaveBeenCalled();
     });
 
     it('reads an entry whose type is an array that lists BitstringStatusListEntry, wherever it lists it, as one', async () => {
@@ -836,7 +857,8 @@ describe('createAttestationVerifier', () => {
     for (const name of ['statusListChecker', 'suspensionChecker'] as const) {
       expect(() => createAttestationVerifier({ didResolver, [name]: unauthenticated })).toThrow(new TypeError(words('createAttestationVerifier', name)));
       expect(() => createCapabilityVerifier({ didResolver, [name]: unauthenticated })).toThrow(new TypeError(words('createCapabilityVerifier', name)));
-      expect(() => createAttestationVerifier({ didResolver, [name]: createRevocationChecker({ fetch: serve(statusList(issuer)), statusPurpose: 'suspension', verifyStatusList: createStatusListProofVerifier({ didResolver }) }) })).not.toThrow();
+      const statusPurpose = name === 'suspensionChecker' ? 'suspension' : 'revocation';
+      expect(() => createAttestationVerifier({ didResolver, [name]: createRevocationChecker({ fetch: serve(statusList(issuer)), statusPurpose, verifyStatusList: createStatusListProofVerifier({ didResolver }) }) })).not.toThrow();
     }
     // The checker built with verifyStatusList reads the same list, signed by the issuer, and finds the credential revoked.
     const revoked = kybCredential(issuer, ORG, { credentialStatus: ENTRY });
@@ -844,6 +866,22 @@ describe('createAttestationVerifier', () => {
     // A checker the host writes is its own to hold to each list's keeper.
     const own: BitstringRevocationChecker = async () => ({ revoked: false, fresh: true });
     expect(() => createAttestationVerifier({ didResolver, statusListChecker: own })).not.toThrow();
+  });
+
+  // A credential's revocation entries are asked of statusListChecker and its suspension ones of
+  // suspensionChecker, so a checker built for the other purpose would refuse each as malformed.
+  it('throws a TypeError for a createRevocationChecker built for the other purpose than the one it is asked about', () => {
+    const words = (factory: string, name: string, built: string, asked: string): string =>
+      `[kya-os] ${factory}: ${name} is a createRevocationChecker built with statusPurpose "${built}", and it is asked about ${asked} entries alone, which it would refuse every one of as malformed; build it with statusPurpose "${asked}"`;
+    for (const factory of [createAttestationVerifier, createCapabilityVerifier]) {
+      expect(() => factory({ didResolver, statusListChecker: suspensionCheckerOf() })).toThrow(
+        new TypeError(words(factory.name, 'statusListChecker', 'suspension', 'revocation')),
+      );
+      expect(() => factory({ didResolver, suspensionChecker: checkerOf() })).toThrow(new TypeError(words(factory.name, 'suspensionChecker', 'revocation', 'suspension')));
+      const other = createRevocationChecker({ fetch: serve(statusList(issuer)), statusPurpose: 'refresh', verifyStatusList: createStatusListProofVerifier({ didResolver }) });
+      expect(() => factory({ didResolver, statusListChecker: other })).toThrow(new TypeError(words(factory.name, 'statusListChecker', 'refresh', 'revocation')));
+      expect(() => factory({ didResolver, statusListChecker: checkerOf(), suspensionChecker: suspensionCheckerOf() })).not.toThrow();
+    }
   });
 
   it('refuses as configuration_error, and does not throw, when asked with no subject DID', async () => {

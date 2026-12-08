@@ -70,6 +70,9 @@ export interface SafeFetchResponse {
    * The body as the text that was sent. `createSafeFetch` answers it, so a did:web or status-list
    * read through a `FetchProvider` whose `fetch` returns this response measures and parses that exact
    * text. Optional, so a `SafeFetch` written without it still type-checks: such a read takes `json()`.
+   * A status list read with a `verifyStatusList` seam needs it to tell a list secured as a compact JWT
+   * from a body that cannot be decoded, which SPEC-ENTITY-CARD.md Appendix D.6 refuses with
+   * different codes, so without it a body that is not JSON is refused as `configuration_error`.
    */
   text?: () => Promise<string>;
 }

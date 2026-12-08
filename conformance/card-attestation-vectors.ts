@@ -1299,6 +1299,61 @@ function listSignerVectors(requirements: EntityCardRequirement[]): ConformanceVe
   ];
 }
 
+/**
+ * Rule 5(k) and Appendix D.6: the issuer's DID document is held to being a document of the DID,
+ * whatever resolver read it (`did_invalid`), and the key the proof names to a conforming method of
+ * the issuer's, listed under `assertionMethod` and named by one method alone (`key_not_authorized`).
+ */
+function documentFaultVectors(
+  served: { requirements: EntityCardRequirement[] },
+  credential: () => Record<string, unknown>,
+  noKid: Record<string, unknown>,
+): ConformanceVector[] {
+  const key = `${SERVED_WEB_ISSUER}#key-1`;
+  const OTHER = 'did:web:other.example';
+  type Document = Record<string, unknown> & { verificationMethod: Record<string, unknown>[] };
+  const faults: [string, string, (document: Document) => void, string, string, ('object' | 'jwt')[]][] = [
+    ['issuer-document-other-id', `whose id is ${OTHER}`, (d) => { d.id = OTHER; },
+      'Appendix D.6: what was read is not a document of the DID when its id is another DID, whatever resolver read it, so the credential is did_invalid', 'did_invalid', ['object', 'jwt']],
+    ['issuer-document-method-no-type', 'whose verification method key-1 states no type', (d) => { delete d.verificationMethod[0]!.type; },
+      'Appendix D.6: a document whose verificationMethod lists a method with no type is not a document of the DID, so the credential is did_invalid', 'did_invalid', ['object']],
+    ['issuer-document-controller-array', 'whose verification method key-1 states its controller as a list of the issuer\'s DID', (d) => { d.verificationMethod[0]!.controller = [SERVED_WEB_ISSUER]; },
+      'Appendix D.6: a method whose controller is not a non-empty string does not conform, so the document is not a document of the DID and the credential is did_invalid', 'did_invalid', ['object']],
+    ['issuer-document-other-method-no-type', 'that also lists a verification method key-2, which states no type and which the proof does not name', (d) => {
+      d.verificationMethod.push({ id: `${SERVED_WEB_ISSUER}#key-2`, controller: SERVED_WEB_ISSUER, publicKeyJwk: ed25519Jwk(WEB_ISSUER_SECOND_KEY) });
+    }, 'Appendix D.6: a document is held to every method its verificationMethod lists, so one that does not conform makes it no document of the DID and the credential did_invalid, though the key the proof names conforms', 'did_invalid', ['object', 'jwt']],
+    ['issuer-document-methods-not-a-list', 'whose verificationMethod is the method key-1 itself, not a list of it', (d) => { (d as Record<string, unknown>).verificationMethod = d.verificationMethod[0]; },
+      'Appendix D.6: a verificationMethod that is not a list of conforming methods makes the document no document of the DID, so the credential is did_invalid', 'did_invalid', ['object']],
+    ['key-controller-other-did', `whose verification method key-1 names ${OTHER} as its controller`, (d) => { d.verificationMethod[0]!.controller = OTHER; },
+      'Rule 5(k): the key is a conforming method whose controller is the issuer\'s DID, so a key another DID controls is key_not_authorized, though its signature verifies', 'key_not_authorized', ['object', 'jwt']],
+    ['key-duplicate-id', 'that lists the method key-1 twice in its verificationMethod', (d) => { d.verificationMethod.push({ ...d.verificationMethod[0]! }); },
+      'Rule 5(k): an id more than one method has names no method, even where each is the same, so the credential is key_not_authorized', 'key_not_authorized', ['object']],
+    ['key-embedded-and-listed', 'that lists the method key-1 in its verificationMethod and embeds the same method under assertionMethod', (d) => { d.assertionMethod = [{ ...d.verificationMethod[0]! }]; },
+      'Rule 5(k): the key is looked for among the methods in verificationMethod and those assertionMethod embeds, so one in both is an id two methods have, which names no method, and the credential is key_not_authorized', 'key_not_authorized', ['object']],
+    ['key-embedded-no-type', 'that embeds the method key-1 under assertionMethod with no type, and lists no verificationMethod', (d) => {
+      const { type: _type, ...untyped } = d.verificationMethod[0]!;
+      d.verificationMethod = [];
+      d.assertionMethod = [untyped];
+    }, 'Rule 5(k): a method assertionMethod embeds is held to conforming as the key, and it is not the document\'s fault (Appendix D.6), so one with no type names no key and the credential is key_not_authorized', 'key_not_authorized', ['object']],
+    ['key-other-relationship-embeds', 'that embeds the method key-1 under authentication alone and lists "#key-1" under assertionMethod by reference', (d) => {
+      d.authentication = [{ ...d.verificationMethod[0]! }];
+      d.verificationMethod = [];
+      d.assertionMethod = ['#key-1'];
+    }, 'Rule 5(k): the key is never looked for among the methods another relationship embeds, so a reference under assertionMethod to a method authentication alone embeds names no key, and the credential is key_not_authorized', 'key_not_authorized', ['object']],
+  ];
+  return faults.flatMap(([name, document, fault, reason, code, forms]) => {
+    const didDocuments = servedIssuerDocument([['key-1', ed25519Jwk(WEB_ISSUER_KEY)]], ['key-1']);
+    fault(didDocuments[SERVED_WEB_ISSUER] as Document);
+    return forms.map((form) => form === 'object'
+      ? ruleVector(`attestation-${name}`,
+        `A KYB credential from did:web:attestations.example whose proof names key-1, signed under it, the DID document served for the issuer one ${document}`,
+        reason, [KYB, signed(credential(), WEB_ISSUER_KEY, key)], code, { ...served, didDocuments })
+      : ruleVector(`attestation-jwt-${name}`,
+        `The same credential as a JWT whose kid names key-1, the DID document served for the issuer one ${document}`,
+        `${reason}, for a credential as a JWT as for one as an object`, [KYB, compactJwt({ ...noKid, kid: key }, credential(), WEB_ISSUER_KEY)], code, { ...served, didDocuments }));
+  });
+}
+
 function issuerDocumentVectors(): ConformanceVector[] {
   const served = { requirements: [{ ...kybOfEntity(false), issuers: [SERVED_WEB_ISSUER] }] };
   const credential = (): Record<string, unknown> => unsignedCredential(kyb({ issuerDid: SERVED_WEB_ISSUER }));
@@ -1328,6 +1383,7 @@ function issuerDocumentVectors(): ConformanceVector[] {
         requireAttestations: [{ ...kybOfEntity(), issuers: [SERVED_WEB_ISSUER] }],
         expected: { attestations: [VERIFIED], requiredAttestations: [met()] },
       }),
+    ...documentFaultVectors(served, credential, noKid),
     ruleVector('attestation-key-authentication-only',
       'A KYB credential from did:web:attestations.example whose proof names a key its DID document lists under authentication, not assertionMethod, signed under that key',
       'Rule 5: the proof verifies under a key its issuer lists under assertionMethod, so one under a key listed for authentication alone is key_not_authorized, though its signature verifies under that key',
@@ -1657,6 +1713,11 @@ function statusVectors(): ConformanceVector[] {
       'Rule 7: with no entry\'s bit set, the credential is refused with the code of the first entry that could not be read, in the order it states them: status_signer_untrusted, which asking again will not change, not the transient status_unavailable of the second',
       withStatus([statusEntry('revocation', JWT_LIST_URL, EXAMPLE_REVOCATION_INDEX), statusEntry('revocation', UNSERVED_LIST_URL, REVOKED_INDEX)]),
       'status_signer_untrusted', { statusLists: { ...STATUS_LISTS, [JWT_LIST_URL]: jwtStatusList(JWT_LIST_URL, 'revocation', []) } }),
+    ruleVector('attestation-status-unreadable-codes-in-order-reversed',
+      'The same two entries in the other order: first the one at a list the vector does not serve, then the one at a list its issuer secured as a compact JWT',
+      'Rule 7: the first entry that could not be read decides, whichever code it gives, so this one is the transient status_unavailable of the first entry, not the status_signer_untrusted of the second, which a verifier that preferred a code that asking again will not change would give',
+      withStatus([statusEntry('revocation', UNSERVED_LIST_URL, REVOKED_INDEX), statusEntry('revocation', JWT_LIST_URL, EXAMPLE_REVOCATION_INDEX)]),
+      'status_unavailable', { statusLists: { ...STATUS_LISTS, [JWT_LIST_URL]: jwtStatusList(JWT_LIST_URL, 'revocation', []) } }),
     ruleVector('attestation-status-index-past-end',
       `A KYB credential with a revocation entry whose index, ${LIST_BYTES * 8}, is the first past the end of its issuer's list of ${LIST_BYTES * 8} entries`,
       'Rule 7(e): an index at or past the end of the list names no bit, and no later read of the list changes that, so it is attestation_malformed, not the transient status_unavailable',
@@ -2233,23 +2294,37 @@ function validVectors(): ConformanceVector[] {
   );
 }
 
+/**
+ * The vectors of `entity-card-attestation.json` by what each holds, in the file's order: a rule of
+ * SPEC-ENTITY-CARD.md §4.1.2 **Checks** (rules 3 and 4 together), §9.2's capability credentials,
+ * **Deciding a requirement**, **Not checked**, and the valid credentials. CONFORMANCE.md counts the
+ * vectors by these groups, and its test holds each count to them.
+ */
+export async function cardAttestationVectorGroups(): Promise<Record<CardAttestationVectorGroup, ConformanceVector[]>> {
+  return {
+    rule1: wellFormedVectors(),
+    rule2: kindVectors(),
+    rules3And4: partyAndIssuerVectors(),
+    rule5: proofVectors(),
+    rule6: windowVectors(),
+    rule7: statusVectors(),
+    capability: capabilityVectors(),
+    decision: await decisionVectors(),
+    notChecked: unrecognizedVectors(),
+    valid: validVectors(),
+  };
+}
+
+/** A group of {@link cardAttestationVectorGroups}. */
+export type CardAttestationVectorGroup =
+  | 'rule1' | 'rule2' | 'rules3And4' | 'rule5' | 'rule6' | 'rule7' | 'capability' | 'decision' | 'notChecked' | 'valid';
+
 /** The `entity-card-attestation.json` vector file. */
 export async function cardAttestationVectorFile(): Promise<VectorFile> {
   return {
     version: SUITE_VERSION,
     category: 'entity-card',
-    vectors: [
-      ...wellFormedVectors(),
-      ...kindVectors(),
-      ...partyAndIssuerVectors(),
-      ...proofVectors(),
-      ...windowVectors(),
-      ...statusVectors(),
-      ...capabilityVectors(),
-      ...(await decisionVectors()),
-      ...unrecognizedVectors(),
-      ...validVectors(),
-    ],
+    vectors: Object.values(await cardAttestationVectorGroups()).flat(),
   };
 }
 

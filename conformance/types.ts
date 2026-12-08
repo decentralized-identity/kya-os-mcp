@@ -452,15 +452,19 @@ export interface EntityCardReport {
 
 /**
  * What an `entity-card` vector says a verifier reports of its Card. The runner compares
- * `attestations` and `code` always, an absent `code` meaning the report has none, each
+ * `attestations`, `requiredAttestations` and `code` always, an absent `requiredAttestations`
+ * meaning the report lists no requirement and an absent `code` that it has none, each
  * attestation's `recognized`, `checked`, `verified` and `code` always and its `transient` when it
- * is given, and `requiredAttestations`, `verifiedCapabilities`, `transient` and `didResolutions`
+ * is given, and `verifiedCapabilities`, each name in its place, `transient` and `didResolutions`
  * when they are given.
  */
 export interface EntityCardExpectation {
   /** One entry per attestation on the Card, in the Card's order. */
   attestations: EntityCardAttestationReport[];
-  /** One entry per requirement of `requireAttestations`, in its order; given when it is. */
+  /**
+   * One entry per requirement of `requireAttestations`, in its order; given when it is, and where
+   * it is not, the report lists no requirement.
+   */
   requiredAttestations?: EntityCardRequirementReport[];
   /**
    * The names of the capabilities whose credentials verified (§9.2), in the Card's order; given

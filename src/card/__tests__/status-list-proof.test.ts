@@ -309,6 +309,22 @@ describe('a status list signer\'s key, read as rule 5(l) reads a credential\'s',
     expect(await checkUnder({ publicKeyJwk: null, publicKeyMultibase: multikey })).toEqual(invalid);
   });
 
+  // SPEC-ENTITY-CARD.md Appendix D.6: a signer's document is held to being one of the DID whatever resolver read it.
+  it('refuses as did_invalid a list whose signer\'s document names another DID, or lists a method that does not conform, from a resolver that checks neither', async () => {
+    const invalid = { revoked: true, fresh: false, reason: expect.any(String), ...codedAs('did_invalid') };
+    const checkWith = (document: DIDDocument) =>
+      createRevocationChecker({
+        fetch: jsonFetch(signEddsaJcs2022(statusList([5]))),
+        now: NOW,
+        verifyStatusList: createStatusListProofVerifier({ didResolver: resolverFor(document) }),
+      })(entry, ofIssuer);
+    expect(await checkWith({ ...didDocument(), id: 'did:web:other.example' })).toEqual(invalid);
+    const untyped = { id: `${ISSUER}#other`, controller: ISSUER, publicKeyJwk: publicJwk };
+    expect(await checkWith({ ...didDocument(), verificationMethod: [...didDocument().verificationMethod!, untyped as never] })).toEqual(invalid);
+    expect(await verify(signEddsaJcs2022(statusList([5])), { ...didDocument(), id: 'did:web:other.example' })).toBe(false);
+    expect(await checkWith(didDocument())).toEqual({ revoked: false, fresh: true });
+  });
+
   it('reads the first of publicKeyJwk, publicKeyMultibase and publicKeyBase58 a method states, in that order, whatever the others state', async () => {
     const other = generateKeyPairSync('ed25519').publicKey.export({ format: 'jwk' }) as { kty: string; crv: string; x: string };
     const otherBytes = new Uint8Array(Buffer.from(other.x, 'base64url'));
@@ -343,6 +359,22 @@ describe('createRevocationChecker reading a list served as text', () => {
   it('reads a list with 512 KiB of JSON whitespace on each side', async () => {
     const pad = ' \t\n\r'.repeat(128 * 1024);
     expect(await checkServed(`${pad}${JSON.stringify(signEddsaJcs2022(statusList([5])))}${pad}`)).toEqual({ revoked: true, fresh: true, ...BIT_SET });
+  });
+
+  // SPEC-ENTITY-CARD.md Appendix D.6 refuses a list secured as a compact JWT otherwise than a body that cannot be decoded.
+  it('refuses a body that is not JSON as configuration_error through a fetch that answers no text(), which could not tell a compact JWT from it', async () => {
+    const jsonOnly = (body: string): SafeFetch => async () => ({ ok: true, status: 200, json: () => Promise.resolve().then(() => JSON.parse(body)) });
+    const checkJsonOnly = (body: string) =>
+      createRevocationChecker({ fetch: jsonOnly(body), now: NOW, verifyStatusList: createStatusListProofVerifier({ didResolver: resolverFor(didDocument()) }) })(entry, ofIssuer);
+    const undecided = { revoked: true, fresh: false, reason: expect.stringContaining('give the checker a fetch that answers text()'), ...codedAs('configuration_error') };
+    const jwt = 'eyJhbGciOiJFZERTQSJ9.eyJpc3MiOiJkaWQ6d2ViOmEuZXhhbXBsZSJ9.c2ln';
+    expect(await checkJsonOnly(jwt)).toEqual(undecided);
+    expect(await checkJsonOnly('<html>not found</html>')).toEqual(undecided);
+    // With its text, the one is a list secured otherwise than SPEC.md §6.6 reads, the other one that cannot be decoded.
+    expect(await checkServed(jwt)).toEqual({ revoked: true, fresh: false, reason: expect.any(String), ...codedAs('status_signer_untrusted') });
+    expect(await checkServed('<html>not found</html>')).toEqual({ revoked: true, fresh: false, reason: expect.any(String), ...codedAs('status_unavailable') });
+    // A list that is JSON is read through json() as before.
+    expect(await checkJsonOnly(JSON.stringify(signEddsaJcs2022(statusList([5]))))).toEqual({ revoked: true, fresh: true, ...BIT_SET });
   });
 
   // A presenter names the URL of a Card's own list, so its body is counterparty data: a trim that

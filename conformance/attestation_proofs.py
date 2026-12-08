@@ -123,6 +123,9 @@ MADE_NOT_TO_VERIFY = {
     "entity-card/attestation-status-list-signer-x-padded": ("statusLists[https://attestations.example/credentials/status/1]", "the x of the list's key is spelled with = padding"),
     "entity-card/attestation-status-list-signer-x-standard-alphabet": ("statusLists[https://attestations.example/credentials/status/1]", "the x of the list's key is spelled with the standard alphabet"),
     "entity-card/attestation-status-list-signer-x-space": ("statusLists[https://attestations.example/credentials/status/1]", "the x of the list's key is spelled with a space inside it"),
+    "entity-card/attestation-issuer-document-methods-not-a-list": ("attestations[0]", "its issuer's verificationMethod is no list, so the document lists no key there"),
+    "entity-card/attestation-key-embedded-no-type": ("attestations[0]", "its issuer's document lists no verificationMethod, the key embedded under assertionMethod alone"),
+    "entity-card/attestation-key-other-relationship-embeds": ("attestations[0]", "its issuer's document lists no verificationMethod, the key embedded under authentication alone"),
     "entity-card/attestation-status-list-jwt-no-break-space": ("statusLists[https://kyb.example/credentials/status/7]", "it is served after a NO-BREAK SPACE, so as served it is no compact JWT"),
 }
 

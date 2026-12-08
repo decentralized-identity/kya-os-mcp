@@ -64,7 +64,7 @@ import { acceptStatusListValidity } from '../utils/statuslist-validity.js';
 import { clockSkewOption } from '../utils/validity-window.js';
 import type { SafeFetch } from '../utils/safe-fetch.js';
 import type { BitstringStatusListEntry } from './schema.js';
-import { markUnauthenticated } from './status-checker-mark.js';
+import { markStatusPurpose, markUnauthenticated } from './status-checker-mark.js';
 import { statusEntryReadingRefusal } from '../utils/status-entry-reading.js';
 import type { StatusListProofVerifier } from './status-list-proof.js';
 import type { RefusalCoding } from '../delegation/vc-verifier.types.js';
@@ -172,7 +172,11 @@ export type RevocationChecker = BitstringRevocationChecker;
 
 /** Dependencies for the default Bitstring Status List v1.0 checker. */
 export interface RevocationCheckerDeps {
-  /** SSRF-hardened fetch seam used to resolve the `statusListCredential`. */
+  /**
+   * SSRF-hardened fetch seam used to resolve the `statusListCredential`. With `verifyStatusList`,
+   * one whose responses answer `text()`, as `createSafeFetch`'s do: without it, a body that is not
+   * JSON is refused as `configuration_error`, since it could be a list secured as a compact JWT.
+   */
   fetch: SafeFetch;
   /** Injectable clock returning epoch MILLISECONDS, which a list's validity window is read against. */
   now?: () => number;
@@ -357,6 +361,7 @@ export function createRevocationChecker(
       failedClosed('deadline_exceeded'),
     );
   if (deps.verifyStatusList === undefined) markUnauthenticated(checker);
+  markStatusPurpose(checker, wantedPurpose);
   return checker;
 }
 
@@ -394,13 +399,19 @@ function boundContext(context: StatusCheckContext | undefined): StatusCheckConte
 /** A compact JWS: three base64url parts, the last two of which may be empty. */
 const COMPACT_JWS = /^[A-Za-z0-9_-]+\.[A-Za-z0-9_-]*\.[A-Za-z0-9_-]*$/;
 
+/** Why a verified list read through a fetch that answers no `text()` could not decide on a body that is not JSON. */
+const JSON_ONLY_FETCH =
+  'revocation: the fetch answers no text(), so a status list that is not JSON could not be told from one secured as a compact JWT; give the checker a fetch that answers text(), as createSafeFetch does';
+
 /**
  * GET the status-list credential through SafeFetch (throws on non-2xx / non-object body), each hop
  * `operatorNamed` names read as one the operator named (`SafeFetchInit.operatorNamed`). A list is
  * read as a credential as an object, its proof embedded (SPEC.md §6.6), so a checker that verifies
  * lists (`verifying`) refuses one secured as a compact JWT, as VC-JOSE-COSE secures one, as
  * `status_signer_untrusted`: a list whose proof it cannot verify, which asking again will not
- * change. Any other body that is not a JSON object cannot be decoded, and throws as before.
+ * change. Any other body that is not a JSON object cannot be decoded, and throws as before. A
+ * verified read through a fetch that answers no `text()` cannot tell a body that is not JSON from a
+ * compact JWT, so it refuses one as `configuration_error`, naming the remedy.
  */
 async function fetchStatusList(
   url: string,
@@ -415,7 +426,14 @@ async function fetchStatusList(
   const text = res.text === undefined ? undefined : trimJsonWhitespace(await res.text());
   let body: unknown;
   if (text === undefined) {
-    body = await res.json();
+    try {
+      body = await res.json();
+    } catch (error) {
+      // SPEC-ENTITY-CARD.md Appendix D.6 refuses a list secured as a compact JWT otherwise than a
+      // body that cannot be decoded, and without its text a body that is not JSON could be either.
+      if (verifying && error instanceof SyntaxError) throw new RefusalError('configuration_error', JSON_ONLY_FETCH);
+      throw error;
+    }
   } else {
     try {
       body = JSON.parse(text);

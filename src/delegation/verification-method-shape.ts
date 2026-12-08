@@ -10,7 +10,7 @@
  */
 
 import { isRecord } from '../utils/guards.js';
-import type { VerificationMethod } from './vc-verifier.types.js';
+import type { DIDDocument, VerificationMethod } from './vc-verifier.types.js';
 
 /** Whether `value` is a map whose `id`, `type` and `controller` are non-empty strings. */
 export function hasIdTypeAndController(value: unknown): value is VerificationMethod {
@@ -19,4 +19,26 @@ export function hasIdTypeAndController(value: unknown): value is VerificationMet
 
 function isNonEmptyString(value: unknown): boolean {
   return typeof value === 'string' && value.length > 0;
+}
+
+/**
+ * Whether `document` states its `verificationMethod`, when it states one, as an array of methods
+ * that each have a non-empty string `id`, `type` and `controller`.
+ */
+export function hasWellFormedMethods(document: DIDDocument): boolean {
+  const methods: unknown = (document as unknown as Record<string, unknown>)['verificationMethod'];
+  return methods === undefined || (Array.isArray(methods) && methods.every((method) => hasIdTypeAndController(method)));
+}
+
+/**
+ * Why `document` is not a document of `did`, in the words the library's did:web, did:webvh and
+ * cheqd resolvers refuse one with, or `undefined` when it is one: a method its `verificationMethod`
+ * lists has no `id`, `type` and `controller` that are non-empty strings, or its `id` is not `did`.
+ * SPEC-ENTITY-CARD.md Appendix D.6 refuses such a document as `did_invalid`, whichever resolver
+ * handed it back, so the Card's checks hold a document to it themselves.
+ */
+export function notADocumentOf(document: DIDDocument, did: string): string | undefined {
+  if (!hasWellFormedMethods(document)) return 'has a verification method without an id, a type and a controller';
+  if (document.id !== did) return 'names another DID as its id';
+  return undefined;
 }

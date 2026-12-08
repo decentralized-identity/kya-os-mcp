@@ -9,8 +9,8 @@
 import { describeValue } from '../utils/describe-value.js';
 
 /**
- * Canonicalize a DID for identity comparison. For `did:web` the DNS host is case-INsensitive, so it
- * is lowercased, and every `:`-separated segment is percent-decoded and RE-encoded, so two spellings
+ * Canonicalize a DID for identity comparison. For `did:web` the DNS host is case-INsensitive in its
+ * ASCII letters alone (RFC 4343), so those are lowercased and any other character is kept, and every `:`-separated segment is percent-decoded and RE-encoded, so two spellings
  * of one DID (`%3a` vs `%3A`, a needlessly escaped letter) compare equal. The re-encode is what keeps
  * distinct DIDs distinct: a decoded `:` inside a segment (the port of `did:web:host%3A8443`, or a
  * user named `alice:agent`) goes back to `%3A`, so it never collapses into a segment separator and
@@ -31,12 +31,19 @@ export function didNormalForm(did: string): string {
 }
 
 /**
- * A location's `:`-separated segments, its host lowercased and each segment decoded and written
- * again as {@link encodeIdchars} writes it.
+ * A location's `:`-separated segments, its host's ASCII letters lowercased and each segment decoded
+ * and written again as {@link encodeIdchars} writes it. Only ASCII letters are lowercased: a DNS name
+ * is case-insensitive in those alone (RFC 4343 §2), and Unicode case mapping would make one DID of
+ * hosts DNS reads as two, such as `K` (U+212A KELVIN SIGN), which `toLowerCase` writes as `k`.
  */
 function normalizedLocation(segments: readonly string[]): string[] {
   const [host = '', ...path] = segments.map(decodeURIComponent);
-  return [host.toLowerCase(), ...path].map(encodeIdchars);
+  return [lowerAscii(host), ...path].map(encodeIdchars);
+}
+
+/** `text` with each ASCII upper-case letter lowercased and every other character as it is. */
+function lowerAscii(text: string): string {
+  return text.replace(/[A-Z]/g, (letter) => letter.toLowerCase());
 }
 
 /**

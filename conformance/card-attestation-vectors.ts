@@ -85,6 +85,10 @@ const HOST_ENTITY_UPPER = 'did:web:Example.com';
 /** A did:web issuer spelled with its host in upper case: the same DID as the one a requirement names, not in normal form. */
 const MISSPELT_WEB_ISSUER = 'did:web:KYB.example';
 const NORMAL_WEB_ISSUER = 'did:web:kyb.example';
+/** did:web:kyb.example with its host's first letter K (U+212A KELVIN SIGN), which Unicode case mapping, and no DNS rule, writes as "k". */
+const KELVIN_SIGN_HOST = 'did:web:%E2%84%AAyb.example';
+/** A did:web DID whose last segment percent-encodes the byte FF, which is not UTF-8. */
+const NOT_UTF8_DID = 'did:web:example.com:agents:acme%FFpay';
 /** A did:webvh issuer whose location is spelled with its host in upper case; its SCID is as written. */
 const WEBVH_SCID = 'QmQMUhfnw2CVdT78AMNctNhispT5Y3XVHryT5ceEZfZgTS';
 const MISSPELT_WEBVH_ISSUER = `did:webvh:${WEBVH_SCID}:KYB.example`;
@@ -299,6 +303,8 @@ const OTHER_ISSUER_LIST_URL = `${STATUS_BASE}/5`;
 const FORGED_LIST_URL = `${STATUS_BASE}/6`;
 /** A revocation list the KYB issuer secured as a compact JWT, not with an embedded proof. */
 const JWT_LIST_URL = `${STATUS_BASE}/7`;
+/** The URL of a list of the KYB issuer's served over http. */
+const HTTP_LIST_URL = 'http://kyb.example/credentials/status/3';
 /** The indices Example 1 names, whose bits are clear. */
 const EXAMPLE_REVOCATION_INDEX = 94567;
 const EXAMPLE_SUSPENSION_INDEX = 23452;
@@ -479,6 +485,17 @@ function withoutMember(record: Record<string, unknown>, name: string): Record<st
   return rest;
 }
 
+/** `levels` objects nested one in another, `{"a": {"a": ... 1}}`, the outermost one level deep. */
+function nestedObjects(levels: number): unknown {
+  let value: unknown = 1;
+  for (let level = 0; level < levels; level += 1) value = { a: value };
+  return value;
+}
+
+/** The KYB credential of the Entity, its subject stating a member that holds `levels` objects nested one in another. */
+const nestedKyb = (levels: number, changes: Partial<CredentialSpec> = {}): CredentialSpec =>
+  kyb({ ...changes, subject: { id: ENTITY_DID, provider: 'Example KYB', nested: nestedObjects(levels) } });
+
 /**
  * 2^53, the least integer above 2^53 - 1, so not a safe integer. RFC 8785 §3.2.2.3 writes it as
  * ECMA-262 does and asks only that an issuer SHOULD avoid it (Appendix B). Binary64 holds it
@@ -569,6 +586,7 @@ function proofValueAsBase64url(credential: Record<string, unknown>): Record<stri
 const AGENT = { id: ENTITY_DID, entityType: 'agent', name: 'Acme Pay Agent', kid: KID, proofProfile: 'org.kya-os/proof.v1' };
 const HUMAN = { id: PERSON.did, entityType: 'human', name: 'Alice' };
 const HOST_AGENT = { id: HOST_ENTITY, entityType: 'agent', name: 'Example Agent' };
+const KYB_HOST_AGENT = { id: NORMAL_WEB_ISSUER, entityType: 'agent', name: 'KYB Example Agent' };
 /** The agent's Card naming its responsible party, which its delegation chain binds. */
 const ACCOUNTABLE = { ...AGENT, responsibleParty: OWNER, delegationRef: 'urn:zcap:root>urn:zcap:del1' };
 
@@ -811,6 +829,30 @@ function wellFormedVectors(): ConformanceVector[] {
       'Rule 1: a credential as an object has an RFC 8785 form, so it holds no string that is not well-formed Unicode; this one has none, so it is attestation_malformed before its issuer is resolved or its proof read, though its subject states members a verifier does not read',
       [KYB, unservedIssuerObject(undefined, { subject: { id: ENTITY_DID, provider: 'Example KYB', legalName: LONE_SURROGATE } })], 'attestation_malformed',
       { requirements: [unservedRequirement()], beforeResolution: true }),
+    ruleVector('attestation-v2-valid-until-unicode-digits',
+      'A VC Data Model 2.0 KYB credential from did:web:kyb.example, whose DID document the vector does not serve, whose validUntil is "٢٠٩٩-01-01T00:00:00Z", its year written in ARABIC-INDIC DIGITs',
+      'Rule 1: each date of a credential\'s window is an RFC 3339 date-time, whose DIGIT is an ASCII digit (RFC 3339 §5.6, RFC 5234 Appendix B.1), so this one is attestation_malformed, before its issuer is resolved, though a reader that takes any Unicode decimal digit for a digit reads a date after the verifier\'s clock',
+      [KYB, unservedIssuerObject(undefined, { end: '٢٠٩٩-01-01T00:00:00Z' })], 'attestation_malformed', unserved),
+    ruleVector('attestation-jwt-kid-number-before-resolution',
+      'A VC Data Model 2.0 KYB credential as a JWT from did:web:kyb.example, whose DID document the vector does not serve, its header\'s kid the number 1',
+      'Rule 1: a JWT header\'s kid, when it states one, is a string, as RFC 7515 §4.1.4 requires, so this one is attestation_malformed, before its issuer is resolved, and never a key id rule 5 reads',
+      [KYB, unservedIssuerJwt({ alg: 'EdDSA', typ: 'vc+jwt', kid: 1 })], 'attestation_malformed', unserved),
+    vector('attestation-nesting-64',
+      'A KYB credential its trusted issuer signed, as an object and as a JWT, whose subject states a member that holds 62 objects nested one in another, so that its arrays and objects nest exactly 64 levels deep, the credential level 1 and its credentialSubject level 2',
+      'Rule 1: a verifier accepts a credential nested exactly 64 levels deep, so both verify and meet the requirement',
+      {
+        card: card(AGENT, [[KYB, objectCredential(nestedKyb(62))], [KYB, jwtCredential(nestedKyb(62))]]),
+        requireAttestations: [kybOfEntity()],
+        expected: { attestations: [VERIFIED, VERIFIED], requiredAttestations: [met()] },
+      }),
+    ruleVector('attestation-nesting-65-before-resolution',
+      'A KYB credential from did:web:kyb.example, whose DID document the vector does not serve, whose subject states a member that holds 63 objects nested one in another, so that its arrays and objects nest 65 levels deep',
+      'Rule 1: a credential\'s arrays and objects nest no more than 64 levels deep, so this one is attestation_malformed, before its issuer is resolved, though any canonicalizer can write it',
+      [KYB, unservedIssuerObject(undefined, { subject: (nestedKyb(63)).subject })], 'attestation_malformed', unserved),
+    ruleVector('attestation-jwt-nesting-65-before-resolution',
+      'The same credential as a JWT from did:web:kyb.example, its payload the credential, so that the payload nests 65 levels deep',
+      'Rule 1: a JWT\'s payload is counted from its outermost object, so this one nests 65 levels deep and is attestation_malformed, before its issuer is resolved',
+      [KYB, compactJwt({ alg: 'EdDSA', typ: 'vc+jwt', kid: UNSERVED_WEB_ISSUER_KEY }, unsignedCredential(nestedKyb(63, { issuerDid: UNSERVED_WEB_ISSUER })), KYB_ISSUER)], 'attestation_malformed', unserved),
     ruleVector('attestation-status-not-objects',
       'A KYB credential whose credentialStatus is the URL of its issuer\'s revocation list, a string, not an entry',
       'Rule 1: a credentialStatus is an object or an array of objects, so this one is attestation_malformed, before any list is read',
@@ -910,6 +952,21 @@ function partyAndIssuerVectors(): ConformanceVector[] {
       'Rule 3: a KYC credential is about a person, and the Card\'s entityType is agent: attestation_subject_mismatch; step 3 of deciding the requirement gives attestation_required, since no KYC credential can be about an agent',
       [KYC, objectCredential(kyc({ subject: { id: ENTITY_DID, verificationLevel: 'IAL2' } }))], 'attestation_subject_mismatch',
       { requirementCode: 'attestation_required', requirements: [kycOfEntity(false)] }),
+    ruleVector('attestation-kyb-about-human',
+      'A KYB credential about the person itself, on the Card of a human Entity, which a requirement of a KYB credential of the Entity asks for',
+      'Rule 3: a KYB credential is about an organisation, and the Card\'s entityType is human: attestation_subject_mismatch; step 3 of deciding the requirement gives attestation_required, since no KYB credential can be about a human',
+      [KYB, objectCredential(kyb({ subject: { id: PERSON.did, provider: 'Example KYB' } }))], 'attestation_subject_mismatch',
+      { base: HUMAN, requirementCode: 'attestation_required' }),
+    ruleVector('attestation-subject-host-kelvin-sign',
+      'A KYB credential whose subject is did:web:%E2%84%AAyb.example, its host opening with K (U+212A KELVIN SIGN), on the Card of the agent did:web:kyb.example',
+      'Rule 3: the subject is compared with the Card\'s id as rule 4 compares an issuer, a did:web host\'s ASCII letters in either case and no other character folded, so Unicode case mapping, which writes U+212A as "k", is no part of it and the subject is another DID: attestation_subject_mismatch; the requirement is attestation_required',
+      [KYB, objectCredential(kyb({ subject: { id: KELVIN_SIGN_HOST, provider: 'Example KYB' } }))], 'attestation_subject_mismatch',
+      { base: KYB_HOST_AGENT, requirementCode: 'attestation_required' }),
+    ruleVector('attestation-subject-not-utf8',
+      'A KYB credential whose subject is did:web:example.com:agents:acme%FFpay, on the Card whose id is the same string, its last segment percent-encoding the byte FF, which is not UTF-8',
+      'Rule 3: a did:web DID with a segment that decodes to bytes that are not UTF-8 has no normal form and is the same DID as none, its own spelling included, so the credential is about no party the Card is bound to: attestation_subject_mismatch; the requirement is attestation_required',
+      [KYB, objectCredential(kyb({ subject: { id: NOT_UTF8_DID, provider: 'Example KYB' } }))], 'attestation_subject_mismatch',
+      { base: { id: NOT_UTF8_DID, entityType: 'agent', name: 'Acme Pay Agent' }, requirementCode: 'attestation_required' }),
     ruleVector('attestation-issuer-other-party',
       'A KYB credential about the Entity from the issuer the relying party trusts only for the responsible party\'s KYB credential',
       'Rule 4: an issuer one requirement names is trusted only for its kind and its party, so this one is untrusted_issuer for the Entity; neither requirement is met',
@@ -958,6 +1015,10 @@ function proofVectors(): ConformanceVector[] {
       'A KYB credential its issuer signed, whose provider was changed after signing',
       'Rule 5: the signature does not verify over the credential as carried, so it is invalid_proof',
       [KYB, { ...altered, credentialSubject: { id: ENTITY_DID, provider: 'Another KYB' } }], 'invalid_proof'),
+    ruleVector('attestation-proof-context-unstated',
+      'A KYB credential its issuer signed with the credential\'s @context as the @context of its proof configuration, as eddsa-jcs-2022 proof creation writes it, the proof then carried without its @context',
+      'Rule 5(m): an eddsa-jcs-2022 proof that states no @context is checked with none in the configuration it signed (vc-di-eddsa §3.3.2), so this signature does not verify: invalid_proof, though it verifies with the credential\'s @context added, the shape SPEC.md §6.10 lets a verifier accept on a delegation or a status list during 1.x, and never on a credential a Card carries',
+      [KYB, (({ proof, ...rest }) => ({ ...rest, proof: withoutMember(proof as Record<string, unknown>, '@context') }))(objectCredential(kyb()))], 'invalid_proof'),
     ruleVector('attestation-forged-expired',
       'The same forged credential naming did:web:kyb.example, whose validUntil has passed',
       'Rule 5 comes before rule 6: a credential its issuer did not sign is refused for its proof, key_not_authorized, before its issuer is resolved, and never reported as that issuer\'s credential gone out of date',
@@ -1182,6 +1243,14 @@ function objectBeforeResolutionVectors(): ConformanceVector[] {
       'The same credential from did:web:kyb.example, its proof stating a previousProof, so a member of a proof chain',
       'Rule 5: a proof that states previousProof is not one proof, and VC Data Integrity raises an error for its chain when the proof it names is not there; that the proof states none is checked before the issuer is resolved, so this one is invalid_proof, never the code of the resolution that would fail',
       [KYB, unservedIssuerObject((proof) => ({ ...proof, previousProof: 'urn:uuid:0b0f7d36-5f1e-4c8a-9d2b-6a1e3c4f5a70' }))], 'invalid_proof', unserved),
+    ruleVector('attestation-proof-purpose-and-value-before-resolution',
+      'The same credential from did:web:kyb.example, its proof made for authentication and its proofValue written as base64url multibase ("u")',
+      'Rule 5: the checks that need no DID document are made in their order, (b) before (d), so this proof, which breaks both, is key_not_authorized, the code of (b), never invalid_proof, the code of (d), nor the code of the resolution that would fail',
+      [KYB, proofValueAsBase64url(unservedIssuerObject((proof) => ({ ...proof, proofPurpose: 'authentication' })))], 'key_not_authorized', unserved),
+    ruleVector('attestation-proof-previous-and-purpose-before-resolution',
+      'The same credential from did:web:kyb.example, its proof stating a previousProof and made for authentication',
+      'Rule 5: (a) comes before (b), so this proof, which breaks both, is invalid_proof, the code of (a), never key_not_authorized, the code of (b)',
+      [KYB, unservedIssuerObject((proof) => ({ ...proof, previousProof: 'urn:uuid:0b0f7d36-5f1e-4c8a-9d2b-6a1e3c4f5a70', proofPurpose: 'authentication' }))], 'invalid_proof', unserved),
     ruleVector('attestation-proof-key-query-before-resolution',
       'The same credential from did:web:kyb.example, its proof\'s verificationMethod the issuer\'s DID, then "?versionId=1", then "#key-1"',
       'Rule 5: a proof\'s verificationMethod is the credential\'s issuer as the same string, then "#" and a fragment, so a DID URL with no query; this one is key_not_authorized, checked before the issuer is resolved, never the code of the resolution that would fail',
@@ -1263,6 +1332,10 @@ function windowVectors(): ConformanceVector[] {
       `A KYB credential whose validFrom is ${MAX_CLOCK_TOLERANCE_S + 1} seconds after the verifier's clock`,
       `Rule 6: a verifier may hold each bound with a clock tolerance of no more than ${MAX_CLOCK_TOLERANCE_S} seconds, so the clock is before this start under every tolerance it may hold: attestation_not_yet_valid`,
       [KYB, objectCredential(kyb({ start: STARTS_PAST_TOLERANCE }))], 'attestation_not_yet_valid'),
+    ruleVector('attestation-window-ends-before-start',
+      `A KYB credential whose validFrom, ${STARTS_LATER}, is after the verifier's clock and whose validUntil, ${ENDED}, is before it, so its window ends before it starts`,
+      'Rule 6: a clock both past the end and before the start gives attestation_expired, never attestation_not_yet_valid',
+      [KYB, objectCredential(kyb({ start: STARTS_LATER, end: ENDED }))], 'attestation_expired'),
     ruleVector('attestation-jwt-exp-passed',
       'A VC Data Model 1.1 KYB credential as a VC-JWT whose exp is before the verifier\'s clock, its vc claim stating no expirationDate',
       'Rule 6: the window ends at the earliest end stated, a JWT\'s exp among them, so the credential is attestation_expired though its vc claim states no end',
@@ -1327,6 +1400,27 @@ function statusVectors(): ConformanceVector[] {
       `A KYB credential with a revocation entry whose index, ${LIST_BYTES * 8}, is the first past the end of its issuer's list of ${LIST_BYTES * 8} entries`,
       'Rule 7(e): an index at or past the end of the list names no bit, and no later read of the list changes that, so it is attestation_malformed, not the transient status_unavailable',
       withStatus(statusEntry('revocation', REVOCATION_LIST_URL, LIST_BYTES * 8)), 'attestation_malformed', { statusLists: STATUS_LISTS }),
+    ruleVector('attestation-status-index-not-digits-unserved',
+      'A KYB credential with a revocation entry whose statusListIndex is "x", at a list the vector does not serve',
+      'Rule 7(c): an index that is not ASCII digits names no bit of any list, and the verifier reads the entry before its list, so it is attestation_malformed, never the transient status_unavailable of the list it could not read',
+      withStatus({ ...statusEntry('revocation', UNSERVED_LIST_URL, REVOKED_INDEX), statusListIndex: 'x' }), 'attestation_malformed', { statusLists: STATUS_LISTS }),
+    ruleVector('attestation-status-index-not-digits-then-clear',
+      'The same entry, then a revocation entry whose bit is clear in its issuer\'s revocation list',
+      'Rule 7: with no entry\'s bit set, the credential is refused with the code of the first entry that could not be read, here attestation_malformed, which asking again does not change, though the list it names cannot be read',
+      withStatus([{ ...statusEntry('revocation', UNSERVED_LIST_URL, REVOKED_INDEX), statusListIndex: 'x' }, statusEntry('revocation', REVOCATION_LIST_URL, EXAMPLE_REVOCATION_INDEX)]),
+      'attestation_malformed', { statusLists: STATUS_LISTS }),
+    ruleVector('attestation-status-url-relative',
+      `A KYB credential with a revocation entry whose statusListCredential is "/credentials/status/3", a relative URL, at an index whose bit is clear in the list the vector serves at ${REVOCATION_LIST_URL}`,
+      'Rule 7(c): an entry\'s statusListCredential is a string that is an absolute URL, so this entry names no list and is attestation_malformed, before any list is read, never a list that could not be read',
+      withStatus({ ...statusEntry('revocation', REVOCATION_LIST_URL, EXAMPLE_REVOCATION_INDEX), statusListCredential: '/credentials/status/3' }), 'attestation_malformed', { statusLists: STATUS_LISTS }),
+    ruleVector('attestation-status-id-is-list-url',
+      'A KYB credential with a revocation entry whose id is the URL of its list, at an index whose bit is clear in its issuer\'s revocation list',
+      'Rule 7(c): an entry\'s id, when it states one, is not the URL of its list (SPEC.md §6.6), so this entry is attestation_malformed, though its list is served and its bit is clear',
+      withStatus({ ...statusEntry('revocation', REVOCATION_LIST_URL, EXAMPLE_REVOCATION_INDEX), id: REVOCATION_LIST_URL }), 'attestation_malformed', { statusLists: STATUS_LISTS }),
+    ruleVector('attestation-status-index-leading-zeros',
+      `A KYB credential with a revocation entry whose statusListIndex is "000${REVOKED_INDEX}", the index ${REVOKED_INDEX} after three zeros, whose bit is set in its issuer's revocation list`,
+      `Rule 7(c): an index is a string of ASCII digits that may open with zeros, naming the bit of its value, ${REVOKED_INDEX}, which is set, so it is attestation_revoked`,
+      withStatus({ ...statusEntry('revocation', REVOCATION_LIST_URL, REVOKED_INDEX), statusListIndex: `000${REVOKED_INDEX}` }), 'attestation_revoked', { statusLists: STATUS_LISTS }),
     clearVector('attestation-status-example-1',
       'A KYB credential with the two status entries of Bitstring Status List v1.0 Example 1, a revocation entry and a suspension entry, each bit clear',
       'Rule 7: each entry is read from its own list, and neither bit is set, so the credential verifies and meets the requirement',
@@ -1366,6 +1460,19 @@ function statusVectors(): ConformanceVector[] {
       'A KYB credential with a BitstringStatusListEntry of the purpose "expiry", which Bitstring Status List v1.0 lets an issuer name and does not define, at an index whose bit is clear in its issuer\'s revocation list',
       'Rule 7: this version defines no reading of a purpose other than revocation, suspension, refresh and message, so the verifier has no checker for it: configuration_error, before any list is read',
       withStatus(statusEntry('expiry', REVOCATION_LIST_URL, EXAMPLE_REVOCATION_INDEX)), 'configuration_error', { statusLists: STATUS_LISTS }),
+    ruleVector('attestation-status-other-type-refresh',
+      'A KYB credential with a status entry whose type is StatusList2021Entry and whose statusPurpose is refresh, naming a list the verifier cannot read',
+      'Rule 7(a): only a BitstringStatusListEntry of the purpose refresh or message is left unread, since what a purpose means is for the entry\'s type to define, so this entry has no checker: configuration_error, before any list is read',
+      withStatus({ ...statusEntry('refresh', UNSERVED_LIST_URL, 7), type: 'StatusList2021Entry' }), 'configuration_error', { statusLists: STATUS_LISTS }),
+    ruleVector('attestation-status-other-type-no-purpose',
+      'A KYB credential with a status entry whose type is StatusList2021Entry and which states no statusPurpose, at an index whose bit is clear in its issuer\'s revocation list',
+      'Rule 7(a): an entry of another type than BitstringStatusListEntry is never left unread for stating no purpose, so this entry has no checker: configuration_error, before any list is read',
+      withStatus(withoutMember({ ...statusEntry('revocation', REVOCATION_LIST_URL, EXAMPLE_REVOCATION_INDEX), type: 'StatusList2021Entry' }, 'statusPurpose')), 'configuration_error', { statusLists: STATUS_LISTS }),
+    ruleVector('attestation-status-revoked-then-other-type',
+      'A KYB credential with a revocation entry whose bit is set in its issuer\'s revocation list, then a revocation entry whose type is StatusList2021Entry',
+      'Rule 7(b): whether the verifier has a checker for each entry is decided before any list is read, so the second entry makes the credential configuration_error, and the set bit of the first is never read',
+      withStatus([statusEntry('revocation', REVOCATION_LIST_URL, REVOKED_INDEX), { ...statusEntry('revocation', REVOCATION_LIST_URL, EXAMPLE_REVOCATION_INDEX), type: 'StatusList2021Entry' }]),
+      'configuration_error', { statusLists: STATUS_LISTS }),
     ruleVector('attestation-status-list-other-issuer',
       'A KYB credential with a revocation entry at an index whose bit is clear in the list served at its URL, a list another party issued and signed under its own key',
       'Rule 7: an entry is read only from a list whose keeper is the credential\'s issuer, the verifier\'s configuration binding its URL to no other, and this list\'s issuer is another party, so it may not answer for the credential: status_signer_untrusted, though its proof verifies and the bit is clear',
@@ -1381,6 +1488,26 @@ function statusVectors(): ConformanceVector[] {
       'Rule 7: a list is read as a credential as an object with its proof embedded, as SPEC.md §6.6 reads one, so a list secured otherwise, as a JWT, is one whose proof does not verify: status_signer_untrusted, which asking again will not change, never the transient status_unavailable, though its signature verifies and the bit is clear',
       withStatus(statusEntry('revocation', JWT_LIST_URL, EXAMPLE_REVOCATION_INDEX)), 'status_signer_untrusted',
       { statusLists: { [JWT_LIST_URL]: jwtStatusList(JWT_LIST_URL, 'revocation', []) } }),
+    ruleVector('attestation-status-list-jwt-whitespace',
+      'The same entry, its list served as the same compact JWT with a line feed and a space before it and a space, a carriage return and a line feed after it',
+      'Rule 7(d): a list is served as a compact JWT when what is served, the JSON whitespace around it removed, is one, so this list is status_signer_untrusted, never the transient status_unavailable of a body that is not JSON',
+      withStatus(statusEntry('revocation', JWT_LIST_URL, EXAMPLE_REVOCATION_INDEX)), 'status_signer_untrusted',
+      { statusLists: { [JWT_LIST_URL]: `\n ${jwtStatusList(JWT_LIST_URL, 'revocation', [])} \r\n` } }),
+    ruleVector('attestation-status-list-jwt-no-break-space',
+      'The same entry, its list served as the same compact JWT after a NO-BREAK SPACE (U+00A0)',
+      'Rule 7(d): only JSON whitespace (RFC 8259 §2) is removed from around what is served, and U+00A0 is none, so what is served is neither a compact JWT nor JSON: a list that could not be read, status_unavailable, never status_signer_untrusted',
+      withStatus(statusEntry('revocation', JWT_LIST_URL, EXAMPLE_REVOCATION_INDEX)), 'status_unavailable',
+      { statusLists: { [JWT_LIST_URL]: ` ${jwtStatusList(JWT_LIST_URL, 'revocation', [])}` } }),
+    ruleVector('attestation-status-list-jwt-json-string',
+      'The same entry, its list served as the JSON string whose value is the same compact JWT',
+      'Rule 7(d): a list is served as a compact JWT when the JSON string it is, is one, so this list is status_signer_untrusted, never the transient status_unavailable of a body that is not a JSON object',
+      withStatus(statusEntry('revocation', JWT_LIST_URL, EXAMPLE_REVOCATION_INDEX)), 'status_signer_untrusted',
+      { statusLists: { [JWT_LIST_URL]: JSON.stringify(jwtStatusList(JWT_LIST_URL, 'revocation', [])) } }),
+    ruleVector('attestation-status-list-http',
+      `A KYB credential with a revocation entry at an index whose bit is clear in the list its issuer signed and the vector serves at ${HTTP_LIST_URL}, an http URL the verifier's configuration does not bind`,
+      'Rule 7(d) and SPEC.md §6.6: a verifier reads no list over http that its own configuration does not bind, so it refuses the URL for its scheme before any request: host_refused (Appendix D.6), which asking again will not change, though the list is served and its bit is clear',
+      withStatus(statusEntry('revocation', HTTP_LIST_URL, EXAMPLE_REVOCATION_INDEX)), 'host_refused',
+      { statusLists: { [HTTP_LIST_URL]: statusList(HTTP_LIST_URL, 'revocation', []) } }),
   ];
 }
 
@@ -1500,6 +1627,24 @@ async function decisionVectors(): Promise<ConformanceVector[]> {
           requiredAttestations: [notMet('did_unavailable'), notMet('attestation_required')],
           code: 'attestation_required',
         },
+      }),
+    vector('attestation-card-code-requirement-before-transient-revocation',
+      'An agent\'s Card that states a revocation entry whose list cannot be read, under a required KYB requirement it carries no credential to meet',
+      '§11.1 step 6: the Card carries the code of the first refusal that is not transient, in the order step 3, step 4, then each requirement, so attestation_required, the requirement\'s, not status_unavailable, step 4\'s, which comes first but which asking again may lift',
+      {
+        card: card({ ...AGENT, revocation: revocable.revocation }, []),
+        requireAttestations: [kybOfEntity()],
+        statusLists: STATUS_LISTS,
+        expected: { attestations: [], requiredAttestations: [notMet('attestation_required')], code: 'attestation_required' },
+      }),
+    vector('attestation-card-code-accountability-before-requirement',
+      'An agent\'s Card whose accountability check refuses its responsible party, under a required KYB requirement it carries no credential to meet',
+      '§11.1 step 6: step 3 comes before each requirement, and neither refusal is transient, so the Card carries claim_unverified, its accountability\'s, not attestation_required',
+      {
+        card: card(ACCOUNTABLE, []),
+        accountability: JOIN_BROKEN,
+        requireAttestations: [kybOfEntity()],
+        expected: { attestations: [], requiredAttestations: [notMet('attestation_required')], code: 'claim_unverified' },
       }),
     vector('attestation-optional-read-candidate-first',
       'A KYB credential that cannot be read, then an expired one, both candidates for a requirement the Card need not meet',

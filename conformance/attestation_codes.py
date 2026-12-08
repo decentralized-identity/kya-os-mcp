@@ -73,8 +73,8 @@ DEFAULT_TRUSTED_ISSUERS = ("did:web:example.com",)
 # tolerance of no more than 600 seconds." Any value from 0 to 600 conforms; --tolerance sets it.
 CLOCK_TOLERANCE_SECONDS = 0
 
-# CHOICE (rule 1(h)): "no nesting deeper than the Verifier can write". The depth is the Verifier's.
-MAX_CREDENTIAL_NESTING = 200
+# Rule 1(i): "Its arrays and objects nest no more than 64 levels deep, the protocol's nesting bound".
+MAX_CREDENTIAL_NESTING = 64
 
 # Rule 4: the issuers trusted are those the requirements of its kind name "for both parties where
 # the Card names its own `id` as its `responsibleParty` and the credential is about that DID, whether
@@ -169,13 +169,18 @@ def _percent_decode(segment):
 
 
 def _web_location_normal(location):
-    """Rule 4: "a `did:web` DID with its host in lower case and each segment decoded and written
+    """Rule 4: "a `did:web` DID with its host's ASCII letters in lower case ... and each segment decoded and written
     again with ASCII letters, digits, `.`, `-` and `_` as they are and every other character as `%`
     and two upper-case hexadecimal digits per UTF-8 byte"."""
     out = []
     for place, segment in enumerate(location.split(":")):
         decoded = _percent_decode(segment)
         if decoded is None:
+            return None
+        # Rule 4: "A `did:web` DID whose segment, decoded, is not UTF-8 has no normal form".
+        try:
+            decoded.decode("utf-8")
+        except UnicodeDecodeError:
             return None
         if place == 0:
             decoded = bytes(b + 32 if 65 <= b <= 90 else b for b in decoded)
@@ -202,7 +207,7 @@ def normal_did(did):
 
 
 def same_did(a, b):
-    """Rule 4 and 11.1 step 2: compared "as one DID, a `did:web` DID's host in any case and each
+    """Rule 4 and 11.1 step 2: compared "as one DID, a `did:web` DID's host with its ASCII letters in either case and each
     segment in one percent-encoding, and a `did:webvh` DID's location after its SCID as a `did:web`
     DID's", any other DID as written."""
     na, nb = normal_did(a), normal_did(b)
@@ -213,7 +218,8 @@ def in_normal_form(did):
     return isinstance(did, str) and normal_did(did) == did
 
 
-_RFC3339 = re.compile(r"(\d{4})-(\d{2})-(\d{2})[Tt](\d{2}):(\d{2}):(\d{2})(\.\d+)?([Zz]|[+-]\d{2}:\d{2})")
+# [0-9], never \d, which in a str pattern matches every Unicode decimal digit (RFC 3339 5.6 DIGIT is ASCII).
+_RFC3339 = re.compile(r"([0-9]{4})-([0-9]{2})-([0-9]{2})[Tt]([0-9]{2}):([0-9]{2}):([0-9]{2})(\.[0-9]+)?([Zz]|[+-][0-9]{2}:[0-9]{2})")
 
 
 def _days_from_civil(year, month, day):
@@ -449,21 +455,32 @@ def usable_ed25519_key(method):
     return key
 
 
-def eddsa_jcs_2022_verifies(document_with_proof, proof, key, signature):
+def _context_entries(container):
+    """The entries of `container`'s `@context`: an array as it is, any other value one entry, and
+    none when it states no `@context`."""
+    if "@context" not in container:
+        return []
+    value = container["@context"]
+    return value if isinstance(value, list) else [value]
+
+
+def eddsa_jcs_2022_verifies(document_with_proof, proof, key, signature, legacy_shape=False):
     """VC-DI-EDDSA 3.3.2: the signature is over SHA-256(JCS(proof configuration)) then
     SHA-256(JCS(document without its proof)), the document's `@context` replaced by the proof's when
-    the proof states one (which the document must start with). SPEC.md 6.10, for 1.x: a proof with no
-    `@context` whose signed configuration included the credential's `@context` is accepted too."""
+    the proof states one ("Check that the securedDocument.@context starts with all values contained in
+    the proofOptions.@context in the same order"). `legacy_shape`: SPEC.md 6.10, for 1.x, on a
+    delegation or a status list, "a proof without `proof.@context` whose configuration, as signed,
+    includes the credential's `@context`" is accepted too; SPEC-ENTITY-CARD 4.1.2 rule 5(m) says
+    that allowance "does not apply to a credential a Card carries"."""
     configuration = {name: value for name, value in proof.items() if name != "proofValue"}
     document = {name: value for name, value in document_with_proof.items() if name != "proof"}
     configurations = [configuration]
     if "@context" in configuration:
-        signed = configuration["@context"]
-        stated = document.get("@context")
-        if not isinstance(signed, list) or not isinstance(stated, list) or stated[:len(signed)] != signed:
+        signed = _context_entries(configuration)
+        if _context_entries(document)[:len(signed)] != signed:
             return False
-        document["@context"] = signed
-    elif "@context" in document:
+        document["@context"] = configuration["@context"]
+    elif legacy_shape and "@context" in document:
         configurations.append(dict(configuration, **{"@context": document["@context"]}))
     try:
         document_hash = hashlib.sha256(jcs(document, unsafe_integers=True)).digest()
@@ -592,10 +609,12 @@ def _rule1_object(vc):
     credential = Credential()
     credential.form = "object"
     credential.body = vc
-    # (h) "A credential as an object has an RFC 8785 form ... no number that is not finite, no
-    # string that is not well-formed Unicode, and no nesting deeper than the Verifier can write."
+    # (i) "Its arrays and objects nest no more than 64 levels deep ... a credential as an object is
+    # level 1, its `proof` included".
     if nests_deeper_than(vc, MAX_CREDENTIAL_NESTING):
         return None
+    # (h) "A credential as an object has an RFC 8785 form ... no number that is not finite and no
+    # string that is not well-formed Unicode."
     try:
         jcs(vc, unsafe_integers=True)
     except ValueError:
@@ -631,6 +650,9 @@ def _json_segment(data):
         value = read_json(data.decode("utf-8"))
     except (UnicodeDecodeError, ValueError):
         return None
+    # (i) "a JWT's header and payload are each counted from their outermost array or object".
+    if nests_deeper_than(value, MAX_CREDENTIAL_NESTING):
+        return None
     return value if isinstance(value, dict) else None
 
 
@@ -646,6 +668,9 @@ def _rule1_jwt(token):
         return None
     header, payload = _json_segment(decoded[0]), _json_segment(decoded[1])
     if header is None or payload is None:
+        return None
+    # (c) "Its header's `kid`, when it states one, is a string, as RFC 7515 4.1.4 requires".
+    if "kid" in header and not isinstance(header["kid"], str):
         return None
     credential.header = header
     credential.signing_input = (parts[0] + "." + parts[1]).encode("ascii")
@@ -795,15 +820,17 @@ def rule6_window(verifier, credential):
     with CLOCK_TOLERANCE_SECONDS."""
     tolerance = CLOCK_TOLERANCE_SECONDS * 1000
     now = verifier.now_ms
-    if credential.starts and now < max(credential.starts) - tolerance:
-        raise Refusal("attestation_not_yet_valid")
+    # "A clock both past the end and before the start ... gives `attestation_expired`."
     if credential.ends and now > min(credential.ends) + tolerance:
         raise Refusal("attestation_expired")
+    if credential.starts and now < max(credential.starts) - tolerance:
+        raise Refusal("attestation_not_yet_valid")
 
 
 def rule7_status(verifier, credential, keeper):
-    """Rule 7: "each status entry it states of the `statusPurpose` `revocation` or `suspension` is
-    read ... and its bit is clear". (a) `refresh` and `message` are not read; (b) "Whether the
+    """Rule 7: "each status entry it states, but those (a) leaves unread, is read ... and its bit is
+    clear". (a) a `BitstringStatusListEntry` of the purpose `refresh` or `message` is not read, and
+    "An entry of another type is never left unread for the purpose it states"; (b) "Whether the
     Verifier has a checker for each entry is decided before any list is read" (`configuration_error`);
     then each entry in order, "the first set bit is the verdict, though an entry before it could not
     be read"; "When no entry's bit is set, the credential is refused with the code of the first entry
@@ -811,9 +838,10 @@ def rule7_status(verifier, credential, keeper):
     to_read = []
     for entry in credential.status_entries:
         purpose = entry.get("statusPurpose")
-        if purpose in ("refresh", "message"):
+        bitstring = lists_type(entry.get("type"), BSL_ENTRY)
+        if bitstring and purpose in ("refresh", "message"):
             continue
-        if verifier.status_lists is None or not lists_type(entry.get("type"), BSL_ENTRY) or purpose not in READ_PURPOSES:
+        if verifier.status_lists is None or not bitstring or purpose not in READ_PURPOSES:
             raise Refusal("configuration_error")
         to_read.append(entry)
     first_unread = None
@@ -834,7 +862,8 @@ def rule7_status(verifier, credential, keeper):
 # Reading a status list (SPEC.md 6.6, Bitstring Status List v1.0, Appendix D.6).
 # ---------------------------------------------------------------------------------------------
 
-_DIGITS = re.compile(r"0|[1-9][0-9]*")
+# Rule 7(c): "a string of the ASCII digits 0 to 9, which may open with zeros".
+_DIGITS = re.compile(r"[0-9]+")
 
 
 def _readable_entry(entry):
@@ -844,14 +873,44 @@ def _readable_entry(entry):
     URL of its list", a `statusSize` "an integer greater than zero", and 1 for these purposes."""
     url = entry.get("statusListCredential")
     index = entry.get("statusListIndex")
-    if not isinstance(url, str) or not url or not isinstance(index, str) or _DIGITS.fullmatch(index) is None:
+    if not isinstance(index, str) or _DIGITS.fullmatch(index) is None:
+        raise Refusal("attestation_malformed")
+    # "its `statusListCredential` is a string that is an absolute URL"
+    if not isinstance(url, str) or not _absolute_url(url):
         raise Refusal("attestation_malformed")
     if "id" in entry and entry["id"] == url:
         raise Refusal("attestation_malformed")
-    if "statusSize" in entry and (not isinstance(entry["statusSize"], int) or isinstance(entry["statusSize"], bool)
-                                  or entry["statusSize"] != 1):
+    # "its `statusSize`, when it states one, is 1": the JSON number 1, written 1 or 1.0 alike.
+    size = entry.get("statusSize", 1)
+    if isinstance(size, bool) or not isinstance(size, (int, float)) or size != 1:
         raise Refusal("attestation_malformed")
     return url, int(index)
+
+
+_SCHEME = re.compile(r"[A-Za-z][A-Za-z0-9+.\-]*:")
+# What the URL parser strips from either end of a URL: C0 controls and space.
+_C0_AND_SPACE = "".join(chr(c) for c in range(0x21))
+_SPECIAL_SCHEMES = ("http", "https", "ws", "wss", "ftp")
+
+
+def _absolute_url(url):
+    """Whether `url` is an absolute URL as the URL Standard parses one with no base, as far as
+    whether it has a scheme and, for a special scheme other than `file`, a host that is not empty.
+    Leading and trailing C0 controls and spaces are ignored, as the URL parser ignores them. The
+    host's own syntax is not checked: no vector states a list URL whose host is malformed."""
+    text = url.strip(_C0_AND_SPACE)
+    match = _SCHEME.match(text)
+    if match is None:
+        return False
+    if match.group(0)[:-1].lower() not in _SPECIAL_SCHEMES:
+        return True
+    authority = re.split(r"[/\\?#]", text[match.end():].lstrip("/\\"), maxsplit=1)[0]
+    host = authority.rsplit("@", 1)[-1]
+    return not host.startswith(":") and host != ""
+
+
+# Rule 7(d): "what is served, with the JSON whitespace around it ... removed, or the JSON string it is".
+_JSON_WHITESPACE = " \t\n\r"
 
 
 def _looks_like_compact_jws(text):
@@ -908,7 +967,7 @@ def _list_proof_verifies(verifier, document):
         if refusal.code == "did_invalid":
             raise
         return False
-    return eddsa_jcs_2022_verifies(document, proof, key, signature)
+    return eddsa_jcs_2022_verifies(document, proof, key, signature, legacy_shape=True)
 
 
 def _inflate(encoded):
@@ -929,7 +988,7 @@ def read_status_entry(verifier, entry, keeper, id_may_be_absent):
     """Read one status entry: whether its bit is set. Raises Refusal with the Appendix D.6 "Read
     failures" code. `keeper` is the one issuer SPEC.md 6.6 gives the entry's URL."""
     url, index = _readable_entry(entry)
-    if not url.startswith("https://"):
+    if _SCHEME.match(url.strip(_C0_AND_SPACE)).group(0).lower() != "https:":
         # SPEC.md 6.6: "It MUST NOT read over http a URL a credential names" unless configured;
         # D.6: "The Verifier's own policy refused the URL ... for ... its scheme" is `host_refused`.
         raise Refusal("host_refused")
@@ -942,6 +1001,8 @@ def read_status_entry(verifier, entry, keeper, id_may_be_absent):
         except ValueError:
             # D.6: "secured otherwise than with the embedded proof SPEC.md 6.6 reads, such as a compact
             # JWT" is `status_signer_untrusted`; anything else unreadable is `status_unavailable`.
+            raise Refusal("status_signer_untrusted" if _looks_like_compact_jws(served.strip(_JSON_WHITESPACE)) else "status_unavailable")
+        if isinstance(served, str):
             raise Refusal("status_signer_untrusted" if _looks_like_compact_jws(served) else "status_unavailable")
     if not isinstance(served, dict):
         raise Refusal("status_unavailable")

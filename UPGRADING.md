@@ -223,13 +223,18 @@ What to do, where it applies to you:
   A checker built with `verifyStatusList` refuses a list served as a compact JWT, which it cannot verify, as `status_signer_untrusted`, where it gave `status_unavailable`, for a credential's list and for the Card's own; asking again does not change it.
   A credential JWT whose signature is not 64 bytes, the length of an Ed25519 signature, is `invalid_proof` before its issuer is resolved, where an issuer that could not be reached made it `did_unavailable`.
   One that states a `suspension` entry, as Bitstring Status List v1.0 lets an issuer pause a credential it may later restore, also needs a `suspensionChecker`, such as `createRevocationChecker` given `statusPurpose: 'suspension'` and the same `verifyStatusList`; a set bit is `attestation_suspended`.
-  An entry of purpose `refresh` or `message` is not read.
+  A `BitstringStatusListEntry` of purpose `refresh` or `message` is not read; an entry of another type is never left unread for its purpose, and is `configuration_error`, below.
   Entries are read in the credential's order, and the first set bit decides, though a list before it could not be read; only when no bit is set does a list that could not be read refuse the credential, with that list's code.
   An entry whose index is at or past the end of its list names no bit, and is `attestation_malformed`, which asking again does not change.
+  So is an entry no list could answer, which the checker refuses before it fetches the list: a `statusListIndex` that is not a string of ASCII digits, which may open with zeros, a `statusListCredential` that is not an absolute URL, or an `id` that is the URL of its list.
+  A list at an `http` URL your checker's configuration does not bind is `host_refused`, before any request.
   An entry that states no `type`, or a `BitstringStatusListEntry` that states no `statusPurpose`, is `attestation_malformed`, and its issuer is not resolved.
   An entry whose `type` is an array is a `BitstringStatusListEntry` when the array lists that type.
   An entry of another type, such as a `StatusList2021Entry`, or of a purpose Bitstring Status List v1.0 does not define, which it lets an issuer name, is `configuration_error`: the verifier has no checker to read it, and a system that scores Entities does not count it against the Entity.
   A credential as an object is canonicalized as RFC 8785 writes it, so an integer beyond 2^53, which the library's own signed objects refuse, verifies in a credential a Card carries.
+  A credential whose arrays and objects nest more than 64 levels deep, the protocol's nesting bound, is `attestation_malformed`; one nested exactly 64 deep is read.
+  A credential's `eddsa-jcs-2022` proof that states no `@context` is checked with none, as W3C vc-di-eddsa §3.3.2 checks it, so the 1.x allowance for a proof that signed the document's `@context` without stating it, which delegations and status lists keep, does not reach it (`invalid_proof`).
+  A `did:web` subject or issuer is compared with its host's ASCII letters in either case, and no other character folded.
   Each verifier gives the check of one credential, the resolution of its issuer and each read of its status together, its `dependencyTimeoutMs`, 5 seconds by default; give `verifyCard` at least as long ([Deadlines](#a-dependency-that-can-take-longer-than-5-seconds-to-answer)).
   Name the issuers you trust for KYC and KYB in your requirements, below; `trustedIssuers` does not reach attestations.
 - **You require a verified KYC or KYB credential, or relied on `ok: false` for a Card whose KYC or KYB did not verify.**
@@ -345,7 +350,7 @@ CONFORMANCE.md has the input of each vector and what each negative breaks.
 
 ### Conformance suite 1.17.0
 
-The suite adds 152 `entity-card` vectors in `entity-card-attestation.json`, for 422 vectors: each rule of SPEC-ENTITY-CARD.md §4.1.2 a credential can break, each step of deciding a requirement, and the capability context of §9.2.
+The suite adds 178 `entity-card` vectors in `entity-card-attestation.json`, for 448 vectors: each rule of SPEC-ENTITY-CARD.md §4.1.2 a credential can break, each step of deciding a requirement, and the capability context of §9.2.
 It adds no adapter method, so an adapter written for suite 1.16.0 still type-checks against `conformance/types.ts`.
 The `entity-card` input may now carry `requireAttestations`, `statusLists`, `didDocuments`, `nowMs`, `callerProof`, `accountabilityUnanswered` and `expected`, and `AdapterResult` may carry `report`, a plain `EntityCardReport` of the Card: each attestation `recognized`, `checked` and `verified`, with its `code` and whether it is `transient`, each requirement, the verified capabilities, a refused Card's `code` and `transient`, and `didResolutions`, how many times your verifier asked its DID resolver.
 Every vector of the file states `expected`, and the runner passes it only when your outcome is the vector's and your `report` matches `expected`, a refused Card's `code` included, so an adapter that returns no `report` fails every vector of the file.

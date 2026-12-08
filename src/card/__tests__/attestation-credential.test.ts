@@ -199,9 +199,17 @@ describe('readCredential, a credential as an object', () => {
     ['a number that is not finite', JSON.parse(JSON.stringify(credential()).replace('"credentialSubject":{', '"credentialSubject":{"x":1e400,')), 'the credential has no RFC 8785 form, which its proof would sign (non-finite number)'],
     ['a string that is not well-formed Unicode', credential({ name: 'a\uD800' }), 'the credential has no RFC 8785 form, which its proof would sign (string with lone surrogate)'],
     ['a proof that holds a number that is not finite', credential({ proof: { type: 'DataIntegrityProof', x: Number.NaN } }), 'the credential has no RFC 8785 form, which its proof would sign (non-finite number)'],
-    ['nesting deeper than can be written', JSON.parse(JSON.stringify(credential()).replace('"credentialSubject":{', `"credentialSubject":{"x":${'{"a":'.repeat(20_000)}1${'}'.repeat(20_000)},`)), 'the credential has no RFC 8785 form, which its proof would sign (nesting too deep to write)'],
+    ['nesting deeper than SPEC.md §7.8 allows', JSON.parse(JSON.stringify(credential()).replace('"credentialSubject":{', `"credentialSubject":{"x":${'{"a":'.repeat(20_000)}1${'}'.repeat(20_000)},`)), "the credential's arrays and objects nest more than 64 levels deep"],
   ])('refuses %s as attestation_malformed', (_name, vc, reason) => {
     expect(refused(vc)).toBe(reason);
+  });
+
+  it('reads a credential whose arrays and objects nest exactly 64 levels deep, and refuses one that nests 65', () => {
+    // The credential is level 1 and its credentialSubject level 2, so the objects of `x` reach 2 + `levels`.
+    const nested = (levels: number): unknown =>
+      JSON.parse(JSON.stringify(credential()).replace('"credentialSubject":{', `"credentialSubject":{"x":${'{"a":'.repeat(levels)}1${'}'.repeat(levels)},`));
+    expect(readCredential(nested(62))).not.toHaveProperty('refused');
+    expect(refused(nested(63))).toBe("the credential's arrays and objects nest more than 64 levels deep");
   });
 
   it.each([

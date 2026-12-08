@@ -135,7 +135,7 @@ export async function checkEddsaJcs2022Proof(
   if (!jwk || jwk.kty !== 'OKP' || jwk.crv !== 'Ed25519' || !usableEd25519Key(jwk.x)) {
     return refusal('did_invalid', `Verification method ${describeValue(verificationMethod)} has no usable Ed25519 public key`);
   }
-  return (await eddsaJcs2022Verifies(document, proof, signature, jwk, options.canonical))
+  return (await eddsaJcs2022Verifies(document, proof, signature, jwk, options.canonical, !card))
     ? { valid: true }
     : refusal('invalid_proof', 'The proof\'s signature does not verify');
 }
@@ -177,9 +177,12 @@ function usableEd25519Key(x: unknown): boolean {
  * `signature`, decoded from `proof.proofValue`, is the Ed25519 signature of `jwk` over `document`
  * and its `proof`. A proof that states `@context` verifies only when the document's `@context`
  * starts with it, entry for entry, and is signed with it as the document's. One that states none
- * verifies when signed without it, as §3.3.2 reads it, or, until 2.0.0, with the document's
- * `@context` in its configuration ({@link verifiesAsLegacyProof}). Where the key comes from is the
- * caller's to check, as {@link verifyEddsaJcs2022} does.
+ * verifies when signed without it, as §3.3.2 reads it, or, until 2.0.0 and only when
+ * `legacyShape` is not `false`, with the document's `@context` in its configuration
+ * ({@link verifiesAsLegacyProof}). A Card credential's proof is read as §3.3.2 reads it alone, since
+ * that shape is one the library's delegations and status lists had, and no Card credential
+ * (SPEC-ENTITY-CARD.md §4.1.2 rule 5). Where the key comes from is the caller's to check, as
+ * {@link verifyEddsaJcs2022} does.
  */
 export async function eddsaJcs2022Verifies(
   document: Record<string, unknown>,
@@ -187,6 +190,7 @@ export async function eddsaJcs2022Verifies(
   signature: Uint8Array,
   jwk: RawSigningJwk,
   canonical?: CanonicalJsonOptions,
+  legacyShape = true,
 ): Promise<boolean> {
   const unsecured: Record<string, unknown> = { ...document };
   delete unsecured.proof;
@@ -200,7 +204,7 @@ export async function eddsaJcs2022Verifies(
   const signedWith = async (configuration: Record<string, unknown>): Promise<boolean> =>
     ed25519VerifyRaw(jwk, signature, hashData(await jcsHash(configuration, canonical), documentHash));
   if (await signedWith(options)) return true;
-  return verifiesAsLegacyProof(options, unsecured['@context'], signedWith);
+  return legacyShape && verifiesAsLegacyProof(options, unsecured['@context'], signedWith);
 }
 
 /**

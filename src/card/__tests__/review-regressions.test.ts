@@ -74,8 +74,8 @@ describe('PR #110 review — real-path regressions', () => {
     const list = { credentialSubject: { statusPurpose: 'revocation', encodedList } };
     const checker = createRevocationChecker({ fetch: async () => ({ ok: true, status: 200, json: async () => list }) });
     // Card reader:
-    expect((await checker({ statusListCredential: 'x', statusListIndex: '42' })).revoked).toBe(true);
-    expect((await checker({ statusListCredential: 'x', statusListIndex: '7' })).revoked).toBe(false);
+    expect((await checker({ statusListCredential: 'https://issuer.example/status/1', statusListIndex: '42' })).revoked).toBe(true);
+    expect((await checker({ statusListCredential: 'https://issuer.example/status/1', statusListIndex: '7' })).revoked).toBe(false);
     // Legacy reader agrees on the SAME encoded bytes:
     expect(mgr.getBit(42)).toBe(true);
     expect(mgr.getBit(7)).toBe(false);
@@ -84,7 +84,7 @@ describe('PR #110 review — real-path regressions', () => {
   it('#5 revocation fails CLOSED when the status list omits statusPurpose (bit is clear)', async () => {
     const list = { credentialSubject: { encodedList: gzList(new Uint8Array(16)) } }; // all-clear, NO statusPurpose
     const checker = createRevocationChecker({ fetch: async () => ({ ok: true, status: 200, json: async () => list }) });
-    expect((await checker({ statusListCredential: 'x', statusListIndex: '5' })).revoked).toBe(true);
+    expect((await checker({ statusListCredential: 'https://issuer.example/status/1', statusListIndex: '5' })).revoked).toBe(true);
   });
 
   it('#6 an attenuating-but-EXPIRED delegation chain is rejected on the wall clock', () => {
@@ -155,10 +155,10 @@ describe('PR #110 review — real-path regressions', () => {
     const list = { credentialSubject: { statusPurpose: 'revocation', encodedList: await mgr.encode() } };
     const checker = createRevocationChecker({ fetch: async () => ({ ok: true, status: 200, json: async () => list }) });
     for (const bad of [' ', '\t', '0x2A', '+42', '1e1', '']) {
-      expect((await checker({ statusListCredential: 'x', statusListIndex: bad })).revoked).toBe(true); // fail-closed
+      expect((await checker({ statusListCredential: 'https://issuer.example/status/1', statusListIndex: bad })).revoked).toBe(true); // fail-closed
     }
-    expect((await checker({ statusListCredential: 'x', statusListIndex: '42' })).revoked).toBe(true); // valid, revoked
-    expect((await checker({ statusListCredential: 'x', statusListIndex: '7' })).revoked).toBe(false); // valid, clear
+    expect((await checker({ statusListCredential: 'https://issuer.example/status/1', statusListIndex: '42' })).revoked).toBe(true); // valid, revoked
+    expect((await checker({ statusListCredential: 'https://issuer.example/status/1', statusListIndex: '7' })).revoked).toBe(false); // valid, clear
   });
 
   it('#4b legacy getBit AND standalone isIndexSet throw (fail-closed) on NaN / out-of-range', async () => {

@@ -18,6 +18,9 @@ body: |-
     A checker `createRevocationChecker` builds with `verifyStatusList`
     refuses a status list served as a compact JWT, which it cannot verify,
     as `status_signer_untrusted`, for a Card's own list too, where it gave
-    the transient `status_unavailable`. See UPGRADING.md, "Attestations are checked against their own
+    the transient `status_unavailable`. A credential nested more than 64
+    levels deep is `attestation_malformed`, and a credential's proof that
+    states no `@context` is checked with none, without the 1.x allowance
+    delegations and status lists keep. See UPGRADING.md, "Attestations are checked against their own
     credential, and refuse the Card only where required".
 time: 2026-12-04T00:40:01.000000-06:00

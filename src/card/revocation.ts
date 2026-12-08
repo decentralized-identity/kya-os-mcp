@@ -228,6 +228,29 @@ export { CHECKER_REASON_LENGTH } from '../utils/revocation-answer.js';
  * The fail-closed verdict: a status that could not be proven clear is revoked AND not fresh, with
  * the code of why, and the reason when there is one.
  */
+/**
+ * Why an entry's `statusListCredential` names no list it could be read from, or `undefined` when it
+ * names one: it is not a string that is an absolute URL, or the entry states it as its own `id`,
+ * which SPEC.md §6.6 forbids, after Bitstring Status List v1.0 §2.1.
+ */
+function entryUrlRefusal(statusListCredential: unknown, id: unknown): string | undefined {
+  if (typeof statusListCredential !== 'string' || !isAbsoluteUrl(statusListCredential)) {
+    return `the entry's statusListCredential (${describeValue(statusListCredential)}) is not an absolute URL`;
+  }
+  if (id === statusListCredential) return `the entry's id is the URL of its list (${describeValue(id)})`;
+  return undefined;
+}
+
+/** Whether `value` is an absolute URL as the URL Standard parses one, with no base. */
+function isAbsoluteUrl(value: string): boolean {
+  try {
+    new URL(value);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 function failedClosed(code: RefusalCode, reason?: string): RevocationStatus & Coded {
   return { revoked: true, fresh: false, ...(reason === undefined ? {} : { reason }), ...coded(code) };
 }
@@ -305,9 +328,15 @@ export function createRevocationChecker(
       if (!entryPurpose.valid) throw new RefusalError('delegation_malformed', `revocation: ${entryPurpose.reason}`);
       const entrySize = acceptEntrySize(entry.statusSize);
       if (!entrySize.valid) throw new RefusalError('delegation_malformed', `revocation: ${entrySize.reason}`);
-      const { statusListCredential } = entry;
       const { statusListIssuers } = deps;
       const heldTo = deps.verifyStatusList ? boundContext(context ?? carriedContext(entry)) : undefined;
+      // The entry is read whole before its list is fetched, so one that no list could answer is
+      // refused as malformed, which asking again does not change, and never as a list that could
+      // not be read (SPEC-ENTITY-CARD.md §4.1.2 rule 7(c), SPEC.md §6.6).
+      const index = parseStatusListIndex(entry.statusListIndex);
+      const { statusListCredential } = entry;
+      const unreadableUrl = entryUrlRefusal(statusListCredential, (entry as Readonly<Record<string, unknown>>).id);
+      if (unreadableUrl !== undefined) throw new RefusalError('delegation_malformed', `revocation: ${unreadableUrl}`);
       const expectation = heldTo
         ? statusListExpectationFor({ statusListCredential, statusPurpose: wantedPurpose }, heldTo, statusListIssuers)
         : undefined;
@@ -335,7 +364,7 @@ export function createRevocationChecker(
       const window = acceptStatusListValidity(credential, clock(), skewMs);
       if (!window.valid) throw new (deps.verifyStatusList ? RefusalError : NetworkRefusalError)('status_unavailable', window.reason);
       const bits = await decodeStatusList(credential, decompress);
-      const revoked = readStatusBit(bits, parseStatusListIndex(entry.statusListIndex));
+      const revoked = readStatusBit(bits, index);
       return revoked ? { revoked, fresh: true, ...coded('delegation_revoked') } : { revoked, fresh: true };
     } catch (error) {
       // A step that refuses throws its code, an entry that is not an object included; a read or a
@@ -403,7 +432,8 @@ async function fetchStatusList(
   const res = await (operatorNamed === undefined ? fetch(url) : fetch(url, { operatorNamed }));
   if (!res.ok) throw new Error(`revocation: status-list GET ${url} → ${res.status}`);
   // A fetch written without text() is read with json(), as SafeFetchResponse says.
-  const text = res.text === undefined ? undefined : (await res.text()).trim();
+  // Only JSON's own whitespace (RFC 8259 §2) surrounds what is served, as JSON.parse reads it.
+  const text = res.text === undefined ? undefined : (await res.text()).replace(/^[ \t\n\r]+|[ \t\n\r]+$/g, '');
   let body: unknown;
   if (text === undefined) {
     body = await res.json();

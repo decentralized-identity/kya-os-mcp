@@ -1278,6 +1278,7 @@ A `did:webvh` signer's DID document is the one its verified log gives (SPEC-ENTI
 If more than one of them has the method's id, written as an absolute DID URL of the signer or a `#fragment`, the id names no method, whether or not each of them conforms or names the signer as its `controller`, and a verifier MUST NOT verify the proof with any of them.
 An issuer MUST create the proof as [VC-DI-EDDSA] §3.3.1 does, setting `proof.@context` to the credential's `@context`, since a verifier MUST verify it as §3.3.2 does, rebuilding the signed configuration from the proof alone.
 During 1.x a verifier MUST also accept a proof without `proof.@context` whose configuration, as signed, includes the credential's `@context`, a shape issuers wrote before this rule, the reference implementation from 1.22.0 to 1.25.0 among them.
+That allowance is for a hop and a status list credential alone: a credential an Entity Card carries is verified as [VC-DI-EDDSA] §3.3.2 verifies it, and a proof on one that states no `@context` is checked with none (SPEC-ENTITY-CARD.md §4.1.2 rule 5(m)).
 
 **The delegate.** The delegate is `credentialSubject.invoker`, falling back to `credentialSubject.controller`; a
 capability MUST name one of them.

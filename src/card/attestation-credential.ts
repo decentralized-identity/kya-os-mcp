@@ -31,7 +31,9 @@ import { isRecord, issuerOf } from '../utils/guards.js';
 import { DATE_TIME_FORM, parseDateTime } from '../utils/rfc3339.js';
 import { refusal, type Refusal } from '../utils/refusal.js';
 import { DEFAULT_MAX_CLOCK_SKEW_MS, windowBreach } from '../utils/validity-window.js';
+import { MAX_CREDENTIAL_NESTING_DEPTH } from '../delegation/signed-form.js';
 import { parseVCJWT } from '../delegation/utils.js';
+import { nestsDeeperThan } from '../utils/plain-data.js';
 import { sameDid } from './same-did.js';
 import { IDENTITY_ASSURANCE_LEVELS, type EntityType, type KnownAttestationType } from './schema.js';
 
@@ -157,6 +159,12 @@ interface StatedTime {
 export function readCredential(vc: unknown): CredentialReading {
   if (typeof vc === 'string') return readJwtCredential(vc);
   if (!isRecord(vc)) return malformed(`the credential (${describeValue(vc)}) is neither an object nor a compact JWT`);
+  // The protocol's nesting bound (SPEC.md §7.8), counted before anything walks the object, as
+  // parseVCJWT counts a JWT's header and payload, so whether a credential is read never turns on
+  // how deep a value the runtime's stack can walk.
+  if (nestsDeeperThan(vc, MAX_CREDENTIAL_NESTING_DEPTH)) {
+    return malformed(`the credential's arrays and objects nest more than ${MAX_CREDENTIAL_NESTING_DEPTH} levels deep`);
+  }
   if (vc.proof === undefined) return malformed('the credential carries no proof');
   const proof: unknown = vc.proof;
   const ends: StatedTime[] = isRecord(proof) && proof.expires !== undefined
@@ -195,8 +203,8 @@ export const RFC_8785: CanonicalJsonOptions = { unsafeIntegers: true };
 /**
  * Why `vc` has no RFC 8785 form, or `undefined` when it has one. The `eddsa-jcs-2022` proof of a
  * credential as an object signs that form, so one without it can carry no proof that verifies: a
- * number that is not finite, a string that is not well-formed Unicode, or nesting deeper than the
- * canonicalizer can write. RFC 8785 writes any finite number, an integer beyond 2^53 among them. Such a credential is refused when it is read,
+ * number that is not finite, or a string that is not well-formed Unicode; nesting deeper than
+ * {@link MAX_CREDENTIAL_NESTING_DEPTH} levels is refused before this is asked. RFC 8785 writes any finite number, an integer beyond 2^53 among them. Such a credential is refused when it is read,
  * after the reasons that name a member and before its issuer is resolved, so it is
  * `attestation_malformed` and never a check that could not decide. The reason names the kind of
  * value only, never a member the credential names.
@@ -206,8 +214,8 @@ function noCanonicalForm(vc: Record<string, unknown>): string | undefined {
     canonicalizeJson(vc, RFC_8785);
     return undefined;
   } catch (error) {
-    // A CanonicalJsonError reads "Cannot canonicalize <kind> at <path>"; the stack running out is any other error.
-    const kind = error instanceof CanonicalJsonError ? error.message.replace(/^Cannot canonicalize /, '').split(' at ')[0] : 'nesting too deep to write';
+    // A CanonicalJsonError reads "Cannot canonicalize <kind> at <path>"; any other error names no kind.
+    const kind = error instanceof CanonicalJsonError ? error.message.replace(/^Cannot canonicalize /, '').split(' at ')[0] : 'a value it cannot write';
     return `the credential has no RFC 8785 form, which its proof would sign (${kind})`;
   }
 }

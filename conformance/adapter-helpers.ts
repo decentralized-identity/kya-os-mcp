@@ -18,6 +18,7 @@ import {
 import { verificationMethodJwk } from '../src/delegation/index.js';
 import { methodsUnder } from '../src/delegation/verification-relationship.js';
 import type { FetchProvider } from '../src/providers/base.js';
+import { ReadFailureError } from '../src/utils/read-failure.js';
 import {
   createRevocationChecker,
   createStatusListProofVerifier,
@@ -181,7 +182,9 @@ export function asMessage(error: unknown): string {
  * The status-list checkers an `entity-card` vector's `statusLists` gives the verifier: one for the
  * purpose `revocation`, which reads a credential's revocation entries and the Card's own
  * `revocation` entry, and one for `suspension`. Each reads a list only from the vector's map, a URL
- * it does not hold answering 404, a list given as a string served as that text and any other as its
+ * whose scheme is not https refused before any request as `host_refused`, as the reference's
+ * `SafeFetch` refuses it, since SPEC.md §6.6 reads no list over http that the verifier's
+ * configuration does not bind and a vector binds none, a URL it does not hold answering 404, a list given as a string served as that text and any other as its
  * JSON, and only once the list's proof verifies under a key its issuer lists under
  * `assertionMethod`, at the vector's clock.
  */
@@ -191,6 +194,8 @@ export function statusListCheckers(
   now: (() => number) | undefined,
 ): { revocation: BitstringRevocationChecker; suspension: BitstringRevocationChecker } {
   const fetch: SafeFetch = async (url) => {
+    const { protocol } = new URL(url);
+    if (protocol !== 'https:') throw new ReadFailureError('host_refused', `only https is allowed (got "${protocol}")`, { beforeRequest: true });
     const body = Object.prototype.hasOwnProperty.call(lists, url) ? lists[url] : undefined;
     if (body === undefined) return { ok: false, status: 404, json: async () => null };
     // A string, such as a list secured as a compact JWT, is the body as sent, which JSON may not decode.

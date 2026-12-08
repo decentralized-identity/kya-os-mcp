@@ -272,6 +272,14 @@ describe('createAttestationVerifier', () => {
     });
   });
 
+  it('refuses as invalid_proof a proof that states no @context but signed the credential\'s, the 1.x shape of delegations and status lists alone', async () => {
+    const vc = signEddsaJcs2022(unsignedCredential(issuer, { type: 'KYBCredential', subject: ORG }), issuer, {}, 'legacy');
+    expect(vc.proof).not.toHaveProperty('@context');
+    expect(await verdictOf({ type: 'KYBCredential', vc }, ORG)).toEqual(refusedAs('invalid_proof'));
+    const standard = signEddsaJcs2022(unsignedCredential(issuer, { type: 'KYBCredential', subject: ORG }), issuer);
+    expect(await verdictOf({ type: 'KYBCredential', vc: standard }, ORG)).toEqual({ verified: true });
+  });
+
   it('refuses a JWT whose kid names a key of another DID as key_not_authorized', async () => {
     const other = identity();
     const jwt = jwtCredential(issuer, unsignedCredential(issuer, { type: 'KYBCredential', subject: ORG }), { header: { kid: other.method } });
@@ -605,6 +613,29 @@ describe('createAttestationVerifier', () => {
       const unclear = { statusListChecker: unreadable };
       expect(await verdictOf({ type: 'KYBCredential', vc: kybCredential(issuer, ORG, { credentialStatus: [down, set] }) }, ORG, unclear)).toEqual(refusedAs('attestation_revoked'));
       expect(await verdictOf({ type: 'KYBCredential', vc: kybCredential(issuer, ORG, { credentialStatus: [down, clear] }) }, ORG, unclear)).toEqual(refusedAs('status_unavailable'));
+    });
+
+    it('reads the entry before its list, so an entry no list could answer is attestation_malformed even where its list cannot be read', async () => {
+      const DOWN_URL = 'https://kyb.example/credentials/status/down';
+      const fetch = vi.fn(serveAt({ [STATUS_URL]: statusList(issuer, [9]) }));
+      const options = { statusListChecker: createRevocationChecker({ fetch, verifyStatusList: createStatusListProofVerifier({ didResolver }) }) };
+      const verdict = (...entries: Record<string, unknown>[]) => verdictOf({ type: 'KYBCredential', vc: kybCredential(issuer, ORG, { credentialStatus: entries }) }, ORG, options);
+      const down = { ...ENTRY, statusListCredential: DOWN_URL };
+      for (const entry of [
+        { ...down, statusListIndex: 'x' },
+        { ...down, statusListIndex: 5 },
+        { ...down, statusListCredential: 42 },
+        { ...down, statusListCredential: '/credentials/status/down' },
+        { ...down, id: DOWN_URL },
+      ]) {
+        fetch.mockClear();
+        expect(await verdict(entry), JSON.stringify(entry)).toEqual(refusedAs('attestation_malformed'));
+        expect(fetch).not.toHaveBeenCalled();
+        // Not transient, so it decides before a later entry whose bit is clear.
+        expect(await verdict(entry, { ...ENTRY, statusListIndex: '11' })).toEqual(refusedAs('attestation_malformed'));
+      }
+      // An index that opens with zeros names the bit of its value.
+      expect(await verdict({ ...ENTRY, statusListIndex: '0009' })).toEqual(refusedAs('attestation_revoked'));
     });
 
     it('takes a read that ran out of time as the verdict only when no entry it read before has a set bit, reading no entry once the wait is spent', async () => {

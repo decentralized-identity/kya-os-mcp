@@ -21,6 +21,9 @@ describe('didNormalForm', () => {
     ['did:web:example.com:%21%27%28%29%2a', 'did:web:example.com:%21%27%28%29%2A'],
     ['did:web:example.com:users:alice%3Aagent', 'did:web:example.com:users:alice%3Aagent'],
     ['did:web:example.com:%C3%A9', 'did:web:example.com:%C3%A9'],
+    // A DNS name is case-insensitive in its ASCII letters alone (RFC 4343): K (U+212A KELVIN SIGN) and É stay as they are.
+    ['did:web:%E2%84%AAyb.example', 'did:web:%E2%84%AAyb.example'],
+    ['did:web:%C3%89xample.COM', 'did:web:%C3%89xample.com'],
     ['did:key:z6MkhaXgBZDvotDkL5257faiztiGiC2QtKLGpbnnEGta2doK', 'did:key:z6MkhaXgBZDvotDkL5257faiztiGiC2QtKLGpbnnEGta2doK'],
     [`did:webvh:${SCID}:Example.COM:%7ealice`, `did:webvh:${SCID}:example.com:%7Ealice`],
     [`did:webvh:${SCID}:example.com%3a8443:%61gents`, `did:webvh:${SCID}:example.com%3A8443:agents`],
@@ -39,6 +42,14 @@ describe('didNormalForm', () => {
         expect(sameDid(spelling, didNormalForm(spelling))).toBe(true);
       }
     }
+  });
+});
+
+describe('sameDid', () => {
+  it('folds the case of a did:web host in its ASCII letters alone', () => {
+    expect(sameDid('did:web:KYB.example', 'did:web:kyb.example')).toBe(true);
+    expect(sameDid('did:web:%E2%84%AAyb.example', 'did:web:kyb.example')).toBe(false);
+    expect(sameDid('did:web:%C3%89xample.com', 'did:web:%C3%A9xample.com')).toBe(false);
   });
 });
 

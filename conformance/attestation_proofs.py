@@ -83,6 +83,14 @@ MADE_NOT_TO_VERIFY = {
     "entity-card/attestation-provider-empty": ("attestations[0]", "its issuer's DID document is not served"),
     "entity-card/attestation-issuer-percent-encoded": ("attestations[0]", "its issuer's DID document is not served"),
     "entity-card/attestation-jwt-kid-hash-alone-before-resolution": ("attestations[0]", "its kid names no key, and its issuer's DID document is not served"),
+    "entity-card/attestation-v2-valid-until-unicode-digits": ("attestations[0]", "its issuer's DID document is not served"),
+    "entity-card/attestation-jwt-kid-number-before-resolution": ("attestations[0]", "its kid is a number, and its issuer's DID document is not served"),
+    "entity-card/attestation-nesting-65-before-resolution": ("attestations[0]", "its issuer's DID document is not served"),
+    "entity-card/attestation-jwt-nesting-65-before-resolution": ("attestations[0]", "its issuer's DID document is not served"),
+    "entity-card/attestation-proof-context-unstated": ("attestations[0]", "its proof states no @context, and the configuration signed held the credential's"),
+    "entity-card/attestation-proof-purpose-and-value-before-resolution": ("attestations[0]", "its proofValue is base64url multibase, and its issuer's DID document is not served"),
+    "entity-card/attestation-proof-previous-and-purpose-before-resolution": ("attestations[0]", "its issuer's DID document is not served"),
+    "entity-card/attestation-status-list-jwt-no-break-space": ("statusLists[https://kyb.example/credentials/status/7]", "it is served after a NO-BREAK SPACE, so as served it is no compact JWT"),
 }
 
 
@@ -214,8 +222,24 @@ def credentials_of(vector_input: dict):
         if isinstance(capability, dict):
             for inner, attestation in enumerate(capability.get("attestations", [])):
                 yield f"capabilities[{index}].attestations[{inner}]", attestation.get("vc")
-    for url, credential in (vector_input.get("statusLists") or {}).items():
-        yield f"statusLists[{url}]", credential
+    for url, served in (vector_input.get("statusLists") or {}).items():
+        yield f"statusLists[{url}]", _served_credential(served)
+
+
+def _served_credential(served):
+    """The credential a list served as text carries: the compact JWT the text is, once the JSON
+    whitespace around it is removed, or the JSON string it is (SPEC-ENTITY-CARD 4.1.2 rule 7(d)).
+    A list given as any other value is the credential itself."""
+    if not isinstance(served, str):
+        return served
+    text = served.strip(" \t\n\r")
+    if not text.startswith('"'):
+        return text
+    try:
+        value = read_json(text)
+    except ValueError:
+        return text
+    return value if isinstance(value, str) else text
 
 
 def verifies(credential, did_documents: dict) -> bool:

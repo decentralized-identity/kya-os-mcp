@@ -475,7 +475,9 @@ describe('the credentials from an issuer the vectors do not serve', () => {
     return { ...input, card: { ...(input.card as Record<string, unknown>), attestations: [{ type: 'KYBCredential', vc }] } };
   }
 
-  it('are did_unavailable when well formed, as an object and as a JWT, where each pre-resolution vector is refused for its proof or its form', async () => {
+  // It verifies three credentials in the setting of each of thirty vectors: about a second alone,
+  // and five under the whole suite's load, so its timeout guards against a hang and bounds nothing.
+  it('are did_unavailable when well formed, as an object and as a JWT, where each pre-resolution vector is refused for its proof or its form', { timeout: 30_000 }, async () => {
     const wellFormed = [unservedIssuerObject(), unservedIssuerJwt({ alg: 'EdDSA', typ: 'vc+jwt', kid: UNSERVED_WEB_ISSUER_KEY }), unservedIssuerVcJwt()];
     for (const id of [
       'entity-card/attestation-forged',

@@ -1196,6 +1196,7 @@ KYA-OS cross-language verifier (Python 3.x, stdlib-only)
   [PASS] delegation of a did:webvh issuer verified with the key its log lists now, and no other
   [PASS] card proof whose kid is a did:webvh DID URL, and not one of the did:web DID of its location
   [PASS] entity-card attestation credentials: every eddsa-jcs-2022 proof and JWT signature verifies, but those made not to
+  [PASS] entity-card attestation codes: each vector's verdicts, codes and requirements, derived from the specification alone
 RESULT: PASS — cross-language JCS + Ed25519 parity confirmed
 ```
 

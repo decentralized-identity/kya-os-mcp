@@ -1723,7 +1723,7 @@ reuse them.
 | `conformance/card-vectors.ts` | Deterministic regenerator (TypeScript). |
 | `conformance/card-attestation-vectors.ts` | Deterministic regenerator of the attestation vectors (`npm run conformance:generate:card-attestation`). |
 | `conformance/webvh-vectors.ts` | Deterministic regenerator of the `did:webvh` vectors (`npm run conformance:generate:webvh`). |
-| `conformance/verify.py` | The INDEPENDENT cross-language verifier (pure Python stdlib). It also checks the signature of every credential `entity-card-attestation.json` carries, under its issuer's key, through `conformance/attestation_proofs.py`. |
+| `conformance/verify.py` | The INDEPENDENT cross-language verifier (pure Python stdlib). It also checks the signature of every credential `entity-card-attestation.json` carries, under its issuer's key, through `conformance/attestation_proofs.py`, and derives what a Verifier reports for each of that file's vectors from this specification and SPEC.md alone, through `conformance/attestation_codes.py`. |
 
 **Two independent verifications:**
 

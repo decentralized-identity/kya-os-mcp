@@ -85,6 +85,24 @@ describe('delegation.operatorList', () => {
     ]);
   });
 
+  it('is asked again when the gate reuses a grant it stored, so a grant it denies after a call authorizes no other, and the gate asks for one anew', async () => {
+    let denied = false;
+    const list = listAnswering(() => denied);
+    const gate = await delegationGate({ trustedRootIssuers: [issuer.did], resolution: { fetchProvider }, config: { operatorList: list.operatorList } });
+    const session = await gate.session();
+    const first = await gate.callIn(session, grantedJwt);
+    const reused = await gate.callIn(session);
+    denied = true;
+    const next = await gate.callIn(session);
+    expect({ first, reused, next, runs: gate.runs(), asked: list.asked.length }).toEqual({
+      first: 'ran',
+      reused: 'ran',
+      next: 'needs_authorization',
+      runs: 2,
+      asked: 3,
+    });
+  });
+
   it('refuses the call as status_unavailable, and runs nothing, when it throws or answers anything but a boolean', async () => {
     const throwing: OperatorList = {
       isDenied: async () => {

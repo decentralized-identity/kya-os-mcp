@@ -389,7 +389,7 @@ implementation for **every** runtime-state seam — the nonce cache
 flows, and sessions are shared across instances and survive restarts.
 
 Delegation grants must retain their original signed evidence: `credentialJwt` for VC-JWTs, or `delegationCredential` for object VCs.
-`wrapWithDelegation` revalidates that evidence with the same verifier as a directly presented credential on every reuse, including chain resolution, audience, scope, expiry, and configured status/revocation checks.
+`wrapWithDelegation` revalidates that evidence with the same verifier as a directly presented credential on every reuse, including chain resolution, audience, scope, expiry, and the configured status, revocation and operator's list checks.
 Store providers must preserve these fields and return only active grants; cache availability alone does not authorize a request.
 Grant expiry is bounded by the earliest credential or constraint expiry in the verified chain.
 
@@ -411,6 +411,10 @@ The `issuerDid` inside a credential is only a claim, so the chain walk also chec
 Set `delegation.trustedRootIssuers` to the DIDs allowed to issue root delegations, the Responsible Party for the whole chain.
 With it set, a chain whose root is signed by any other DID is rejected, including when a stored grant is reused.
 The list must be an array of DIDs, each a string that starts with `did:` and has no white space around it, compared whole with the root's `issuer`; creating the middleware with any other value throws a `TypeError`.
+To accept grants from people whose did:webvh DIDs a wallet host keeps, set `delegation.trustedRootHosts` to those hosts, such as `['wallet.example.com']`.
+A root whose `issuer` is a did:webvh DID at a listed host, with any port dropped, is admitted beside the DIDs `trustedRootIssuers` names; a did:web DID at a listed host is not.
+Each entry is a host name in lower case with no scheme, port, path or wildcard, and either list pins the root, so an organisation's own DID stays admitted only through `trustedRootIssuers`.
+A DID the hosts admit is not pinned: its log is read under the private-network rule, as the log of any DID you did not name is.
 Before it resolves any DID, reads any status list or checks any signature, the gate checks every link of the chain and then that the root's `issuer` is on the list, for object credentials and VC-JWTs alike.
 It then verifies each credential root first, with a key from its issuer's DID document, and reads a credential's status list only after that signature verifies, so a listed issuer still needs a valid signature.
 For a re-delegation, the chain comes from `resolveDelegationChain`, which runs before these checks and must bound its own I/O.
@@ -418,6 +422,11 @@ Without it, any issuer would be accepted, including an agent signing a delegatio
 In local development, set `development: true`; to accept any issuer on purpose, set `delegation.allowAnyRootIssuer: true`.
 Either runs with one warning.
 A root whose `issuerDid` is not the `issuer` of its credential is refused, with or without the list and before any DID is resolved, so the `issuerDid` of an accepted root is the DID that signed it.
+
+**The operator's list:** to refuse grants your server has denied, beside the status lists their issuers keep, pass `delegation.operatorList`, an object whose `isDenied({ grantId, agentDid })` answers whether the list denies a grant or the agent it was granted to.
+The gate asks it about every credential of a verified chain, root first, after `revocationChecker`, for a presented delegation and a reused grant alike.
+`grantId` is the id the call is recorded by, and `agentDid` the DID the credential was granted to.
+Only `false` lets the call through: `true` refuses it as `delegation_revoked`, and a list that throws, answers anything else or does not answer within `dependencyTimeoutMs` refuses it too, so a list that cannot be read refuses.
 
 **Nonce providers:** give your `NonceCacheProvider` an atomic `consume(nonce, ttlSeconds, agentDid?)`.
 It must record an unseen `(agentDid, nonce)`, return literal `true` only to the call that recorded it, and reject on storage failure.

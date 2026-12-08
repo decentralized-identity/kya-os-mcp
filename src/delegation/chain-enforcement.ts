@@ -118,11 +118,11 @@ export interface ChainEnforcementDeps extends AncestorReading {
   revocationChecker?: RevocationChecker;
   /**
    * DIDs allowed to sign the chain's root credential (its Responsible Party).
-   * When set, a root naming any other issuer is rejected before any credential
-   * is verified. A list that is not an array of DIDs, each a string that starts
-   * with `did:` and has no white space around it, rejects every chain with a
-   * reason that says so; this function does not throw for it. Omit to accept
-   * any root issuer.
+   * When set, a root naming any other issuer that `trustedRootHosts` does not
+   * admit is rejected before any credential is verified. A list that is not an
+   * array of DIDs, each a string that starts with `did:` and has no white space
+   * around it, rejects every chain with a reason that says so; this function
+   * does not throw for it. Omit both lists to accept any root issuer.
    */
   trustedRootIssuers?: readonly string[];
   /**
@@ -134,7 +134,8 @@ export interface ChainEnforcementDeps extends AncestorReading {
   trustedRootHosts?: readonly string[];
   /**
    * The operator's list, asked about every credential of a verified chain after the revocation
-   * checker, root first (`./operator-list.ts`): only a literal `false` lets the chain pass.
+   * checker, root first, by the id the credential shows in the form it came in and the DID it was
+   * granted to: only a literal `false` lets the chain pass ({@link operatorListRefusal}).
    */
   operatorList?: OperatorList;
   /**
@@ -156,7 +157,7 @@ export interface ChainEnforcementDeps extends AncestorReading {
    */
   maxChainLength?: number;
   /**
-   * How long, in milliseconds, `resolveDelegationChain`, each `verifier` call and each `revocationChecker` call may take to answer: a number greater than 0 and at most
+   * How long, in milliseconds, `resolveDelegationChain`, each `verifier` call, each `revocationChecker` call and each `operatorList` call may take to answer: a number greater than 0 and at most
    * 2,147,483,647. Default 5,000. Any other value rejects every chain.
    */
   dependencyTimeoutMs?: number;

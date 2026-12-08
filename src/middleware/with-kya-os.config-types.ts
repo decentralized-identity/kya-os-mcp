@@ -142,13 +142,16 @@ export interface KyaOsDelegationConfig {
   /**
    * The operator's own list of denied grants, read beside the status list
    * the grant's issuer keeps: asked about every credential of a verified
-   * chain, root first, after `revocationChecker`, by the grant's id and the
-   * DID it was made to. Only `false` lets the call through: `true` refuses
-   * it as `delegation_revoked`, a throw or any other answer as
-   * `status_unavailable`, and no answer within `dependencyTimeoutMs` as
-   * `deadline_exceeded`, so a list that cannot be read refuses. Creating the
-   * middleware throws a `TypeError` for a value without an `isDenied`
-   * function.
+   * chain, root first, after `revocationChecker`, both when presented and
+   * when a stored grant is reused, by `grantId`, the id the call is recorded
+   * by (SPEC §7.8: a VC-JWT's `vc.id`, else its `jti`), and `agentDid`, the
+   * DID the credential was granted to. Only `false` lets the call through:
+   * `true` refuses it as `delegation_revoked`, a throw as
+   * `status_unavailable`, or with the code of a `RefusalError` it throws,
+   * any other answer as `status_unavailable`, and no answer within
+   * `dependencyTimeoutMs` as `deadline_exceeded`, so a list that cannot be
+   * read refuses. Creating the middleware throws a `TypeError` for a value
+   * without an `isDenied` function.
    */
   operatorList?: OperatorList;
   /**
@@ -162,11 +165,11 @@ export interface KyaOsDelegationConfig {
    * it; creating the middleware with any other value throws a `TypeError`.
    * An empty list trusts no issuer.
    *
-   * Unset, any issuer would be accepted, including an agent that signs a
-   * delegation for itself. So a server that gates a tool on a delegation
-   * needs it: outside development, `wrapWithDelegation` throws an `Error`
-   * naming each fix while it is unset, unless `allowAnyRootIssuer` is
-   * `true`. With `allowAnyRootIssuer: true`, or with `KyaOsConfig.development`
+   * With neither this nor `trustedRootHosts` set, any issuer would be
+   * accepted, including an agent that signs a delegation for itself. So a
+   * server that gates a tool on a delegation needs one of them: outside
+   * development, `wrapWithDelegation` throws an `Error` naming each fix
+   * while both are unset, unless `allowAnyRootIssuer` is `true`. With `allowAnyRootIssuer: true`, or with `KyaOsConfig.development`
    * `true`, the server starts and warns once, when the first tool is
    * wrapped. A server that gates no tool on a delegation needs none of
    * this, and is not warned. Set it with `allowAnyRootIssuer: true` and
@@ -178,14 +181,20 @@ export interface KyaOsDelegationConfig {
    * `trustedRootIssuers`, such as the hosts of the wallets whose people
    * this server takes grants from. A chain's root is admitted when its
    * issuer is a did:webvh DID whose location's host, with any port dropped,
-   * is one of these; a did:web DID at such a host is not. Each entry is a
-   * host name in lower case, with no scheme, port, path or wildcard. With
-   * this list set, a root that neither list admits is refused, so an
-   * organisation's own DID stays admitted only through `trustedRootIssuers`.
-   * A DID this list admits is not pinned: its log is read under the
-   * private-network rule, as any other DID's is. It pins the root as
-   * `trustedRootIssuers` does, so `allowAnyRootIssuer: true` beside it is a
-   * `TypeError`, as is a list that is not one.
+   * is one of these, compared whole; a did:web DID at such a host is not,
+   * nor is a DID at a host an entry names only a suffix, a parent or a
+   * child of. Each entry is a host name in lower case, with no scheme,
+   * port, path or wildcard, such as `wallet.example.com`; creating the
+   * middleware with any other value throws a `TypeError`. With this list
+   * set, a root that neither list admits is refused before anything is
+   * read, both when presented and when a stored grant is reused, so an
+   * organisation's own DID stays admitted only through
+   * `trustedRootIssuers`. A DID this list admits is not pinned: its log is
+   * read under the private-network rule, as the log of a DID no one named
+   * is, so one on a private or local host is refused outside development.
+   * It pins the root as `trustedRootIssuers` does, so `wrapWithDelegation`
+   * needs neither list but this one, and `allowAnyRootIssuer: true` beside
+   * it throws a `TypeError`.
    */
   trustedRootHosts?: readonly string[];
   /**
@@ -197,8 +206,8 @@ export interface KyaOsDelegationConfig {
    * With it `true` the server starts and warns once, when the first tool
    * is wrapped with `wrapWithDelegation`; absent or `false` changes
    * nothing. Creating the middleware throws a `TypeError` for a value that
-   * is not a boolean, and for `true` beside a `trustedRootIssuers` list,
-   * an empty one included: set one or the other.
+   * is not a boolean, and for `true` beside a `trustedRootIssuers` or
+   * `trustedRootHosts` list, an empty one included: set one or the other.
    */
   allowAnyRootIssuer?: boolean;
   /**
@@ -215,8 +224,8 @@ export interface KyaOsDelegationConfig {
   /**
    * How long, in milliseconds, the delegation gate waits for each dependency it
    * asks: a DID resolution, a did:web or status-list read through the default
-   * `fetchProvider`, `statusListResolver`, `resolveDelegationChain` and
-   * `revocationChecker`. A number greater than 0 and at most 2,147,483,647.
+   * `fetchProvider`, `statusListResolver`, `resolveDelegationChain`,
+   * `revocationChecker` and `operatorList`. A number greater than 0 and at most 2,147,483,647.
    * Default 5,000. Any other value is refused at startup with a `TypeError`.
    * A `fetchProvider`, `didResolver` or `statusListResolver` built by the host
    * takes its own `dependencyTimeoutMs`.

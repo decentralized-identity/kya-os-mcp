@@ -23,7 +23,8 @@ import {
 import { RuntimeFetchProvider } from "../providers/runtime-fetch.js";
 import { credentialIssuerDid, credentialIssuerRefusal } from "../delegation/credential-issuer.js";
 import { readsVcJwtClaims } from "../delegation/delegation-ref.js";
-import { assertTrustedRootIssuers } from "../delegation/root-admission.js";
+import { assertOperatorList } from "../delegation/operator-list.js";
+import { assertTrustedRootHosts, assertTrustedRootIssuers } from "../delegation/root-admission.js";
 import { parseVCJWT } from "../delegation/utils.js";
 import { embeddedSignatureVerifier } from "../delegation/embedded-signature.js";
 import { createDelegationDescriber, type DelegationRecords } from "./with-kya-os.delegation-records.js";
@@ -140,7 +141,12 @@ export function createDelegationVerification(
   // Whether a tool may be wrapped without the list is decided as it is wrapped (./with-kya-os.root-issuers.ts).
   const trustedRootIssuers = delegationConfig?.trustedRootIssuers;
   assertTrustedRootIssuers(trustedRootIssuers, "delegation.");
-  // The operator names the roots it pins, so their did:web documents and did:webvh logs are read wherever they are.
+  const trustedRootHosts = delegationConfig?.trustedRootHosts;
+  assertTrustedRootHosts(trustedRootHosts, "delegation.");
+  const operatorList = delegationConfig?.operatorList;
+  assertOperatorList(operatorList, "delegation.");
+  // The operator names the roots it pins, so their did:web documents and did:webvh logs are read
+  // wherever they are. A root trustedRootHosts admits is not named, so it is not pinned.
   const pinnedRoots = trustedRootIssuers !== undefined ? { trustedRootIssuers } : {};
   // Read once, so the gate's own resolver and the default provider's share one store.
   const didWebvh = readDidWebvhPolicy(delegationConfig?.didWebvh, "delegation.didWebvh.");
@@ -266,7 +272,9 @@ export function createDelegationVerification(
         snapshotAncestor,
         statusListConfigured: !!delegationConfig?.statusListResolver,
         revocationChecker: delegationConfig?.revocationChecker,
+        ...(operatorList !== undefined ? { operatorList } : {}),
         ...(trustedRootIssuers !== undefined ? { trustedRootIssuers } : {}),
+        ...(trustedRootHosts !== undefined ? { trustedRootHosts } : {}),
         ...(maxChainLength !== undefined ? { maxChainLength } : {}),
         dependencyTimeoutMs,
         totalTimeoutMs,

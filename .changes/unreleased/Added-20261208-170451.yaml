@@ -1,0 +1,10 @@
+kind: Added
+body: |-
+    **`delegation.trustedRootHosts` admits a chain's root by the host of its
+    did:webvh DID.** A root whose issuer is a did:webvh DID at a listed host,
+    with any port dropped, is admitted beside the DIDs `trustedRootIssuers`
+    names, and either list pins the root. A did:web DID at a listed host is
+    not admitted, and a DID the hosts admit is not pinned: its log is read
+    under the private-network rule. `validateDelegationChain` takes the list
+    too. See UPGRADING.md, "From 1.27.0".
+time: 2026-12-08T17:04:51.178393-06:00

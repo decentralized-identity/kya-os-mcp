@@ -17,6 +17,7 @@ Check these, where they apply to you:
 - You keep response proofs as evidence of your calls, or run an Entity Card server: [A response proof can name the call it answers](#a-response-proof-can-name-the-call-it-answers).
 - You read `ProofMeta.sessionId`, or call `ProofGenerator.generateProof` with a session of your own: [ProofMeta.sessionId is optional](#proofmetasessionid-is-optional).
 - You load the Card or detached proof schema by its `$id`, implement the conformance adapter, mount a did:webvh Card, run several processes that resolve did:webvh DIDs, or resolve did:webvh on Node 20: [A Card DID may be a did:webvh](#a-card-did-may-be-a-didwebvh).
+- You gate tools on a delegation and match the words the gate throws or warns when no setting pins the root, or you want to admit a person's root by its host or keep a list of the grants you deny: [Roots admitted by host, and the operator's list](#roots-admitted-by-host-and-the-operators-list).
 
 ### A Card request proof covers a call with no params by its method
 
@@ -206,6 +207,29 @@ That package declares Node 22.12.0 or later, where npm, pnpm and yarn 1 install 
 On Node 20, which has been past its end of life since April 2026, each of them installs the library without it, yarn 1 included, which refused the whole install while the package was a dependency like any other.
 A project on Node 20 that needs did:webvh adds `didwebvh-ts@3.2.1` to its own dependencies: npm installs it with an `EBADENGINE` warning and pnpm without a word, and its own tests and this library's did:webvh tests pass there, while yarn 1 needs `--ignore-engines`.
 Where the package cannot be loaded, every did:webvh DID fails closed: it is refused as unavailable before anything is read, with a reason that names `didwebvh-ts` and the Node it declares, and no other DID method is affected.
+
+### Roots admitted by host, and the operator's list
+
+| If you | Do this |
+| --- | --- |
+| Accept grants from people whose did:webvh DIDs a wallet host keeps | Set `delegation.trustedRootHosts` to those hosts, beside `delegation.trustedRootIssuers` or in its place. |
+| Keep a list of grants or agents your server refuses, beside the status lists their issuers keep | Pass it as `delegation.operatorList`, whose `isDenied({ grantId, agentDid })` answers `true` or `false`, and throws when it cannot answer. |
+| Match the words `wrapWithDelegation` throws or warns when no setting pins the root | Expect them to name `delegation.trustedRootHosts` too, after the same opening, `delegation.trustedRootIssuers is not set`. |
+
+`delegation.trustedRootHosts` admits a chain's root when its `issuer` is a did:webvh DID whose location's host, with any port dropped, is listed.
+A did:web DID at a listed host is not admitted, nor is a DID at a host the list names only a suffix, a parent or a child of.
+Each entry is a host name in lower case with no scheme, port, path or wildcard, as the URL parser writes it, such as `wallet.example.com`; creating the middleware with any other value throws a `TypeError`.
+The list pins the root as `trustedRootIssuers` does: with either set, a root neither admits is refused as `untrusted_root` before anything is read, and `allowAnyRootIssuer: true` beside it throws a `TypeError`.
+An organisation's own DID stays admitted only through `trustedRootIssuers`.
+A DID the hosts admit is not pinned: its log is read under the private-network rule, so one on a private or local host is refused outside development, and nothing that trusts a pinned root, such as the status list a pinned root's credential names, trusts it.
+`validateDelegationChain` takes `trustedRootHosts` beside `trustedRootIssuers`.
+
+`delegation.operatorList` is asked about every credential of a chain that has verified, root first, after `revocationChecker`, for a presented delegation and a reused grant alike, each answer within `dependencyTimeoutMs`.
+It is asked by `grantId`, the credential's id as SPEC.md §7.8 reads it from the form it came in, which is the id the call is recorded by, and by `agentDid`, the DID the credential was granted to.
+Only `false` lets the call through: `true` refuses it as `delegation_revoked`, a throw as `status_unavailable`, or with the code of a `RefusalError` it throws, any other answer as `status_unavailable`, and no answer in time as `deadline_exceeded`, so a list that cannot be read refuses.
+A reused grant the list denies authorizes nothing, and the gate asks for a delegation anew, as for any grant that no longer verifies.
+Creating the middleware throws a `TypeError` for a value without an `isDenied` function.
+`validateDelegationChain` takes `operatorList` too, and the package root and `@kya-os/mcp/delegation` export the types `OperatorList` and `OperatorListEntry`.
 
 ### Conformance suite 1.16.0
 

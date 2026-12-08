@@ -138,6 +138,7 @@ A connection whose agent is down holds nothing once its calls have failed.
 ### What it leaves out
 
 - TLS, which the Workload API is not served over.
+- Named pipes. On Windows, Node connects to no Unix socket by its path, so there the client reaches an agent at a `tcp://` address alone.
 - Compressed messages, and messages over 4 MiB, the most gRPC reads by default: either fails the call with `INTERNAL`.
 - `ValidateJWTSVID`, as above.
 - Runtimes with no `node:http2`: there, an adopter fills `WorkloadApiClient` with a gRPC client of their platform, as before.

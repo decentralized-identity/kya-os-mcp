@@ -18,6 +18,7 @@ import {
   pause,
   startFakeAgent,
   STATUS,
+  TRANSPORTS,
   until,
   witSvidResponse,
   x509BundlesResponse,
@@ -97,7 +98,7 @@ describe("a call's deadline", () => {
   });
 });
 
-describe.each(['unix', 'tcp'] as const)('over %s', (over) => {
+describe.each(TRANSPORTS)('over %s', (over) => {
   describe.each(KINDS)('$kind', ({ rpc, call, named, answer }) => {
     it('fails at answerWithinMs where the agent takes it and never answers, saying it has not answered', async () => {
       agent = await startFakeAgent(over);

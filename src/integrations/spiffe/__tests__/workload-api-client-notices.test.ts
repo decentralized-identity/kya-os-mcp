@@ -22,6 +22,7 @@ import {
   startFakeAgent,
   startMuteListener,
   STATUS,
+  TRANSPORTS,
   until,
   witSvidResponse,
   x509BundlesResponse,
@@ -80,7 +81,7 @@ afterEach(async () => {
   vi.restoreAllMocks();
 });
 
-describe.each(['unix', 'tcp'] as const)('over %s', (over) => {
+describe.each(TRANSPORTS)('over %s', (over) => {
   it('says at once, in one line for the connection, that the agent cannot be reached, naming each call it holds up', async () => {
     agent = await startFakeAgent(over);
     await agent.stop();
@@ -199,7 +200,7 @@ describe('a JWT-SVID refused', () => {
   });
 });
 
-describe.each(['unix', 'tcp'] as const)('a call that has seen nothing, over %s,', (over) => {
+describe.each(TRANSPORTS)('a call that has seen nothing, over %s,', (over) => {
   /** The lines told a millisecond before SILENT_AFTER_MS of the call, and at it. */
   const toldAround = async (): Promise<{ before: string[]; at: string[] }> => {
     await clock.advance(SILENT_AFTER_MS - 1);
@@ -270,7 +271,7 @@ describe.each(['unix', 'tcp'] as const)('a call that has seen nothing, over %s,'
   });
 });
 
-describe.each(['unix', 'tcp'] as const)('a call that has seen something, over %s,', (over) => {
+describe.each(TRANSPORTS)('a call that has seen something, over %s,', (over) => {
   /** A deadline the case moves the clock to, after a try at the first round and its second of silence. */
   const DEADLINE_MS = 3_000;
 

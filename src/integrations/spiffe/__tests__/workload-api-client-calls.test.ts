@@ -17,6 +17,8 @@ import {
   requestFields,
   startFakeAgent,
   STATUS,
+  TRANSPORTS,
+  UNIX_SOCKETS,
   until,
   witBundlesResponse,
   witSvidResponse,
@@ -63,7 +65,7 @@ afterEach(async () => {
   vi.restoreAllMocks();
 });
 
-describe.each(['unix', 'tcp'] as const)('the Workload API client, over %s', (over) => {
+describe.each(TRANSPORTS)('the Workload API client, over %s', (over) => {
   beforeEach(async () => {
     agent = await startFakeAgent(over);
   });
@@ -204,7 +206,7 @@ describe('an address the client takes', () => {
     );
   };
 
-  it('is unix:///path and unix:/path, as SPIFFE_ENDPOINT_SOCKET writes a socket', async () => {
+  it.skipIf(!UNIX_SOCKETS)('is unix:///path and unix:/path, as SPIFFE_ENDPOINT_SOCKET writes a socket', async () => {
     const path = agent.address.slice('unix://'.length);
     expect(await reached(`unix://${path}`)).toBe(true);
     connection?.close();

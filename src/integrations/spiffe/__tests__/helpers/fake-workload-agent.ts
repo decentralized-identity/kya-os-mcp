@@ -82,8 +82,23 @@ export interface FakeAgent {
   close(): Promise<void>;
 }
 
+/**
+ * Whether a path names a Unix socket here. On Windows, Node listens on a named pipe where it is given
+ * a path, and takes none outside `\\.\pipe\`, so there a case's agent listens on loopback TCP alone.
+ */
+export const UNIX_SOCKETS = process.platform !== 'win32';
+
+/** What a case's agent listens over. */
+export type Transport = 'unix' | 'tcp';
+
+/** Each transport a case runs over here: a Unix socket and loopback TCP, or loopback TCP alone. */
+export const TRANSPORTS: readonly Transport[] = UNIX_SOCKETS ? ['unix', 'tcp'] : ['tcp'];
+
+/** The transport of a case that names none. */
+const FIRST_TRANSPORT: Transport = UNIX_SOCKETS ? 'unix' : 'tcp';
+
 /** A fake agent, listening on a Unix socket of its own, or on loopback TCP at a port the system picks. */
-export async function startFakeAgent(over: 'unix' | 'tcp' = 'unix'): Promise<FakeAgent> {
+export async function startFakeAgent(over: Transport = FIRST_TRANSPORT): Promise<FakeAgent> {
   const folder = over === 'unix' ? mkdtempSync(join(tmpdir(), 'kya-wl-agent-')) : undefined;
   const path = folder === undefined ? undefined : join(folder, 'agent.sock');
   const calls: Call[] = [];
@@ -218,7 +233,7 @@ export interface MuteListener {
 }
 
 /** A listener that says nothing, on a Unix socket of its own or on loopback TCP at a port the system picks. */
-export async function startMuteListener(over: 'unix' | 'tcp' = 'unix'): Promise<MuteListener> {
+export async function startMuteListener(over: Transport = FIRST_TRANSPORT): Promise<MuteListener> {
   const folder = over === 'unix' ? mkdtempSync(join(tmpdir(), 'kya-wl-mute-')) : undefined;
   const path = folder === undefined ? undefined : join(folder, 'agent.sock');
   const sockets = new Set<Socket>();

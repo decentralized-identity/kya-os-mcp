@@ -18,6 +18,8 @@ import {
   jwtSvidResponse,
   startFakeAgent,
   STATUS,
+  TRANSPORTS,
+  UNIX_SOCKETS,
   until,
   witSvidResponse,
   x509BundlesResponse,
@@ -25,6 +27,7 @@ import {
   type Answer,
   type FakeAgent,
   type Rpc,
+  type Transport,
 } from './helpers/fake-workload-agent.js';
 
 /** Time for a case's waits on what the client does, each up to 3 s of the wall clock, on a busy machine. */
@@ -56,7 +59,7 @@ let connection: WorkloadApiConnection | undefined;
 let clock: FakedClock;
 let lines: () => string[];
 
-const started = async (over: 'unix' | 'tcp' = 'unix'): Promise<FakeAgent> => (agent = await startFakeAgent(over));
+const started = async (over?: Transport): Promise<FakeAgent> => (agent = await startFakeAgent(over));
 const connected = (answerWithinMs: number, address = agent!.address): WorkloadApiConnection => (connection = connectWorkloadApi({ address, answerWithinMs }));
 const holdsUp = (calls: string, address = agent!.address): string => `[workload-api] the Workload API at ${address} holds up ${calls}`;
 const waited = (seen: string, named: string): string => `the Workload API at ${agent!.address}: ${seen}; waited ${SHORT_MS} ms for ${named}`;
@@ -100,7 +103,7 @@ afterEach(async () => {
   vi.restoreAllMocks();
 });
 
-describe.each(['unix', 'tcp'] as const)('over %s', (over) => {
+describe.each(TRANSPORTS)('over %s', (over) => {
   describe.each(KINDS)('$kind', ({ rpc, call, named }) => {
     // Node 24.22.3 gives the client nothing for a reset but a stream closed with no status, where
     // Node 20, 22 and 24.12 give an error naming the reset's code: the words are what every one gives.
@@ -332,7 +335,7 @@ describe('a value from outside the process', () => {
     expect(lines()).toEqual([`${holdsUp(`fetchJwtSvid of ${shown} for ${AUDIENCE}`)}: no JWT-SVID of ${shown} is issued to this process (PERMISSION_DENIED, "no identity issued")`]);
   });
 
-  it('is cleaned in the address, and in what Node says of it', async () => {
+  it.skipIf(!UNIX_SOCKETS)('is cleaned in the address, and in what Node says of it', async () => {
     const path = join(tmpdir(), `kya-wl-none-${process.pid}`, 'a\u202Eb.sock');
     const shownPath = path.replace('\u202E', '\uFFFD');
     void track(connected(LONG_MS, `unix://${path}`).fetchX509Bundles());

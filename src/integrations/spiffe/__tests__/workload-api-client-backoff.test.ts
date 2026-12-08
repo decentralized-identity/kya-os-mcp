@@ -20,6 +20,7 @@ import {
   requestFields,
   startFakeAgent,
   STATUS,
+  TRANSPORTS,
   until,
   x509SvidResponse,
   type Answer,
@@ -123,7 +124,7 @@ describe("the connection's backoff", () => {
   });
 });
 
-describe.each(['unix', 'tcp'] as const)('over %s', (over) => {
+describe.each(TRANSPORTS)('over %s', (over) => {
   it('sends a unary call at once while the connection is down, and its answer wakes every call waiting, with the clock unmoved', async () => {
     clock = fakeClock();
     const lines = watchLines();

@@ -269,6 +269,9 @@ describe('verifyCard', () => {
   it.each<[string, Record<string, unknown>, string]>([
     ['a list URL that is not absolute', { statusListCredential: '/status/delegations' }, 'the entry\'s statusListCredential ("/status/delegations") is not an absolute URL'],
     ['a statusSize of 2', { statusSize: 2 }, 'statusSize'],
+    ['an index that is not digits', { statusListIndex: 'x' }, 'the entry\'s statusListIndex ("x") is not a string of the digits 0 to 9'],
+    ['an index of 2^53', { statusListIndex: '9007199254740992' }, 'the entry\'s statusListIndex ("9007199254740992") is past 2^53 - 1'],
+    ['an index of 2^53 + 1 with leading zeros', { statusListIndex: '0009007199254740993' }, 'is past 2^53 - 1'],
   ])('refuses a Card whose revocation entry states %s as delegation_malformed, without asking the checker, whichever checker the host supplied (SPEC-ENTITY-CARD §11.1 step 4)', async (_name, members, said) => {
     for (const reads of [vi.fn(checkerOf()), vi.fn(unrevoked)]) {
       const result = await verifyCard({ ...card, revocation: { ...card.revocation!, ...members } } as EntityCard, { ...passing, statusListChecker: reads });

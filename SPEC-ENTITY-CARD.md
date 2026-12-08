@@ -270,7 +270,7 @@ The Card does not state what its `responsibleParty` is, so a credential of eithe
 
 A later version or a profile may define more, and the schema admits any non-empty `type` so that a Card carrying a new kind is not refused whole by a Verifier that predates it.
 
-**Subject.** A credential counts for the Card only when it is about a party the Card is bound to: the Entity, the Card's `id`, or the Card's `responsibleParty` once the accountability check (§11.1 step 3) has verified it, and only while the Card's own credential is not revoked (§11.1 step 4).
+**Subject.** A credential counts for the Card only when it is about a party the Card is bound to: the Entity, the Card's `id`, or the Card's `responsibleParty` once the accountability check (§11.1 step 3) has verified it and while the Card's own credential is not revoked (§11.1 step 4).
 The `principal` is never such a party, since nothing on the Card verifies it.
 A credential about any other party, such as one copied from another Card, MUST NOT count.
 A check that refused with a code that is not transient, `configuration_error` or `host_refused` decided that the Card does not bind its `responsibleParty`, as an accountability verifier that answered no (`claim_unverified`) and a revocation check that found the Card's bit set (`delegation_revoked`) do, and settles it: a credential about the party is `attestation_subject_mismatch`.
@@ -1193,8 +1193,8 @@ than erroring open.
    checker; unreachable, or outside the validity window the list states ⇒ `{ revoked: true, fresh: false }`
    (fail-closed), and no checker supplied ⇒ `{ revoked: true, fresh: false }` with code
    `configuration_error` (§10.3).
-   A Card whose bit is set is revoked with `delegation_revoked`; one whose list could not be read, with the code Appendix D.6 **Read failures** gives the list, `deadline_exceeded` when the checker does not answer within the deadline, and `status_unavailable` when its answer cannot be read; and one whose entry the checker cannot read, as §4.1.2 rule 7(c) says of a credential's entry, such as one whose `statusListCredential` is not an absolute URL or whose `statusSize` is not 1, or whose index is at or past its list's end, with `delegation_malformed`.
-   Whether the checker can read the Card's entry is decided before its list is read, so such a Card is `delegation_malformed` whether or not its list can be read.
+   A Card whose bit is set is revoked with `delegation_revoked`; one whose list could not be read, with the code Appendix D.6 **Read failures** gives the list, `deadline_exceeded` when the checker does not answer within the deadline, and `status_unavailable` when its answer cannot be read; and one whose index is at or past the end of its list once the list is read, with `delegation_malformed`, as §4.1.2 rule 7(e) says of a credential's entry.
+   A Card whose entry the checker cannot read, as §4.1.2 rule 7(c) says of a credential's entry, such as one whose `statusListCredential` is not an absolute URL, whose `statusSize` is not 1 or whose index is past 2^53 - 1, is `delegation_malformed` too, and that is decided from the entry before its list is read, so whether or not its list can be read.
 5. **Attestations** - check each `card.attestations[]` of a kind the Verifier recognises as §4.1.2
    says, the `responsibleParty` counting as a party the Card is bound to only when step 3 verified
    it and step 4 did not find the Card revoked; a credential about

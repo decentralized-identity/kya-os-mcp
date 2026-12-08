@@ -97,6 +97,7 @@
     "test:coverage": "vitest run --coverage",
     "typecheck": "tsc --noEmit",
     "conformance": "tsx conformance/bin.ts",
+    "conformance:differential": "tsx conformance/card-attestation-differential.ts",
     "conformance:generate": "tsx conformance/generate-vectors.ts",
     "conformance:generate:card": "tsx conformance/card-vectors.ts",
     "conformance:generate:card-attestation": "tsx conformance/card-attestation-vectors.ts",

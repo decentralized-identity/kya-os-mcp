@@ -103,14 +103,15 @@ ACCOUNTABILITY_MISSING_CODE = "configuration_error"
 # answered that the party does not verify refuses it with `claim_unverified`.
 ACCOUNTABILITY_REFUSED_CODE = "claim_unverified"
 
-# SPEC-ENTITY-CARD 11.1 step 4, Appendix D.6 "A Card's code": a Card whose own bit is set is revoked
-# with `delegation_revoked`, and one whose entry names an index at or past its list's end with
-# `delegation_malformed`. No vector serves the Card's own list, so no vector reaches either.
+# SPEC-ENTITY-CARD 11.1 step 4, Appendix D.6 "A Card's code": "A Card whose bit is set is revoked
+# with `delegation_revoked`", and one "whose index is at or past the end of its list once the list
+# is read, with `delegation_malformed`". The responsible-party-card-revoked and
+# responsible-party-card-index-past-end vectors serve the Card's own list and reach each.
 CARD_REVOKED_CODE = "delegation_revoked"
 CARD_INDEX_PAST_END_CODE = "delegation_malformed"
-# 11.1 step 4: "one whose entry the checker cannot read, as 4.1.2 rule 7(c) says of a credential's
-# entry ... with `delegation_malformed`", and "Whether the checker can read the Card's entry is
-# decided before its list is read".
+# 11.1 step 4: "A Card whose entry the checker cannot read, as 4.1.2 rule 7(c) says of a
+# credential's entry ... is `delegation_malformed` too, and that is decided from the entry before
+# its list is read".
 CARD_UNREADABLE_ENTRY_CODE = "delegation_malformed"
 
 # ASSUMPTION (SPEC-ENTITY-CARD 11.1 step 1): the vectors that carry capability credentials inject a
@@ -343,10 +344,12 @@ class Verifier:
         its `id` is not the DID, or its `verificationMethod`, where it states one, is not a list of
         conforming verification methods, each a map whose `id`, `type` and `controller` are
         non-empty strings, or a verification relationship it states is not a list", is
-        `did_invalid`, "whatever resolver read it"."""
-        self.did_resolutions += 1
+        `did_invalid`, "whatever resolver read it". A did:key is read from the DID itself, as the
+        conformance runner leaves an adapter to, so only a DID the vector serves counts as a
+        resolution, as the runner counts its `resolveDid` calls."""
         if isinstance(did, str) and did.startswith("did:key:"):
             return did_key_document(did)
+        self.did_resolutions += 1
         document = self.did_documents.get(did)
         if document is None:
             raise Refusal("did_unavailable")

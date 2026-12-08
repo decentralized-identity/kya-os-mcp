@@ -211,7 +211,7 @@ export async function eddsaJcs2022Verifies(
   const options: Record<string, unknown> = { ...proof };
   delete options.proofValue;
   if (options['@context'] !== undefined) {
-    if (!startsWith(contexts(document['@context']), contexts(options['@context']))) return false;
+    if (!startsWith(contexts(document['@context']), contexts(options['@context']), canonical)) return false;
     unsecured['@context'] = options['@context'];
   }
   const documentHash = await jcsHash(unsecured, canonical);
@@ -376,6 +376,11 @@ function contexts(value: unknown): unknown[] {
   return Array.isArray(value) ? value : value === undefined ? [] : [value];
 }
 
-function startsWith(whole: unknown[], prefix: unknown[]): boolean {
-  return prefix.length <= whole.length && prefix.every((entry, i) => canonicalizeJson(entry) === canonicalizeJson(whole[i]));
+/**
+ * Whether `whole` opens with `prefix`, each entry compared in the canonical form the proof is
+ * checked in, so a context the proof's hash can read, such as one holding an integer beyond 2^53
+ * under RFC 8785, is one this comparison can read too.
+ */
+function startsWith(whole: unknown[], prefix: unknown[], canonical?: CanonicalJsonOptions): boolean {
+  return prefix.length <= whole.length && prefix.every((entry, i) => canonicalizeJson(entry, canonical) === canonicalizeJson(whole[i], canonical));
 }

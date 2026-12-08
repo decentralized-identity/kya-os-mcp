@@ -234,6 +234,9 @@ const CASES = [
   'attestation-status-index-not-digits-unserved',
   'attestation-status-index-too-large-unserved',
   'attestation-status-index-largest-unserved',
+  'attestation-status-unreadable-then-index-too-large',
+  'attestation-status-index-too-large-then-revoked',
+  'attestation-status-index-too-large-then-other-type',
   'attestation-status-index-not-digits-no-checker',
   'attestation-status-index-not-digits-then-clear',
   'attestation-status-url-relative',
@@ -321,6 +324,7 @@ const CASES = [
   'attestation-kyc-jwt-v1',
   'attestation-kyb-object-v1-no-data-integrity-context',
   'attestation-kyb-object-unsafe-integer',
+  'attestation-kyb-object-unsafe-integer-in-context',
 ];
 
 describe('the committed Entity Card attestation vector file', () => {
@@ -333,6 +337,7 @@ describe('the committed Entity Card attestation vector file', () => {
   it('holds its integer beyond 2^53 - 1 as an integer every JSON parser reads as written', async () => {
     const committed = readFileSync(join(VECTORS_DIR, CARD_ATTESTATION_VECTOR_FILE), 'utf8');
     expect(committed.match(/"headcount": 9007199254740992\n/g)).toHaveLength(1);
+    expect(committed.match(/"revision": 9007199254740992\n/g)).toHaveLength(2);
     const vector = (await attestationVectors()).find(({ id }) => id === 'entity-card/attestation-kyb-object-unsafe-integer')!;
     const [{ vc }] = (inputOf(vector).card as { attestations: [{ vc: { credentialSubject: { headcount: number } } }] }).attestations;
     expect(vc.credentialSubject.headcount).toBe(UNSAFE_INTEGER);
@@ -564,6 +569,31 @@ describe('the runner on the attestation vectors', () => {
     expect(report.results.filter(({ ok }) => !ok).map((result) => [result.id, result.detail])).toEqual([
       [id, 'another report of the Card: attestation 0 recognized: expected true, got false'],
     ]);
+  });
+
+  it('passes every vector for an adapter that reports no recognized, which §4.1.2 lets a verifier report and does not require', async () => {
+    class Unstated extends ReferenceConformanceAdapter {
+      override async verifyEntityCard(input: EntityCardInput): Promise<AdapterResult> {
+        const result = await super.verifyEntityCard(input);
+        const attestations = result.report!.attestations.map(({ recognized: _recognized, ...entry }) => entry);
+        return { ...result, report: { ...result.report!, attestations } };
+      }
+    }
+    expect(await failedBy(new Unstated(), await attestationVectors())).toEqual([]);
+  });
+
+  it('fails each vector with a kind this version does not define for an adapter that reports every attestation recognized, and only those', async () => {
+    const vectors = await attestationVectors();
+    const unknownKinds = vectors.filter((vector) => reportOf(vector).attestations.some(({ recognized }) => recognized === false)).map(({ id }) => id);
+    class AllRecognized extends ReferenceConformanceAdapter {
+      override async verifyEntityCard(input: EntityCardInput): Promise<AdapterResult> {
+        const result = await super.verifyEntityCard(input);
+        const attestations = result.report!.attestations.map((entry) => ({ ...entry, recognized: true }));
+        return { ...result, report: { ...result.report!, attestations } };
+      }
+    }
+    expect(unknownKinds.length).toBeGreaterThanOrEqual(3);
+    expect(await failedBy(new AllRecognized(), vectors)).toEqual(unknownKinds);
   });
 
   it('fails a vector whose Card the adapter refuses with its code but says the code is not transient, and only that one', async () => {

@@ -122,7 +122,8 @@ async function dispatch(
  * `verifiedCapabilities` and the Card's `transient` when `expected` gives
  * them; and, when it gives `didResolutions`, `resolutions`, the number of
  * times the runner counted the adapter calling its `resolveDid`. Each attestation is compared in whether its kind was recognized,
- * whether it was checked, whether it verified and its code, and in whether
+ * where the report states it, as SPEC-ENTITY-CARD.md §4.1.2 lets a verifier report that and does
+ * not require it, whether it was checked, whether it verified and its code, and in whether
  * that code is transient where `expected` says; each requirement in whether
  * it was met and, when met, whether it speaks for the caller, or, when not,
  * its code and, where `expected` says, whether that code is transient.
@@ -142,7 +143,7 @@ export function entityCardReportMismatch(
   expected.attestations.forEach((wanted, index) => {
     if (index >= attestations.length) return;
     const got = attestations[index] as Partial<Record<string, unknown>> | null;
-    differ(`attestation ${index} recognized`, wanted.recognized, got?.['recognized']);
+    if (got?.['recognized'] !== undefined) differ(`attestation ${index} recognized`, wanted.recognized, got['recognized']);
     differ(`attestation ${index} checked`, wanted.checked, got?.['checked']);
     differ(`attestation ${index} verified`, wanted.verified, got?.['verified']);
     differ(`attestation ${index} code`, wanted.code, got?.['code']);

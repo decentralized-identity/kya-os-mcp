@@ -410,7 +410,8 @@ interface CredentialSpec {
   issuerDid?: string;
   subject: Record<string, unknown>;
   model?: DataModel;
-  contexts?: string[];
+  /** Its `@context`, each entry a URL or an embedded context object. */
+  contexts?: (string | Record<string, unknown>)[];
   start?: string;
   end?: string;
   status?: unknown;
@@ -449,6 +450,15 @@ function objectDocument(spec: CredentialSpec): Record<string, unknown> {
 /** The credential `spec` describes, as an object its issuer signed. */
 function objectCredential(spec: CredentialSpec): Record<string, unknown> {
   return signed(objectDocument(spec), spec.issuer);
+}
+
+/**
+ * A KYB credential of the Entity as an object, signed by its issuer, whose `credentialStatus` is
+ * `status`. The differential check (`card-attestation-differential.ts`) signs one for each set of
+ * status entries it draws, so that it holds entries together in orders no vector holds them in.
+ */
+export function kybAttestationWithStatus(status: unknown): { type: string; vc: Record<string, unknown> } {
+  return { type: KYB, vc: objectCredential(kyb({ status })) };
 }
 
 /**
@@ -1803,6 +1813,21 @@ function statusVectors(): ConformanceVector[] {
       'A KYB credential with a revocation entry whose statusListIndex is "9007199254740991", 2^53 - 1, at a list the vector does not serve',
       'Rule 7(c) and SPEC.md §6.6: 2^53 - 1 is the largest index an entry may state, so the entry is read, and its list cannot be: status_unavailable, which is transient, never attestation_malformed',
       withStatus({ ...statusEntry('revocation', UNSERVED_LIST_URL, REVOKED_INDEX), statusListIndex: '9007199254740991' }), 'status_unavailable', { statusLists: STATUS_LISTS }),
+    ruleVector('attestation-status-unreadable-then-index-too-large',
+      'A KYB credential with two revocation entries: first one at a list the vector does not serve, then one whose statusListIndex is "9007199254740992", 2^53',
+      'Rule 7: every entry is held to (b) and (c) before any list is read, and an index past 2^53 - 1 fails (c), so the second entry makes the credential attestation_malformed before the first entry\'s list is asked for, never the transient status_unavailable of that list',
+      withStatus([statusEntry('revocation', UNSERVED_LIST_URL, REVOKED_INDEX), { ...statusEntry('revocation', REVOCATION_LIST_URL, EXAMPLE_REVOCATION_INDEX), statusListIndex: '9007199254740992' }]),
+      'attestation_malformed', { statusLists: STATUS_LISTS }),
+    ruleVector('attestation-status-index-too-large-then-revoked',
+      'A KYB credential with two revocation entries: first one whose statusListIndex is "9007199254740992", 2^53, then one whose bit is set in its issuer\'s revocation list',
+      'Rule 7(c): an entry no list could answer makes the credential attestation_malformed though a later entry\'s bit is set, since it is decided before any list is read, never attestation_revoked',
+      withStatus([{ ...statusEntry('revocation', REVOCATION_LIST_URL, EXAMPLE_REVOCATION_INDEX), statusListIndex: '9007199254740992' }, statusEntry('revocation', REVOCATION_LIST_URL, REVOKED_INDEX)]),
+      'attestation_malformed', { statusLists: STATUS_LISTS }),
+    ruleVector('attestation-status-index-too-large-then-other-type',
+      'A KYB credential with two revocation entries: first one whose statusListIndex is "9007199254740992", 2^53, then one whose type is StatusList2021Entry, which the verifier has no checker for',
+      'Rule 7: the entries are taken in the credential\'s order, each held to (b) and then to (c), and the first check an entry fails gives the code, so the first entry\'s (c) decides: attestation_malformed, never the configuration_error of the second entry\'s (b)',
+      withStatus([{ ...statusEntry('revocation', REVOCATION_LIST_URL, EXAMPLE_REVOCATION_INDEX), statusListIndex: '9007199254740992' }, { ...statusEntry('revocation', REVOCATION_LIST_URL, EXAMPLE_REVOCATION_INDEX), type: 'StatusList2021Entry' }]),
+      'attestation_malformed', { statusLists: STATUS_LISTS }),
     ruleVector('attestation-status-index-not-digits-no-checker',
       'A KYB credential with a revocation entry whose statusListIndex is "x", read by a verifier given no status lists, so with no checker for any entry',
       'Rule 7: each entry is held to (b), that there is a checker for it, before (c), that the checker can read it, so with no checker the entry is configuration_error, which says the verifier could not decide, and never attestation_malformed',
@@ -2410,6 +2435,14 @@ function validVectors(): ConformanceVector[] {
       'RFC 8785 §3.2.2.3 writes every finite number as ECMA-262 does, and only asks an issuer to avoid an integer beyond 2^53 (Appendix B), so a verifier must not refuse the credential for holding one (§4.1.2 rule 1): it verifies and meets the requirement',
       {
         card: card(AGENT, [[KYB, objectCredential(kyb({ subject: { id: ENTITY_DID, provider: 'Example KYB', headcount: UNSAFE_INTEGER } }))]]),
+        requireAttestations: [kybOfEntity()],
+        expected: { attestations: [VERIFIED], requiredAttestations: [met()] },
+      }),
+    vector('attestation-kyb-object-unsafe-integer-in-context',
+      'An agent\'s KYB credential as an object whose third @context entry is an embedded object stating a revision of 9007199254740992, which is 2^53, its proof stating the same @context and made over the RFC 8785 form that writes it digit for digit',
+      'Rule 1(h): a verifier must not refuse a credential for holding an integer beyond 2^53, wherever it holds one, and Context holds only the first two entries of @context, so the credential verifies and meets the requirement, never the transient runtime_error of a check that could not compare the proof\'s contexts with the credential\'s',
+      {
+        card: card(AGENT, [[KYB, objectCredential(kyb({ contexts: [VC_V2, ATTESTATION_CONTEXT, { ex: 'https://example.com/vocab#', revision: UNSAFE_INTEGER }] }))]]),
         requireAttestations: [kybOfEntity()],
         expected: { attestations: [VERIFIED], requiredAttestations: [met()] },
       }),

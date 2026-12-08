@@ -12,16 +12,21 @@ import { isUri } from './uri-syntax.js';
 
 /**
  * Why `entry` names no bit a list could answer for, or `undefined` when it names one: its
- * `statusListIndex` is not a string of the ASCII digits 0 to 9 (Bitstring Status List v1.0 §2.1);
- * its `statusListCredential` is not a string that is an absolute URL, a `URI` as RFC 3986 §3
+ * `statusListIndex` is not a string of the ASCII digits 0 to 9 (Bitstring Status List v1.0 §2.1),
+ * or names a value past 2^53 - 1, the bound SPEC.md §6.6 and SPEC-ENTITY-CARD.md §4.1.2 rule 7(c)
+ * set; its `statusListCredential` is not a string that is an absolute URL, a `URI` as RFC 3986 §3
  * writes one ({@link isUri}); it states a `statusSize` other than 1, the one bit a revocation or
  * suspension entry is; or it states as its `id` the URL of its list, which SPEC.md §6.6 forbids. An
- * index of digits too large for any list is read, and is past its list's end once the list is read.
+ * index within the bound but at or past its list's end is read, and refused once the list is.
  */
 export function statusEntryReadingRefusal(entry: Readonly<Record<string, unknown>>): string | undefined {
   const { statusListIndex, statusListCredential, id } = entry;
   if (typeof statusListIndex !== 'string' || !/^[0-9]+$/.test(statusListIndex)) {
     return `the entry's statusListIndex (${describeValue(statusListIndex)}) is not a string of the digits 0 to 9`;
+  }
+  // Leading zeros name the same value (rule 7(c)), and a value past 2^53 - 1 reads as an unsafe number.
+  if (!Number.isSafeInteger(Number(statusListIndex))) {
+    return `the entry's statusListIndex (${describeValue(statusListIndex)}) is past 2^53 - 1`;
   }
   if (typeof statusListCredential !== 'string' || !isUri(statusListCredential)) {
     return `the entry's statusListCredential (${describeValue(statusListCredential)}) is not an absolute URL`;

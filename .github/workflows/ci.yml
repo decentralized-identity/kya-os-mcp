@@ -139,6 +139,11 @@ jobs:
       - name: Conformance tests that run the Python verifier
         run: pnpm exec vitest run conformance
 
+      # Cards no vector holds, drawn from the vectors, each reported by the reference and by
+      # attestation_codes.py, which must agree field for field (conformance/card-attestation-differential.ts).
+      - name: Differential check of the attestation rules
+        run: pnpm run conformance:differential
+
   # Installs the packed library into a new project and runs the apps in
   # adopters/ against it, as an adopter's app runs: through the package's
   # public exports, not src/. It reads the npm registry and nothing else.

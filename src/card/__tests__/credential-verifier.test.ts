@@ -107,6 +107,19 @@ describe('createAttestationVerifier', () => {
     expect(await verdictOf({ type: 'KYBCredential', vc }, ORG)).toEqual({ verified: true });
   });
 
+  it('verifies one holding an integer beyond 2^53 in an embedded @context object, which RFC 8785 writes digit for digit (rule 1(h))', async () => {
+    const signer = {
+      kid: issuer.method,
+      alg: 'EdDSA',
+      signRaw: async (data: Uint8Array) => (await import('node:crypto')).sign(null, data, issuer.privateKey).toString('base64url'),
+    } as never;
+    const unsigned = unsignedCredential(issuer, { type: 'KYBCredential', subject: ORG });
+    const contexts = [...(unsigned['@context'] as unknown[]), { ex: 'https://example.com/vocab#', revision: 2 ** 53 + 2 }];
+    const vc = await signCardCredential({ ...unsigned, '@context': contexts }, signer);
+    expect(vc['@context']).toEqual(contexts);
+    expect(await verdictOf({ type: 'KYBCredential', vc }, ORG)).toEqual({ verified: true });
+  });
+
   it('signs a VC Data Model 1.1 credential with the data integrity context listed last, and any other as it is', async () => {
     const signer = {
       kid: issuer.method,

@@ -461,8 +461,8 @@ export interface EntityCardReport {
  * What an `entity-card` vector says a verifier reports of its Card. The runner compares
  * `attestations`, `requiredAttestations` and `code` always, an absent `requiredAttestations`
  * meaning the report lists no requirement and an absent `code` that it has none, each
- * attestation's `recognized`, `checked`, `verified` and `code` always and its `transient` when it
- * is given, and `verifiedCapabilities`, each name in its place, and `transient` when they are
+ * attestation's `checked`, `verified` and `code` always, its `recognized` where the report states
+ * it and its `transient` when it is given, and `verifiedCapabilities`, each name in its place, and `transient` when they are
  * given; and `didResolutions`, when it is given, with how many times the adapter called the
  * runner's `resolveDid`, which the runner counts itself.
  */
@@ -495,9 +495,11 @@ export interface EntityCardExpectation {
 export interface EntityCardAttestationReport {
   /**
    * Whether its kind is one this version defines (§4.1.2): `false` for any other, which is not
-   * checked, has no code and has nothing resolved for it.
+   * checked, has no code and has nothing resolved for it. Every vector states it; a report may
+   * leave it out, since §4.1.2 lets a verifier report a kind it does not recognise as unrecognised
+   * and does not require it, and the runner compares it only where the report states it.
    */
-  recognized: boolean;
+  recognized?: boolean;
   /** Whether the verifier checked it: `false` for one no requirement asks for, which has no code. */
   checked: boolean;
   /** Whether it verified. */

@@ -353,7 +353,9 @@ async function checkProof(stated: StatedCredential, options: CheckedOptions, tim
     const proof = await checkEddsaJcs2022Proof(secured.document, options.didResolver, ASSERTION_METHOD, timeoutMs, { canonical: RFC_8785, cardCredential: true });
     return proof.valid ? verifiedCredential : refusedCredential(proof.code, `the credential's proof does not verify: ${proof.reason}`);
   } catch (error) {
-    // Only a refusal of the issuer's DID document, coded by why, or a deadline reaches here.
+    // A refusal of the issuer's DID document, coded by why, a deadline, or a fault a dependency
+    // throws reaches here; the credential's own content never does, as rule 1(h) refused any
+    // credential with no RFC 8785 form before its issuer was resolved.
     if (error instanceof RefusalError) return refusedCredential(error.code, error.message);
     if (error instanceof DeadlineExceededError) return refusedCredential('deadline_exceeded', error.message);
     return refusedCredential(refusalCodeOf(error, 'runtime_error'), "the credential's proof could not be checked");

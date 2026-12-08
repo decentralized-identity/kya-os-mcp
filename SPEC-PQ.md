@@ -237,7 +237,9 @@ This section is the rule that prevents that.
 
 1. A verifier of this profile that finds, in the signer's current DID document and under the relationship a signature needs, a method of a post-quantum suite it implements MUST refuse a proof or credential from that signer that carries no companion that verifies under such a method.
    The current document decides even where the verifier takes the signing key from an earlier one, as SPEC-ENTITY-CARD.md §5.5 allows for evidence verified after it was signed.
-   The current document of a `did:webvh` DID is its log's last entry, and that of a `did:web` DID is the document its host serves now.
+   The current document of a `did:web` DID is the document its host serves now.
+   That of a `did:webvh` DID is its log's last entry or, where that entry deactivates the DID, the entry before it.
+   A deactivated DID still verifies no live request (SPEC-ENTITY-CARD.md §5.5), and the entry before its deactivation decides only for evidence verified after it was signed.
 2. A verifier MAY require a companion from every signer by local policy, and SHOULD let its operator set a date from which it does.
 3. A signer whose DID document lists a post-quantum method under a relationship MUST add a companion to every proof and credential it signs under that relationship.
    Rule 1 refuses from then on whatever it signed without a companion.
@@ -340,7 +342,7 @@ The profile can be adopted in three steps, each of which keeps every earlier imp
 - **Two verdicts.** A companion that fails refuses its proof even where none is required (§3.1), so verifiers of this profile that hold the same DID document and implement the same suites never disagree about one proof. One with a stale copy of the document can accept on Ed25519 alone what one with the current copy refuses, which is no worse than before the signer listed its post-quantum method.
 - **Rollback of the DID document.** §5 depends on the verifier seeing the signer's current document; see §5 for the limits.
 - **Signing cost.** SLH-DSA-SHA2-128s signs slowly, so §2.2 names it for no per-request proof.
-- **Backdating.** A forger who can break Ed25519 could date a signature before the signer listed a post-quantum method. §5 rule 1 decides from the signer's current document, so such a signature is refused whatever date it states.
+- **Backdating.** A forger who can break Ed25519 could date a signature before the signer listed a post-quantum method. §5 rule 1 decides from the signer's current document, so such a signature is refused whatever date it states. A deactivated `did:webvh` log cannot be extended (SPEC-ENTITY-CARD.md §5.5 check 5), so the entry before its deactivation, and the post-quantum posture rule 1 reads from it, are fixed for good.
 - **Seeds.** An ML-DSA seed is a complete secret key and is protected as one (SPEC.md §11.11).
 
 ---

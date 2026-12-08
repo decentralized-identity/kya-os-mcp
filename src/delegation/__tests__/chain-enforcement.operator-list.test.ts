@@ -238,14 +238,18 @@ describe.each(DEADLINES)("the operator's list, %s", (_label, option, ms, stated)
     }
   });
 
-  it("refuses the chain when its answer comes after the deadline, a false one included", async () => {
+  it("refuses the chain when its answer about the root comes after the deadline, a false one included", async () => {
     vi.useFakeTimers();
     const late: OperatorList = {
-      isDenied: () => new Promise<boolean>((resolve) => setTimeout(() => resolve(false), ms + 1)),
+      isDenied: (entry) =>
+        entry.grantId === ENTRIES[0]!.grantId
+          ? new Promise<boolean>((resolve) => setTimeout(() => resolve(false), ms + 1))
+          : Promise.resolve(false),
     };
-    const pending = walk({ ...option, operatorList: late });
+    const pending = walk({ ...option, operatorList: late }).then(({ result }) => result);
     await vi.advanceTimersByTimeAsync(ms + 1);
-    const { result } = await pending;
-    expect({ valid: result.valid, code: result.valid ? undefined : result.code }).toEqual({ valid: false, code: "deadline_exceeded" });
+    const result = await Promise.race([pending, realTurns().then(() => "pending" as const)]);
+    const read = typeof result === "string" ? result : { valid: result.valid, code: result.valid ? undefined : result.code };
+    expect(read).toEqual({ valid: false, code: "deadline_exceeded" });
   });
 });

@@ -1,0 +1,14 @@
+kind: Added
+body: |-
+    **`issueAgentDeployment` and `verifyAgentDeployment`
+    (`@kya-os/mcp/spiffe`) pair an agent with the workload it runs as, and
+    are experimental.** The agent deployment credential is one statement,
+    signed by the agent's Responsible Party or by a deployment issuer the
+    verifier names for the trust domain, that an agent DID runs under a
+    SPIFFE ID, with status entries for the deployment and for the agent's
+    registration. `resolveAgentDeployments` looks the pairing up in a
+    directory from either side and returns only what verifies. The
+    specification does not define the credential yet and its vocabulary,
+    `https://kya-os.org/ns/workload/v1`, is not published, so its shape
+    may change in a minor release until it does.
+time: 2026-12-08T14:01:00.000000-06:00

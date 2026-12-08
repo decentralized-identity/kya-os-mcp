@@ -1,0 +1,143 @@
+# SPIFFE workload identity
+
+> Integration reference for `@kya-os/mcp/spiffe` and its Workload API client, `@kya-os/mcp/spiffe/workload-api`. See [Integrations](../../../README.md#integrations) in the main README.
+
+`@kya-os/mcp/spiffe` reads which workload is calling, as SPIFFE says it, and joins that to the agent KYA-OS knows.
+Its module documentation lists each part.
+This page is the reference for how the library reads the SPIFFE Workload API, which it does with a client of its own.
+
+## The Workload API client
+
+`connectWorkloadApi` speaks the [SPIFFE Workload API](https://github.com/spiffe/spiffe/blob/main/standards/SPIFFE_Workload_API.md) over Node's own `node:http2`, with no gRPC package.
+It fills every call of the library's `WorkloadApiClient` seam, so its connection is what `workloadApiBundles` reads trust bundles through.
+
+```typescript
+import { verifyJwtSvid, workloadApiBundles } from '@kya-os/mcp/spiffe';
+import { connectWorkloadApi } from '@kya-os/mcp/spiffe/workload-api';
+
+// At SPIFFE_ENDPOINT_SOCKET, as the SPIRE agent's workloads are given it.
+const workloadApi = connectWorkloadApi();
+
+// The workload asks for its own JWT-SVID, by its SPIFFE ID, for the service it calls.
+const { svids } = await workloadApi.fetchJwtSvid({
+  audience: ['https://records.example'],
+  spiffeId: 'spiffe://prod.example/ns/agents/sa/planner',
+});
+
+// A JWT-SVID is verified against the trust bundles the agent serves.
+const result = await verifyJwtSvid(svids[0]?.svid, {
+  bundles: workloadApiBundles(workloadApi),
+  audience: 'https://records.example',
+});
+
+// A process that asks once and is then done lets go of the connection.
+workloadApi.close();
+```
+
+An adopter who never imports `@kya-os/mcp/spiffe/workload-api` loads none of it, and the package installs nothing for it.
+`examples/spiffe/spire/check.sh` reads a real SPIRE agent with it, through every RPC it fills, as a workload that installed the packed library and no gRPC package.
+
+### Where it connects
+
+`connectWorkloadApi({ address })` connects to `address`, or to `SPIFFE_ENDPOINT_SOCKET` where none is given, as the Workload API writes it: `unix:///path`, `unix:/path` or `tcp://ip:port`.
+A TCP address is an IP address, as the Workload API asks; a host name is refused.
+No address, or one of another shape, is a `TypeError` that says what to pass.
+
+Nothing is opened until the first call.
+Then one HTTP/2 connection serves every call.
+
+### The calls
+
+| Method | RPC | What it answers |
+| --- | --- | --- |
+| `fetchX509Svid()` | `FetchX509SVID`, a held stream | The stream's latest message: the process's X.509-SVIDs, their keys and their bundles. |
+| `fetchX509Bundles()` | `FetchX509Bundles`, a held stream | The stream's latest message: the CA certificates of each trust domain. |
+| `fetchJwtBundles()` | `FetchJWTBundles`, a held stream | The stream's latest message: the JWT authorities of each trust domain. |
+| `fetchWitBundles()` | `FetchWITBundles`, a held stream | The stream's latest message: the WIT authorities of each trust domain. |
+| `fetchWitSvid({ spiffeId? })` | `FetchWITSVID`, a held stream | The WIT-SVID of `spiffeId`, or every WIT-SVID where none is named. |
+| `fetchJwtSvid({ audience, spiffeId? })` | `FetchJWTSVID`, unary | A JWT-SVID for `audience`, minted for this call. |
+
+Each streaming RPC is opened at its first call and held open for as long as the connection lives, as the Workload API asks of its clients (§4.2).
+A call on a held stream answers the stream's latest message, or the next one where none has come.
+A stream that ends drops its message, so no call is answered from a stream that has stopped, and it is opened again.
+
+`fetchJwtSvid` sends the request as it is written.
+Named, it asks for that SPIFFE ID's JWT-SVID.
+With no `spiffeId`, the agent mints one for every identity the process has, each a bearer token that anyone who holds it can present: name the workload.
+
+`fetchWitSvid` asks for every WIT-SVID on one stream, with no name, and answers each call with what it named alone.
+Of a WIT-SVID no call named, the client reads the SPIFFE ID and nothing else, and zeroes its token and key in the buffers they came in.
+So a process whose uid has two entries is answered right when the one it asked for is synced late, and an entry for the wrong workload is still named.
+
+`ValidateJWTSVID` is not there, since the library verifies a JWT-SVID itself, with `verifyJwtSvid`.
+
+### How a call waits
+
+Every call has one deadline: `connectWorkloadApi({ answerWithinMs })`, in milliseconds, or 10 seconds where the connection names none (`DEFAULT_ANSWER_WITHIN_MS`).
+A held stream's call and the unary call alike wait through:
+
+- an agent that cannot be reached, or that answers `UNAVAILABLE`;
+- `PERMISSION_DENIED`, as SPIRE refuses a process it has issued no identity to, or none yet;
+- an answer without what the call asked for.
+
+SPIRE refuses an entry not yet synced exactly as it refuses one that is missing, so a call that failed at the first refusal would leave every caller to write a retry of its own at its start.
+At its deadline a call fails, saying what it last saw.
+Any other status of the agent fails a call at once, and so does a message the client does not read.
+A call the agent answers `UNIMPLEMENTED` fails at once, as SPIRE answers a WIT where it serves none, and a held stream so answered is not opened again: each call on it after fails at once too.
+
+What does not get through is tried again at the connection's one backoff: from 250 ms, each wait twice the one before, up to 8 seconds.
+Its streams and its calls share it, and anything that gets through sets it back to its first step and wakes every call waiting on it at once.
+A unary call is sent at once, while the connection is down too, and a call that waits makes a last try 250 ms before its deadline.
+
+A verifier given `workloadApiBundles(connection)` waits for it no longer than its own `dependencyTimeoutMs`, 5 seconds by default, and then refuses as `unavailable`.
+With the defaults the two deadlines do not meet: a verifier refuses as `unavailable` at 5 seconds (`DEFAULT_SVID_DEPENDENCY_TIMEOUT_MS`), while the call it waits on goes on to 10 seconds (`DEFAULT_ANSWER_WITHIN_MS`).
+So at a start the refusal carries none of the client's words, and why the call waits is in the operator's log, in the connection's `[workload-api]` line, said within one second.
+An adopter who wants the client's own words in the failure sets `answerWithinMs` under `dependencyTimeoutMs`.
+
+### What the operator reads
+
+While calls wait, the connection says what holds them up in one line, through the library's logger at warn, tagged `[workload-api]`.
+It says the line again each time what it sees changes, never while it stays the same, and once when the agent answers again:
+
+```text
+[workload-api] the Workload API at unix:///run/spire/sockets/agent.sock holds up fetchX509Svid and fetchJwtBundles: the agent cannot be reached (connect ENOENT /run/spire/sockets/agent.sock)
+[workload-api] the Workload API at unix:///run/spire/sockets/agent.sock holds up fetchJwtSvid of spiffe://prod.example/ns/agents/sa/planner for https://records.example: no JWT-SVID of spiffe://prod.example/ns/agents/sa/planner is issued to this process (PERMISSION_DENIED, "no identity issued"), which holds the identity of spiffe://prod.example/ns/agents/sa/runbook
+[workload-api] the Workload API at unix:///run/spire/sockets/agent.sock answers again
+```
+
+The words say what is known and no more: the agent cannot be reached; no identity is issued yet; only the identities of others, naming them; or, for a JWT-SVID asked for by name, that none of that name is issued, with the identities a held stream already shows.
+So a start with a wrong entry says the truth in milliseconds, and its calls fail at their deadline with the same words.
+A call that has seen nothing at all, no answer and no refusal, is named after one second as one "the agent has not answered", whether the agent took the call and said nothing or the connection never opened.
+So is a call whose try reached the agent and then saw nothing for one second, whatever the call saw before: an agent that comes up and holds a call is not left named as one that cannot be reached.
+A stream the agent resets is said to be cut off, and no more, since Node's releases differ in what they say of a reset.
+Anything the agent or the system says is cleaned before it is in a line or an error, a line break or a bidirectional control written as U+FFFD, and cut at 255 characters.
+
+### How a call fails
+
+A call fails with a `WorkloadApiError`, whose `code` is gRPC's status for what it last saw, and whose message names the address, what it saw, and the call:
+
+| `code` | Where |
+| --- | --- |
+| 14, `UNAVAILABLE` | The agent could not be reached, did not answer, answered `UNAVAILABLE` or an HTTP status other than 200, ended the stream, or cut the call off. |
+| 7, `PERMISSION_DENIED` | The agent issued no identity, or none of the SPIFFE ID asked for. |
+| 5, `NOT_FOUND` | The agent answered without what was asked for. |
+| 1, `CANCELLED` | The connection was closed. |
+| 12, `UNIMPLEMENTED` | The agent does not serve the RPC. |
+| 13, `INTERNAL` | The agent answered with a message the client does not read: compressed, over 4 MiB, or not what `workloadapi.proto` says. |
+| Any other | The agent failed the call with that status. |
+
+A request the client cannot send, such as an audience that is not a list of strings, is a `TypeError` that says what to pass, and nothing is asked.
+
+### Its lifetime
+
+A held stream keeps the process running until `close()`, as any open socket does.
+So a script that asks once and is then done calls `close()`.
+A connection whose agent is down holds nothing once its calls have failed.
+`close()` fails each waiting call, and each call made after it, with `CANCELLED`.
+
+### What it leaves out
+
+- TLS, which the Workload API is not served over.
+- Compressed messages, and messages over 4 MiB, the most gRPC reads by default: either fails the call with `INTERNAL`.
+- `ValidateJWTSVID`, as above.
+- Runtimes with no `node:http2`: there, an adopter fills `WorkloadApiClient` with a gRPC client of their platform, as before.

@@ -75,6 +75,10 @@ const NOT_CODED: Record<string, { literals: number; why: string }> = {
     literals: 3,
     why: "a key lookup's answer, that it found no key or was not answered, which the verifier that asked turns into a rejection of its own, coded by keyLookupCode",
   },
+  'src/integrations/spiffe/signed-document.ts': {
+    literals: 5,
+    why: 'the reading of a signed document before any check of it, which each verifier of the module turns into a rejection of its own',
+  },
 };
 
 interface RefusalLiteral {

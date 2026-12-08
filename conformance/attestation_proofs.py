@@ -63,6 +63,15 @@ MADE_NOT_TO_VERIFY = {
     "entity-card/attestation-proof-created-date-only": ("attestations[0]", "its issuer's DID document is not served"),
     "entity-card/attestation-jwt-no-kid-second-key": ("attestations[0]", "it is signed under the second assertionMethod key"),
     "entity-card/attestation-key-p256": ("attestations[0]", "the key it names is a P-256 key"),
+    "entity-card/attestation-proof-set-only-other-suite": ("attestations[0]", "its proof set holds no eddsa-jcs-2022 proof"),
+    "entity-card/attestation-proof-set-empty": ("attestations[0]", "its proof set is empty"),
+    "entity-card/attestation-proof-set-member-not-object": ("attestations[0]", "its proof set holds a member that is not an object"),
+    "entity-card/attestation-proof-set-before-resolution": ("attestations[0]", "its issuer's DID document is not served"),
+    "entity-card/attestation-proof-set-first-check-decides": ("attestations[0]", "its issuer's DID document is not served"),
+    "entity-card/attestation-proof-set-first-check-decides-reversed": ("attestations[0]", "its issuer's DID document is not served"),
+    "entity-card/attestation-proof-set-one-fails": ("attestations[0]", "one proof of its set carries the other's signature"),
+    "entity-card/attestation-proof-set-key-before-signature": ("attestations[0]", "one proof of its set is under a key its issuer does not list"),
+    "entity-card/attestation-proof-set-key-before-signature-reversed": ("attestations[0]", "one proof of its set is under a key its issuer does not list"),
     "entity-card/attestation-context-true-signed-as-one": ("attestations[0]", "its @context states true where its proof's states 1, so the proof's is not the start of its own"),
     "entity-card/attestation-issuer-did-key-p256": ("attestations[0]", "its issuer is a did:key that does not decode to an Ed25519 key, so it has no key"),
     "entity-card/attestation-jwt-issuer-did-key-p256": ("attestations[0]", "its issuer is a did:key that does not decode to an Ed25519 key, so it has no key"),
@@ -237,11 +246,22 @@ EQUATION_HOLDS = {
 
 
 def object_verifies(credential: dict, did_documents: dict, check=ed25519_verify) -> bool:
-    """Whether the eddsa-jcs-2022 proof of `credential`, an object, verifies, its signature checked
-    by `check`: by default ed25519_verify, which refuses a key of small order."""
+    """Whether the eddsa-jcs-2022 proofs of `credential`, an object, verify, its signature checked
+    by `check`: by default ed25519_verify, which refuses a key of small order. As SPEC-ENTITY-CARD
+    4.1.2 rule 5(a) reads them: each `DataIntegrityProof` of that cryptosuite its `proof` states,
+    as one object or in a proof set, an array of objects, of which there is at least one and each
+    verifies over the credential without its `proof`; a proof of another suite is not read."""
     proof = credential.get("proof")
-    if not isinstance(proof, dict) or proof.get("type") != "DataIntegrityProof" or proof.get("cryptosuite") != "eddsa-jcs-2022":
+    stated = proof if isinstance(proof, list) else [proof]
+    if not all(isinstance(member, dict) for member in stated):
         return False
+    read = [member for member in stated
+            if member.get("type") == "DataIntegrityProof" and member.get("cryptosuite") == "eddsa-jcs-2022"]
+    return bool(read) and all(_proof_verifies(credential, member, did_documents, check) for member in read)
+
+
+def _proof_verifies(credential: dict, proof: dict, did_documents: dict, check) -> bool:
+    """Whether one eddsa-jcs-2022 `proof` of `credential` verifies over it without its `proof`."""
     value = proof.get("proofValue")
     signature = _base58btc_bytes(value[1:]) if isinstance(value, str) and value.startswith("z") else None
     if signature is None or len(signature) != 64:

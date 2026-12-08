@@ -34,6 +34,7 @@ import { DEFAULT_MAX_CLOCK_SKEW_MS, windowBreach } from '../utils/validity-windo
 import { MAX_CREDENTIAL_NESTING_DEPTH } from '../delegation/signed-form.js';
 import { parseVCJWT } from '../delegation/utils.js';
 import { nestsDeeperThan } from '../utils/plain-data.js';
+import { cardProofsRead } from './card-proofs.js';
 import { sameDid } from './same-did.js';
 import { IDENTITY_ASSURANCE_LEVELS, type EntityType, type KnownAttestationType } from './schema.js';
 
@@ -166,10 +167,10 @@ export function readCredential(vc: unknown): CredentialReading {
     return malformed(`the credential's arrays and objects nest more than ${MAX_CREDENTIAL_NESTING_DEPTH} levels deep`);
   }
   if (vc.proof === undefined) return malformed('the credential carries no proof');
-  const proof: unknown = vc.proof;
-  const ends: StatedTime[] = isRecord(proof) && proof.expires !== undefined
-    ? [{ member: 'proof.expires', stated: proof.expires, read: 'date-time' }]
-    : [];
+  // Rule 6: the end of each proof rule 5(a) reads; a proof it does not read bounds nothing.
+  const ends: StatedTime[] = (cardProofsRead(vc.proof) ?? [])
+    .filter((proof) => proof.expires !== undefined)
+    .map((proof) => ({ member: 'proof.expires', stated: proof.expires, read: 'date-time' }));
   const reading = readCredentialMembers(vc, { form: 'data-integrity', document: vc }, { ends });
   if ('refused' in reading) return reading;
   const unwritable = noCanonicalForm(vc);
@@ -187,11 +188,12 @@ export function readCredential(vc: unknown): CredentialReading {
  * as the cryptosuite's proof creation writes it. `vc` has an RFC 8785 form, so both canonicalize.
  */
 function unsignedContext(vc: Record<string, unknown>): string | undefined {
-  const { proof } = vc;
-  if (!isRecord(proof) || proof['@context'] === undefined) return undefined;
-  return canonicalizeJson(proof['@context'], RFC_8785) === canonicalizeJson(vc['@context'], RFC_8785)
-    ? undefined
-    : "the credential's proof signs an @context other than the one the credential states, so a context the credential lists is not signed";
+  const signing = (cardProofsRead(vc.proof) ?? []).filter((proof) => proof['@context'] !== undefined);
+  if (signing.length === 0) return undefined;
+  const stated = canonicalizeJson(vc['@context'], RFC_8785);
+  return signing.some((proof) => canonicalizeJson(proof['@context'], RFC_8785) !== stated)
+    ? "the credential's proof signs an @context other than the one the credential states, so a context the credential lists is not signed"
+    : undefined;
 }
 
 /**

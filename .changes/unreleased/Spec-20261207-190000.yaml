@@ -5,7 +5,7 @@ body: |-
     a status entry, a JWT's header and payload and a verification method: an
     object that states no `proof` is of neither form
     (`attestation_malformed`), and one whose `proof` is `null` is held to
-    one proof (`invalid_proof`). A JWT's header and payload keep, of the
+    rule 5(a) (`invalid_proof`). A JWT's header and payload keep, of the
     members that share a name, the lexically last, as SPEC.md §7.8 reads a
     VC-JWT's. Rule 5(l) reads the key from the first of `publicKeyJwk`,
     `publicKeyMultibase` and `publicKeyBase58`, in that order, a

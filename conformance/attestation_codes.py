@@ -639,11 +639,13 @@ def _window(credential, body, proof, claims=None):
             if instant is None:
                 return False
             (starts if name in ("validFrom", "issuanceDate") else ends).append(instant)
-    if isinstance(proof, dict) and "expires" in proof:
-        instant = rfc3339_ms(proof["expires"])
-        if instant is None:
-            return False
-        ends.append(instant)
+    # "its proof's `expires`": that of each proof rule 5(a) reads.
+    for read in read_proofs(proof) or []:
+        if "expires" in read:
+            instant = rfc3339_ms(read["expires"])
+            if instant is None:
+                return False
+            ends.append(instant)
     for name, bucket in (("nbf", starts), ("exp", ends)):
         if name in claims:
             value = claims[name]
@@ -702,8 +704,9 @@ def _rule1_object(vc):
         return None
     credential.status_entries = tuple(entries)
     # (i) "A credential as an object whose proof states an `@context` states that same `@context`."
-    if isinstance(credential.proof, dict) and "@context" in credential.proof:
-        if not same_json(credential.proof["@context"], vc.get("@context")):
+    # Each proof rule 5(a) reads.
+    for read in read_proofs(credential.proof) or []:
+        if "@context" in read and not same_json(read["@context"], vc.get("@context")):
             return None
     return credential
 
@@ -837,6 +840,54 @@ def _key_fragment(value):
     return len(value) > 0 and _URI_FRAGMENT.fullmatch(value) is not None
 
 
+# The place in rule 5 of each check whose refusal can decide among the proofs of a proof set.
+RULE5_RANK = {"a": 0, "b": 1, "c": 2, "d": 3, "e": 4, "k": 5, "did_invalid": 6}
+
+
+def read_proofs(proof):
+    """Rule 5(a): the proofs a Verifier reads, "each `DataIntegrityProof` of the `eddsa-jcs-2022`
+    cryptosuite" its `proof` states "as one object or as a member of the proof set its `proof`
+    states as an array of objects", and no other; None when `proof` is neither an object nor an
+    array of objects."""
+    stated = proof if isinstance(proof, list) else [proof]
+    if not all(isinstance(member, dict) for member in stated):
+        return None
+    return [member for member in stated
+            if member.get("type") == "DataIntegrityProof" and member.get("cryptosuite") == "eddsa-jcs-2022"]
+
+
+def _refuse_first(refusals):
+    """Raises the refusal of the check rule 5 names first among `refusals`, ("refused", rank, code)."""
+    if refusals:
+        raise Refusal(min(refusals, key=lambda refusal: refusal[1])[2])
+
+
+def _unresolved_proof_check(proof, issuer):
+    """Rule 5 (a) to (e) for one proof read: ("refused", rank, code), or ("passed", proof, its
+    verificationMethod, its signature)."""
+    # (a) "nor is a proof that states `previousProof`, a member of a proof chain"
+    if "previousProof" in proof:
+        return ("refused", RULE5_RANK["a"], "invalid_proof")
+    # (b) "made for `assertionMethod` (`key_not_authorized` for a proof made for another or no purpose)"
+    if proof.get("proofPurpose") != "assertionMethod":
+        return ("refused", RULE5_RANK["b"], "key_not_authorized")
+    # (c)
+    method_id = proof.get("verificationMethod")
+    if not _verification_method_of_issuer(method_id, issuer):
+        return ("refused", RULE5_RANK["c"], "key_not_authorized")
+    # (d) "a base58btc multibase Ed25519 signature (`invalid_proof`)"
+    value = proof.get("proofValue")
+    signature = base58btc(value[1:]) if isinstance(value, str) and value.startswith("z") else None
+    if signature is None or len(signature) != 64:
+        return ("refused", RULE5_RANK["d"], "invalid_proof")
+    # (e) "Its `created`, when it states one, is a date as SPEC.md 6.6 defines one ..., written with its `T`
+    # and any `Z` in upper case as an `xsd:dateTimeStamp` writes them (`invalid_proof`)"
+    if "created" in proof and (rfc3339_ms(proof["created"]) is None
+                               or isinstance(proof["created"], str) and any(c in proof["created"] for c in "tz")):
+        return ("refused", RULE5_RANK["e"], "invalid_proof")
+    return ("passed", proof, method_id, signature)
+
+
 def rule5_proof(verifier, credential):
     """Rule 5: "Its proof verifies under a key its issuer's DID document lists under
     `assertionMethod`." The checks that need no DID document first, (a) to (e) for an object and (f)
@@ -844,33 +895,27 @@ def rule5_proof(verifier, credential):
     Raises Refusal with the rule's code."""
     issuer = credential.issuer
     if credential.form == "object":
-        proof = credential.proof
-        # (a) "one `DataIntegrityProof` of the `eddsa-jcs-2022` cryptosuite (`invalid_proof`)"; "An
-        # array of proofs ... is not one proof, and nor is a proof that states `previousProof`".
-        if (not isinstance(proof, dict) or proof.get("type") != "DataIntegrityProof"
-                or proof.get("cryptosuite") != "eddsa-jcs-2022" or "previousProof" in proof):
+        # (a) "carries at least one `DataIntegrityProof` of the `eddsa-jcs-2022` cryptosuite, as its
+        # `proof` or as a member of the proof set its `proof` states as an array of objects
+        # (`invalid_proof`)"; "A Verifier reads each such proof and no other".
+        proofs = read_proofs(credential.proof)
+        if not proofs:
             raise Refusal("invalid_proof")
-        # (b) "made for `assertionMethod` (`key_not_authorized` for a proof made for another or no purpose)"
-        if proof.get("proofPurpose") != "assertionMethod":
-            raise Refusal("key_not_authorized")
-        # (c)
-        method_id = proof.get("verificationMethod")
-        if not _verification_method_of_issuer(method_id, issuer):
-            raise Refusal("key_not_authorized")
-        # (d) "a base58btc multibase Ed25519 signature (`invalid_proof`)"
-        value = proof.get("proofValue")
-        signature = base58btc(value[1:]) if isinstance(value, str) and value.startswith("z") else None
-        if signature is None or len(signature) != 64:
-            raise Refusal("invalid_proof")
-        # (e) "Its `created`, when it states one, is a date as SPEC.md 6.6 defines one ..., written with its `T`
-        # and any `Z` in upper case as an `xsd:dateTimeStamp` writes them (`invalid_proof`)"
-        if "created" in proof and (rfc3339_ms(proof["created"]) is None
-                                   or isinstance(proof["created"], str) and any(c in proof["created"] for c in "tz")):
-            raise Refusal("invalid_proof")
-        document = verifier.resolve(issuer)                          # (j)
-        key = assertion_method_key(document, issuer, method_id)      # (k), (l)
-        if not eddsa_jcs_2022_verifies(credential.body, proof, key, signature):  # (m)
-            raise Refusal("invalid_proof")
+        # "Where it reads more than one proof ... of the checks they fail, the one this list names
+        # first decides"; (a) to (e) for each before the issuer is resolved.
+        checked = [_unresolved_proof_check(proof, issuer) for proof in proofs]
+        _refuse_first([c for c in checked if c[0] == "refused"])
+        document = verifier.resolve(issuer)                          # (j), once
+        keys, refusals = [], []
+        for _, proof, method_id, signature in checked:
+            try:
+                keys.append((proof, assertion_method_key(document, issuer, method_id), signature))  # (k), (l)
+            except Refusal as refusal:
+                refusals.append(("refused", RULE5_RANK[refusal.code if refusal.code == "did_invalid" else "k"], refusal.code))
+        _refuse_first(refusals)
+        for proof, key, signature in keys:                            # (m)
+            if not eddsa_jcs_2022_verifies(credential.body, proof, key, signature):
+                raise Refusal("invalid_proof")
         return
     header = credential.header
     # (f) "signed with the `alg` `EdDSA`, or `Ed25519` (`invalid_proof`)"

@@ -1206,6 +1206,7 @@ function proofVectors(): ConformanceVector[] {
     ...jwtBeforeResolutionVectors(),
     ...objectBeforeResolutionVectors(),
     ...createdVectors(),
+    ...proofSetVectors(),
     ...issuerDocumentVectors(),
   ];
 }
@@ -1256,6 +1257,106 @@ const didKeyOf = (header: readonly number[], key: readonly number[]): string => 
 function p256Compressed(): number[] {
   const y = Buffer.from(P256_JWK.y, 'base64url');
   return [(y[y.length - 1]! & 1) === 1 ? 3 : 2, ...Buffer.from(P256_JWK.x, 'base64url')];
+}
+
+/**
+ * Rule 5(a): a proof set, of which a Verifier reads each `DataIntegrityProof` of the
+ * `eddsa-jcs-2022` cryptosuite and no other, as VC Data Integrity 1.0 §4.5 lets a verifier verify a
+ * subset of a proof set, so an issuer may add a proof of another suite, such as a post-quantum one,
+ * and the credential still verifies; each proof it reads must verify, and where several fail, the
+ * check the rule names first decides, whatever the order of the set.
+ */
+function proofSetVectors(): ConformanceVector[] {
+  const document = objectDocument(kyb());
+  const proofOf = (configure: (proof: Record<string, unknown>) => Record<string, unknown> = (proof) => proof): Record<string, unknown> =>
+    signed(document, KYB_ISSUER, KYB_ISSUER.kid, configure).proof;
+  const first = proofOf();
+  const second = proofOf((proof) => ({ ...proof, created: '2026-01-02T00:00:00Z' }));
+  const withSet = (proofs: unknown[]): Record<string, unknown> => ({ ...document, proof: proofs });
+  // A proof of a suite this version does not define, each member of which a read would refuse.
+  const otherSuite = {
+    type: 'DataIntegrityProof',
+    cryptosuite: 'ecdsa-rdfc-2019',
+    created: 'yesterday',
+    expires: ENDED,
+    verificationMethod: FORGER.kid,
+    proofPurpose: 'authentication',
+    '@context': [VC_V2],
+    proofValue: 'z1111',
+  };
+  const forged = { ...second, proofValue: first.proofValue };
+  const unlisted = { ...first, verificationMethod: `${KYB_ISSUER.did}#another-key` };
+  const unservedDocument = objectDocument(kyb({ issuerDid: UNSERVED_WEB_ISSUER }));
+  const unservedProof = (configure: (proof: Record<string, unknown>) => Record<string, unknown> = (proof) => proof): Record<string, unknown> =>
+    signed(unservedDocument, KYB_ISSUER, UNSERVED_WEB_ISSUER_KEY, configure).proof;
+  const unservedSet = (proofs: unknown[]): Record<string, unknown> => ({ ...unservedDocument, proof: proofs });
+  const unserved = { requirements: [unservedRequirement()], beforeResolution: true };
+  const otherPurpose = unservedProof((proof) => ({ ...proof, proofPurpose: 'authentication' }));
+  const shortSignature = { ...unservedProof(), proofValue: 'z1111' };
+  const verifies = (id: string, description: string, reason: string, vc: Record<string, unknown>): ConformanceVector =>
+    vector(id, description, reason, {
+      card: card(AGENT, [[KYB, vc]]),
+      requireAttestations: [kybOfEntity()],
+      expected: { attestations: [VERIFIED], requiredAttestations: [met()] },
+    });
+  return [
+    verifies('attestation-proof-set-of-one',
+      'An agent\'s KYB credential whose proof is a proof set of one eddsa-jcs-2022 proof its issuer made',
+      'Rule 5(a): a credential carries its eddsa-jcs-2022 proof as one object or as a member of a proof set, an array of objects, so this one verifies and meets the requirement',
+      withSet([first])),
+    verifies('attestation-proof-set-two',
+      'An agent\'s KYB credential whose proof is a proof set of two eddsa-jcs-2022 proofs its issuer made under its key, created a day apart',
+      'Rule 5(a): a Verifier reads each eddsa-jcs-2022 proof of the set, resolving the issuer once, and each verifies, so the credential verifies and meets the requirement',
+      withSet([first, second])),
+    verifies('attestation-proof-set-other-suite',
+      'An agent\'s KYB credential whose proof set holds a proof of the cryptosuite ecdsa-rdfc-2019, under a key of another DID, made for authentication, its created not a date, its expires passed, its @context another and its proofValue no signature, then its issuer\'s eddsa-jcs-2022 proof',
+      'Rule 5(a): a Verifier reads each eddsa-jcs-2022 proof and no other, as VC Data Integrity 1.0 §4.5 lets it verify a subset of a proof set, so an issuer may add a proof of a suite this version does not define, such as a post-quantum one; no rule reads the other proof, rule 1(j) and rule 6 included, so the credential verifies and meets the requirement',
+      withSet([otherSuite, first])),
+    ruleVector('attestation-proof-set-only-other-suite',
+      'A KYB credential from did:web:kyb.example, an issuer the requirement names whose DID document the vector does not serve, whose proof set holds only a proof of the cryptosuite ecdsa-rdfc-2019',
+      'Rule 5(a): a credential carries at least one eddsa-jcs-2022 proof, so this one is invalid_proof, checked before the issuer is resolved, never the code of the resolution that would fail',
+      [KYB, unservedSet([otherSuite])], 'invalid_proof', unserved),
+    ruleVector('attestation-proof-set-empty',
+      'The same credential from did:web:kyb.example, its proof an empty array',
+      'Rule 5(a): an empty proof set holds no eddsa-jcs-2022 proof, so this one is invalid_proof, checked before the issuer is resolved',
+      [KYB, unservedSet([])], 'invalid_proof', unserved),
+    ruleVector('attestation-proof-set-member-not-object',
+      'The same credential from did:web:kyb.example, its proof set holding its issuer\'s eddsa-jcs-2022 proof and the string "z1111"',
+      'Rule 5(a): a proof set is an array of objects, as VC Data Integrity 1.0 §2.1 writes one, so a member that is not an object makes this one invalid_proof, checked before the issuer is resolved, though its eddsa-jcs-2022 proof would pass every check before resolution',
+      [KYB, unservedSet([unservedProof(), 'z1111'])], 'invalid_proof', unserved),
+    ruleVector('attestation-proof-set-before-resolution',
+      'The same credential from did:web:kyb.example, its proof set holding a well-formed eddsa-jcs-2022 proof, then one whose created is "2026-01-01T00:00:00", a date-time with no offset from UTC',
+      'Rule 5: the checks that need no DID document are made for each proof the Verifier reads before it resolves the issuer, so the second proof\'s created makes this one invalid_proof, never the code of the resolution that would fail',
+      [KYB, unservedSet([unservedProof(), unservedProof((proof) => ({ ...proof, created: '2026-01-01T00:00:00' }))])], 'invalid_proof', unserved),
+    ruleVector('attestation-proof-set-first-check-decides',
+      'The same credential from did:web:kyb.example, its proof set holding a proof whose proofValue is "z1111", no 64-byte signature, then one made for authentication',
+      'Rule 5(a): where more than one proof the Verifier reads fails, the check rule 5 names first decides, (b) before (d), whatever the order of the set, which VC Data Integrity reads as unordered, so this one is key_not_authorized, never invalid_proof, checked before the issuer is resolved',
+      [KYB, unservedSet([shortSignature, otherPurpose])], 'key_not_authorized', unserved),
+    ruleVector('attestation-proof-set-first-check-decides-reversed',
+      'The same two proofs of did:web:kyb.example in the other order, the one made for authentication first',
+      'Rule 5(a): the check rule 5 names first decides whatever the order of the set, so this one is key_not_authorized too, never invalid_proof',
+      [KYB, unservedSet([otherPurpose, shortSignature])], 'key_not_authorized', unserved),
+    ruleVector('attestation-proof-set-one-fails',
+      'A KYB credential whose proof set holds its issuer\'s eddsa-jcs-2022 proof, then one whose proofValue is the first\'s signature, which does not verify over the second\'s configuration',
+      'Rule 5(a): each eddsa-jcs-2022 proof the Verifier reads must verify, so one that does not makes the credential invalid_proof, though the other verifies',
+      [KYB, withSet([first, forged])], 'invalid_proof'),
+    ruleVector('attestation-proof-set-key-before-signature',
+      'A KYB credential whose proof set holds a proof whose signature does not verify, then one under a key its issuer\'s DID document does not list',
+      'Rule 5(a): the check rule 5 names first decides, (k) before (m), whatever the order of the set, so this one is key_not_authorized, never invalid_proof',
+      [KYB, withSet([forged, unlisted])], 'key_not_authorized'),
+    ruleVector('attestation-proof-set-key-before-signature-reversed',
+      'The same two proofs in the other order, the one under a key the document does not list first',
+      'Rule 5(a): the check rule 5 names first decides whatever the order of the set, so this one is key_not_authorized too, never invalid_proof',
+      [KYB, withSet([unlisted, forged])], 'key_not_authorized'),
+    ruleVector('attestation-proof-set-context-appended',
+      'A KYB credential whose proof set holds its issuer\'s eddsa-jcs-2022 proof over the credential, then one its issuer made over it without the attestation context, stating only the base context as its @context',
+      'Rule 1(j): each proof rule 5(a) reads that states an @context states the credential\'s own, since a proof that states a shorter one does not sign the context the credential lists past it, so this one is attestation_malformed, though both signatures verify',
+      [KYB, withSet([first, signed({ ...document, '@context': [VC_V2] }, KYB_ISSUER).proof])], 'attestation_malformed'),
+    ruleVector('attestation-proof-set-expires',
+      'A KYB credential whose proof set holds its issuer\'s eddsa-jcs-2022 proof, then another whose expires has passed',
+      'Rule 6: the expires of each proof rule 5(a) reads is an end of the window, so the earliest of them has passed and this one is attestation_expired, though both signatures verify',
+      [KYB, withSet([first, proofOf((proof) => ({ ...proof, expires: ENDED }))])], 'attestation_expired'),
+  ];
 }
 
 /**

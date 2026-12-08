@@ -22,6 +22,7 @@ import { resolveExplained, unresolvedIssuer, type ExplainedResolution } from '..
 import { logger } from '../logging/index.js';
 import { DeadlineExceededError } from '../utils/deadline.js';
 import { refusal, RefusalError, refusalCodeOf, type Checked } from '../utils/refusal.js';
+import type { RefusalCode } from '../refusal-codes.js';
 import { describeValue } from '../utils/describe-value.js';
 import { isSmallOrderEd25519Key } from '../utils/ed25519-public-key.js';
 import { loggedWords, WITHHELD_SUFFIX } from '../utils/thrown-words.js';
@@ -33,6 +34,7 @@ import { base58Decode, base58Encode } from '../utils/base58.js';
 import { base64urlDecodeToBytes } from '../utils/base64.js';
 import { verificationMethodJwk } from '../delegation/verification-method-key.js';
 import { notADocumentOf } from '../delegation/verification-method-shape.js';
+import { cardProofsRead } from './card-proofs.js';
 import { statedEd25519Jwk } from './stated-key.js';
 import type { DIDDocument, DIDResolver } from '../delegation/vc-verifier.types.js';
 import {
@@ -108,52 +110,140 @@ export async function checkEddsaJcs2022Proof(
   timeoutMs?: number,
   options: EddsaJcs2022CheckOptions = {},
 ): Promise<Checked> {
-  const proof = document.proof;
+  const card = options.cardCredential === true;
+  const proofs = card ? cardCredentialProofs(document.proof, options.canonical) : oneProof(document.proof);
+  if ('refusal' in proofs) return proofs.refusal;
+  const issuer = issuerOf(document.issuer);
+  // Rule 5 (a) to (e) for each proof read, before the issuer is resolved; where more than one
+  // fails, the check the rule names first decides, so the code never turns on the set's order.
+  const unresolved = proofs.read.map((proof) => unresolvedCheck(proof, issuer, proofPurpose, card));
+  const before = firstRanked(unresolved);
+  if (before !== undefined) return before;
+  const passed = unresolved as UnresolvedPass[];
+  const [first] = passed as [UnresolvedPass, ...UnresolvedPass[]];
+
+  const didDocument = await issuerDocument(didResolver, first.did, first.verificationMethod, timeoutMs, card || options.statedKeys === true);
+  // Rule 5 (k) and (l) for each proof, then (m), so a key no proof could be checked under decides
+  // before any signature is checked.
+  const keyed = passed.map((pass): Ranked | (UnresolvedPass & { jwk: RawSigningJwk }) => {
+    const method = retrieveVerificationMethod(didDocument, pass.did, pass.verificationMethod, proofPurpose);
+    if (method === undefined) {
+      return ranked(5, 'key_not_authorized', `Verification method ${describeValue(pass.verificationMethod)} not found under ${proofPurpose} of ${describeValue(pass.did)}`);
+    }
+    const jwk = card || options.statedKeys === true ? statedEd25519Jwk(method) : verificationMethodJwk(method);
+    if (!jwk || jwk.kty !== 'OKP' || jwk.crv !== 'Ed25519' || !usableEd25519Key(jwk.x)) {
+      return ranked(6, 'did_invalid', `Verification method ${describeValue(pass.verificationMethod)} has no usable Ed25519 public key`);
+    }
+    return { ...pass, jwk };
+  });
+  const unkeyed = firstRanked(keyed);
+  if (unkeyed !== undefined) return unkeyed;
+  for (const pass of keyed as (UnresolvedPass & { jwk: RawSigningJwk })[]) {
+    if (!(await eddsaJcs2022Verifies(document, pass.proof, pass.signature, pass.jwk, options.canonical, !card))) {
+      return refusal('invalid_proof', 'The proof\'s signature does not verify');
+    }
+  }
+  return { valid: true };
+}
+
+/** A refusal of one proof, with the place in rule 5 of the check that gave it. */
+interface Ranked {
+  readonly rank: number;
+  readonly checked: Checked;
+}
+
+/** What a proof that passes rule 5 (a) to (e) gives the checks after resolution. */
+interface UnresolvedPass {
+  readonly proof: Record<string, unknown>;
+  readonly did: string;
+  readonly verificationMethod: string;
+  readonly signature: Uint8Array;
+}
+
+function ranked(rank: number, code: RefusalCode, reason: string): Ranked {
+  return { rank, checked: refusal(code, reason) };
+}
+
+/** The refusal of the check rule 5 names first among `results`, or `undefined` when none refused. */
+function firstRanked(results: readonly (Ranked | object)[]): Checked | undefined {
+  let first: Ranked | undefined;
+  for (const result of results) {
+    if ('rank' in result && (first === undefined || (result as Ranked).rank < first.rank)) first = result as Ranked;
+  }
+  return first?.checked;
+}
+
+/** The proofs a document whose `proof` is one object holds: that object, read as before. */
+function oneProof(proof: unknown): { read: Record<string, unknown>[] } | { refusal: Checked } {
   // One proof object: a proof set or chain is not a shape this check reads.
   if (!isRecord(proof) || proof.type !== 'DataIntegrityProof' || proof.cryptosuite !== 'eddsa-jcs-2022') {
-    return refusal('invalid_proof', 'The proof is not one DataIntegrityProof of the eddsa-jcs-2022 cryptosuite');
+    return { refusal: refusal('invalid_proof', 'The proof is not one DataIntegrityProof of the eddsa-jcs-2022 cryptosuite') };
   }
-  const card = options.cardCredential === true;
+  return { read: [proof] };
+}
+
+function cardCredentialProofs(proof: unknown, canonical: CanonicalJsonOptions | undefined): { read: Record<string, unknown>[] } | { refusal: Checked } {
+  const read = distinctProofs(cardProofsRead(proof), canonical);
+  if (read === undefined) {
+    return { refusal: refusal('invalid_proof', 'The proof is neither an object nor a proof set of objects') };
+  }
+  if (read.length === 0) {
+    return { refusal: refusal('invalid_proof', 'The credential carries no DataIntegrityProof of the eddsa-jcs-2022 cryptosuite') };
+  }
+  return { read };
+}
+
+/**
+ * `proofs` with each proof that is the same JSON as an earlier one, member order aside, left out,
+ * so a set that holds one proof many times costs one check of it (SPEC-ENTITY-CARD.md §12.12): a
+ * proof's every member but its `proofValue` is signed, so no one but the key's holder can make two
+ * proofs that differ and verify. A proof with no RFC 8785 form is kept, to be refused as it would be.
+ */
+function distinctProofs(proofs: Record<string, unknown>[] | undefined, canonical: CanonicalJsonOptions | undefined): Record<string, unknown>[] | undefined {
+  if (proofs === undefined || proofs.length < 2) return proofs;
+  const seen = new Set<string>();
+  return proofs.filter((proof) => {
+    let written: string;
+    try {
+      written = canonicalizeJson(proof, canonical);
+    } catch {
+      return true;
+    }
+    if (seen.has(written)) return false;
+    seen.add(written);
+    return true;
+  });
+}
+
+/** Rule 5 (a) to (e) for one proof read, before the issuer is resolved. */
+function unresolvedCheck(proof: Record<string, unknown>, issuer: string | undefined, proofPurpose: VerificationRelationship, card: boolean): Ranked | UnresolvedPass {
   if (card && proof.previousProof !== undefined) {
-    return refusal('invalid_proof', `The proof states previousProof ${describeValue(proof.previousProof)}, so it is a member of a proof chain, not one proof`);
+    return ranked(0, 'invalid_proof', `The proof states previousProof ${describeValue(proof.previousProof)}, so it is a member of a proof chain, not one proof`);
   }
   if (proof.proofPurpose !== proofPurpose) {
-    return refusal('key_not_authorized', proofPurposeMismatch(proof, proofPurpose) ?? `Proof purpose is absent, not ${proofPurpose}`);
+    return ranked(1, 'key_not_authorized', proofPurposeMismatch(proof, proofPurpose) ?? `Proof purpose is absent, not ${proofPurpose}`);
   }
   const { proofValue, verificationMethod } = proof;
   if (typeof verificationMethod !== 'string') {
-    return refusal('key_not_authorized', `Proof verificationMethod ${describeValue(verificationMethod)} is not a DID URL`);
+    return ranked(2, 'key_not_authorized', `Proof verificationMethod ${describeValue(verificationMethod)} is not a DID URL`);
   }
-  const issuer = issuerOf(document.issuer);
-  const did = verificationMethod.split('#')[0];
+  const did = verificationMethod.split('#')[0] as string;
   if (!issuer || did !== issuer || (card && !namesIssuerKey(verificationMethod, issuer, false))) {
-    return refusal('key_not_authorized', `Proof verificationMethod ${describeValue(verificationMethod)} is not a key of the issuer ${describeValue(issuer)}`);
+    return ranked(2, 'key_not_authorized', `Proof verificationMethod ${describeValue(verificationMethod)} is not a key of the issuer ${describeValue(issuer)}`);
   }
   const signature = proofSignature(proofValue);
   if (signature === undefined) {
-    return refusal('invalid_proof', 'Proof proofValue is not a base58btc multibase Ed25519 signature');
+    return ranked(3, 'invalid_proof', 'Proof proofValue is not a base58btc multibase Ed25519 signature');
   }
   if (card && proof.created !== undefined && parseDateTime(proof.created) === undefined) {
-    return refusal('invalid_proof', `Proof created ${describeValue(proof.created)} is not ${DATE_TIME_FORM}`);
+    return ranked(4, 'invalid_proof', `Proof created ${describeValue(proof.created)} is not ${DATE_TIME_FORM}`);
   }
   // An xsd:dateTimeStamp writes its T and Z in upper case, and verifying an eddsa-jcs-2022 proof
   // raises an error for a created that is not one (VC-DI-EDDSA §3.3.5 step 3, rule 5(e)).
   if (card && typeof proof.created === 'string' && /[tz]/.test(proof.created)) {
-    return refusal('invalid_proof', `Proof created ${describeValue(proof.created)} writes its T or Z in lower case, which an xsd:dateTimeStamp does not`);
+    return ranked(4, 'invalid_proof', `Proof created ${describeValue(proof.created)} writes its T or Z in lower case, which an xsd:dateTimeStamp does not`);
   }
-
-  const didDocument = await issuerDocument(didResolver, did, verificationMethod, timeoutMs, card || options.statedKeys === true);
-  const method = retrieveVerificationMethod(didDocument, did, verificationMethod, proofPurpose);
-  if (method === undefined) {
-    return refusal('key_not_authorized', `Verification method ${describeValue(verificationMethod)} not found under ${proofPurpose} of ${describeValue(did)}`);
-  }
-  const jwk = card || options.statedKeys === true ? statedEd25519Jwk(method) : verificationMethodJwk(method);
-  if (!jwk || jwk.kty !== 'OKP' || jwk.crv !== 'Ed25519' || !usableEd25519Key(jwk.x)) {
-    return refusal('did_invalid', `Verification method ${describeValue(verificationMethod)} has no usable Ed25519 public key`);
-  }
-  return (await eddsaJcs2022Verifies(document, proof, signature, jwk, options.canonical, !card))
-    ? { valid: true }
-    : refusal('invalid_proof', 'The proof\'s signature does not verify');
+  return { proof, did, verificationMethod, signature };
 }
 
 /**

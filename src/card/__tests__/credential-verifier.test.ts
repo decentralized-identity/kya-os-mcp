@@ -489,9 +489,75 @@ describe('createAttestationVerifier', () => {
   it('refuses a proof that is not one eddsa-jcs-2022 proof as invalid_proof', async () => {
     const vc = kybCredential(issuer, ORG);
     const proof = vc.proof as Record<string, unknown>;
-    for (const odd of [{ ...proof, cryptosuite: 'ecdsa-rdfc-2019' }, [proof], { ...proof, proofValue: 'not-multibase' }]) {
-      expect(await verdictOf({ type: 'KYBCredential', vc: { ...vc, proof: odd } }, ORG)).toEqual(refusedAs('invalid_proof'));
+    for (const odd of [{ ...proof, cryptosuite: 'ecdsa-rdfc-2019' }, [], [{ ...proof, cryptosuite: 'ecdsa-rdfc-2019' }], [proof, 'a proof'], 'a proof', { ...proof, proofValue: 'not-multibase' }]) {
+      expect(await verdictOf({ type: 'KYBCredential', vc: { ...vc, proof: odd } }, ORG), JSON.stringify(odd)).toEqual(refusedAs('invalid_proof'));
     }
+  });
+
+  describe('a proof set (rule 5(a))', () => {
+    const signer = {
+      kid: issuer.method,
+      alg: 'EdDSA',
+      signRaw: async (data: Uint8Array) => (await import('node:crypto')).sign(null, data, issuer.privateKey).toString('base64url'),
+    } as never;
+    /** The issuer's credential about ORG with a proof set of `proofs`, each made over it without a proof. */
+    const withProofs = (document: Record<string, unknown>, proofs: unknown[]): Record<string, unknown> => ({ ...document, proof: proofs });
+    const twoProofs = async () => {
+      const unsigned = unsignedCredential(issuer, { type: 'KYBCredential', subject: ORG });
+      const { proof: first, ...document } = await signCardCredential(unsigned, signer, { created: '2026-01-01T00:00:00Z' });
+      const { proof: second } = await signCardCredential(unsigned, signer, { created: '2026-01-02T00:00:00Z' });
+      return { document, first: first as Record<string, unknown>, second: second as Record<string, unknown> };
+    };
+    /** A proof of a cryptosuite this version does not define, whose every member a read would refuse. */
+    const otherSuite = {
+      type: 'DataIntegrityProof',
+      cryptosuite: 'ecdsa-rdfc-2019',
+      verificationMethod: 'did:example:someone-else#key-1',
+      proofPurpose: 'authentication',
+      created: 'yesterday',
+      expires: '2000-01-01T00:00:00Z',
+      '@context': ['https://example.com/another-context'],
+      proofValue: 'not-multibase',
+    };
+
+    it('verifies a set of one proof, a set of two proofs of the issuer, and a set beside a proof of another suite, which it does not read', async () => {
+      const { document, first, second } = await twoProofs();
+      const resolve = vi.fn(didResolver.resolve.bind(didResolver));
+      for (const proofs of [[first], [first, second], [second, first], [otherSuite, first], [first, otherSuite, second]]) {
+        expect(await verdictOf({ type: 'KYBCredential', vc: withProofs(document, proofs) }, ORG, { didResolver: { resolve } })).toEqual({ verified: true });
+      }
+      // One resolution of the issuer for each credential, however many of its proofs are read.
+      expect(resolve).toHaveBeenCalledTimes(5);
+    });
+
+    it('refuses a set in which a proof it reads does not verify, whichever place it holds', async () => {
+      const { document, first, second } = await twoProofs();
+      const forged = { ...second, proofValue: first.proofValue };
+      for (const proofs of [[first, forged], [forged, first]]) {
+        expect(await verdictOf({ type: 'KYBCredential', vc: withProofs(document, proofs) }, ORG)).toEqual(refusedAs('invalid_proof'));
+      }
+    });
+
+    it('gives the code of the check rule 5 names first that a proof fails, whatever the order of the set', async () => {
+      const { document, first, second } = await twoProofs();
+      const resolve = vi.fn(didResolver.resolve.bind(didResolver));
+      // (b) before (d), each before the issuer is resolved.
+      const otherPurpose = { ...first, proofPurpose: 'authentication' };
+      const notBase58 = { ...second, proofValue: 'not-multibase' };
+      for (const proofs of [[otherPurpose, notBase58], [notBase58, otherPurpose]]) {
+        expect(await verdictOf({ type: 'KYBCredential', vc: withProofs(document, proofs) }, ORG, { didResolver: { resolve } })).toEqual(refusedAs('key_not_authorized'));
+      }
+      // A proof that fails before resolution decides though another would pass every check.
+      expect(await verdictOf({ type: 'KYBCredential', vc: withProofs(document, [first, { ...second, created: 'yesterday' }]) }, ORG, { didResolver: { resolve } }))
+        .toEqual(refusedAs('invalid_proof'));
+      expect(resolve).not.toHaveBeenCalled();
+      // (k) before (m): a key the document does not list decides before any signature is checked.
+      const unlisted = { ...first, verificationMethod: `${issuer.did}#another-key` };
+      const forged = { ...second, proofValue: first.proofValue };
+      for (const proofs of [[forged, unlisted], [unlisted, forged]]) {
+        expect(await verdictOf({ type: 'KYBCredential', vc: withProofs(document, proofs) }, ORG)).toEqual(refusedAs('key_not_authorized'));
+      }
+    });
   });
 
   it('refuses a credential that names a trusted issuer but carries another issuer signature, whichever it names', async () => {

@@ -44,7 +44,7 @@ function refused(vc: unknown): string {
 /** An object credential of VC Data Model 2.0 with `members` added or replaced, carrying a placeholder proof. */
 const credential = (members: Record<string, unknown> = {}): Record<string, unknown> => ({
   ...unsignedCredential(issuer, { type: 'KYBCredential', subject: ORG, claims: { provider: 'kyb.example' } }),
-  proof: { type: 'DataIntegrityProof' },
+  proof: { type: 'DataIntegrityProof', cryptosuite: 'eddsa-jcs-2022' },
   ...members,
 });
 
@@ -89,8 +89,8 @@ describe('readCredential, a credential as an object', () => {
 
   it('reads a credential whose proof states the @context it states, or none', () => {
     const contexts = [VC_V2, ATTESTATION_CONTEXT];
-    expect(stated(credential({ '@context': contexts, proof: { type: 'DataIntegrityProof', '@context': [...contexts] } })).contexts).toEqual(contexts);
-    expect(stated(credential({ '@context': contexts, proof: { type: 'DataIntegrityProof' } })).contexts).toEqual(contexts);
+    expect(stated(credential({ '@context': contexts, proof: { type: 'DataIntegrityProof', cryptosuite: 'eddsa-jcs-2022', '@context': [...contexts] } })).contexts).toEqual(contexts);
+    expect(stated(credential({ '@context': contexts, proof: { type: 'DataIntegrityProof', cryptosuite: 'eddsa-jcs-2022' } })).contexts).toEqual(contexts);
   });
 
   it('reads one status entry or each of an array', () => {
@@ -115,8 +115,8 @@ describe('readCredential, a credential as an object', () => {
 
   it('decides its window by the latest start and the earliest end, its proof.expires among the ends', () => {
     for (const vc of [
-      credential({ validUntil: iso(10 * DAY_MS), proof: { type: 'DataIntegrityProof', expires: iso(3 * DAY_MS) } }),
-      credential11({ expirationDate: iso(10 * DAY_MS), proof: { type: 'DataIntegrityProof', expires: iso(3 * DAY_MS) } }),
+      credential({ validUntil: iso(10 * DAY_MS), proof: { type: 'DataIntegrityProof', cryptosuite: 'eddsa-jcs-2022', expires: iso(3 * DAY_MS) } }),
+      credential11({ expirationDate: iso(10 * DAY_MS), proof: { type: 'DataIntegrityProof', cryptosuite: 'eddsa-jcs-2022', expires: iso(3 * DAY_MS) } }),
     ]) {
       const read = stated(vc);
       expect(read.end?.member).toBe('proof.expires');
@@ -124,8 +124,27 @@ describe('readCredential, a credential as an object', () => {
     }
   });
 
+  it('reads the end of each proof rule 5(a) reads, and not that of a proof of another suite', () => {
+    const read = (expires: string) => ({ type: 'DataIntegrityProof', cryptosuite: 'eddsa-jcs-2022', expires });
+    const vc = credential({
+      validUntil: iso(10 * DAY_MS),
+      proof: [read(iso(5 * DAY_MS)), { type: 'DataIntegrityProof', cryptosuite: 'ecdsa-rdfc-2019', expires: 'never' }, read(iso(3 * DAY_MS))],
+    });
+    expect(expiresAtOf(stated(vc))).toBe(iso(3 * DAY_MS));
+    // A proof it does not read bounds nothing, so its end is neither read nor held to be a date.
+    expect(expiresAtOf(stated(credential({ validUntil: iso(10 * DAY_MS), proof: [read(iso(20 * DAY_MS)), { cryptosuite: 'other', expires: iso(DAY_MS) }] })))).toBe(iso(10 * DAY_MS));
+  });
+
+  it('refuses a proof set in which a proof it reads signs another @context, and reads past one of another suite', () => {
+    const contexts = [VC_V2, ATTESTATION_CONTEXT];
+    const proof = (cryptosuite: string, context: unknown[]) => ({ type: 'DataIntegrityProof', cryptosuite, '@context': context });
+    expect(refused(credential({ '@context': contexts, proof: [proof('eddsa-jcs-2022', contexts), proof('eddsa-jcs-2022', [VC_V2])] })))
+      .toBe("the credential's proof signs an @context other than the one the credential states, so a context the credential lists is not signed");
+    expect(stated(credential({ '@context': contexts, proof: [proof('eddsa-jcs-2022', contexts), proof('ecdsa-rdfc-2019', [VC_V2])] })).contexts).toEqual(contexts);
+  });
+
   it('keeps the earliest end, whichever member states it first', () => {
-    const vc = credential({ validUntil: iso(2 * DAY_MS), proof: { type: 'DataIntegrityProof', expires: iso(20 * DAY_MS) } });
+    const vc = credential({ validUntil: iso(2 * DAY_MS), proof: { type: 'DataIntegrityProof', cryptosuite: 'eddsa-jcs-2022', expires: iso(20 * DAY_MS) } });
     expect(stated(vc).end?.member).toBe('validUntil');
     expect(expiresAtOf(stated(vc))).toBe(vc.validUntil);
     const jwt = stated(jwtCredential(issuer, unsignedCredential(issuer, { type: 'KYBCredential', subject: ORG }), { claims: { exp: Math.floor((Date.now() + 40 * DAY_MS) / 1000) } }));
@@ -188,17 +207,17 @@ describe('readCredential, a credential as an object', () => {
     ],
     [
       'a proof that signs an @context the credential appended to',
-      credential({ '@context': [VC_V2, ATTESTATION_CONTEXT], proof: { type: 'DataIntegrityProof', '@context': [VC_V2] } }),
+      credential({ '@context': [VC_V2, ATTESTATION_CONTEXT], proof: { type: 'DataIntegrityProof', cryptosuite: 'eddsa-jcs-2022', '@context': [VC_V2] } }),
       "the credential's proof signs an @context other than the one the credential states, so a context the credential lists is not signed",
     ],
     [
       'a proof that signs the @context the credential states in another order',
-      credential({ '@context': [VC_V2, ATTESTATION_CONTEXT], proof: { type: 'DataIntegrityProof', '@context': [ATTESTATION_CONTEXT, VC_V2] } }),
+      credential({ '@context': [VC_V2, ATTESTATION_CONTEXT], proof: { type: 'DataIntegrityProof', cryptosuite: 'eddsa-jcs-2022', '@context': [ATTESTATION_CONTEXT, VC_V2] } }),
       "the credential's proof signs an @context other than the one the credential states, so a context the credential lists is not signed",
     ],
     ['a number that is not finite', JSON.parse(JSON.stringify(credential()).replace('"credentialSubject":{', '"credentialSubject":{"x":1e400,')), 'the credential has no RFC 8785 form, which its proof would sign (non-finite number)'],
     ['a string that is not well-formed Unicode', credential({ name: 'a\uD800' }), 'the credential has no RFC 8785 form, which its proof would sign (string with lone surrogate)'],
-    ['a proof that holds a number that is not finite', credential({ proof: { type: 'DataIntegrityProof', x: Number.NaN } }), 'the credential has no RFC 8785 form, which its proof would sign (non-finite number)'],
+    ['a proof that holds a number that is not finite', credential({ proof: { type: 'DataIntegrityProof', cryptosuite: 'eddsa-jcs-2022', x: Number.NaN } }), 'the credential has no RFC 8785 form, which its proof would sign (non-finite number)'],
     ['nesting deeper than SPEC.md §7.8 allows', JSON.parse(JSON.stringify(credential()).replace('"credentialSubject":{', `"credentialSubject":{"x":${'{"a":'.repeat(20_000)}1${'}'.repeat(20_000)},`)), "the credential's arrays and objects nest more than 64 levels deep"],
   ])('refuses %s as attestation_malformed', (_name, vc, reason) => {
     expect(refused(vc)).toBe(reason);
@@ -223,7 +242,7 @@ describe('readCredential, a credential as an object', () => {
   });
 
   it('refuses a proof.expires that is not a date', () => {
-    expect(refused(credential({ proof: { expires: 'soon' } }))).toMatch(/^the credential's proof\.expires "soon" is not/);
+    expect(refused(credential({ proof: { type: 'DataIntegrityProof', cryptosuite: 'eddsa-jcs-2022', expires: 'soon' } }))).toMatch(/^the credential's proof\.expires "soon" is not/);
   });
 });
 

@@ -1467,15 +1467,16 @@ The reference verifiers do each, whatever resolver and status checker the host g
 What remains is one signature check per distinct proof rule 5(a) reads of each distinct credential that a trusted issuer is named on, and one for the first proof whose signature does not verify, and one status read per revocation or suspension entry that credential states, read one after another within the one deadline the reference gives the check of a credential, which the Card's size bounds: a Card fetched through SafeFetch is at most its response-size cap (§6.6), 1 MiB in the reference.
 An attestation no requirement asks for costs nothing past parsing the Card, since a Verifier does not check it (§4.1.2).
 
-A deadline bounds the time a check waits on reads, and not the CPU its signature checks spend, since those run without waiting.
-A Verifier SHOULD therefore pass at most 16 distinct attestation credentials of one kind on one Card to the checks of §4.1.2 rules 5 to 7, the first the Card carries that reach them, and report each later one of that kind as not checked, with no code.
-A copy of a credential passed already does not count again, and neither does a credential refused before rule 5.
-A requirement that only a credential left not checked could meet is not met.
-An honest Card carries one credential of a kind for each party and issuer a relying party may ask about, so the bound costs only a Card its holder has padded.
-The reference verifier keeps this bound.
-This version sets no count bound on capability credentials.
+This version sets no maximum count of credentials.
 
-> **Note (informative).** On one core of an Apple M4 Max under Node.js 22, the reference `verifyCard` spends about 190 ms of CPU on a 1 MiB Card of 1,139 distinct forged KYC credentials that name a trusted issuer when it checks every one, about 0.16 ms each, most of it the signature checks; about 30 ms when it keeps the bound above, most of it reading the credentials; about 50 ms on a Card of as many copies of one; and about 0.1 ms on a Card that carries none.
+> **Note (informative).** A deadline bounds the time a check waits on reads, and not the CPU its signature checks spend, since those run without waiting.
+> A Verifier may therefore bound how many credentials it checks for one Card as a local resource limit, as SPEC.md §6.4 lets a verifier bound the credentials of a delegation chain.
+> Such a bound is the Verifier's policy, not a protocol rule: a requirement it leaves unmet is unmet for that Verifier alone, and a Verifier that checks every credential meets it.
+> The reference verifier passes at most 16 distinct attestation credentials of one kind on one Card to the checks of §4.1.2 rules 5 to 7, the first the Card carries that reach them, and reports each later one of that kind as not checked, with no code.
+> A copy of a credential passed already does not count again, and neither does a credential refused before rule 5.
+> An honest Card carries one credential of a kind for each party and issuer a relying party may ask about, so the limit costs only a Card its holder has padded, and no conformance vector carries more than 16 credentials of one kind (CONFORMANCE.md).
+>
+> On one core of an Apple M4 Max under Node.js 22, the reference `verifyCard` spends about 190 ms of CPU on a 1 MiB Card of 1,139 distinct forged KYC credentials that name a trusted issuer when it checks every one, about 0.16 ms each, most of it the signature checks; about 30 ms under the limit above, most of it reading the credentials; about 50 ms on a Card of as many copies of one; and about 0.1 ms on a Card that carries none.
 
 ---
 

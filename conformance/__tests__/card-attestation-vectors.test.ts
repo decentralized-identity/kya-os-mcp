@@ -39,6 +39,7 @@ import { SUITE_VERSION } from '../vector-files.js';
 import { vectorFileText } from '../numbers-as-written.js';
 import { ReferenceConformanceAdapter, entityCardReport } from '../reference-adapter.js';
 import { entityCardReportMismatch, runConformance, servedEntityCardInput } from '../runner.js';
+import { MAX_ATTESTATIONS_CHECKED_PER_KIND } from '../../src/card/verify-claims.js';
 import type { AdapterResult, ConformanceVector, EntityCardExpectation, EntityCardInput, EntityCardReport } from '../types.js';
 
 /** The vectors of the file, as the loader reads them. */
@@ -440,6 +441,16 @@ async function failedBy(adapter: ReferenceConformanceAdapter, vectors: Conforman
 }
 
 describe('the reference verifier on the attestation vectors', () => {
+  it('carries no more attestation credentials of one kind on a Card than the reference checks, so no vector holds its local limit', async () => {
+    for (const vector of await attestationVectors()) {
+      const card = inputOf(vector).card;
+      const attestations = typeof card === 'string' ? (JSON.parse(card) as { attestations?: { type: unknown }[] }).attestations : (card as { attestations?: { type: unknown }[] }).attestations;
+      const ofKind = new Map<unknown, number>();
+      for (const { type } of attestations ?? []) ofKind.set(type, (ofKind.get(type) ?? 0) + 1);
+      expect(Math.max(0, ...ofKind.values()), vector.id).toBeLessThanOrEqual(MAX_ATTESTATIONS_CHECKED_PER_KIND);
+    }
+  });
+
   it('reports what each vector states, and refuses a Card exactly when the vector expects fail', async () => {
     for (const vector of await attestationVectors()) {
       const input = inputOf(vector);

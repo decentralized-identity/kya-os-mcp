@@ -162,13 +162,16 @@ A verifier of this profile verifies a proof that has a companion as follows, and
    This strict reading applies to a request proof's companion too, although SPEC-ENTITY-CARD.md §8.4 reads the request proof's own JWS.
    A companion whose `alg` names a suite the verifier does not implement is treated as absent (§2.3).
 3. Confirm that the protected header's parameters other than `alg` and `kid` are those of the proof's protected header, with the same values.
-4. Retrieve the key `kid` names by the rules that retrieved the proof's own key: SPEC.md §7.2 for a detached proof, where the DID of `kid` MUST be `meta.did`, and SPEC-ENTITY-CARD.md §11.2 steps 2 to 4 for a request proof.
-   A companion whose `kid` names no method in the signer's DID document is treated as absent, so that a signer can add companions before it lists their method (§8).
+4. Retrieve the key `kid` names from the signer's current DID document, the one §5 rule 1 reads, even where step 1 took the proof's own key from an earlier `did:webvh` entry (SPEC-ENTITY-CARD.md §5.5).
+   Apply the rules that retrieved the proof's own key: SPEC.md §7.2 for a detached proof, where the DID of `kid` MUST be `meta.did`, and SPEC-ENTITY-CARD.md §11.2 steps 2 to 4 for a request proof.
+   A companion whose `kid` names no method in that document is treated as absent, so that a signer can add companions before it lists their method (§8).
+   The verifier decides that from a document it resolved: a resolution that fails or times out refuses the proof, and is never read as absence.
+   A signer keeps a post-quantum method listed while what it signed under it is outstanding or retained, as SPEC.md §11.5 asks of any key.
    Confirm that the key's suite is the suite `alg` names.
 5. Verify the signature over the protected header segment and the payload of step 1, written as base64url without padding.
 
-A companion that is present and does not verify refuses the proof, whether or not the verifier requires a companion (§5).
-Accepting the proof on its classical signature alone would give one proof two verdicts, depending on which verifier read it.
+A companion of a suite the verifier implements, under a method the signer's current DID document lists, refuses the proof if it does not verify, whether or not the verifier requires a companion (§5).
+Accepting the proof on its classical signature alone would give one proof two verdicts among verifiers that hold the same DID document.
 
 ### 3.2 On a Data Integrity credential
 
@@ -180,7 +183,7 @@ A credential SPEC.md §6.6 or §6.10 signs with an `eddsa-jcs-2022` proof carrie
 - Each signs the credential without its `proof`, as its cryptosuite defines.
 
 A verifier of this profile verifies each proof of the set as its cryptosuite defines, and refuses the credential if either fails.
-A companion proof whose `cryptosuite` names a suite the verifier does not implement is treated as absent (§2.3), and so is one whose `verificationMethod` names no method in the issuer's DID document (§8).
+A companion proof whose `cryptosuite` names a suite the verifier does not implement is treated as absent (§2.3), and so is one whose `verificationMethod` names no method in the issuer's current DID document, decided as step 4 of §3.1 decides it (§8).
 A verifier MUST NOT accept a proof set of any other shape under this profile.
 
 For a verifier of this profile, this section amends SPEC.md §7.8.
@@ -237,11 +240,15 @@ This section is the rule that prevents that.
    The current document of a `did:webvh` DID is its log's last entry, and that of a `did:web` DID is the document its host serves now.
 2. A verifier MAY require a companion from every signer by local policy, and SHOULD let its operator set a date from which it does.
 3. A signer whose DID document lists a post-quantum method under a relationship MUST add a companion to every proof and credential it signs under that relationship.
-   What it signed before it listed the method carries no companion, and rule 1 refuses it.
-   An issuer SHOULD therefore reissue its outstanding credentials and status lists with companions before it first lists a post-quantum method (§8), and a recorder MUST attest its latest checkpoint when it does (§7), so that its earlier entries keep verifying.
-   A detached proof that a verifier kept for later verification (SPEC.md §12.4) cannot be reissued, and a verifier of this profile refuses it from then on.
+   Rule 1 refuses from then on whatever it signed without a companion.
+   A signer SHOULD therefore add companions well before it first lists a post-quantum method, and an issuer SHOULD reissue its outstanding credentials and status lists with companions before it does (§8).
+   A recorder MUST attest its latest checkpoint when it lists the method (§7), so that its earlier entries keep verifying.
+   A detached proof that a verifier kept for later verification (SPEC.md §12.4) cannot be reissued: one signed with a companion keeps verifying, and one signed without is refused.
 4. For a DID method with no verifiable history, such as `did:web`, a verifier SHOULD remember, for each DID, that its document has listed a post-quantum method, for a period the verifier sets, and keep applying rule 1 for that period even when a later resolution lists none.
    A `did:webvh` verifier meets this rule with its versions-seen store (SPEC-ENTITY-CARD.md §5.5), and follows a later verified entry that removes the method.
+
+Rule 1 needs the signer's DID document, so a verifier of this profile resolves it.
+A request-proof verifier that trusts its key resolver in place of a document (`trustResolveKeyAuthority`, SPEC-ENTITY-CARD.md §11.2 step 4) holds no document, cannot tell an unlisted key from a failed resolution, and does not implement this profile.
 
 Rule 1 holds only as far as the verifier sees the signer's current DID document.
 An adversary who can serve an older document, one listing no post-quantum method, defeats rule 1 for a verifier that has not seen a newer one.
@@ -254,7 +261,7 @@ A verifier reports a refusal under this section with one of two reasons:
 | Reason | Meaning |
 |---|---|
 | `pq_companion_missing` | Rule 1 or rule 2 requires a companion and the proof or credential carries none |
-| `pq_companion_invalid` | A companion is present and does not verify (§3.1, §3.2) |
+| `pq_companion_invalid` | A companion of a suite the verifier implements, under a method the signer's current DID document lists, does not verify (§3.1, §3.2) |
 
 ---
 
@@ -330,7 +337,7 @@ The profile can be adopted in three steps, each of which keeps every earlier imp
 - **Mixing.** A companion signs the same payload as its proof, nonce included, so a companion taken from another proof does not verify.
 - **Digests.** A credential's digest leaves its companion out (§3.2), and swapping one valid companion for another changes nothing a digest names, since each signs the same credential.
 - **Protected header.** The companion repeats every parameter of the proof's protected header (§3.1), so an adversary who forges the Ed25519 signature cannot change the delegation statement the companion signed.
-- **Two verdicts.** A companion that fails refuses its proof even where none is required (§3.1), so no two verifiers of this profile disagree about one proof.
+- **Two verdicts.** A companion that fails refuses its proof even where none is required (§3.1), so verifiers of this profile that hold the same DID document and implement the same suites never disagree about one proof. One with a stale copy of the document can accept on Ed25519 alone what one with the current copy refuses, which is no worse than before the signer listed its post-quantum method.
 - **Rollback of the DID document.** §5 depends on the verifier seeing the signer's current document; see §5 for the limits.
 - **Signing cost.** SLH-DSA-SHA2-128s signs slowly, so §2.2 names it for no per-request proof.
 - **Backdating.** A forger who can break Ed25519 could date a signature before the signer listed a post-quantum method. §5 rule 1 decides from the signer's current document, so such a signature is refused whatever date it states.

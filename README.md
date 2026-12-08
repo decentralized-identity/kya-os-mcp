@@ -492,6 +492,24 @@ DID-Linked Resource helpers, live testnet E2E) lives in
 [src/integrations/cheqd/README.md](./src/integrations/cheqd/README.md); see
 [examples/cheqd-dlr](./examples/cheqd-dlr/) for a complete operator flow.
 
+### SPIFFE and WIMSE: the workload an agent runs as
+
+`@kya-os/mcp/spiffe` verifies the SPIFFE identity of the workload that calls: a JWT-SVID, or the X.509-SVID of a mutual TLS peer.
+`@kya-os/mcp/wimse` verifies a WIMSE workload identity token with its proof, and accepts every form by one rule.
+Trust bundles come through the SPIFFE Workload API, which the library reads with a client of its own, over Node's `node:http2`, with no gRPC package:
+
+```typescript
+import { workloadApiBundles } from '@kya-os/mcp/spiffe';
+import { connectWorkloadApi } from '@kya-os/mcp/spiffe/workload-api';
+
+const bundles = workloadApiBundles(connectWorkloadApi()); // at SPIFFE_ENDPOINT_SOCKET
+```
+
+The full reference (the calls, how each one waits, what the operator reads, and how each one fails) lives in [src/integrations/spiffe/README.md](./src/integrations/spiffe/README.md); see [examples/spiffe/spire](./examples/spiffe/spire/) for a run against a real SPIRE server and agent.
+
+`issueAgentDeployment` and `verifyAgentDeployment` pair an agent's DID with the workload it runs as, in one credential its accountable entity signs.
+That credential is experimental: the specification does not define it yet, so its shape may change in a minor release until it does.
+
 ## Links
 
 - [Spec](./SPEC.md) | [Card Profile](./SPEC-ENTITY-CARD.md) | [Spec changes](./SPEC-CHANGES.md) | [Changelog](./CHANGELOG.md) | [DIF TAAWG](https://identity.foundation/working-groups/trusted-agents.html) | [npm](https://www.npmjs.com/package/@kya-os/mcp)

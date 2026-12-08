@@ -126,13 +126,15 @@ describe('readCredential, a credential as an object', () => {
 
   it('reads the end of each proof rule 5(a) reads, and not that of a proof of another suite', () => {
     const read = (expires: string) => ({ type: 'DataIntegrityProof', cryptosuite: 'eddsa-jcs-2022', expires });
+    // Each date is taken once, since iso() reads the clock and a later call may fall a millisecond on.
+    const [day, threeDays, fiveDays, tenDays, twentyDays] = [DAY_MS, 3 * DAY_MS, 5 * DAY_MS, 10 * DAY_MS, 20 * DAY_MS].map(iso);
     const vc = credential({
-      validUntil: iso(10 * DAY_MS),
-      proof: [read(iso(5 * DAY_MS)), { type: 'DataIntegrityProof', cryptosuite: 'ecdsa-rdfc-2019', expires: 'never' }, read(iso(3 * DAY_MS))],
+      validUntil: tenDays,
+      proof: [read(fiveDays!), { type: 'DataIntegrityProof', cryptosuite: 'ecdsa-rdfc-2019', expires: 'never' }, read(threeDays!)],
     });
-    expect(expiresAtOf(stated(vc))).toBe(iso(3 * DAY_MS));
+    expect(expiresAtOf(stated(vc))).toBe(threeDays);
     // A proof it does not read bounds nothing, so its end is neither read nor held to be a date.
-    expect(expiresAtOf(stated(credential({ validUntil: iso(10 * DAY_MS), proof: [read(iso(20 * DAY_MS)), { cryptosuite: 'other', expires: iso(DAY_MS) }] })))).toBe(iso(10 * DAY_MS));
+    expect(expiresAtOf(stated(credential({ validUntil: tenDays, proof: [read(twentyDays!), { cryptosuite: 'other', expires: day }] })))).toBe(tenDays);
   });
 
   it('refuses a proof set in which a proof it reads signs another @context, and reads past one of another suite', () => {

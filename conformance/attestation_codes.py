@@ -531,7 +531,7 @@ def eddsa_jcs_2022_verifies(document_with_proof, proof, key, signature, legacy_s
     configurations = [configuration]
     if "@context" in configuration:
         signed = _context_entries(configuration)
-        if _context_entries(document)[:len(signed)] != signed:
+        if not same_json(_context_entries(document)[:len(signed)], signed):
             return False
         document["@context"] = configuration["@context"]
     elif legacy_shape and "@context" in document:
@@ -703,9 +703,18 @@ def _rule1_object(vc):
     credential.status_entries = tuple(entries)
     # (i) "A credential as an object whose proof states an `@context` states that same `@context`."
     if isinstance(credential.proof, dict) and "@context" in credential.proof:
-        if credential.proof["@context"] != vc.get("@context"):
+        if not same_json(credential.proof["@context"], vc.get("@context")):
             return None
     return credential
+
+
+def same_json(first, second) -> bool:
+    """Whether two JSON values are one value, as RFC 8785 writes each: Python's `==` takes `true`
+    for `1` and `false` for `0`, which JSON does not, so values are compared as written."""
+    try:
+        return jcs(first, unsafe_integers=True) == jcs(second, unsafe_integers=True)
+    except ValueError:
+        return False
 
 
 def _json_segment(data):
@@ -761,7 +770,7 @@ def _rule1_jwt(token):
     credential.subject = _single_subject(body.get("credentialSubject"))
     if credential.subject is None:
         return None
-    if "sub" in payload and "id" in credential.subject and sub != credential.subject.get("id"):
+    if "sub" in payload and "id" in credential.subject and not same_json(sub, credential.subject.get("id")):
         return None
     credential.subject_id = credential.subject.get("id", sub)
     # (a)
@@ -1677,6 +1686,10 @@ def verify_card(vector_input):
     Returns (ok, report)."""
     verifier = Verifier(vector_input)
     card = vector_input["card"]
+    if isinstance(card, str):
+        # The Card's JSON text, read as SPEC-ENTITY-CARD 4.1.2 reads one: of members that share a
+        # name, the lexically last (SPEC.md 7.8).
+        card = read_json(card)
     requirements = [take_requirement(r) for r in vector_input.get("requireAttestations") or []]
     # 1. Capabilities
     trusted = vector_input.get("trustedIssuers")

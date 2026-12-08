@@ -213,9 +213,13 @@ function statusEntriesOf(entry: unknown): Record<string, unknown>[] {
   return entries.filter((each): each is Record<string, unknown> => typeof each === 'object' && each !== null && !Array.isArray(each));
 }
 
+/** `input` with a Card given as its JSON text parsed, so a draw can take its attestations and build on its Card. */
+const withParsedCard = (input: EntityCardInput): EntityCardInput =>
+  typeof input.card === 'string' ? { ...input, card: JSON.parse(input.card) as unknown } : input;
+
 /** What the committed vectors hold, for the draws to take from. */
 function pools(vectors: readonly ConformanceVector[]) {
-  const sources: Source[] = vectors.map(({ id, input }) => ({ id, input: input as EntityCardInput }));
+  const sources: Source[] = vectors.map(({ id, input }) => ({ id, input: withParsedCard(input as EntityCardInput) }));
   const attestations: DrawnAttestation[] = [];
   const lists = new Map<string, { list: unknown; documents: Served }>();
   for (const { id, input } of sources) {

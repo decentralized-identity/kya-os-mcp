@@ -464,7 +464,8 @@ export function expectationRefusal(stated: StatedCredential, expectation: Creden
   if (!stated.types.includes(type)) {
     return refusal('attestation_malformed', `the credential's type ${describeValue(stated.types)} does not list ${describeValue(type)}`);
   }
-  const kinds = exclusiveOf === undefined ? [] : stated.types.filter((listed, at) => exclusiveOf.includes(listed) && stated.types.indexOf(listed) === at);
+  // Each type once, in time linear in the list, since a Card of 1 MiB can list one kind many times.
+  const kinds = exclusiveOf === undefined ? [] : [...new Set(stated.types)].filter((listed) => exclusiveOf.includes(listed));
   if (kinds.length > 1) {
     return refusal('attestation_malformed', `the credential's type lists more than one kind, ${kinds.join(' and ')}, where a credential is of one kind`);
   }

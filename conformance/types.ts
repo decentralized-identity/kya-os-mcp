@@ -354,7 +354,11 @@ export interface EntityCardAccountabilityInput {
  * are the remaining serializable verify deps.
  */
 export interface EntityCardInput {
-  /** The EntityCard to parse + verify. */
+  /**
+   * The EntityCard to parse + verify. A string (suite 1.17.0 or later) is the Card's JSON text, which
+   * the verifier parses as SPEC-ENTITY-CARD.md §4.1.2 reads one: of the members of one object that
+   * share a name, the lexically last.
+   */
   card: unknown;
   /**
    * Trusted issuer allowlist (default: the implementation's own default). It is the issuers trusted

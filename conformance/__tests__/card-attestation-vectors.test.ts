@@ -90,6 +90,7 @@ const CASES = [
   'attestation-status-no-purpose',
   'attestation-context-appended-v2',
   'attestation-context-appended-v1',
+  'attestation-context-true-signed-as-one',
   // Rule 2
   'attestation-type-other-kind',
   'attestation-type-two-kinds',
@@ -100,6 +101,7 @@ const CASES = [
   // Rules 3 and 4
   'attestation-subject-copied',
   'attestation-subject-host-upper-case',
+  'attestation-card-text-subject-twice',
   'attestation-subject-percent-encoded',
   'attestation-subject-colon-encoded',
   'attestation-kyc-about-agent',
@@ -151,6 +153,7 @@ const CASES = [
   'attestation-proof-created-no-offset',
   'attestation-proof-created-before-resolution',
   'attestation-proof-created-offset',
+  'attestation-proof-created-lower-case',
   'attestation-jwt-no-kid',
   'attestation-jwt-no-kid-second-key',
   'attestation-jwt-kid-fragment-alone',
@@ -249,6 +252,9 @@ const CASES = [
   'attestation-status-index-too-large-then-other-type',
   'attestation-status-index-not-digits-no-checker',
   'attestation-status-index-not-digits-then-clear',
+  'attestation-status-size-two-revoked',
+  'attestation-status-size-two-clear',
+  'attestation-status-unreadable-then-size-two',
   'attestation-status-url-relative',
   'attestation-status-url-leading-space',
   'attestation-status-url-not-ascii',

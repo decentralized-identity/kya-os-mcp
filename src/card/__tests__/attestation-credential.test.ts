@@ -422,6 +422,24 @@ describe('expectationRefusal', () => {
     }
   });
 
+  it('reads a type that lists a kind many times in time comparable to one that lists it once', () => {
+    const read = stated(kycCredential(issuer, PERSON, 'IAL2'));
+    const length = 100_000;
+    const once: StatedCredential = { ...read, types: ['VerifiableCredential', ...Array<string>(length - 2).fill(''), 'KYCCredential'] };
+    const many: StatedCredential = { ...read, types: ['VerifiableCredential', ...Array<string>(length / 2).fill(''), ...Array<string>(length / 2 - 1).fill('KYCCredential')] };
+    const timed = (credential: StatedCredential): number => {
+      const start = performance.now();
+      const refusal = expectationRefusal(credential, expecting(attestation));
+      const spent = performance.now() - start;
+      expect(refusal).toBeUndefined();
+      return spent;
+    };
+    timed(once); // warm up
+    const baseline = timed(once);
+    // Generous: a scan that looked each listed kind up from the start of the list took seconds here.
+    expect(timed(many)).toBeLessThan(10 * baseline + 100);
+  });
+
   it('accepts the context right after the base context of either data model, other contexts after it', () => {
     for (const vc of [
       kycCredential(issuer, PERSON, 'IAL2'),

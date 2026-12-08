@@ -6,7 +6,7 @@ body: |-
     `did_unavailable` a resolver that says no why would give. **§4.1.2 rule
     4 gives a `did:webvh` DID with no location after its SCID no normal
     form**, so it is the same DID as none. Conformance suite 1.17.0 adds ten
-    vectors, for 541: eight whose issuer is such a `did:key`, as an object
+    vectors: eight whose issuer is such a `did:key`, as an object
     and as a JWT, and two that name a `did:webvh` DID with no location, as
     an issuer and as a Card's id.
 time: 2026-12-08T13:01:00.000000-06:00

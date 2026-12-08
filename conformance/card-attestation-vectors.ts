@@ -589,6 +589,28 @@ function appendedAfterSigning(spec: CredentialSpec, signedContexts: string[]): R
   return { ...signed(objectDocument({ ...spec, contexts: signedContexts }), spec.issuer), '@context': listed };
 }
 
+/**
+ * The credential `spec` describes as an object, its issuer having signed it with `signedLast` as the
+ * last entry of its `@context`, and `statedLast`, which JSON tells apart from it, written there after
+ * signing: its proof states the `@context` signed.
+ */
+function lastContextRewritten(spec: CredentialSpec, signedLast: Record<string, unknown>, statedLast: Record<string, unknown>): Record<string, unknown> {
+  const document = objectDocument(spec);
+  const contexts = document['@context'] as unknown[];
+  return { ...signed({ ...document, '@context': [...contexts, signedLast] }, spec.issuer), '@context': [...contexts, statedLast] };
+}
+
+/**
+ * `value`, a Card of one credential as an object, as its JSON text with that credential's
+ * `credentialSubject` stated twice: `first`, then the subject its issuer signed.
+ */
+function subjectStatedTwice(value: Record<string, unknown>, first: Record<string, unknown>): string {
+  const text = JSON.stringify(value);
+  const member = '"credentialSubject":';
+  if (text.split(member).length !== 2) throw new Error('the Card does not state credentialSubject once');
+  return text.replace(member, `${member}${JSON.stringify(first)},${member}`);
+}
+
 /** A did:web issuer the vectors name and serve no DID document for, so it cannot be resolved. */
 export const UNSERVED_WEB_ISSUER = NORMAL_WEB_ISSUER;
 
@@ -969,6 +991,10 @@ function wellFormedVectors(): ConformanceVector[] {
       'A VC Data Model 1.1 KYB credential as an object its issuer signed with the 1.1 base context alone as its @context, the attestation and data integrity contexts appended after signing',
       'Rule 1: the proof states another @context than the credential, so the contexts the credential lists past the proof\'s are not signed: attestation_malformed, though the proof verifies over what was signed',
       [KYB, appendedAfterSigning(kyb({ model: '1.1' }), [VC_V1])], 'attestation_malformed'),
+    ruleVector('attestation-context-true-signed-as-one',
+      'A KYB credential as an object whose @context ends with the embedded context {"@protected": true}, its issuer having signed it with {"@protected": 1} there, its proof\'s @context as signed',
+      'Rule 1: a credential as an object whose proof states an @context states that same @context, as RFC 8785 writes each, and true and 1 are two JSON values: attestation_malformed, though the proof verifies over what was signed',
+      [KYB, lastContextRewritten(kyb(), { '@protected': 1 }, { '@protected': true })], 'attestation_malformed'),
   ];
 }
 
@@ -1019,6 +1045,14 @@ function partyAndIssuerVectors(): ConformanceVector[] {
       'Rule 3: the credential is about the Card\'s id, compared as one DID, a did:web DID\'s host in any case, so it is about the Entity; it verifies and meets the requirement',
       {
         card: card(HOST_AGENT, [[KYB, objectCredential(kyb({ subject: { id: HOST_ENTITY_UPPER, provider: 'Example KYB' } }))]]),
+        requireAttestations: [kybOfEntity()],
+        expected: { attestations: [VERIFIED], requiredAttestations: [met()] },
+      }),
+    vector('attestation-card-text-subject-twice',
+      `An agent's Card given as its JSON text, whose KYB credential as an object states credentialSubject twice: first about ${OTHER_ENTITY}, then about the agent, the subject its issuer signed`,
+      'Rules 1 and 3, and SPEC.md §7.8: a Card\'s JSON text is read keeping, of the members of one object that share a name, the lexically last, so the credential is about the agent, its proof verifies over what was signed, and it meets the requirement; a verifier that kept the first would find it about another party, and one that refused the text would refuse the Card',
+      {
+        card: subjectStatedTwice(card(AGENT, [[KYB, objectCredential(kyb())]]), { id: OTHER_ENTITY, provider: 'Example KYB' }),
         requireAttestations: [kybOfEntity()],
         expected: { attestations: [VERIFIED], requiredAttestations: [met()] },
       }),
@@ -1205,6 +1239,14 @@ function createdVectors(): ConformanceVector[] {
       'Rule 5: a date-time states its offset as Z or as hours and minutes, so this created is a date, and the credential verifies and meets the requirement',
       {
         card: card(AGENT, [[KYB, createdAt('2026-01-01T09:00:00+09:00')]]),
+        requireAttestations: [kybOfEntity()],
+        expected: { attestations: [VERIFIED], requiredAttestations: [met()] },
+      }),
+    vector('attestation-proof-created-lower-case',
+      'An agent\'s KYB credential its issuer signed with a proof whose created is "2026-01-01t00:00:00z", its T and Z in lower case',
+      'Rule 5 and SPEC.md §6.6: a date is an RFC 3339 date-time, whose note to §5.6 lets its T and Z be written in lower case, though an xsd:dateTimeStamp writes both in upper case, so this created is a date, and the credential verifies and meets the requirement',
+      {
+        card: card(AGENT, [[KYB, createdAt('2026-01-01t00:00:00z')]]),
         requireAttestations: [kybOfEntity()],
         expected: { attestations: [VERIFIED], requiredAttestations: [met()] },
       }),
@@ -1931,6 +1973,19 @@ function statusVectors(): ConformanceVector[] {
       'The same entry, then a revocation entry whose bit is clear in its issuer\'s revocation list',
       'Rule 7: with no entry\'s bit set, the credential is refused with the code of the first entry that could not be read, here attestation_malformed, which asking again does not change, though the list it names cannot be read',
       withStatus([{ ...statusEntry('revocation', UNSERVED_LIST_URL, REVOKED_INDEX), statusListIndex: 'x' }, statusEntry('revocation', REVOCATION_LIST_URL, EXAMPLE_REVOCATION_INDEX)]),
+      'attestation_malformed', { statusLists: STATUS_LISTS }),
+    ruleVector('attestation-status-size-two-revoked',
+      `A KYB credential with a revocation entry whose statusSize is 2, at index ${REVOKED_INDEX}, whose bit is set in its issuer's revocation list`,
+      'Rule 7(c): an entry whose statusSize is not 1 names no bit of a list of one-bit entries, so it is attestation_malformed, before any list is read, never the attestation_revoked of a verifier that read the bit at its index',
+      withStatus({ ...statusEntry('revocation', REVOCATION_LIST_URL, REVOKED_INDEX), statusSize: 2 }), 'attestation_malformed', { statusLists: STATUS_LISTS }),
+    ruleVector('attestation-status-size-two-clear',
+      `The same entry at index ${EXAMPLE_REVOCATION_INDEX}, whose bit is clear in that list`,
+      'Rule 7(c): an entry whose statusSize is not 1 is attestation_malformed, before any list is read, though the bit at its index is clear, so a verifier that read that bit would let the credential verify',
+      withStatus({ ...statusEntry('revocation', REVOCATION_LIST_URL, EXAMPLE_REVOCATION_INDEX), statusSize: 2 }), 'attestation_malformed', { statusLists: STATUS_LISTS }),
+    ruleVector('attestation-status-unreadable-then-size-two',
+      'A KYB credential with two revocation entries: first one at a list the vector does not serve, then one whose statusSize is 2',
+      'Rule 7: every entry is held to (b) and (c) before any list is read, and a statusSize other than 1 fails (c), so the second entry makes the credential attestation_malformed before the first entry\'s list is asked for, never the transient status_unavailable of that list',
+      withStatus([statusEntry('revocation', UNSERVED_LIST_URL, REVOKED_INDEX), { ...statusEntry('revocation', REVOCATION_LIST_URL, EXAMPLE_REVOCATION_INDEX), statusSize: 2 }]),
       'attestation_malformed', { statusLists: STATUS_LISTS }),
     ruleVector('attestation-status-url-relative',
       `A KYB credential with a revocation entry whose statusListCredential is "/credentials/status/3", a relative URL, at an index whose bit is clear in the list the vector serves at ${REVOCATION_LIST_URL}`,

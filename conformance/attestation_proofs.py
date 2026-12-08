@@ -63,6 +63,7 @@ MADE_NOT_TO_VERIFY = {
     "entity-card/attestation-proof-created-date-only": ("attestations[0]", "its issuer's DID document is not served"),
     "entity-card/attestation-jwt-no-kid-second-key": ("attestations[0]", "it is signed under the second assertionMethod key"),
     "entity-card/attestation-key-p256": ("attestations[0]", "the key it names is a P-256 key"),
+    "entity-card/attestation-context-true-signed-as-one": ("attestations[0]", "its @context states true where its proof's states 1, so the proof's is not the start of its own"),
     "entity-card/attestation-issuer-did-key-p256": ("attestations[0]", "its issuer is a did:key that does not decode to an Ed25519 key, so it has no key"),
     "entity-card/attestation-jwt-issuer-did-key-p256": ("attestations[0]", "its issuer is a did:key that does not decode to an Ed25519 key, so it has no key"),
     "entity-card/attestation-issuer-did-key-x25519": ("attestations[0]", "its issuer is a did:key that does not decode to an Ed25519 key, so it has no key"),
@@ -250,7 +251,14 @@ def object_verifies(credential: dict, did_documents: dict, check=ed25519_verify)
     if "@context" in configuration:
         signed_context = configuration["@context"]
         stated = document.get("@context")
-        if not isinstance(signed_context, list) or not isinstance(stated, list) or stated[:len(signed_context)] != signed_context:
+        if not isinstance(signed_context, list) or not isinstance(stated, list):
+            return False
+        # Compared as RFC 8785 writes each, since Python's `==` takes `true` for `1`.
+        try:
+            if jcs(stated[:len(signed_context)], unsafe_integers=True) != jcs(signed_context, unsafe_integers=True):
+                return False
+        except ValueError:
+            # No RFC 8785 form, so no signature could have been made over it.
             return False
         document["@context"] = signed_context
     issuer = credential.get("issuer")
@@ -293,6 +301,9 @@ def credentials_of(vector_input: dict):
     """Every credential `vector_input` carries, by where it is carried: its Card's attestations and
     capability credentials, and its status lists."""
     card = vector_input.get("card", {})
+    if isinstance(card, str):
+        # The Card's JSON text, of members that share a name the lexically last (SPEC.md 7.8).
+        card = read_json(card)
     for index, attestation in enumerate(card.get("attestations", [])):
         yield f"attestations[{index}]", attestation.get("vc")
     for index, capability in enumerate(card.get("capabilities", [])):

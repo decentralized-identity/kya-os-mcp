@@ -283,6 +283,8 @@ A relying party that wants an attestation checked where a Card carries one, with
 
 **Checks.** A Verifier checks any other attestation in this order, and the first rule its credential breaks is its verdict, reported with the code the rule, or the lettered check of it the credential breaks, names.
 A credential, its proof, each status entry it states, a JWT's header and payload, and each verification method of its issuer's DID document state a member when they hold its name, whatever its value, `null` included, so each check holds a member stated as `null` to what it asks of a member stated, and never reads it as one left out.
+A Verifier reads the JSON text of a Card, and of each DID document and status list it reads for it, as SPEC.md §7.8 reads a JSON text: of the members of one object that share a name once their escapes are decoded, the lexically last, and a Verifier whose parser keeps another of them, or refuses the text, MUST still read it so.
+Two Verifiers that kept different members could otherwise read one credential as two, about two parties, or refuse a Card another accepts.
 Rules 1 to 4 need no DID document of the credential's issuer, so a credential that breaks one of them never has its issuer resolved:
 
 1. It is well formed (`attestation_malformed`), which a Verifier checks before its issuer is resolved:
@@ -321,7 +323,8 @@ Rules 1 to 4 need no DID document of the credential's issuer, so a credential th
    - (b) The proof is made for `assertionMethod` (`key_not_authorized` for a proof made for another or no purpose).
    - (c) Its `verificationMethod` is the credential's issuer as the same string, then `#` and a fragment of at least one character, written as RFC 3986 [RFC3986] §3.5 writes a `fragment`, as [DID-CORE] §3.2 writes a DID URL's, so a DID URL with no path and no query (`key_not_authorized`): a space, a second `#`, a character outside ASCII or a `%` that opens no two hexadecimal digits makes it none.
    - (d) Its `proofValue` is a base58btc multibase Ed25519 signature (`invalid_proof`).
-   - (e) Its `created`, when it states one, is a date as SPEC.md §6.6 defines one, an RFC 3339 date-time with its offset from UTC, as [VC-DATA-INTEGRITY] §2.1 requires and as verifying an `eddsa-jcs-2022` proof checks ([VC-DI-EDDSA] §3.3.2 step 6, §3.3.5 step 3) (`invalid_proof`).
+   - (e) Its `created`, when it states one, is a date as SPEC.md §6.6 defines one, an RFC 3339 date-time with its offset from UTC, its `T` and `Z` in either case (`invalid_proof`).
+     [VC-DATA-INTEGRITY] §2.1 asks a producer for an `xsd:dateTimeStamp`, which writes both letters in upper case, and verifying an `eddsa-jcs-2022` proof checks that `created` is a date ([VC-DI-EDDSA] §3.3.2 step 6, §3.3.5 step 3); a Verifier reads it as it reads every date of the credential, so a `created` written with a lower-case `t` or `z` is a date.
    - (f) A credential as a JWT is signed with the `alg` `EdDSA`, or `Ed25519`, the name [RFC9864] registers for the same signature (`invalid_proof`).
    - (g) Its header states neither `crit` nor `b64`, since RFC 7797 [RFC7797] §7 forbids a JWT `b64` and this version defines no extension `crit` could name (`invalid_proof`).
    - (h) Its header's `kid`, when it states one, is written as an object's `verificationMethod` is, or as `#` and such a fragment alone (`key_not_authorized`).

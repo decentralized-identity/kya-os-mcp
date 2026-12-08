@@ -1,0 +1,15 @@
+kind: Spec
+body: |-
+    **SPEC-ENTITY-CARD §4.1.2 reads a Card's JSON text, and each DID document
+    and status list read for it, as SPEC.md §7.8 reads a JSON text**: of the
+    members of one object that share a name, the lexically last, which a
+    Verifier whose parser keeps another or refuses the text must still read.
+    **SPEC.md §6.6 says a date's `T` and `Z` may be written in lower case**,
+    as RFC 3339 allows, and rule 5(e) reads a proof's `created` so, though
+    VC Data Integrity asks a producer for an `xsd:dateTimeStamp`. Conformance
+    suite 1.17.0 adds six vectors: a Card given as its JSON text whose
+    credential states `credentialSubject` twice, a credential whose
+    `@context` states `true` where its proof's states `1`, a `created` in
+    lower case, and three entries whose `statusSize` is 2; a vector may now
+    give `card` as the Card's JSON text.
+time: 2026-12-08T16:00:00.000000-06:00

@@ -232,7 +232,9 @@ function runnerResolver(resolveDid: (did: string) => Promise<Record<string, unkn
 
 /** What {@link entityCardReport} reports. */
 async function entityCardVerification(input: EntityCardInput): Promise<{ result: VerifyCardResult }> {
-  const card = parseCard(input.card); // throws on a malformed card → fail-closed
+  // A Card given as its JSON text is read as the library reads a fetched one, with JSON.parse, which
+  // keeps the lexically last of the members that share a name (SPEC-ENTITY-CARD.md §4.1.2).
+  const card = parseCard(typeof input.card === 'string' ? JSON.parse(input.card) : input.card); // throws on a malformed card → fail-closed
   const nowMs = input.nowMs;
   const now = nowMs === undefined ? undefined : (): number => nowMs;
   const didResolver = input.resolveDid === undefined

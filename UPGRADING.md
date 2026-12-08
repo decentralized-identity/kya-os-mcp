@@ -374,10 +374,11 @@ CONFORMANCE.md has the input of each vector and what each negative breaks.
 
 ### Conformance suite 1.17.0
 
-The suite adds 271 `entity-card` vectors in `entity-card-attestation.json`, for 541 vectors: each rule of SPEC-ENTITY-CARD.md §4.1.2 a credential can break, each step of deciding a requirement, and the capability context of §9.2.
+The suite adds 277 `entity-card` vectors in `entity-card-attestation.json`, for 547 vectors: each rule of SPEC-ENTITY-CARD.md §4.1.2 a credential can break, each step of deciding a requirement, and the capability context of §9.2.
 It adds no adapter method, so an adapter written for suite 1.16.0 still type-checks against `conformance/types.ts`.
 The `entity-card` input may now carry `requireAttestations`, `statusLists`, `didDocuments`, `nowMs`, `callerProof` and `accountabilityUnanswered`, a vector may carry `expectedReport` beside its `expected` outcome, never given to your adapter, and `AdapterResult` may carry `report`, a plain `EntityCardReport` of the Card: each attestation `checked` and `verified`, and `recognized` where your implementation reports it, with its `code` and whether it is `transient`, each requirement, the verified capabilities, and a refused Card's `code` and `transient`.
 The runner hands your adapter `resolveDid` in place of `didDocuments`, and counts each call.
+A vector may give `card` as the Card's JSON text: parse it keeping, of the members of one object that share a name, the lexically last, as `JSON.parse` does, before you verify it.
 Every vector of the file states `expectedReport`, and the runner passes it only when your outcome is the vector's `expected` and your `report` matches `expectedReport`, a refused Card's `code` included, so an adapter that returns no `report` fails every vector of the file.
 Wire your attestation and capability verifiers, and the signer of each status list, to a resolver that reads a did:key from the DID itself and any other DID through `resolveDid`, whose calls the runner counts, your status-list checkers to the vector's `statusLists`, a list given as a string served as that text, your accountability check to no answer where `accountabilityUnanswered` is `true`, and your clock to `nowMs`, and return what your verifier reports of the Card as `report` on either outcome, as the `entity-card` section of CONFORMANCE.md says.
 `pnpm run conformance:generate:card-attestation` writes the file, the same bytes on every run.

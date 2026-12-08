@@ -84,7 +84,7 @@ The method MUST meet the rules SPEC.md §7.2 sets for any method a detached proo
 The RFC 7638 thumbprint of an `AKP` key is computed over `alg`, `kty` and `pub` (RFC 9964).
 A `cnf.jkt` (SPEC-ENTITY-CARD.md §8.6) can therefore bind a post-quantum key by reference, in the same 43 characters it takes for an Ed25519 key.
 
-An ML-DSA-44 secret key is kept as its 32-byte seed (RFC 9964), and an SLH-DSA-SHA2-128s secret key is 64 bytes.
+An ML-DSA secret key is kept as its 32-byte seed (RFC 9964), and an SLH-DSA-SHA2-128s secret key is 64 bytes.
 SPEC.md §4.5 and §11.11 apply to both as they apply to an Ed25519 key: the agent or its custodian generates the key, and no registry, verifier or provisioning service ever holds it.
 
 ### 2.2 Which suite signs what
@@ -163,6 +163,7 @@ A verifier of this profile verifies a proof that has a companion as follows, and
    A companion whose `alg` names a suite the verifier does not implement is treated as absent (§2.3).
 3. Confirm that the protected header's parameters other than `alg` and `kid` are those of the proof's protected header, with the same values.
 4. Retrieve the key `kid` names by the rules that retrieved the proof's own key: SPEC.md §7.2 for a detached proof, where the DID of `kid` MUST be `meta.did`, and SPEC-ENTITY-CARD.md §11.2 steps 2 to 4 for a request proof.
+   A companion whose `kid` names no method in the signer's DID document is treated as absent, so that a signer can add companions before it lists their method (§8).
    Confirm that the key's suite is the suite `alg` names.
 5. Verify the signature over the protected header segment and the payload of step 1, written as base64url without padding.
 
@@ -179,7 +180,7 @@ A credential SPEC.md §6.6 or §6.10 signs with an `eddsa-jcs-2022` proof carrie
 - Each signs the credential without its `proof`, as its cryptosuite defines.
 
 A verifier of this profile verifies each proof of the set as its cryptosuite defines, and refuses the credential if either fails.
-A companion proof whose `cryptosuite` names a suite the verifier does not implement is treated as absent (§2.3).
+A companion proof whose `cryptosuite` names a suite the verifier does not implement is treated as absent (§2.3), and so is one whose `verificationMethod` names no method in the issuer's DID document (§8).
 A verifier MUST NOT accept a proof set of any other shape under this profile.
 
 For a verifier of this profile, this section amends SPEC.md §7.8.
@@ -211,7 +212,8 @@ A `did:webvh` log entry is part of resolving the signer's DID, not a signature �
 
 A post-quantum signature is 38 to 123 times the size of an Ed25519 signature: 2,420 bytes for ML-DSA-44, 4,627 for ML-DSA-87 and 7,856 for SLH-DSA-SHA2-128s.
 Written as base64url, an ML-DSA-44 companion adds about 3.3 KB to a request or a response, an ML-DSA-87 companion about 6.2 KB and an SLH-DSA-SHA2-128s companion about 10.5 KB.
-An implementation that bounds the length of a JWS MUST allow a companion of at least 12,288 characters, which holds an SLH-DSA-SHA2-128s signature and its protected header.
+An implementation that bounds the length of a JWS MUST allow a companion of at least 16,384 characters.
+That holds an SLH-DSA-SHA2-128s signature, 10,475 characters as base64url, and a protected header whose `kid` is as long as the 4,096-unit key identifier bound of the reference implementation allows (SPEC.md §4.4.2).
 
 - A companion signature or a post-quantum public key MUST NOT be carried in an HTTP header field.
   Header limits of 8 KB are common in servers and proxies, and a gateway that routes on headers (SPEC.md §8.4) would fail on the request rather than on its signature.
@@ -236,7 +238,8 @@ This section is the rule that prevents that.
 2. A verifier MAY require a companion from every signer by local policy, and SHOULD let its operator set a date from which it does.
 3. A signer whose DID document lists a post-quantum method under a relationship MUST add a companion to every proof and credential it signs under that relationship.
    What it signed before it listed the method carries no companion, and rule 1 refuses it.
-   An issuer SHOULD therefore reissue its outstanding credentials and status lists with companions when it first lists a post-quantum method, and a recorder MUST attest its latest checkpoint then (§7), so that its earlier entries keep verifying.
+   An issuer SHOULD therefore reissue its outstanding credentials and status lists with companions before it first lists a post-quantum method (§8), and a recorder MUST attest its latest checkpoint when it does (§7), so that its earlier entries keep verifying.
+   A detached proof that a verifier kept for later verification (SPEC.md §12.4) cannot be reissued, and a verifier of this profile refuses it from then on.
 4. For a DID method with no verifiable history, such as `did:web`, a verifier SHOULD remember, for each DID, that its document has listed a post-quantum method, for a period the verifier sets, and keep applying rule 1 for that period even when a later resolution lists none.
    A `did:webvh` verifier meets this rule with its versions-seen store (SPEC-ENTITY-CARD.md §5.5), and follows a later verified entry that removes the method.
 
@@ -313,6 +316,10 @@ The profile can be adopted in three steps, each of which keeps every earlier imp
    Accepting a proof set is the step a 1.x verifier must take before any issuer can add a companion to a credential.
 2. **Signers.** Signers publish post-quantum methods and sign with both keys.
    From that point, rule 1 of §5 makes every verifier of this profile require the companion from them.
+   A signer adds companions first and lists their method afterwards.
+   Until a verifier's copy of the signer's DID document lists the method, the verifier treats a companion under it as absent (§3.1, §3.2), so a reissued credential verifies whether or not that copy is current.
+   Once the method is listed, rule 1 refuses whatever the signer has not reissued.
+   A holder that has not yet received its reissued credential is refused until it does, so a signer lists the method only once its reissued credentials and status lists are in place.
 3. **Major version.** A future major version decides whether a verifier requires a companion from every signer, and when an Ed25519-only signature stops being accepted.
 
 ---
@@ -327,7 +334,7 @@ The profile can be adopted in three steps, each of which keeps every earlier imp
 - **Rollback of the DID document.** §5 depends on the verifier seeing the signer's current document; see §5 for the limits.
 - **Signing cost.** SLH-DSA-SHA2-128s signs slowly, so §2.2 names it for no per-request proof.
 - **Backdating.** A forger who can break Ed25519 could date a signature before the signer listed a post-quantum method. §5 rule 1 decides from the signer's current document, so such a signature is refused whatever date it states.
-- **Seeds.** An ML-DSA-44 seed is a complete secret key and is protected as one (SPEC.md §11.11).
+- **Seeds.** An ML-DSA seed is a complete secret key and is protected as one (SPEC.md §11.11).
 
 ---
 
@@ -341,6 +348,7 @@ The profile can be adopted in three steps, each of which keeps every earlier imp
    Should proofs use ML-DSA-65, and should credentials move to a higher level once the W3C cryptosuites define one?
    CNSA 2.0 requires ML-DSA-87 for United States national security systems.
 3. **Signal.** Should the presence of a post-quantum method in a DID document require a companion (§5 rule 1), or should a DID document state that requirement explicitly?
+   An explicit date from which companions are required would let a signer list its method early and schedule the switchover that §8 now ties to the moment of listing.
 4. **Proof sets in 1.x.** Should a 1.x minor release require every verifier to accept a proof set, so that issuers can add companions to credentials before a major version?
 5. **`did:key` subjects.** What upper bound should apply to the `validUntil` of a delegation to a `did:key` subject (§6)?
 6. **Forms without a companion.** For the signatures of §3.3, should KYA-OS define companions, or steer post-quantum signers to the forms that have one?

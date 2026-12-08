@@ -57,6 +57,8 @@ MADE_NOT_TO_VERIFY = {
     "entity-card/attestation-jwt-no-kid-second-key": ("attestations[0]", "it is signed under the second assertionMethod key"),
     "entity-card/attestation-key-p256": ("attestations[0]", "the key it names is a P-256 key"),
     "entity-card/attestation-key-small-order": ("attestations[0]", "the key it names is of small order"),
+    "entity-card/attestation-key-small-order-non-canonical": ("attestations[0]", "the key it names is of small order, encoded non-canonically"),
+    "entity-card/attestation-key-no-point": ("attestations[0]", "the key it names encodes no point"),
     "entity-card/attestation-issuer-not-listed": ("attestations[0]", "its issuer's DID document is not served"),
     "entity-card/attestation-status-list-forged": ("statusLists[https://kyb.example/credentials/status/6]", "the list names the KYB issuer and is signed under a key of another DID"),
     "entity-card/attestation-required-non-transient-first": ("attestations[0]", "its issuer's DID document is not served"),

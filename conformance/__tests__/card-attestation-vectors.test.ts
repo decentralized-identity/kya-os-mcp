@@ -128,6 +128,8 @@ const CASES = [
   'attestation-key-authentication-only',
   'attestation-key-p256',
   'attestation-key-small-order',
+  'attestation-key-small-order-non-canonical',
+  'attestation-key-no-point',
   'attestation-issuer-not-listed',
   // Rule 6
   'attestation-expired-v2',
@@ -147,6 +149,7 @@ const CASES = [
   'attestation-status-revoked-then-unreadable',
   'attestation-status-unreadable-then-clear',
   'attestation-status-unreadable-codes-in-order',
+  'attestation-status-index-past-end',
   'attestation-status-example-1',
   'attestation-status-refresh',
   'attestation-status-message',

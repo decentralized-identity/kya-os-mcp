@@ -225,6 +225,7 @@ What to do, where it applies to you:
   One that states a `suspension` entry, as Bitstring Status List v1.0 lets an issuer pause a credential it may later restore, also needs a `suspensionChecker`, such as `createRevocationChecker` given `statusPurpose: 'suspension'` and the same `verifyStatusList`; a set bit is `attestation_suspended`.
   An entry of purpose `refresh` or `message` is not read.
   Entries are read in the credential's order, and the first set bit decides, though a list before it could not be read; only when no bit is set does a list that could not be read refuse the credential, with that list's code.
+  An entry whose index is at or past the end of its list names no bit, and is `attestation_malformed`, which asking again does not change.
   An entry that states no `type`, or a `BitstringStatusListEntry` that states no `statusPurpose`, is `attestation_malformed`, and its issuer is not resolved.
   An entry whose `type` is an array is a `BitstringStatusListEntry` when the array lists that type.
   An entry of another type, such as a `StatusList2021Entry`, or of a purpose Bitstring Status List v1.0 does not define, which it lets an issuer name, is `configuration_error`: the verifier has no checker to read it, and a system that scores Entities does not count it against the Entity.
@@ -344,7 +345,7 @@ CONFORMANCE.md has the input of each vector and what each negative breaks.
 
 ### Conformance suite 1.17.0
 
-The suite adds 149 `entity-card` vectors in `entity-card-attestation.json`, for 419 vectors: each rule of SPEC-ENTITY-CARD.md §4.1.2 a credential can break, each step of deciding a requirement, and the capability context of §9.2.
+The suite adds 152 `entity-card` vectors in `entity-card-attestation.json`, for 422 vectors: each rule of SPEC-ENTITY-CARD.md §4.1.2 a credential can break, each step of deciding a requirement, and the capability context of §9.2.
 It adds no adapter method, so an adapter written for suite 1.16.0 still type-checks against `conformance/types.ts`.
 The `entity-card` input may now carry `requireAttestations`, `statusLists`, `didDocuments`, `nowMs`, `callerProof`, `accountabilityUnanswered` and `expected`, and `AdapterResult` may carry `report`, a plain `EntityCardReport` of the Card: each attestation `recognized`, `checked` and `verified`, with its `code` and whether it is `transient`, each requirement, the verified capabilities, a refused Card's `code` and `transient`, and `didResolutions`, how many times your verifier asked its DID resolver.
 Every vector of the file states `expected`, and the runner passes it only when your outcome is the vector's and your `report` matches `expected`, a refused Card's `code` included, so an adapter that returns no `report` fails every vector of the file.

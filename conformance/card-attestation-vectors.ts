@@ -1071,6 +1071,15 @@ const P256_JWK = { kty: 'EC', crv: 'P-256', x: 'f83OJ3D2xF1Bg8vub9tLe1gHMzV76e8T
  */
 const SMALL_ORDER_JWK = { kty: 'OKP', crv: 'Ed25519', x: Buffer.from([1, ...new Array<number>(31).fill(0)]).toString('base64url') };
 
+/**
+ * The identity point in its non-canonical encoding, y = p + 1 = 2^255 - 18: a key of small order that
+ * a verifier listing only canonical encodings would take as usable.
+ */
+const SMALL_ORDER_NON_CANONICAL_JWK = { kty: 'OKP', crv: 'Ed25519', x: Buffer.from([0xee, ...new Array<number>(30).fill(0xff), 0x7f]).toString('base64url') };
+
+/** Thirty-two bytes that encode no point of the curve: y = 2, for which x^2 has no square root modulo p. */
+const NO_POINT_JWK = { kty: 'OKP', crv: 'Ed25519', x: Buffer.from([2, ...new Array<number>(31).fill(0)]).toString('base64url') };
+
 /** `document` with an eddsa-jcs-2022 proof under `verificationMethod` whose signature is R = identity, S = 0. */
 function signedUnderSmallOrderKey(document: Record<string, unknown>, verificationMethod: string): Record<string, unknown> {
   const proof = { type: 'DataIntegrityProof', cryptosuite: 'eddsa-jcs-2022', created: SIGNED_AT, verificationMethod, proofPurpose: 'assertionMethod', '@context': document['@context'] };
@@ -1127,6 +1136,16 @@ function issuerDocumentVectors(): ConformanceVector[] {
       'Rule 5: a key of small order is not a usable Ed25519 key, since under it that signature meets the verification equation for every message, so this one is did_invalid, never verified',
       [KYB, signedUnderSmallOrderKey(credential(), `${SERVED_WEB_ISSUER}#key-1`)], 'did_invalid',
       { ...served, didDocuments: servedIssuerDocument([['key-1', SMALL_ORDER_JWK]], ['key-1']) }),
+    ruleVector('attestation-key-small-order-non-canonical',
+      'The same credential, the DID document listing the identity point in its non-canonical encoding, y = p + 1',
+      'Rule 5(l): a key is of small order in any encoding, canonical or not, so this one is not a usable Ed25519 key either, and is did_invalid',
+      [KYB, signedUnderSmallOrderKey(credential(), `${SERVED_WEB_ISSUER}#key-1`)], 'did_invalid',
+      { ...served, didDocuments: servedIssuerDocument([['key-1', SMALL_ORDER_NON_CANONICAL_JWK]], ['key-1']) }),
+    ruleVector('attestation-key-no-point',
+      'A KYB credential from did:web:attestations.example whose DID document lists under assertionMethod 32 bytes that encode no point of the curve, y = 2, its proof the signature R = identity, S = 0',
+      'Rule 5: 32 bytes that encode no point are no key of small order, so they pass rule 5(l), and no signature verifies under them, so this one is invalid_proof',
+      [KYB, signedUnderSmallOrderKey(credential(), `${SERVED_WEB_ISSUER}#key-1`)], 'invalid_proof',
+      { ...served, didDocuments: servedIssuerDocument([['key-1', NO_POINT_JWK]], ['key-1']) }),
     ruleVector('attestation-issuer-not-listed',
       'A KYB credential from did:web:kyb.example, an issuer the requirement names, the vector serving the DID document of did:web:attestations.example and no other',
       'Rule 5: the issuer\'s DID document could not be read, so the credential is did_unavailable, which is transient: the verifier could not decide',
@@ -1304,6 +1323,10 @@ function statusVectors(): ConformanceVector[] {
       'Rule 7: with no entry\'s bit set, the credential is refused with the code of the first entry that could not be read, in the order it states them: status_signer_untrusted, which asking again will not change, not the transient status_unavailable of the second',
       withStatus([statusEntry('revocation', JWT_LIST_URL, EXAMPLE_REVOCATION_INDEX), statusEntry('revocation', UNSERVED_LIST_URL, REVOKED_INDEX)]),
       'status_signer_untrusted', { statusLists: { ...STATUS_LISTS, [JWT_LIST_URL]: jwtStatusList(JWT_LIST_URL, 'revocation', []) } }),
+    ruleVector('attestation-status-index-past-end',
+      `A KYB credential with a revocation entry whose index, ${LIST_BYTES * 8}, is the first past the end of its issuer's list of ${LIST_BYTES * 8} entries`,
+      'Rule 7(e): an index at or past the end of the list names no bit, and no later read of the list changes that, so it is attestation_malformed, not the transient status_unavailable',
+      withStatus(statusEntry('revocation', REVOCATION_LIST_URL, LIST_BYTES * 8)), 'attestation_malformed', { statusLists: STATUS_LISTS }),
     clearVector('attestation-status-example-1',
       'A KYB credential with the two status entries of Bitstring Status List v1.0 Example 1, a revocation entry and a suspension entry, each bit clear',
       'Rule 7: each entry is read from its own list, and neither bit is set, so the credential verifies and meets the requirement',

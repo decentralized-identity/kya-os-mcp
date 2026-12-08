@@ -193,6 +193,8 @@ A companion therefore changes no digest such a verifier computes: the credential
 A verifier that does not implement this profile finds no signed form in a proof set and computes no digest for it.
 
 A verifier that reads only one proof object refuses a proof set, as the reference implementation does in 1.27.0 (`src/card/data-integrity.ts`).
+Pull request #362 has the reference Entity Card verifier read each `eddsa-jcs-2022` proof of a Card credential's proof set and no other (SPEC-ENTITY-CARD.md §4.1.2 rule 5(a)), so a verifier of that version accepts a Card credential that carries a companion, without checking the companion.
+It leaves delegation credentials and status lists at one proof.
 An issuer therefore cannot add a companion to a credential until the verifiers that read it accept a proof set (§8, and the proof set question of §10).
 
 ### 3.3 Signatures that have no companion yet

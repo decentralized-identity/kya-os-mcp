@@ -1242,14 +1242,10 @@ function createdVectors(): ConformanceVector[] {
         requireAttestations: [kybOfEntity()],
         expected: { attestations: [VERIFIED], requiredAttestations: [met()] },
       }),
-    vector('attestation-proof-created-lower-case',
-      'An agent\'s KYB credential its issuer signed with a proof whose created is "2026-01-01t00:00:00z", its T and Z in lower case',
-      'Rule 5 and SPEC.md §6.6: a date is an RFC 3339 date-time, whose note to §5.6 lets its T and Z be written in lower case, though an xsd:dateTimeStamp writes both in upper case, so this created is a date, and the credential verifies and meets the requirement',
-      {
-        card: card(AGENT, [[KYB, createdAt('2026-01-01t00:00:00z')]]),
-        requireAttestations: [kybOfEntity()],
-        expected: { attestations: [VERIFIED], requiredAttestations: [met()] },
-      }),
+    ruleVector('attestation-proof-created-lower-case',
+      'A KYB credential its issuer signed with a proof whose created is "2026-01-01t00:00:00z", its T and Z in lower case',
+      'Rule 5: a proof\'s created is an xsd:dateTimeStamp, as VC Data Integrity §2.1 requires, which writes its T and Z in upper case, and verifying an eddsa-jcs-2022 proof raises an error for any other (VC-DI-EDDSA §3.3.5 step 3), so this one is invalid_proof, checked before the issuer is resolved, though its signature verifies',
+      [KYB, createdAt('2026-01-01t00:00:00z')], 'invalid_proof'),
   ];
 }
 

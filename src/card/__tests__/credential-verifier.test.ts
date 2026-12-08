@@ -461,6 +461,12 @@ describe('createAttestationVerifier', () => {
       expect(verdict, JSON.stringify(created)).toEqual(refusedAs('invalid_proof'));
       expect((verdict as { reason: string }).reason).toMatch(/^the credential's proof does not verify: Proof created .* is not an RFC 3339 date-time with a time zone$/);
     }
+    // A created whose T or Z is lower case is no xsd:dateTimeStamp, which VC-DI-EDDSA §3.3.5 requires.
+    for (const created of ['2026-01-01t00:00:00Z', '2026-01-01T00:00:00z', '2026-01-01t00:00:00z']) {
+      const verdict = await verdictOf({ type: 'KYBCredential', vc: { ...vc, proof: { ...proof, created } } }, ORG, { didResolver: { resolve } });
+      expect(verdict, created).toEqual(refusedAs('invalid_proof'));
+      expect((verdict as { reason: string }).reason).toMatch(/writes its T or Z in lower case, which an xsd:dateTimeStamp does not$/);
+    }
     expect(resolve).not.toHaveBeenCalled();
     // A created with its offset from UTC is a date, and one signed so verifies.
     const signer = {
@@ -474,6 +480,9 @@ describe('createAttestationVerifier', () => {
     // And one is never signed with a created that is not a date.
     await expect(signCardCredential(unsigned, signer, { created: '2026-01-01' })).rejects.toThrow(
       new TypeError('signCardCredential: created "2026-01-01" is not an RFC 3339 date-time with a time zone'),
+    );
+    await expect(signCardCredential(unsigned, signer, { created: '2026-01-01t00:00:00z' })).rejects.toThrow(
+      new TypeError('signCardCredential: created "2026-01-01t00:00:00z" writes its T or Z in lower case, which an xsd:dateTimeStamp does not'),
     );
   });
 

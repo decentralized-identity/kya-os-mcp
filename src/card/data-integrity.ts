@@ -136,6 +136,11 @@ export async function checkEddsaJcs2022Proof(
   if (card && proof.created !== undefined && parseDateTime(proof.created) === undefined) {
     return refusal('invalid_proof', `Proof created ${describeValue(proof.created)} is not ${DATE_TIME_FORM}`);
   }
+  // An xsd:dateTimeStamp writes its T and Z in upper case, and verifying an eddsa-jcs-2022 proof
+  // raises an error for a created that is not one (VC-DI-EDDSA §3.3.5 step 3, rule 5(e)).
+  if (card && typeof proof.created === 'string' && /[tz]/.test(proof.created)) {
+    return refusal('invalid_proof', `Proof created ${describeValue(proof.created)} writes its T or Z in lower case, which an xsd:dateTimeStamp does not`);
+  }
 
   const didDocument = await issuerDocument(didResolver, did, verificationMethod, timeoutMs, card || options.statedKeys === true);
   const method = retrieveVerificationMethod(didDocument, did, verificationMethod, proofPurpose);

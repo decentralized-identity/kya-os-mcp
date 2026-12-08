@@ -7399,9 +7399,9 @@
     {
       "id": "entity-card/attestation-proof-created-lower-case",
       "category": "entity-card",
-      "description": "An agent's KYB credential its issuer signed with a proof whose created is \"2026-01-01t00:00:00z\", its T and Z in lower case",
+      "description": "A KYB credential its issuer signed with a proof whose created is \"2026-01-01t00:00:00z\", its T and Z in lower case",
       "expected": "pass",
-      "reason": "Rule 5 and SPEC.md §6.6: a date is an RFC 3339 date-time, whose note to §5.6 lets its T and Z be written in lower case, though an xsd:dateTimeStamp writes both in upper case, so this created is a date, and the credential verifies and meets the requirement",
+      "reason": "Rule 5: a proof's created is an xsd:dateTimeStamp, as VC Data Integrity §2.1 requires, which writes its T and Z in upper case, and verifying an eddsa-jcs-2022 proof raises an error for any other (VC-DI-EDDSA §3.3.5 step 3), so this one is invalid_proof, checked before the issuer is resolved, though its signature verifies",
       "input": {
         "card": {
           "id": "did:web:example.com:agents:acme-pay",
@@ -7450,7 +7450,8 @@
             "subject": "entity",
             "issuers": [
               "did:key:z6Mkfy5141yWewXMBeeYJDigtRJuy3mucY1dnYpCL28C3d5i"
-            ]
+            ],
+            "required": false
           }
         ],
         "nowMs": 1782820800000
@@ -7460,13 +7461,16 @@
           {
             "recognized": true,
             "checked": true,
-            "verified": true
+            "verified": false,
+            "code": "invalid_proof",
+            "transient": false
           }
         ],
         "requiredAttestations": [
           {
-            "met": true,
-            "forCaller": false
+            "met": false,
+            "code": "invalid_proof",
+            "transient": false
           }
         ]
       }

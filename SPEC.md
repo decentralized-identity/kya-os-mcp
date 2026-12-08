@@ -1123,7 +1123,6 @@ A list past its `validUntil`, or before its `validFrom`, is unresolvable, as an 
 A list that states no `validUntil` is bounded by its `expirationDate`, and one that states no `validFrom` by its `issuanceDate`; the bounds are inclusive.
 A bound a list states that is not a date leaves its window unknown, so that list is unresolvable too.
 A date is an [RFC3339] §5.6 date-time, which always states its offset from UTC, as `Z` or as `+hh:mm` or `-hh:mm`, as the `xsd:dateTimeStamp` that [VC-DATA-MODEL-2.0] requires of `validFrom` and `validUntil` does.
-Its `T` and its `Z` may each be written in lower case, as the note to RFC 3339 §5.6 allows, though an `xsd:dateTimeStamp` writes both in upper case, so `2026-11-17t00:00:00z` is the date `2026-11-17T00:00:00Z` is.
 A bound in any other form is not a date.
 One that states no offset, such as `2026-11-17T00:00:00`, names no single instant: each verifier would read it in its own time zone, and two verifiers would give one list two answers.
 A date alone, such as `2026-11-17`, an HTTP date, and a date-time no calendar has, such as the 30th of February or a 60th second, are not dates either.

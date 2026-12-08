@@ -862,8 +862,10 @@ def rule5_proof(verifier, credential):
         signature = base58btc(value[1:]) if isinstance(value, str) and value.startswith("z") else None
         if signature is None or len(signature) != 64:
             raise Refusal("invalid_proof")
-        # (e) "Its `created`, when it states one, is a date as SPEC.md 6.6 defines one (`invalid_proof`)"
-        if "created" in proof and rfc3339_ms(proof["created"]) is None:
+        # (e) "Its `created`, when it states one, is a date as SPEC.md 6.6 defines one ..., written with its `T`
+        # and any `Z` in upper case as an `xsd:dateTimeStamp` writes them (`invalid_proof`)"
+        if "created" in proof and (rfc3339_ms(proof["created"]) is None
+                                   or isinstance(proof["created"], str) and any(c in proof["created"] for c in "tz")):
             raise Refusal("invalid_proof")
         document = verifier.resolve(issuer)                          # (j)
         key = assertion_method_key(document, issuer, method_id)      # (k), (l)

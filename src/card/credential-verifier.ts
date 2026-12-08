@@ -671,6 +671,9 @@ export function signCardCredential<T extends Record<string, unknown>>(
   if (options.created !== undefined && parseDateTime(options.created) === undefined) {
     return Promise.reject(new TypeError(`signCardCredential: created ${describeValue(options.created)} is not ${DATE_TIME_FORM}`));
   }
+  if (options.created !== undefined && /[tz]/.test(options.created)) {
+    return Promise.reject(new TypeError(`signCardCredential: created ${describeValue(options.created)} writes its T or Z in lower case, which an xsd:dateTimeStamp does not`));
+  }
   return signEddsaJcs2022(withVc11Contexts(credential), signer, { proofPurpose: ASSERTION_METHOD, created: options.created, canonical: RFC_8785 });
 }
 

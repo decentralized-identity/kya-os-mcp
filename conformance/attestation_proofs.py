@@ -68,6 +68,19 @@ MADE_NOT_TO_VERIFY = {
     "entity-card/attestation-status-type-empty": ("attestations[0]", "its issuer's DID document is not served"),
     "entity-card/attestation-issuer-not-normal-form": ("attestations[0]", "its issuer's DID document is not served"),
     "entity-card/attestation-issuer-webvh-not-normal-form": ("attestations[0]", "its issuer's DID log is not served"),
+    "entity-card/attestation-type-no-verifiable-credential": ("attestations[0]", "its issuer's DID document is not served"),
+    "entity-card/attestation-issuer-not-a-did": ("attestations[0]", "its issuer is a URL, not a DID, so no key of it is listed"),
+    "entity-card/attestation-subject-not-a-did": ("attestations[0]", "its issuer's DID document is not served"),
+    "entity-card/attestation-subject-array-of-two": ("attestations[0]", "its issuer's DID document is not served"),
+    "entity-card/attestation-v2-valid-until-no-offset": ("attestations[0]", "its issuer's DID document is not served"),
+    "entity-card/attestation-v1-expiration-date-no-offset": ("attestations[0]", "its issuer's DID document is not served"),
+    "entity-card/attestation-proof-expires-date-only": ("attestations[0]", "its issuer's DID document is not served"),
+    "entity-card/attestation-proof-expires-number": ("attestations[0]", "its issuer's DID document is not served"),
+    "entity-card/attestation-jwt-exp-not-numeric-date": ("attestations[0]", "its issuer's DID document is not served"),
+    "entity-card/attestation-jwt-nbf-not-numeric-date": ("attestations[0]", "its issuer's DID document is not served"),
+    "entity-card/attestation-provider-empty": ("attestations[0]", "its issuer's DID document is not served"),
+    "entity-card/attestation-issuer-percent-encoded": ("attestations[0]", "its issuer's DID document is not served"),
+    "entity-card/attestation-jwt-kid-hash-alone-before-resolution": ("attestations[0]", "its kid names no key, and its issuer's DID document is not served"),
 }
 
 

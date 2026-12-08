@@ -344,7 +344,7 @@ CONFORMANCE.md has the input of each vector and what each negative breaks.
 
 ### Conformance suite 1.17.0
 
-The suite adds 129 `entity-card` vectors in `entity-card-attestation.json`, for 399 vectors: each rule of SPEC-ENTITY-CARD.md §4.1.2 a credential can break, each step of deciding a requirement, and the capability context of §9.2.
+The suite adds 149 `entity-card` vectors in `entity-card-attestation.json`, for 419 vectors: each rule of SPEC-ENTITY-CARD.md §4.1.2 a credential can break, each step of deciding a requirement, and the capability context of §9.2.
 It adds no adapter method, so an adapter written for suite 1.16.0 still type-checks against `conformance/types.ts`.
 The `entity-card` input may now carry `requireAttestations`, `statusLists`, `didDocuments`, `nowMs`, `callerProof`, `accountabilityUnanswered` and `expected`, and `AdapterResult` may carry `report`, a plain `EntityCardReport` of the Card: each attestation `recognized`, `checked` and `verified`, with its `code` and whether it is `transient`, each requirement, the verified capabilities, a refused Card's `code` and `transient`, and `didResolutions`, how many times your verifier asked its DID resolver.
 Every vector of the file states `expected`, and the runner passes it only when your outcome is the vector's and your `report` matches `expected`, a refused Card's `code` included, so an adapter that returns no `report` fails every vector of the file.

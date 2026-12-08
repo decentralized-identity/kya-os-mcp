@@ -30,6 +30,7 @@ import {
   gzipFixed,
   unservedIssuerJwt,
   unservedIssuerObject,
+  unservedIssuerVcJwt,
 } from '../card-attestation-vectors.js';
 import { VECTORS_DIR, loadVectors } from '../loader.js';
 import { vectorFileText } from '../numbers-as-written.js';
@@ -50,6 +51,10 @@ const inputOf = (vector: ConformanceVector): EntityCardInput & { expected: Entit
 const CASES = [
   // Rule 1
   'attestation-base-context-not-first',
+  'attestation-type-no-verifiable-credential',
+  'attestation-issuer-not-a-did',
+  'attestation-subject-not-a-did',
+  'attestation-subject-array-of-two',
   'attestation-jwt-payload-v1-credential',
   'attestation-jwt-signature-padded',
   'attestation-jwt-signature-spare-bits',
@@ -58,6 +63,12 @@ const CASES = [
   'attestation-jwt-v2-iss-no-issuer',
   'attestation-v2-expiration-date',
   'attestation-v1-no-issuance-date',
+  'attestation-v2-valid-until-no-offset',
+  'attestation-v1-expiration-date-no-offset',
+  'attestation-proof-expires-date-only',
+  'attestation-proof-expires-number',
+  'attestation-jwt-exp-not-numeric-date',
+  'attestation-jwt-nbf-not-numeric-date',
   'attestation-string-lone-surrogate',
   'attestation-status-not-objects',
   'attestation-status-no-type',
@@ -71,13 +82,17 @@ const CASES = [
   'attestation-context-not-second',
   'attestation-kyc-level-not-a-level',
   'attestation-provider-not-a-string',
+  'attestation-provider-empty',
   // Rules 3 and 4
   'attestation-subject-copied',
   'attestation-subject-host-upper-case',
+  'attestation-subject-percent-encoded',
+  'attestation-subject-colon-encoded',
   'attestation-kyc-about-agent',
   'attestation-issuer-other-party',
   'attestation-issuer-not-normal-form',
   'attestation-issuer-webvh-not-normal-form',
+  'attestation-issuer-percent-encoded',
   // Rule 5
   'attestation-forged',
   'attestation-altered',
@@ -90,6 +105,7 @@ const CASES = [
   'attestation-jwt-kid-before-resolution',
   'attestation-jwt-kid-bare-fragment-before-resolution',
   'attestation-jwt-kid-query-before-resolution',
+  'attestation-jwt-kid-hash-alone-before-resolution',
   'attestation-jwt-kid-host-case-before-resolution',
   'attestation-jwt-crit-b64-before-resolution',
   'attestation-jwt-b64-before-resolution',
@@ -127,6 +143,10 @@ const CASES = [
   'attestation-suspended',
   'attestation-revoked-then-suspended',
   'attestation-suspended-then-revoked',
+  'attestation-status-unreadable-then-revoked',
+  'attestation-status-revoked-then-unreadable',
+  'attestation-status-unreadable-then-clear',
+  'attestation-status-unreadable-codes-in-order',
   'attestation-status-example-1',
   'attestation-status-refresh',
   'attestation-status-message',
@@ -152,6 +172,7 @@ const CASES = [
   'attestation-optional-none-could-meet',
   'attestation-required-transient-first',
   'attestation-optional-transient-first',
+  'attestation-required-status-unreadable-then-revoked',
   'attestation-required-non-transient-first',
   'attestation-optional-read-candidate-first',
   'attestation-required-unread-other-party',
@@ -452,7 +473,7 @@ describe('the credentials from an issuer the vectors do not serve', () => {
   }
 
   it('are did_unavailable when well formed, as an object and as a JWT, where each pre-resolution vector is refused for its proof or its form', async () => {
-    const wellFormed = [unservedIssuerObject(), unservedIssuerJwt({ alg: 'EdDSA', typ: 'vc+jwt', kid: UNSERVED_WEB_ISSUER_KEY })];
+    const wellFormed = [unservedIssuerObject(), unservedIssuerJwt({ alg: 'EdDSA', typ: 'vc+jwt', kid: UNSERVED_WEB_ISSUER_KEY }), unservedIssuerVcJwt()];
     for (const id of [
       'entity-card/attestation-forged',
       'entity-card/attestation-forged-expired',
@@ -471,6 +492,19 @@ describe('the credentials from an issuer the vectors do not serve', () => {
       'entity-card/attestation-status-no-type',
       'entity-card/attestation-status-type-empty',
       'entity-card/attestation-status-no-purpose',
+      'entity-card/attestation-type-no-verifiable-credential',
+      'entity-card/attestation-issuer-not-a-did',
+      'entity-card/attestation-subject-not-a-did',
+      'entity-card/attestation-subject-array-of-two',
+      'entity-card/attestation-v2-valid-until-no-offset',
+      'entity-card/attestation-v1-expiration-date-no-offset',
+      'entity-card/attestation-proof-expires-date-only',
+      'entity-card/attestation-proof-expires-number',
+      'entity-card/attestation-jwt-exp-not-numeric-date',
+      'entity-card/attestation-jwt-nbf-not-numeric-date',
+      'entity-card/attestation-provider-empty',
+      'entity-card/attestation-issuer-percent-encoded',
+      'entity-card/attestation-jwt-kid-hash-alone-before-resolution',
     ]) {
       for (const vc of wellFormed) {
         const result = await entityCardReport(await carrying(id, vc));

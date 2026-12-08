@@ -118,7 +118,8 @@ async function dispatch(
  * Where `report`, what an adapter says its implementation reports of an
  * `entity-card` vector's Card, differs from `expected`, what the vector says
  * it reports, or `undefined` when it does not. `attestations` and `code` are
- * compared always, an absent `code` meaning none; `requiredAttestations`,
+ * compared always, an absent `code` meaning none, and a member given as `null` is
+ * read as one left out, as a bridge from another language may write it; `requiredAttestations`,
  * `verifiedCapabilities` and the Card's `transient` when `expected` gives
  * them; and, when it gives `didResolutions`, `resolutions`, the number of
  * times the runner counted the adapter calling its `resolveDid`. Each attestation is compared in whether its kind was recognized,
@@ -135,7 +136,7 @@ export function entityCardReportMismatch(
 ): string | undefined {
   const differences: string[] = [];
   const differ = (what: string, wanted: unknown, got: unknown): void => {
-    if (wanted !== got) differences.push(`${what}: expected ${String(wanted)}, got ${String(got)}`);
+    if (wanted !== (got ?? undefined)) differences.push(`${what}: expected ${String(wanted)}, got ${String(got)}`);
   };
   // A report an adapter builds may hold anything, so each member is read as it may be.
   const attestations: unknown[] = Array.isArray(report.attestations) ? report.attestations : [];
@@ -143,7 +144,7 @@ export function entityCardReportMismatch(
   expected.attestations.forEach((wanted, index) => {
     if (index >= attestations.length) return;
     const got = attestations[index] as Partial<Record<string, unknown>> | null;
-    if (got?.['recognized'] !== undefined) differ(`attestation ${index} recognized`, wanted.recognized, got['recognized']);
+    if (got?.['recognized'] != null) differ(`attestation ${index} recognized`, wanted.recognized, got['recognized']);
     differ(`attestation ${index} checked`, wanted.checked, got?.['checked']);
     differ(`attestation ${index} verified`, wanted.verified, got?.['verified']);
     differ(`attestation ${index} code`, wanted.code, got?.['code']);

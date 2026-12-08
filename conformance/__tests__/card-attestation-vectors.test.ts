@@ -493,6 +493,36 @@ describe('the runner on the attestation vectors', () => {
     }
   });
 
+  it('reads a member a report gives as null as one it leaves out, and a wrong value still fails', async () => {
+    const nulled = (report: EntityCardReport): EntityCardReport => {
+      const filled = (value: Record<string, unknown>, keys: string[]) => Object.fromEntries(keys.map((key) => [key, value[key] ?? null]));
+      return {
+        ...report,
+        code: report.code ?? null,
+        attestations: report.attestations.map((attestation) => ({
+          ...attestation,
+          ...filled(attestation as unknown as Record<string, unknown>, ['recognized', 'code', 'transient']),
+        })),
+      } as unknown as EntityCardReport;
+    };
+    class Nulls extends ReferenceConformanceAdapter {
+      override async verifyEntityCard(input: EntityCardInput): Promise<AdapterResult> {
+        const result = await super.verifyEntityCard(input);
+        return { ...result, report: nulled(result.report!) };
+      }
+    }
+    const vectors = await attestationVectors();
+    expect(await failedBy(new Nulls(), vectors)).toEqual([]);
+    class WrongCode extends ReferenceConformanceAdapter {
+      override async verifyEntityCard(input: EntityCardInput): Promise<AdapterResult> {
+        const result = await super.verifyEntityCard(input);
+        const report = result.report!;
+        return { ...result, report: { ...report, code: report.code === undefined ? 'invalid_proof' : null } as unknown as EntityCardReport };
+      }
+    }
+    expect(await failedBy(new WrongCode(), vectors)).toHaveLength(vectors.length);
+  });
+
   it('fails every vector for an adapter that accepts every Card and reports nothing of it', async () => {
     class AlwaysPass extends ReferenceConformanceAdapter {
       override async verifyEntityCard(): Promise<AdapterResult> {

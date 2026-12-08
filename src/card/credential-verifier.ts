@@ -339,7 +339,11 @@ async function checkProof(stated: StatedCredential, options: CheckedOptions, tim
  * credential is not at fault. A status checker's refusal of an entry it does
  * not read (`delegation_malformed`) is `attestation_malformed`, and a set bit (`delegation_revoked`,
  * or a revocation the checker gave no code for) is `attestation_revoked` for a revocation entry and
- * `attestation_suspended` for a suspension entry; every other code it gives is kept. Never throws.
+ * `attestation_suspended` for a suspension entry; every other code it gives is kept. The entries are
+ * read in the order the credential states them, and the first set bit is the verdict, though an
+ * entry before it could not be read: a list that answers for the credential has shown it revoked or
+ * suspended, and asking again cannot change that. Only when no entry's bit is set does a read that
+ * failed decide, the first in that order. Never throws.
  */
 async function checkStatus(stated: StatedCredential, options: CheckedOptions, left: () => number | undefined): Promise<CredentialVerdict> {
   const reads: { entry: Record<string, unknown>; purpose: 'revocation' | 'suspension'; checker: BitstringRevocationChecker }[] = [];
@@ -370,25 +374,37 @@ async function checkStatus(stated: StatedCredential, options: CheckedOptions, le
   }
   if (reads.length === 0) return verifiedCredential;
   let fresh = true;
+  // The first entry that could not be read, which decides only when no later entry's bit is set.
+  let unread: CredentialVerdict | undefined;
   for (const { entry, purpose, checker } of reads) {
     const timeoutMs = left();
-    if (timeoutMs === undefined) return outOfTime(options.timeoutMs, 'its status was read');
+    if (timeoutMs === undefined) return unread ?? outOfTime(options.timeoutMs, 'its status was read');
     let asked: Awaited<ReturnType<typeof checkWithinDeadline>>;
     try {
       asked = await checkWithinDeadline(checker, entry as RevocationStatusEntry, { credentialIssuer: stated.issuer }, timeoutMs);
     } catch (error) {
-      return refusedCredential(refusalCodeOf(error, 'status_unavailable'), "the credential's status could not be read: the status list checker threw");
+      unread ??= refusedCredential(refusalCodeOf(error, 'status_unavailable'), "the credential's status could not be read: the status list checker threw");
+      continue;
     }
-    if ('expired' in asked) return refusedCredential('deadline_exceeded', asked.expired);
+    if ('expired' in asked) {
+      unread ??= refusedCredential('deadline_exceeded', asked.expired);
+      continue;
+    }
     const status = readRevocationAnswer(asked.answer);
-    if (status.revoked === undefined) return refusedCredential('status_unavailable', `the credential's status could not be read: ${status.unreadable}`);
+    if (status.revoked === undefined) {
+      unread ??= refusedCredential('status_unavailable', `the credential's status could not be read: ${status.unreadable}`);
+      continue;
+    }
     if (status.revoked) {
       const code = statusRefusalCode(status.code, purpose);
-      return refusedCredential(code, status.reason ? sanitizeForMessage(status.reason, WRAPPED_REASON_LENGTH) : statusReason(status.code, purpose));
+      const refused = refusedCredential(code, status.reason ? sanitizeForMessage(status.reason, WRAPPED_REASON_LENGTH) : statusReason(status.code, purpose));
+      if (code === 'attestation_revoked' || code === 'attestation_suspended') return refused;
+      unread ??= refused;
+      continue;
     }
     fresh &&= status.fresh;
   }
-  return { verified: true, fresh };
+  return unread ?? { verified: true, fresh };
 }
 
 /**

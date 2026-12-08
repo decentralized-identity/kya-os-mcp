@@ -571,6 +571,71 @@ describe('createAttestationVerifier', () => {
       const vc = kybCredential(issuer, ORG, { credentialStatus: [ENTRY, second] });
       expect(await verdictOf({ type: 'KYBCredential', vc }, ORG, { statusListChecker: checkerOf([9]) })).toEqual(refusedAs('attestation_revoked'));
     });
+
+    it('takes a set bit as the verdict though an entry before it could not be read, and the first read that failed only when no bit is set', async () => {
+      const DOWN_URL = 'https://kyb.example/credentials/status/down';
+      const down = { ...ENTRY, statusListIndex: '3', statusListCredential: DOWN_URL };
+      const malformed = { ...ENTRY, statusListIndex: 'seven' };
+      const set = { ...ENTRY, statusListIndex: '9' };
+      const clear = { ...ENTRY, statusListIndex: '11' };
+      const unsigned = { ...ENTRY, statusListIndex: '5', statusListCredential: 'https://kyb.example/credentials/status/other' };
+      const fetch = serveAt({ [STATUS_URL]: statusList(issuer, [9]), 'https://kyb.example/credentials/status/other': statusList(identity(), [5]) });
+      const options = { statusListChecker: createRevocationChecker({ fetch, verifyStatusList: createStatusListProofVerifier({ didResolver }) }) };
+      const verdict = (...entries: Record<string, unknown>[]) => verdictOf({ type: 'KYBCredential', vc: kybCredential(issuer, ORG, { credentialStatus: entries }) }, ORG, options);
+      // A list that answers for the credential showed it revoked: asking again cannot change that.
+      expect(await verdict(down, set)).toEqual(refusedAs('attestation_revoked'));
+      expect(await verdict(set, down)).toEqual(refusedAs('attestation_revoked'));
+      expect(await verdict(malformed, set)).toEqual(refusedAs('attestation_revoked'));
+      expect(await verdict(unsigned, set)).toEqual(refusedAs('attestation_revoked'));
+      // No bit set: the first entry in the credential's order that could not be read decides.
+      expect(await verdict(down, clear)).toEqual(refusedAs('status_unavailable'));
+      expect(await verdict(clear, down, malformed)).toEqual(refusedAs('status_unavailable'));
+      expect(await verdict(malformed, down)).toEqual(refusedAs('attestation_malformed'));
+      expect(await verdict(unsigned, down)).toEqual(refusedAs('status_signer_untrusted'));
+      // A checker that throws, or answers what no checker may, is a read that failed, and a later set bit still decides.
+      const throws: BitstringRevocationChecker = async (entry, context) => {
+        if ((entry as { statusListIndex?: string }).statusListIndex === '3') throw new Error('status host down');
+        return options.statusListChecker(entry, context);
+      };
+      const answering = { statusListChecker: throws };
+      expect(await verdictOf({ type: 'KYBCredential', vc: kybCredential(issuer, ORG, { credentialStatus: [down, set] }) }, ORG, answering)).toEqual(refusedAs('attestation_revoked'));
+      expect(await verdictOf({ type: 'KYBCredential', vc: kybCredential(issuer, ORG, { credentialStatus: [down, clear] }) }, ORG, answering)).toEqual(refusedAs('status_unavailable'));
+      const unreadable: BitstringRevocationChecker = async (entry, context) =>
+        (entry as { statusListIndex?: string }).statusListIndex === '3' ? ({ revoked: 'maybe' } as never) : options.statusListChecker(entry, context);
+      const unclear = { statusListChecker: unreadable };
+      expect(await verdictOf({ type: 'KYBCredential', vc: kybCredential(issuer, ORG, { credentialStatus: [down, set] }) }, ORG, unclear)).toEqual(refusedAs('attestation_revoked'));
+      expect(await verdictOf({ type: 'KYBCredential', vc: kybCredential(issuer, ORG, { credentialStatus: [down, clear] }) }, ORG, unclear)).toEqual(refusedAs('status_unavailable'));
+    });
+
+    it('takes a read that ran out of time as the verdict only when no entry it read before has a set bit, reading no entry once the wait is spent', async () => {
+      const set = { ...ENTRY, statusListIndex: '9' };
+      const reads = vi.fn<BitstringRevocationChecker>(async (entry) =>
+        (entry as { statusListIndex?: string }).statusListIndex === '9' ? { revoked: true, fresh: true, code: 'delegation_revoked' } : never(),
+      );
+      const options = { statusListChecker: reads, dependencyTimeoutMs: 50 };
+      expect(await verdictOf({ type: 'KYBCredential', vc: kybCredential(issuer, ORG, { credentialStatus: [set, ENTRY] }) }, ORG, options)).toEqual(refusedAs('attestation_revoked'));
+      reads.mockClear();
+      expect(await verdictOf({ type: 'KYBCredential', vc: kybCredential(issuer, ORG, { credentialStatus: [ENTRY, set] }) }, ORG, options)).toEqual(refusedAs('deadline_exceeded'));
+      expect(reads).toHaveBeenCalledTimes(1);
+    });
+
+    it('is refused as deadline_exceeded, reading no later entry, when an entry read clear spends the wait', async () => {
+      const set = { ...ENTRY, statusListIndex: '9' };
+      const reads = vi.fn<BitstringRevocationChecker>(async (entry) => {
+        if ((entry as { statusListIndex?: string }).statusListIndex === '9') return { revoked: true, fresh: true, code: 'delegation_revoked' };
+        // The read answers clear just as the check's wait is spent.
+        const spent = Date.now() + 1_000;
+        vi.spyOn(Date, 'now').mockReturnValue(spent);
+        return { revoked: false, fresh: true };
+      });
+      try {
+        const vc = kybCredential(issuer, ORG, { credentialStatus: [ENTRY, set] });
+        expect(await verdictOf({ type: 'KYBCredential', vc }, ORG, { statusListChecker: reads, dependencyTimeoutMs: 500 })).toEqual(refusedAs('deadline_exceeded'));
+        expect(reads).toHaveBeenCalledTimes(1);
+      } finally {
+        vi.restoreAllMocks();
+      }
+    });
   });
 
   describe('a credential that states a revocation and a suspension entry, as Bitstring Status List v1.0 Example 1 does', () => {

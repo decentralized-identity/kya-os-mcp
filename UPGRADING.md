@@ -224,6 +224,7 @@ What to do, where it applies to you:
   A credential JWT whose signature is not 64 bytes, the length of an Ed25519 signature, is `invalid_proof` before its issuer is resolved, where an issuer that could not be reached made it `did_unavailable`.
   One that states a `suspension` entry, as Bitstring Status List v1.0 lets an issuer pause a credential it may later restore, also needs a `suspensionChecker`, such as `createRevocationChecker` given `statusPurpose: 'suspension'` and the same `verifyStatusList`; a set bit is `attestation_suspended`.
   An entry of purpose `refresh` or `message` is not read.
+  Entries are read in the credential's order, and the first set bit decides, though a list before it could not be read; only when no bit is set does a list that could not be read refuse the credential, with that list's code.
   An entry that states no `type`, or a `BitstringStatusListEntry` that states no `statusPurpose`, is `attestation_malformed`, and its issuer is not resolved.
   An entry whose `type` is an array is a `BitstringStatusListEntry` when the array lists that type.
   An entry of another type, such as a `StatusList2021Entry`, or of a purpose Bitstring Status List v1.0 does not define, which it lets an issuer name, is `configuration_error`: the verifier has no checker to read it, and a system that scores Entities does not count it against the Entity.

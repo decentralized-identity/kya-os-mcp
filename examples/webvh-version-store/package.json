@@ -1,0 +1,27 @@
+{
+  "name": "@kya-os/example-webvh-version-store",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "KYA-OS did:webvh version store over Postgres, Redis and a Durable Object, each checked with the version store contract",
+  "scripts": {
+    "check:postgres": "tsx --tsconfig ../../tsconfig.examples.json scripts/check-postgres.ts",
+    "check:redis": "tsx --tsconfig ../../tsconfig.examples.json scripts/check-redis.ts",
+    "check:durable-object": "tsx --tsconfig ../../tsconfig.examples.json scripts/check-durable-object.ts",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@kya-os/mcp": "file:../..",
+    "pg": "^8.23.1",
+    "redis": "^6.4.0"
+  },
+  "devDependencies": {
+    "@cloudflare/workers-types": "^5.20261207.1",
+    "@types/node": "^26.6.11",
+    "@types/pg": "^8.23.1",
+    "esbuild": "^0.28.1",
+    "miniflare": "^4.20260730.0",
+    "tsx": "^4.23.15",
+    "typescript": "^6.0.3"
+  }
+}

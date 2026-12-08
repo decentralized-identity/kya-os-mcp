@@ -339,9 +339,9 @@ Rules 1 to 4 need no DID document of the credential's issuer, so a credential th
      An entry whose `type` is an array is a `BitstringStatusListEntry` when the array lists that type, wherever it lists it, since an array states each type it lists.
    - (b) The Verifier has a checker to read each entry it reads (`configuration_error` when it has none for an entry of its type or purpose, since it then cannot show the credential is not revoked or suspended, and the credential is not at fault).
      An entry of another type than `BitstringStatusListEntry`, such as a `StatusList2021Entry`, or of a purpose other than the four Bitstring Status List v1.0 §2.1 defines, which §2.1 lets an issuer name, is one this version defines no reading of, so the Verifier has no checker for it.
-     Whether the Verifier has a checker for each entry is decided before any list is read.
+     Whether the Verifier has a checker for each entry, and whether that checker can read it (c), is decided before any list is read: the entries are taken in the credential's order, each held to (b) and then to (c), and the first check an entry fails gives the code.
    - (c) The checker can read the entry (`attestation_malformed` for an entry it cannot read): its `statusListIndex` is a string of the ASCII digits 0 to 9, which may open with zeros, naming the bit of its value (Bitstring Status List v1.0 §2.1); its `statusListCredential` is a string that is an absolute URL; its `statusSize`, when it states one, is 1; and its `id`, when it states one, is not the URL of its list (SPEC.md §6.6).
-     The Verifier reads the entry before the entry's list, so an entry no list could answer is `attestation_malformed` whether or not its list can be read, and never a list that could not be read.
+     So an entry no list could answer makes the credential `attestation_malformed` whether or not any list can be read and though a later entry's bit is set, never the code of a list that could not be read: what makes the entry unreadable is in the entry, and no read of a list changes it.
    - (d) The entry's list is read from a list whose keeper (SPEC.md §6.6) is the credential's issuer or the issuer the Verifier's configuration binds the list's URL to (the code Appendix D.6 gives for why the list, or its signer's DID document, could not be read).
      A list is read as a credential as an object with its proof embedded, as SPEC.md §6.6 reads one, so a list secured otherwise, such as one served as a compact JWT as [VC-JOSE-COSE] secures it, is one whose proof does not verify (`status_signer_untrusted`, Appendix D.6), which asking again will not change.
      A list is served as a compact JWT when what is served, with the JSON whitespace around it (RFC 8259 [RFC8259] §2: space, horizontal tab, line feed and carriage return) removed, or the JSON string it is, is base64url characters in three parts joined by `.`, the first part not empty.
@@ -350,7 +350,7 @@ Rules 1 to 4 need no DID document of the credential's issuer, so a credential th
 
    The entries are read in the order the credential states them, and the first set bit is the verdict, though an entry before it could not be read: a list that answers for the credential has then shown it revoked or suspended, and asking again cannot change that.
    When no entry's bit is set, the credential is refused with the code of the first entry that could not be read, and it holds only when every entry was read with its bit clear.
-   A Verifier whose wait is spent before it reads an entry reads no later one, and refuses with the code of the first entry it could not read, or `deadline_exceeded`.
+   A Verifier whose wait is spent before it reads an entry reads no later one, and refuses with the code of the first entry it could not read when there is one, and otherwise with `deadline_exceeded`.
    A suspension, unlike a revocation, may be lifted: a credential refused as `attestation_suspended` verifies again once its issuer clears the bit.
 
 > **Note (informative).** The reference `verifyCard` applies rules 1 to 4 itself and asks its `attestationVerifier` about the credential's own subject, naming as trusted issuers those the requirements of its kind name for that subject.
@@ -416,8 +416,9 @@ Verifier should expect; a stripped `proofProfile` MUST NOT be treated as a failu
 
 ### 5.1 DID methods
 
-- **`did:web` or `did:webvh` is REQUIRED** for any Entity that is accountable or KYC/KYB-bearing. A `did:web`
-  Entity is domain-anchored: its DID document is served from its own origin, and the Card gains
+- **`did:web` or `did:webvh` is REQUIRED** for any Entity that is accountable or KYC/KYB-bearing.
+  This binds the Entity, in the DID it takes for the Card it presents: a Verifier does not refuse a Card, or leave an attestation on it unchecked or uncounted, for its Entity's DID method.
+  A `did:web` Entity is domain-anchored: its DID document is served from its own origin, and the Card gains
   the holder-of-key + Verifiable-Credential layer **on top of** DNS+TLS namespace trust.
 - **`did:webvh`** (did:webvh v1.0 [DID-WEBVH]) is domain-anchored as `did:web` is, its log served from its own location, and adds a verifiable history.
   Its DID names the hash of its log's first entry, each later entry is signed by a key the log holds in force, and its DID document is the `state` of an entry of a log a Verifier checks whole (§5.5).
@@ -1182,7 +1183,8 @@ than erroring open.
    checker; unreachable, or outside the validity window the list states ⇒ `{ revoked: true, fresh: false }`
    (fail-closed), and no checker supplied ⇒ `{ revoked: true, fresh: false }` with code
    `configuration_error` (§10.3).
-   A Card whose bit is set is revoked with `delegation_revoked`; one whose list could not be read, with the code Appendix D.6 **Read failures** gives the list, `deadline_exceeded` when the checker does not answer within the deadline, and `status_unavailable` when its answer cannot be read; and one whose index is at or past its list's end, with `delegation_malformed`.
+   A Card whose bit is set is revoked with `delegation_revoked`; one whose list could not be read, with the code Appendix D.6 **Read failures** gives the list, `deadline_exceeded` when the checker does not answer within the deadline, and `status_unavailable` when its answer cannot be read; and one whose entry the checker cannot read, as §4.1.2 rule 7(c) says of a credential's entry, such as one whose `statusListCredential` is not an absolute URL or whose `statusSize` is not 1, or whose index is at or past its list's end, with `delegation_malformed`.
+   Whether the checker can read the Card's entry is decided before its list is read, so such a Card is `delegation_malformed` whether or not its list can be read.
 5. **Attestations** - check each `card.attestations[]` of a kind the Verifier recognises as §4.1.2
    says, the `responsibleParty` counting as a party the Card is bound to only when step 3 verified
    it and step 4 did not find the Card revoked; a credential about
@@ -1853,7 +1855,7 @@ A transient code says the Verifier could not decide, and asking again may decide
 Rule 3 may also carry the code of the check that could not decide whether the Card binds its `responsibleParty`, as §4.1.2 says.
 
 **A Card's code.** A Card that is not `ok` carries the code §11.1 step 6 chooses: a code of this table that a requirement gives, or the code of the Card's accountability check (§11.1 step 3) or revocation check (step 4).
-Those two checks add three codes, none transient: `claim_unverified`, when the accountability verifier answered that the `responsibleParty` does not verify; `delegation_revoked`, when the Card's own bit is set; and `delegation_malformed`, when the Card's own entry names an index at or past its list's end.
+Those two checks add three codes, none transient: `claim_unverified`, when the accountability verifier answered that the `responsibleParty` does not verify; `delegation_revoked`, when the Card's own bit is set; and `delegation_malformed`, when the checker cannot read the Card's own entry (§11.1 step 4), which is decided before its list is read, or the entry names an index at or past its list's end.
 
 **Read failures.** When the DID document of a credential's issuer (rule 5), a status list (rule 7), or the DID document of a status list's signer (rule 7) cannot be read, a Verifier MUST refuse with the code this table gives for why:
 

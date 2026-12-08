@@ -105,6 +105,10 @@ ACCOUNTABILITY_REFUSED_CODE = "claim_unverified"
 # `delegation_malformed`. No vector serves the Card's own list, so no vector reaches either.
 CARD_REVOKED_CODE = "delegation_revoked"
 CARD_INDEX_PAST_END_CODE = "delegation_malformed"
+# 11.1 step 4: "one whose entry the checker cannot read, as 4.1.2 rule 7(c) says of a credential's
+# entry ... with `delegation_malformed`", and "Whether the checker can read the Card's entry is
+# decided before its list is read".
+CARD_UNREADABLE_ENTRY_CODE = "delegation_malformed"
 
 # ASSUMPTION (SPEC-ENTITY-CARD 11.1 step 1): the vectors that carry capability credentials inject a
 # capability verifier ("with no verifier injected, all capabilities are floored to unverified").
@@ -830,9 +834,11 @@ def rule6_window(verifier, credential):
 def rule7_status(verifier, credential, keeper):
     """Rule 7: "each status entry it states, but those (a) leaves unread, is read ... and its bit is
     clear". (a) a `BitstringStatusListEntry` of the purpose `refresh` or `message` is not read, and
-    "An entry of another type is never left unread for the purpose it states"; (b) "Whether the
-    Verifier has a checker for each entry is decided before any list is read" (`configuration_error`);
-    then each entry in order, "the first set bit is the verdict, though an entry before it could not
+    "An entry of another type is never left unread for the purpose it states"; "Whether the Verifier
+    has a checker for each entry, and whether that checker can read it (c), is decided before any list
+    is read: the entries are taken in the credential's order, each held to (b) and then to (c), and the
+    first check an entry fails gives the code" (`configuration_error`, `attestation_malformed`); then
+    each entry in order, "the first set bit is the verdict, though an entry before it could not
     be read"; "When no entry's bit is set, the credential is refused with the code of the first entry
     that could not be read"."""
     to_read = []
@@ -843,6 +849,7 @@ def rule7_status(verifier, credential, keeper):
             continue
         if verifier.status_lists is None or not bitstring or purpose not in READ_PURPOSES:
             raise Refusal("configuration_error")
+        _readable_entry(entry)
         to_read.append(entry)
     first_unread = None
     for entry in to_read:
@@ -1248,6 +1255,10 @@ def card_revocation_check(verifier, card, accountability):
             keeper = card.get("responsibleParty")
     if not isinstance(entry, dict):
         return Check("refused", "attestation_malformed")
+    try:
+        _readable_entry(entry)
+    except Refusal:
+        return Check("refused", CARD_UNREADABLE_ENTRY_CODE)
     try:
         bit_set = read_status_entry(verifier, dict(entry, statusPurpose="revocation"), keeper, id_may_be_absent)
     except IndexPastEnd:

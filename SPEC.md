@@ -1097,6 +1097,7 @@ An entry that states none is one bit wide.
 An entry's status is the value at the position its `statusListIndex` multiplied by its `statusSize` gives (§3.2, step 10), so the bit at the index of a wider entry belongs to another entry.
 Bitstring Status List v1.0 §2.1 describes the `revocation` and `suspension` purposes as one status bit each, and gives entries of several values to the `message` purpose.
 A verifier that checks the `revocation` or `suspension` purpose MUST therefore reject a credential whose entry states a `statusSize` other than 1, before it fetches any list.
+A verifier reads an entry whole before it fetches the entry's list, and MUST reject as malformed (`delegation_malformed`) an entry no list could answer: one whose `statusListIndex` is not a string of the ASCII digits 0 to 9, whose `statusListCredential` is not a string that is an absolute URL, that states a `statusSize` other than 1, or whose `id` is the URL of its list, whether or not its list can be read.
 
 The credential is also rejected when the list's `statusPurpose` does not include the purpose of the credential's status entry.
 Only a list typed as a Bitstring Status List v1.0 list in both places its §2.2 names, a `type` array that includes `BitstringStatusListCredential` and a subject whose `type` is `BitstringStatusList`, may state its `statusPurpose` as an array of strings.

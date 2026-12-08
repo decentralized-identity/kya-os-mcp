@@ -69,6 +69,8 @@ import { checkEddsaJcs2022Proof, namesIssuerKey, signEddsaJcs2022, type EddsaJcs
 import type { ProofSigner } from './proof/types.js';
 import { askOncePerCopy } from './once-per-copy.js';
 import { checkWithinDeadline } from './revocation-deadline.js';
+import { statusEntryReadingRefusal } from './status-entry-reading.js';
+import { markOwnDeadline } from './credential-verifier-mark.js';
 import type { BitstringRevocationChecker, RevocationStatusEntry } from './revocation.js';
 import { readsUnauthenticatedStatusLists } from './status-checker-mark.js';
 import { untrustedIssuerReason } from './same-did.js';
@@ -352,7 +354,11 @@ async function checkProof(stated: StatedCredential, options: CheckedOptions, tim
  * `suspensionChecker`; one with no checker to read it, an entry of another type than
  * `BitstringStatusListEntry` or of a purpose Bitstring Status List v1.0 §2.1 does not define among
  * them, is `configuration_error`, since the verifier then cannot show the credential holds and the
- * credential is not at fault. A status checker's refusal of an entry it does
+ * credential is not at fault. Whether each entry can be read at all is settled then too, so an
+ * entry no list could answer, its index not digits, its list's URL not absolute, its `statusSize`
+ * not 1 or its `id` its list's URL, is `attestation_malformed` before any list is read, and never
+ * the code of a list that could not be read (SPEC-ENTITY-CARD.md §4.1.2 rule 7(c)). The entries are
+ * held to both in the order the credential states them. A status checker's refusal of an entry it does
  * not read (`delegation_malformed`) is `attestation_malformed`, and a set bit (`delegation_revoked`,
  * or a revocation the checker gave no code for) is `attestation_revoked` for a revocation entry and
  * `attestation_suspended` for a suspension entry; every other code it gives is kept. The entries are
@@ -388,6 +394,8 @@ async function checkStatus(stated: StatedCredential, options: CheckedOptions, wa
           : 'the credential states a status and no statusListChecker was supplied to read it',
       );
     }
+    const unreadable = statusEntryReadingRefusal(entry);
+    if (unreadable !== undefined) return refusedCredential('attestation_malformed', `the credential's status entry names no bit a list could answer for: ${unreadable}`);
     reads.push({ entry, purpose, checker });
   }
   if (reads.length === 0) return verifiedCredential;
@@ -491,7 +499,7 @@ function statusRefusalCode(code: RefusalCode | undefined, purpose: 'revocation' 
  */
 export function createAttestationVerifier(options: CardCredentialVerifierOptions): AttestationVerifier {
   const checked = checkedOptions(options, 'createAttestationVerifier');
-  return async (attestation, ctx): Promise<AttestationVerdict> => {
+  const verifier: AttestationVerifier = async (attestation, ctx): Promise<AttestationVerdict> => {
     const type: unknown = isRecord(attestation) ? attestation.type : undefined;
     if (typeof type !== 'string' || !isKnownAttestationType(type)) {
       return { verified: false, code: 'claim_unverified', reason: `${describeValue(type)} is not an attestation kind this verifier checks` };
@@ -514,6 +522,8 @@ export function createAttestationVerifier(options: CardCredentialVerifierOptions
     );
     return verdict.verified ? { verified: true } : { verified: false, code: verdict.code, reason: verdict.reason };
   };
+  markOwnDeadline(verifier, checked.timeoutMs);
+  return verifier;
 }
 
 /**
@@ -535,7 +545,7 @@ export function createAttestationVerifier(options: CardCredentialVerifierOptions
  */
 export function createCapabilityVerifier(options: CardCredentialVerifierOptions): CapabilityVerifier {
   const checked = checkedOptions(options, 'createCapabilityVerifier');
-  return async (capabilities, ctx): Promise<CapabilityCheckResult> => {
+  const verifier: CapabilityVerifier = async (capabilities, ctx): Promise<CapabilityCheckResult> => {
     const asked = 'createCapabilityVerifier: the verifier was asked';
     if (!Array.isArray(capabilities)) throw new TypeError(`[kya-os] ${asked} with capabilities ${describeValue(capabilities)}, which are not an array`);
     const { subjectDid, trustedIssuers } = (isRecord(ctx) ? ctx : {}) as Partial<Record<'subjectDid' | 'trustedIssuers', unknown>>;
@@ -582,6 +592,8 @@ export function createCapabilityVerifier(options: CardCredentialVerifierOptions)
       ...(fresh === undefined ? {} : { fresh }),
     };
   };
+  markOwnDeadline(verifier, checked.timeoutMs);
+  return verifier;
 }
 
 /**

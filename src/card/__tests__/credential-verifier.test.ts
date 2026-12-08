@@ -594,11 +594,13 @@ describe('createAttestationVerifier', () => {
       // A list that answers for the credential showed it revoked: asking again cannot change that.
       expect(await verdict(down, set)).toEqual(refusedAs('attestation_revoked'));
       expect(await verdict(set, down)).toEqual(refusedAs('attestation_revoked'));
-      expect(await verdict(malformed, set)).toEqual(refusedAs('attestation_revoked'));
       expect(await verdict(unsigned, set)).toEqual(refusedAs('attestation_revoked'));
+      // An entry no list could answer is decided before any list is read, a set bit's included.
+      expect(await verdict(malformed, set)).toEqual(refusedAs('attestation_malformed'));
       // No bit set: the first entry in the credential's order that could not be read decides.
       expect(await verdict(down, clear)).toEqual(refusedAs('status_unavailable'));
-      expect(await verdict(clear, down, malformed)).toEqual(refusedAs('status_unavailable'));
+      expect(await verdict(clear, down, unsigned)).toEqual(refusedAs('status_unavailable'));
+      expect(await verdict(clear, down, malformed)).toEqual(refusedAs('attestation_malformed'));
       expect(await verdict(malformed, down)).toEqual(refusedAs('attestation_malformed'));
       expect(await verdict(unsigned, down)).toEqual(refusedAs('status_signer_untrusted'));
       // A checker that throws, or answers what no checker may, is a read that failed, and a later set bit still decides.
@@ -634,6 +636,10 @@ describe('createAttestationVerifier', () => {
         expect(fetch).not.toHaveBeenCalled();
         // Not transient, so it decides before a later entry whose bit is clear.
         expect(await verdict(entry, { ...ENTRY, statusListIndex: '11' })).toEqual(refusedAs('attestation_malformed'));
+        // Decided for every entry before any list is read, so after an entry whose list cannot be read too.
+        fetch.mockClear();
+        expect(await verdict(down, entry), JSON.stringify(entry)).toEqual(refusedAs('attestation_malformed'));
+        expect(fetch).not.toHaveBeenCalled();
       }
       // An index that opens with zeros names the bit of its value.
       expect(await verdict({ ...ENTRY, statusListIndex: '0009' })).toEqual(refusedAs('attestation_revoked'));

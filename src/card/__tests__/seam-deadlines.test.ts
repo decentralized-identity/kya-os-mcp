@@ -28,7 +28,9 @@ import { buildCardProof, requireProof, verifyCard, verifyCardProof, type EntityC
 import { AUD, NONCE, PROOF_KEY, REQ, clock, deps as proofDeps, keypair } from './proof-helpers.js';
 import { issuerOf } from '../../utils/guards.js';
 import { NOW_MS, RESOURCE, STATUS_URL, parties, serve, statusList, twoHopChain, type ChainParties } from './signed-chain-helpers.js';
-import { issuedKyb } from './attestation-helpers.js';
+import { issuedKyb, kybCredential } from './attestation-helpers.js';
+import { identity } from './signed-chain-helpers.js';
+import { ownDeadlineOf } from '../credential-verifier-mark.js';
 import { createAttestationVerifier, createCapabilityVerifier } from '../credential-verifier.js';
 import { codedAs } from '../../__tests__/utils/refusal-coding.js';
 import { anyRootUnlessPinned } from './root-issuers.js';
@@ -327,5 +329,47 @@ describe('a dependencyTimeoutMs that is not a number of milliseconds a timer can
     await expect(verifyCard({ ...card, attestations: [{ type: 'KYBCredential', vc: issuedKyb(card.id).vc }] }, set(value, { attestationVerifier: asked }))).rejects.toThrow(error);
     await expect(verifyCardProof({}, REQ, set(value, proofDeps({ kty: 'OKP', crv: 'Ed25519', x: '' }, { resolveKey: asked as never })))).rejects.toThrow(error);
     expect(asked).not.toHaveBeenCalled();
+  });
+});
+
+describe('verifyCard asking a credential verifier the library built, whose deadline nests in its own', () => {
+  const issuer = identity();
+  const AGENT = 'did:web:example.com:agents:acme';
+  const unavailable = { type: 'BitstringStatusListEntry', statusPurpose: 'revocation', statusListIndex: '1', statusListCredential: STATUS_URL };
+  const silent = { ...unavailable, statusListIndex: '2' };
+  const card: EntityCard = {
+    id: AGENT,
+    entityType: 'agent',
+    name: 'Acme',
+    attestations: [{ type: 'KYBCredential', vc: kybCredential(issuer, AGENT, { credentialStatus: [unavailable, silent] }) }],
+  };
+  // The first entry's list cannot be read, and the checker never answers for the second.
+  const checkerHanging = (hang: () => Promise<never>) => async (entry: { statusListIndex?: string }) =>
+    entry.statusListIndex === '1' ? { revoked: true, fresh: false, code: 'status_unavailable' as const } : hang();
+  const verifier = (dependencyTimeoutMs: number, hang: () => Promise<never> = () => new Promise<never>(() => undefined)) =>
+    createAttestationVerifier({ didResolver: createDidKeyResolver(), statusListChecker: checkerHanging(hang), dependencyTimeoutMs });
+  const requireAttestations = [{ type: 'KYBCredential', subject: 'entity' as const, issuers: [issuer.did] }];
+
+  it.each(DEADLINES)('gives the code of the first entry it could not read, not its own deadline, when the two deadlines are the same, %s', async (_label, option, ms) => {
+    // Faked, the clock fires the deadlines that end at one moment in the order they were set, as
+    // verifyCard's, set first, would end the check before the verifier's could.
+    const result = await settledAt(ms, (hang) =>
+      verifyCard(card, { attestationVerifier: verifier(ms, hang), requireAttestations, ...option }));
+    expect(result.attestations).toEqual([expect.objectContaining({ verified: false, ...codedAs('status_unavailable') })]);
+    expect(result).toMatchObject({ ok: false, ...codedAs('status_unavailable') });
+  });
+
+  it('keeps its own deadline when the verifier\'s is longer, and for a verifier of the host\'s own', async () => {
+    const own = await verifyCard(card, { attestationVerifier: verifier(5_000), requireAttestations, dependencyTimeoutMs: 50 });
+    expect(own.attestations).toEqual([expect.objectContaining({ verified: false, ...LATE })]);
+    const inner = verifier(5_000);
+    const wrapped = await verifyCard(card, { attestationVerifier: (a, ctx) => inner(a, ctx), requireAttestations, dependencyTimeoutMs: 50 });
+    expect(wrapped.attestations).toEqual([expect.objectContaining({ verified: false, ...LATE })]);
+  });
+
+  it('is told each verifier\'s deadline, its dependencyTimeoutMs or 5 seconds, by a mark no verifier of the host\'s carries', () => {
+    expect(ownDeadlineOf(createAttestationVerifier({ didResolver: createDidKeyResolver() }))).toBe(5_000);
+    expect(ownDeadlineOf(createCapabilityVerifier({ didResolver: createDidKeyResolver(), dependencyTimeoutMs: 7_500 }))).toBe(7_500);
+    expect(ownDeadlineOf(async () => ({ verified: true }))).toBeUndefined();
   });
 });

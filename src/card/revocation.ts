@@ -64,6 +64,7 @@ import { clockSkewOption } from '../utils/validity-window.js';
 import type { SafeFetch } from '../utils/safe-fetch.js';
 import type { BitstringStatusListEntry } from './schema.js';
 import { markUnauthenticated } from './status-checker-mark.js';
+import { statusEntryReadingRefusal } from './status-entry-reading.js';
 import type { StatusListProofVerifier } from './status-list-proof.js';
 import type { RefusalCoding } from '../delegation/vc-verifier.types.js';
 
@@ -228,29 +229,6 @@ export { CHECKER_REASON_LENGTH } from '../utils/revocation-answer.js';
  * The fail-closed verdict: a status that could not be proven clear is revoked AND not fresh, with
  * the code of why, and the reason when there is one.
  */
-/**
- * Why an entry's `statusListCredential` names no list it could be read from, or `undefined` when it
- * names one: it is not a string that is an absolute URL, or the entry states it as its own `id`,
- * which SPEC.md §6.6 forbids, after Bitstring Status List v1.0 §2.1.
- */
-function entryUrlRefusal(statusListCredential: unknown, id: unknown): string | undefined {
-  if (typeof statusListCredential !== 'string' || !isAbsoluteUrl(statusListCredential)) {
-    return `the entry's statusListCredential (${describeValue(statusListCredential)}) is not an absolute URL`;
-  }
-  if (id === statusListCredential) return `the entry's id is the URL of its list (${describeValue(id)})`;
-  return undefined;
-}
-
-/** Whether `value` is an absolute URL as the URL Standard parses one, with no base. */
-function isAbsoluteUrl(value: string): boolean {
-  try {
-    new URL(value);
-    return true;
-  } catch {
-    return false;
-  }
-}
-
 function failedClosed(code: RefusalCode, reason?: string): RevocationStatus & Coded {
   return { revoked: true, fresh: false, ...(reason === undefined ? {} : { reason }), ...coded(code) };
 }
@@ -334,9 +312,9 @@ export function createRevocationChecker(
       // refused as malformed, which asking again does not change, and never as a list that could
       // not be read (SPEC-ENTITY-CARD.md §4.1.2 rule 7(c), SPEC.md §6.6).
       const index = parseStatusListIndex(entry.statusListIndex);
+      const unreadable = statusEntryReadingRefusal(entry);
+      if (unreadable !== undefined) throw new RefusalError('delegation_malformed', `revocation: ${unreadable}`);
       const { statusListCredential } = entry;
-      const unreadableUrl = entryUrlRefusal(statusListCredential, (entry as Readonly<Record<string, unknown>>).id);
-      if (unreadableUrl !== undefined) throw new RefusalError('delegation_malformed', `revocation: ${unreadableUrl}`);
       const expectation = heldTo
         ? statusListExpectationFor({ statusListCredential, statusPurpose: wantedPurpose }, heldTo, statusListIssuers)
         : undefined;

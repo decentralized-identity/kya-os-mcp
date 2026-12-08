@@ -5,7 +5,7 @@
  * goes through `@kya-os/mcp/card` as an adopter calls it, over real signed hops and lists.
  */
 
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { createDidKeyResolver } from '../../delegation/did-key-resolver.js';
 import {
   createDelegationProofVerifier,
@@ -264,6 +264,21 @@ describe('verifyCard', () => {
       ...coded('configuration_error'),
     });
     expect(result.conformanceLevel).toBe('L1');
+  });
+
+  it.each<[string, Record<string, unknown>, string]>([
+    ['a list URL that is not absolute', { statusListCredential: '/status/delegations' }, 'the entry\'s statusListCredential ("/status/delegations") is not an absolute URL'],
+    ['a statusSize of 2', { statusSize: 2 }, 'statusSize'],
+  ])('refuses a Card whose revocation entry states %s as delegation_malformed, without asking the checker, whichever checker the host supplied (SPEC-ENTITY-CARD §11.1 step 4)', async (_name, members, said) => {
+    for (const reads of [vi.fn(checkerOf()), vi.fn(unrevoked)]) {
+      const result = await verifyCard({ ...card, revocation: { ...card.revocation!, ...members } } as EntityCard, { ...passing, statusListChecker: reads });
+      expect({ ok: result.ok, ...pick(result) }).toEqual({ ok: false, ...coded('delegation_malformed') });
+      expect(result.revocation).toEqual({ revoked: true, fresh: false, reason: expect.stringContaining(said) as string, ...coded('delegation_malformed') });
+      expect(reads).not.toHaveBeenCalled();
+    }
+    // No checker at all is decided first, as rule 7(b) comes before 7(c).
+    const unchecked = await verifyCard({ ...card, revocation: { ...card.revocation!, ...members } } as EntityCard, { ...passing, statusListChecker: undefined });
+    expect(pick(unchecked)).toEqual(coded('configuration_error'));
   });
 
   it('needs no checker for a Card that declares no revocation entry', async () => {

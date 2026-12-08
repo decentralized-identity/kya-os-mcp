@@ -235,7 +235,7 @@ What to do, where it applies to you:
   A credential whose arrays and objects nest more than 64 levels deep, the protocol's nesting bound, is `attestation_malformed`; one nested exactly 64 deep is read.
   A credential's `eddsa-jcs-2022` proof that states no `@context` is checked with none, as W3C vc-di-eddsa §3.3.2 checks it, so the 1.x allowance for a proof that signed the document's `@context` without stating it, which delegations and status lists keep, does not reach it (`invalid_proof`).
   A `did:web` subject or issuer is compared with its host's ASCII letters in either case, and no other character folded.
-  Each verifier gives the check of one credential, the resolution of its issuer and each read of its status together, its `dependencyTimeoutMs`, 5 seconds by default; give `verifyCard` at least as long ([Deadlines](#a-dependency-that-can-take-longer-than-5-seconds-to-answer)).
+  Each verifier gives the check of one credential, the resolution of its issuer and each read of its status together, its `dependencyTimeoutMs`, 5 seconds by default, and answers within it, so `verifyCard` adds no deadline of its own to a verifier passed to it directly whose deadline is no longer than its own; give `verifyCard` a longer one than a verifier you wrap in a function of your own ([Deadlines](#a-dependency-that-can-take-longer-than-5-seconds-to-answer)).
   Name the issuers you trust for KYC and KYB in your requirements, below; `trustedIssuers` does not reach attestations.
 - **You require a verified KYC or KYB credential, or relied on `ok: false` for a Card whose KYC or KYB did not verify.**
   Say so to `verifyCard`, and gate on `ok` and on whether each met requirement speaks for the caller:
@@ -350,7 +350,7 @@ CONFORMANCE.md has the input of each vector and what each negative breaks.
 
 ### Conformance suite 1.17.0
 
-The suite adds 178 `entity-card` vectors in `entity-card-attestation.json`, for 448 vectors: each rule of SPEC-ENTITY-CARD.md §4.1.2 a credential can break, each step of deciding a requirement, and the capability context of §9.2.
+The suite adds 182 `entity-card` vectors in `entity-card-attestation.json`, for 452 vectors: each rule of SPEC-ENTITY-CARD.md §4.1.2 a credential can break, each step of deciding a requirement, and the capability context of §9.2.
 It adds no adapter method, so an adapter written for suite 1.16.0 still type-checks against `conformance/types.ts`.
 The `entity-card` input may now carry `requireAttestations`, `statusLists`, `didDocuments`, `nowMs`, `callerProof`, `accountabilityUnanswered` and `expected`, and `AdapterResult` may carry `report`, a plain `EntityCardReport` of the Card: each attestation `recognized`, `checked` and `verified`, with its `code` and whether it is `transient`, each requirement, the verified capabilities, a refused Card's `code` and `transient`, and `didResolutions`, how many times your verifier asked its DID resolver.
 Every vector of the file states `expected`, and the runner passes it only when your outcome is the vector's and your `report` matches `expected`, a refused Card's `code` included, so an adapter that returns no `report` fails every vector of the file.
@@ -1991,8 +1991,9 @@ It must be a number greater than 0 and at most 2,147,483,647, the longest delay 
 Any other value, such as `0`, a negative number, `NaN`, `Infinity`, a numeric string or `null`, throws a `TypeError` that names the option where the verifier is built, and nothing is converted.
 
 Two deadlines nest when `verifyCard` asks an `attestationVerifier` or `capabilityVerifier` from `createAttestationVerifier` or `createCapabilityVerifier`.
-The verifier gives the check of each credential one `dependencyTimeoutMs`, 5 seconds by default, for the resolution of its issuer and each read of its status together, and checks the credentials of one call at once; `verifyCard` gives each call of a verifier its own `dependencyTimeoutMs`, also 5 seconds by default.
-Set `verifyCard`'s `dependencyTimeoutMs` to at least the verifiers', so that its deadline does not end a check the verifier still has time for.
+The verifier gives the check of each credential one `dependencyTimeoutMs`, 5 seconds by default, for the resolution of its issuer and each read of its status together, checks the credentials of one call at once, and answers within that deadline.
+`verifyCard` gives each call of a verifier its own `dependencyTimeoutMs`, also 5 seconds by default, but adds none to a verifier from either factory passed to it directly whose deadline is no longer than its own, so that the verifier's answer, such as the code of the first status entry it could not read, is not lost to a deadline that ends at the same moment.
+A verifier whose deadline is longer than `verifyCard`'s, or one you wrap in a function of your own, is still held to `verifyCard`'s: give `verifyCard` a longer `dependencyTimeoutMs` than such a verifier, so that its deadline does not end a check the verifier still has time for.
 
 | Entry point | The waits its `dependencyTimeoutMs` sets |
 | --- | --- |

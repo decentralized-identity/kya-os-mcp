@@ -25,6 +25,7 @@ import { askOncePerCopy } from './once-per-copy.js';
 import type { ProofAssurance, ProofVerifyResult } from './proof/index.js';
 import { describeValue } from '../utils/describe-value.js';
 import { answerWithinDeadline, DeadlineExceededError } from '../utils/deadline.js';
+import { ownDeadlineOf } from './credential-verifier-mark.js';
 import { coded, refusalCodeOf, type Coded } from '../utils/refusal.js';
 import { thrownReason } from '../utils/thrown-words.js';
 import { isRefusalCode, isTransientRefusal, type RefusalCode } from '../refusal-codes.js';
@@ -44,7 +45,7 @@ export async function checkCapabilities(
   if (!verifier) return unverified;
   const answer: unknown = await unlessUnanswered<unknown>('the capability verifier', unverified, () =>
     verifier(capabilities, { subjectDid: card.id, trustedIssuers }),
-  timeoutMs);
+  verifierDeadline(verifier, timeoutMs));
   return readCapabilityCheck(answer) ?? unverified;
 }
 
@@ -74,17 +75,29 @@ function readCapabilityCheck(answer: unknown): CapabilityCheckResult | undefined
 }
 
 /**
- * What a seam the host supplies answers, asked under a deadline of `timeoutMs`, or `unanswered`, the verdict of a claim that did not verify, when it has not answered by
+ * What a seam the host supplies answers, asked under a deadline of `timeoutMs` (none when it is
+ * `undefined`), or `unanswered`, the verdict of a claim that did not verify, when it has not answered by
  * then: `verifyCard` does not wait on, and does not throw for it. A seam that throws still throws, for its
  * caller to report or to throw.
  */
-async function unlessUnanswered<T>(who: string, unanswered: T, ask: () => T | Promise<T>, timeoutMs: number): Promise<T> {
+async function unlessUnanswered<T>(who: string, unanswered: T, ask: () => T | Promise<T>, timeoutMs: number | undefined): Promise<T> {
   try {
-    return await answerWithinDeadline(who, ask, timeoutMs);
+    return timeoutMs === undefined ? await ask() : await answerWithinDeadline(who, ask, timeoutMs);
   } catch (error) {
     if (error instanceof DeadlineExceededError) return unanswered;
     throw error;
   }
+}
+
+/**
+ * The deadline `verifyCard` puts on a credential verifier it asks: `timeoutMs`, or none for one the
+ * library built whose own deadline is no longer, since that verifier answers within its own of its
+ * own accord and gives the code of why it could not decide, where a deadline of `verifyCard`'s,
+ * started first, would end it with `deadline_exceeded` at about the same moment.
+ */
+function verifierDeadline(verifier: unknown, timeoutMs: number): number | undefined {
+  const own = ownDeadlineOf(verifier);
+  return own !== undefined && own <= timeoutMs ? undefined : timeoutMs;
 }
 
 /** What a seam the host supplies stands for when it has not answered in time. */
@@ -301,7 +314,7 @@ export async function checkAttestations(
         answer = await askOncePerCopy(answers, [type, attestation.vc], () =>
           unlessUnanswered<unknown>('the attestation verifier', UNANSWERED, () =>
             verifier(attestation, { subjectDid: stated.subject, trustedIssuers }),
-          timeoutMs),
+          verifierDeadline(verifier, timeoutMs)),
         );
       } catch (error) {
         const reason = thrownReason(error, {

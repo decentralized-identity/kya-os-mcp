@@ -1,0 +1,19 @@
+kind: Fixed
+body: |-
+    **`createAttestationVerifier` and `createCapabilityVerifier` decide
+    whether each status entry of a credential can be read before they read
+    any list**, as they decide whether they have a checker for it. An
+    entry whose `statusListIndex` is not a string of ASCII digits, whose
+    `statusListCredential` is not an absolute URL, whose `statusSize` is
+    not 1, or whose `id` is the URL of its list is `attestation_malformed`,
+    though an earlier entry's list cannot be read or a later entry's bit is
+    set (SPEC-ENTITY-CARD.md §4.1.2 rule 7). **`verifyCard` refuses a Card
+    whose own revocation entry no list could answer as
+    `delegation_malformed`** without asking its `statusListChecker`,
+    whichever checker the host supplied (§11.1 step 4). **`verifyCard` adds
+    no deadline of its own to a verifier from `createAttestationVerifier`
+    or `createCapabilityVerifier` passed to it directly whose
+    `dependencyTimeoutMs` is no longer than its own**, so at equal
+    deadlines a credential takes the code of the first status entry the
+    verifier could not read, not `deadline_exceeded`.
+time: 2026-12-07T18:00:00.000000-06:00

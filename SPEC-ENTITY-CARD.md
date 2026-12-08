@@ -1885,6 +1885,7 @@ A Verifier that refuses a host for an address its name resolves to refuses it as
 - **[RFC7797]** IETF. *JSON Web Signature (JWS) Unencoded Payload Option*. https://datatracker.ietf.org/doc/html/rfc7797
 - **[RFC8032]** IETF. *Edwards-Curve Digital Signature Algorithm (EdDSA)*. https://datatracker.ietf.org/doc/html/rfc8032
 - **[RFC8037]** IETF. *CFRG Elliptic Curve Signatures in JOSE*. https://datatracker.ietf.org/doc/html/rfc8037
+- **[RFC8259]** IETF. *The JavaScript Object Notation (JSON) Data Interchange Format*. https://datatracker.ietf.org/doc/html/rfc8259
 - **[RFC8785]** IETF. *JSON Canonicalization Scheme (JCS)*. https://datatracker.ietf.org/doc/html/rfc8785
 - **[RFC9421]** IETF. *HTTP Message Signatures*. https://datatracker.ietf.org/doc/html/rfc9421
 - **[RFC9449]** IETF. *OAuth 2.0 Demonstrating Proof of Possession (DPoP)*. https://datatracker.ietf.org/doc/html/rfc9449

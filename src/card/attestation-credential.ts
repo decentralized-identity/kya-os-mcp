@@ -334,7 +334,9 @@ function readCredentialMembers(credential: Record<string, unknown>, secured: Sec
   const bounds = { ends: [] as WindowBound[], starts: [] as WindowBound[] };
   for (const [side, times] of [['ends', ends], ['starts', starts]] as const) {
     for (const time of times) {
-      const ms = time.read === 'date-time' ? parseDateTime(time.stated) : numericDate(time.stated);
+      // A start finer than a millisecond is read at the millisecond after it, so rule 6 holds the
+      // credential to at or after its start, never before it.
+      const ms = time.read === 'date-time' ? parseDateTime(time.stated, side === 'starts' ? 'up' : 'down') : numericDate(time.stated);
       if (ms === undefined) {
         const form = time.read === 'date-time' ? DATE_TIME_FORM : 'a finite NumericDate';
         return malformed(`the credential's ${time.member} ${describeValue(time.stated)} is not ${form}`);

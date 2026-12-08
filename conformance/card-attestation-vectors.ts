@@ -126,6 +126,10 @@ const fromT0 = (seconds: number): string => new Date(T0_MS + seconds * 1000).toI
 const ENDED_PAST_TOLERANCE = fromT0(-(MAX_CLOCK_TOLERANCE_S + 1));
 /** A start one second more than the most clock tolerance after T0_MS. */
 const STARTS_PAST_TOLERANCE = fromT0(MAX_CLOCK_TOLERANCE_S + 1);
+/** An end half a millisecond more than the most clock tolerance before T0_MS, a fraction finer than a millisecond. */
+const ENDED_PAST_TOLERANCE_FRACTION = new Date(T0_MS - MAX_CLOCK_TOLERANCE_S * 1000 - 1).toISOString().replace('Z', '5Z');
+/** A start half a millisecond more than the most clock tolerance after T0_MS. */
+const STARTS_PAST_TOLERANCE_FRACTION = new Date(T0_MS + MAX_CLOCK_TOLERANCE_S * 1000).toISOString().replace('Z', '5Z');
 /** When each proof was made. */
 const SIGNED_AT = '2026-01-01T00:00:00Z';
 const numericDate = (dateTime: string): number => Date.parse(dateTime) / 1000;
@@ -306,6 +310,25 @@ const REVOCATION_LIST_URL = `${STATUS_BASE}/3`;
 const SUSPENSION_LIST_URL = `${STATUS_BASE}/4`;
 /** A list no vector serves. */
 const UNSERVED_LIST_URL = `${STATUS_BASE}/9`;
+/** Where the Entity serves the revocation list of its Cards, and the index of the Card's bit in it. */
+const CARD_LIST_URL = 'https://example.com/status/cards';
+const CARD_INDEX = 3;
+/** The Entity, which keeps the revocation list of its Cards (§10.3), under the key its DID document lists. */
+const ENTITY: KeyedParty = {
+  did: ENTITY_DID,
+  kid: KID,
+  privateKey: Buffer.from(ENTITY_KEY.d, 'base64url').toString('base64'),
+  publicKey: Buffer.from(ENTITY_KEY.x, 'base64url').toString('base64'),
+};
+/** The Entity's DID document, which lists its key under assertionMethod, as the signer of a status list's is read. */
+const ENTITY_DOCUMENTS: Record<string, unknown> = {
+  [ENTITY_DID]: {
+    '@context': ['https://www.w3.org/ns/did/v1'],
+    id: ENTITY_DID,
+    verificationMethod: [{ id: KID, type: 'JsonWebKey2020', controller: ENTITY_DID, publicKeyJwk: { kty: 'OKP', crv: 'Ed25519', x: ENTITY_KEY.x } }],
+    assertionMethod: [KID],
+  },
+};
 /** A revocation list another party than the KYB issuer issued and signed, at a URL the KYB issuer keeps. */
 const OTHER_ISSUER_LIST_URL = `${STATUS_BASE}/5`;
 /** A revocation list that names the KYB issuer as its issuer, signed by another party under its own key. */
@@ -1312,7 +1335,7 @@ function documentFaultVectors(
   const key = `${SERVED_WEB_ISSUER}#key-1`;
   const OTHER = 'did:web:other.example';
   type Document = Record<string, unknown> & { verificationMethod: Record<string, unknown>[] };
-  const faults: [string, string, (document: Document) => void, string, string, ('object' | 'jwt')[]][] = [
+  const faults: [string, string, (document: Document) => void, string, string, ('object' | 'jwt' | 'jwt-no-kid')[]][] = [
     ['issuer-document-other-id', `whose id is ${OTHER}`, (d) => { d.id = OTHER; },
       'Appendix D.6: what was read is not a document of the DID when its id is another DID, whatever resolver read it, so the credential is did_invalid', 'did_invalid', ['object', 'jwt']],
     ['issuer-document-method-no-type', 'whose verification method key-1 states no type', (d) => { delete d.verificationMethod[0]!.type; },
@@ -1324,6 +1347,16 @@ function documentFaultVectors(
     }, 'Appendix D.6: a document is held to every method its verificationMethod lists, so one that does not conform makes it no document of the DID and the credential did_invalid, though the key the proof names conforms', 'did_invalid', ['object', 'jwt']],
     ['issuer-document-methods-not-a-list', 'whose verificationMethod is the method key-1 itself, not a list of it', (d) => { (d as Record<string, unknown>).verificationMethod = d.verificationMethod[0]; },
       'Appendix D.6: a verificationMethod that is not a list of conforming methods makes the document no document of the DID, so the credential is did_invalid', 'did_invalid', ['object']],
+    ['issuer-document-assertion-method-string', 'whose assertionMethod is the id of key-1 as a string, not a list of it', (d) => { d.assertionMethod = key; },
+      'Appendix D.6: each verification relationship a document states is a set, so a list, and one that is not makes the document no document of the DID, so the credential is did_invalid, though the string it states is the id of the key that signed it', 'did_invalid', ['object', 'jwt-no-kid']],
+    ['issuer-document-assertion-method-one-object', 'that lists no verificationMethod and embeds the method key-1 under assertionMethod as one object, not a list of it', (d) => {
+      (d as Record<string, unknown>).assertionMethod = d.verificationMethod[0];
+      d.verificationMethod = [];
+    }, 'Appendix D.6: each verification relationship a document states is a set, so a list, and one object is none, so the document is no document of the DID and the credential is did_invalid, though a verifier that read the object as a list of it would find the key that signed it', 'did_invalid', ['object']],
+    ['issuer-document-assertion-method-empty', 'whose assertionMethod is an empty list', (d) => { d.assertionMethod = []; },
+      'Appendix D.6 and rule 5(k): an empty list, which CID does not allow, is read as a list that names no key, so the document is one of the DID, and with no key under assertionMethod the credential is key_not_authorized, never did_invalid', 'key_not_authorized', ['object', 'jwt-no-kid']],
+    ['issuer-document-key-agreement-not-a-list', 'whose keyAgreement, a relationship the proof does not name, is the id of key-1 as a string, not a list of it', (d) => { d.keyAgreement = key; },
+      'Appendix D.6: a document is held to every verification relationship it states, so a keyAgreement that is not a list makes it no document of the DID and the credential did_invalid, though the assertionMethod the proof names is a list that lists its key', 'did_invalid', ['object']],
     ['key-controller-other-did', `whose verification method key-1 names ${OTHER} as its controller`, (d) => { d.verificationMethod[0]!.controller = OTHER; },
       'Rule 5(k): the key is a conforming method whose controller is the issuer\'s DID, so a key another DID controls is key_not_authorized, though its signature verifies', 'key_not_authorized', ['object', 'jwt']],
     ['key-duplicate-id', 'that lists the method key-1 twice in its verificationMethod', (d) => { d.verificationMethod.push({ ...d.verificationMethod[0]! }); },
@@ -1348,9 +1381,13 @@ function documentFaultVectors(
       ? ruleVector(`attestation-${name}`,
         `A KYB credential from did:web:attestations.example whose proof names key-1, signed under it, the DID document served for the issuer one ${document}`,
         reason, [KYB, signed(credential(), WEB_ISSUER_KEY, key)], code, { ...served, didDocuments })
-      : ruleVector(`attestation-jwt-${name}`,
-        `The same credential as a JWT whose kid names key-1, the DID document served for the issuer one ${document}`,
-        `${reason}, for a credential as a JWT as for one as an object`, [KYB, compactJwt({ ...noKid, kid: key }, credential(), WEB_ISSUER_KEY)], code, { ...served, didDocuments }));
+      : form === 'jwt'
+        ? ruleVector(`attestation-jwt-${name}`,
+          `The same credential as a JWT whose kid names key-1, the DID document served for the issuer one ${document}`,
+          `${reason}, for a credential as a JWT as for one as an object`, [KYB, compactJwt({ ...noKid, kid: key }, credential(), WEB_ISSUER_KEY)], code, { ...served, didDocuments })
+        : ruleVector(`attestation-jwt-no-kid-${name}`,
+          `The same credential as a JWT whose header states no kid, so it is verified under the first key assertionMethod lists, signed under key-1, the DID document served for the issuer one ${document}`,
+          `${reason}, for a credential as a JWT whose header names no key as for one as an object, and never the code of a key a verifier finds by reading the string as a list of its characters`, [KYB, compactJwt(noKid, credential(), WEB_ISSUER_KEY)], code, { ...served, didDocuments }));
   });
 }
 
@@ -1576,6 +1613,18 @@ function objectBeforeResolutionVectors(): ConformanceVector[] {
       'The same credential from did:web:kyb.example, its proof\'s verificationMethod the issuer\'s DID alone, with no fragment',
       'Rule 5: a proof\'s verificationMethod names a key, the issuer\'s DID then "#" and a fragment of at least one character, and the DID alone names none; this one is key_not_authorized, checked before the issuer is resolved, never the code of the resolution that would fail',
       [KYB, unservedIssuerObject((proof) => ({ ...proof, verificationMethod: UNSERVED_WEB_ISSUER }))], 'key_not_authorized', unserved),
+    ruleVector('attestation-proof-key-empty-fragment-before-resolution',
+      'The same credential from did:web:kyb.example, its proof\'s verificationMethod the issuer\'s DID and "#", with no fragment after it',
+      'Rule 5(c): a proof\'s verificationMethod is the issuer\'s DID, then "#" and a fragment of at least one character, and an empty fragment names no key; this one is key_not_authorized, checked before the issuer is resolved, never the code of the resolution that would fail',
+      [KYB, unservedIssuerObject((proof) => ({ ...proof, verificationMethod: `${UNSERVED_WEB_ISSUER}#` }))], 'key_not_authorized', unserved),
+    ruleVector('attestation-proof-key-fragment-space-before-resolution',
+      'The same credential from did:web:kyb.example, its proof\'s verificationMethod the issuer\'s DID, then "#key 1", a fragment with a space in it',
+      'Rule 5(c): the fragment is written as RFC 3986 §3.5 writes one, which holds no space, so this verificationMethod names no key and is key_not_authorized, checked before the issuer is resolved, never the code of the resolution that would fail',
+      [KYB, unservedIssuerObject((proof) => ({ ...proof, verificationMethod: `${UNSERVED_WEB_ISSUER}#key 1` }))], 'key_not_authorized', unserved),
+    ruleVector('attestation-proof-key-fragment-second-hash-before-resolution',
+      'The same credential from did:web:kyb.example, its proof\'s verificationMethod the issuer\'s DID, then "#key-1#2", a fragment with a second "#" in it',
+      'Rule 5(c): the fragment is written as RFC 3986 §3.5 writes one, which holds no "#", so this verificationMethod names no key and is key_not_authorized, checked before the issuer is resolved, though its DID is the issuer\'s',
+      [KYB, unservedIssuerObject((proof) => ({ ...proof, verificationMethod: `${UNSERVED_WEB_ISSUER}#key-1#2` }))], 'key_not_authorized', unserved),
   ];
 }
 
@@ -1602,6 +1651,18 @@ function jwtBeforeResolutionVectors(): ConformanceVector[] {
       'The same JWT from did:web:kyb.example, its header\'s kid "#", a "#" with no fragment after it',
       'Rule 5: a JWT\'s kid may be "#" and a fragment of at least one character alone, and "#" alone names no key; this one is key_not_authorized, checked before the issuer is resolved, never the code of the resolution that would fail',
       [KYB, unservedIssuerJwt({ ...header, kid: '#' })], 'key_not_authorized', unserved),
+    ruleVector('attestation-jwt-kid-empty-fragment-before-resolution',
+      'The same JWT from did:web:kyb.example, its header\'s kid the issuer\'s DID and "#", with no fragment after it',
+      'Rule 5(h): a JWT\'s kid is written as a proof\'s verificationMethod is, the issuer\'s DID, then "#" and a fragment of at least one character, so an empty fragment names no key; this one is key_not_authorized, checked before the issuer is resolved, never the code of the resolution that would fail',
+      [KYB, unservedIssuerJwt({ ...header, kid: `${UNSERVED_WEB_ISSUER}#` })], 'key_not_authorized', unserved),
+    ruleVector('attestation-jwt-kid-fragment-space-before-resolution',
+      'The same JWT from did:web:kyb.example, its header\'s kid "#key 1", a fragment alone with a space in it',
+      'Rule 5(h): a kid that is "#" and a fragment alone holds a fragment as RFC 3986 §3.5 writes one, which holds no space, so this kid names no key and is key_not_authorized, checked before the issuer is resolved, never the code of the resolution that would fail',
+      [KYB, unservedIssuerJwt({ ...header, kid: '#key 1' })], 'key_not_authorized', unserved),
+    ruleVector('attestation-jwt-kid-fragment-second-hash-before-resolution',
+      'The same JWT from did:web:kyb.example, its header\'s kid the issuer\'s DID, then "#key-1#2", a fragment with a second "#" in it',
+      'Rule 5(h): a JWT\'s kid holds its fragment as RFC 3986 §3.5 writes one, which holds no "#", so this kid names no key and is key_not_authorized, checked before the issuer is resolved, though its DID is the issuer\'s',
+      [KYB, unservedIssuerJwt({ ...header, kid: `${UNSERVED_WEB_ISSUER}#key-1#2` })], 'key_not_authorized', unserved),
     ruleVector('attestation-jwt-kid-host-case-before-resolution',
       'The same JWT from did:web:kyb.example, its header\'s kid did:web:KYB.example#key-1, the issuer\'s DID with its host in upper case',
       'Rule 5: a JWT\'s kid is written as a proof\'s verificationMethod is, the credential\'s issuer as the same string, then "#" and a fragment, and the same DID with its host in another case is not that string; this one is key_not_authorized, checked before the issuer is resolved, never the code of the resolution that would fail',
@@ -1649,6 +1710,14 @@ function windowVectors(): ConformanceVector[] {
       `A KYB credential whose validFrom is ${MAX_CLOCK_TOLERANCE_S + 1} seconds after the verifier's clock`,
       `Rule 6: a verifier may hold each bound with a clock tolerance of no more than ${MAX_CLOCK_TOLERANCE_S} seconds, so the clock is before this start under every tolerance it may hold: attestation_not_yet_valid`,
       [KYB, objectCredential(kyb({ start: STARTS_PAST_TOLERANCE }))], 'attestation_not_yet_valid'),
+    ruleVector('attestation-expired-past-tolerance-fraction',
+      `A KYB credential whose validUntil, ${ENDED_PAST_TOLERANCE_FRACTION}, is ${MAX_CLOCK_TOLERANCE_S} seconds and half a millisecond before the verifier's clock`,
+      `Rule 6: an end finer than the instants a verifier holds is read as the last of them at or before it, so a verifier that holds the most tolerance, ${MAX_CLOCK_TOLERANCE_S} seconds, and the millisecond reads this end a millisecond more than the tolerance before its clock, never at the tolerance: attestation_expired`,
+      [KYB, objectCredential(kyb({ end: ENDED_PAST_TOLERANCE_FRACTION }))], 'attestation_expired'),
+    ruleVector('attestation-not-yet-valid-past-tolerance-fraction',
+      `A KYB credential whose validFrom, ${STARTS_PAST_TOLERANCE_FRACTION}, is ${MAX_CLOCK_TOLERANCE_S} seconds and half a millisecond after the verifier's clock`,
+      `Rule 6: a start finer than the instants a verifier holds is read as the first of them at or after it, so a verifier that holds the most tolerance, ${MAX_CLOCK_TOLERANCE_S} seconds, and the millisecond reads this start a millisecond more than the tolerance after its clock, never at the tolerance, as one that cut the fraction would: attestation_not_yet_valid`,
+      [KYB, objectCredential(kyb({ start: STARTS_PAST_TOLERANCE_FRACTION }))], 'attestation_not_yet_valid'),
     ruleVector('attestation-window-ends-before-start',
       `A KYB credential whose validFrom, ${STARTS_LATER}, is after the verifier's clock and whose validUntil, ${ENDED}, is before it, so its window ends before it starts`,
       'Rule 6: a clock both past the end and before the start gives attestation_expired, never attestation_not_yet_valid',
@@ -1726,6 +1795,14 @@ function statusVectors(): ConformanceVector[] {
       'A KYB credential with a revocation entry whose statusListIndex is "x", at a list the vector does not serve',
       'Rule 7(c): an index that is not ASCII digits names no bit of any list, and the verifier reads the entry before its list, so it is attestation_malformed, never the transient status_unavailable of the list it could not read',
       withStatus({ ...statusEntry('revocation', UNSERVED_LIST_URL, REVOKED_INDEX), statusListIndex: 'x' }), 'attestation_malformed', { statusLists: STATUS_LISTS }),
+    ruleVector('attestation-status-index-too-large-unserved',
+      'A KYB credential with a revocation entry whose statusListIndex is "9007199254740992", 2^53, at a list the vector does not serve',
+      'Rule 7(c) and SPEC.md §6.6: an index is at most 2^53 - 1, the largest integer I-JSON holds exactly, so this one names no bit of any list, and the verifier reads the entry before its list: attestation_malformed, never the transient status_unavailable of the list it could not read',
+      withStatus({ ...statusEntry('revocation', UNSERVED_LIST_URL, REVOKED_INDEX), statusListIndex: '9007199254740992' }), 'attestation_malformed', { statusLists: STATUS_LISTS }),
+    ruleVector('attestation-status-index-largest-unserved',
+      'A KYB credential with a revocation entry whose statusListIndex is "9007199254740991", 2^53 - 1, at a list the vector does not serve',
+      'Rule 7(c) and SPEC.md §6.6: 2^53 - 1 is the largest index an entry may state, so the entry is read, and its list cannot be: status_unavailable, which is transient, never attestation_malformed',
+      withStatus({ ...statusEntry('revocation', UNSERVED_LIST_URL, REVOKED_INDEX), statusListIndex: '9007199254740991' }), 'status_unavailable', { statusLists: STATUS_LISTS }),
     ruleVector('attestation-status-index-not-digits-no-checker',
       'A KYB credential with a revocation entry whose statusListIndex is "x", read by a verifier given no status lists, so with no checker for any entry',
       'Rule 7: each entry is held to (b), that there is a checker for it, before (c), that the checker can read it, so with no checker the entry is configuration_error, which says the verifier could not decide, and never attestation_malformed',
@@ -1912,7 +1989,12 @@ async function decisionVectors(): Promise<ConformanceVector[]> {
   const valid: Attestation = [KYB, objectCredential(kyb())];
   const otherParty = { id: SOMEONE_ELSE, provider: 'Example KYB' };
   /** The agent's Card naming its responsible party, with a revocation entry at a list no vector serves. */
-  const revocable = { ...ACCOUNTABLE, revocation: { statusListCredential: 'https://example.com/status/cards', statusListIndex: '3' } };
+  const revocable = { ...ACCOUNTABLE, revocation: { statusListCredential: CARD_LIST_URL, statusListIndex: String(CARD_INDEX) } };
+  /** The Entity's revocation list of its Cards, the Card's bit set, served with the DID document that lists its key. */
+  const cardList = {
+    statusLists: { ...STATUS_LISTS, [CARD_LIST_URL]: statusList(CARD_LIST_URL, 'revocation', [CARD_INDEX], ENTITY) },
+    didDocuments: ENTITY_DOCUMENTS,
+  };
   return [
     vector('attestation-required-none-could-meet',
       'A required KYB credential of the Entity, the Card carrying one from an issuer the requirement does not name',
@@ -2012,6 +2094,15 @@ async function decisionVectors(): Promise<ConformanceVector[]> {
       '§11.1 step 4: the checker cannot read an entry whose statusSize is not 1, as rule 7(c) says of a credential\'s, which is decided before its list is read, so the Card is delegation_malformed, and step 6 gives the Card that code',
       {
         card: card({ ...AGENT, revocation: { ...revocable.revocation, statusSize: 2 } }, []),
+        requireAttestations: [kybOfEntity()],
+        statusLists: STATUS_LISTS,
+        expected: { attestations: [], requiredAttestations: [notMet('attestation_required')], code: 'delegation_malformed' },
+      }),
+    vector('attestation-card-code-entry-index-too-large-before-requirement',
+      'An agent\'s Card whose revocation entry states the statusListIndex "9007199254740992", 2^53, under a required KYB requirement it carries no credential to meet',
+      '§11.1 step 4: the checker cannot read an entry whose index is past 2^53 - 1, as rule 7(c) and SPEC.md §6.6 say of any entry, which is decided before its list is read, so the Card is delegation_malformed, and step 6 gives the Card that code, step 4 coming before each requirement',
+      {
+        card: card({ ...AGENT, revocation: { ...revocable.revocation, statusListIndex: '9007199254740992' } }, []),
         requireAttestations: [kybOfEntity()],
         statusLists: STATUS_LISTS,
         expected: { attestations: [], requiredAttestations: [notMet('attestation_required')], code: 'delegation_malformed' },
@@ -2127,6 +2218,37 @@ async function decisionVectors(): Promise<ConformanceVector[]> {
         requireAttestations: [kybOfParty()],
         statusLists: STATUS_LISTS,
         expected: { attestations: [refused('status_unavailable')], requiredAttestations: [notMet('status_unavailable')], code: 'status_unavailable' },
+      }),
+    vector('attestation-responsible-party-card-revoked',
+      `The same Card and credential, the Entity's revocation list served, signed under the key its DID document lists, with the Card's bit, ${CARD_INDEX}, set`,
+      'Subject and step 1: the Card\'s own revocation check refused it, which decides that the Card does not bind its responsible party, so the credential about the party is attestation_subject_mismatch, the requirement attestation_required, and the Card delegation_revoked, step 4 coming before each requirement',
+      {
+        card: card(revocable, [[KYB, objectCredential(partyKyb())]]),
+        accountability: BOUND,
+        requireAttestations: [kybOfParty()],
+        ...cardList,
+        expected: { attestations: [refused('attestation_subject_mismatch')], requiredAttestations: [notMet('attestation_required')], code: 'delegation_revoked' },
+      }),
+    vector('attestation-responsible-party-card-index-past-end',
+      `The same Card and credential, the Card's revocation entry at index ${LIST_BYTES * 8}, the first past the end of the Entity's list of ${LIST_BYTES * 8} entries, which is served with bit ${CARD_INDEX} set`,
+      'Subject and step 1: an index past the end of the list names no bit, and no later read changes that, so the Card\'s revocation check refused it with delegation_malformed, which decides that the Card does not bind its responsible party: the credential about the party is attestation_subject_mismatch, the requirement attestation_required, and the Card delegation_malformed',
+      {
+        card: card({ ...revocable, revocation: { ...revocable.revocation, statusListIndex: String(LIST_BYTES * 8) } }, [[KYB, objectCredential(partyKyb())]]),
+        accountability: BOUND,
+        requireAttestations: [kybOfParty()],
+        ...cardList,
+        expected: { attestations: [refused('attestation_subject_mismatch')], requiredAttestations: [notMet('attestation_required')], code: 'delegation_malformed' },
+      }),
+    vector('attestation-responsible-party-card-list-http',
+      `The same Card and credential, the Card's revocation entry naming its list over http, ${CARD_LIST_URL.replace('https:', 'http:')}, which the vector serves, its bit clear`,
+      'Subject and step 2: the verifier\'s own policy refuses a list over http, host_refused, which says it could not decide, as a transient code or configuration_error does, so whether the Card binds its responsible party is undecided: the credential about the party, the requirement and the Card carry host_refused, never attestation_subject_mismatch',
+      {
+        card: card({ ...revocable, revocation: { ...revocable.revocation, statusListCredential: CARD_LIST_URL.replace('https:', 'http:') } }, [[KYB, objectCredential(partyKyb())]]),
+        accountability: BOUND,
+        requireAttestations: [kybOfParty()],
+        statusLists: { ...STATUS_LISTS, [CARD_LIST_URL.replace('https:', 'http:')]: statusList(CARD_LIST_URL.replace('https:', 'http:'), 'revocation', [], ENTITY) },
+        didDocuments: ENTITY_DOCUMENTS,
+        expected: { attestations: [refused('host_refused')], requiredAttestations: [notMet('host_refused')], code: 'host_refused' },
       }),
     vector('attestation-responsible-party-no-accountability-verifier',
       'The same Card and credential, the Card\'s revocation list not served, the vector giving no accountability, so the verifier has no means to check the responsible party',

@@ -199,6 +199,22 @@ describe('createAttestationVerifier', () => {
     expect(await verdictOf({ type: 'KYBCredential', vc: early }, ORG)).toEqual(refusedAs('attestation_not_yet_valid'));
   });
 
+  it('reads a start finer than a millisecond at the millisecond after it, and an end at the one before, so the window is never wider than stated', async () => {
+    const now = Date.now();
+    // 0.5 ms past the instant a millisecond date-time names, as RFC 3339 lets a fraction run on.
+    const halfPast = (ms: number): string => new Date(ms).toISOString().replace('Z', '5Z');
+    const at = { now: () => now };
+    const tolerance = 120_000;
+    expect(await verdictOf({ type: 'KYBCredential', vc: kybCredential(issuer, ORG, { validFrom: halfPast(now + tolerance) }) }, ORG, at))
+      .toEqual(refusedAs('attestation_not_yet_valid'));
+    expect(await verdictOf({ type: 'KYBCredential', vc: kybCredential(issuer, ORG, { validFrom: new Date(now + tolerance).toISOString() }) }, ORG, at))
+      .toMatchObject({ verified: true });
+    expect(await verdictOf({ type: 'KYBCredential', vc: kybCredential(issuer, ORG, { validUntil: halfPast(now - tolerance - 1) }) }, ORG, at))
+      .toEqual(refusedAs('attestation_expired'));
+    expect(await verdictOf({ type: 'KYBCredential', vc: kybCredential(issuer, ORG, { validUntil: new Date(now - tolerance).toISOString() }) }, ORG, at))
+      .toMatchObject({ verified: true });
+  });
+
   it('reads the window at the clock it is given', async () => {
     const vc = kybCredential(issuer, ORG);
     expect(await verdictOf({ type: 'KYBCredential', vc }, ORG, { now: () => Date.now() + 60 * DAY_MS })).toEqual(refusedAs('attestation_expired'));
@@ -707,6 +723,22 @@ describe('createAttestationVerifier', () => {
       try {
         const vc = kybCredential(issuer, ORG, { credentialStatus: [ENTRY, set] });
         expect(await verdictOf({ type: 'KYBCredential', vc }, ORG, { statusListChecker: reads, dependencyTimeoutMs: 500 })).toEqual(refusedAs('deadline_exceeded'));
+        expect(reads).toHaveBeenCalledTimes(1);
+      } finally {
+        vi.restoreAllMocks();
+      }
+    });
+
+    it('keeps the code of an entry that could not be read when its read spends the wait, reading no later entry', async () => {
+      const reads = vi.fn<BitstringRevocationChecker>(async () => {
+        // The read refuses the list just as the check's wait, measured on the monotonic clock, is spent.
+        const spent = performance.now() + 1_000;
+        vi.spyOn(performance, 'now').mockReturnValue(spent);
+        return { revoked: true, fresh: false, code: 'status_signer_untrusted', reason: 'the list was signed by another party' };
+      });
+      try {
+        const vc = kybCredential(issuer, ORG, { credentialStatus: [ENTRY, { ...ENTRY, statusListIndex: '9' }] });
+        expect(await verdictOf({ type: 'KYBCredential', vc }, ORG, { statusListChecker: reads, dependencyTimeoutMs: 500 })).toEqual(refusedAs('status_signer_untrusted'));
         expect(reads).toHaveBeenCalledTimes(1);
       } finally {
         vi.restoreAllMocks();

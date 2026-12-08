@@ -198,7 +198,8 @@ function cardProofVerifier(input: CardProofInput): CardProofVerifier {
  * What the package's `verifyCard` reports of an `entity-card` vector's Card. Its credentials, the
  * capability credentials and the attestations, are checked by the package's
  * `createCapabilityVerifier` and `createAttestationVerifier`, whose issuers resolve offline (a
- * did:key from the DID itself; any other from the vector's `didDocuments`, or from nothing), at
+ * did:key from the DID itself; any other through the runner's `resolveDid`, or, called with the
+ * vector's input as it is, from its `didDocuments`, or else from nothing), at
  * the vector's `nowMs`. The vector's `statusLists`, when it gives them, are the only lists its credentials' and
  * its Card's status entries are read from, each held to its proof, a list given as a string served
  * as that text; without them there is no status-list checker. Its `accountability` is the chain the
@@ -214,22 +215,23 @@ export async function entityCardReport(input: EntityCardInput): Promise<VerifyCa
 /** How long `verifyCard` waits on each seam where an `entity-card` vector's accountability check gets no answer. */
 const UNANSWERED_DEADLINE_MS = 50;
 
-/**
- * What {@link entityCardReport} reports, and how many times the verifier asked its DID resolver for
- * a document while it verified the Card.
- */
-async function entityCardVerification(input: EntityCardInput): Promise<{ result: VerifyCardResult; didResolutions: number }> {
+/** The resolver a vector's credentials are verified with: a did:key from the DID itself, and any other DID through `resolveDid`. */
+function runnerResolver(resolveDid: (did: string) => Promise<Record<string, unknown> | null>): { resolve(did: string): Promise<DIDDocument | null> } {
+  const didKey = createDidKeyResolver();
+  return {
+    resolve: async (did: string): Promise<DIDDocument | null> =>
+      did.startsWith('did:key:') ? didKey.resolve(did) : ((await resolveDid(did)) as DIDDocument | null),
+  };
+}
+
+/** What {@link entityCardReport} reports. */
+async function entityCardVerification(input: EntityCardInput): Promise<{ result: VerifyCardResult }> {
   const card = parseCard(input.card); // throws on a malformed card → fail-closed
   const nowMs = input.nowMs;
   const now = nowMs === undefined ? undefined : (): number => nowMs;
-  const served = makeMultiResolver(input.didDocuments ?? {}, new StaticFetchProvider({}));
-  let didResolutions = 0;
-  const didResolver = {
-    resolve: (did: string): Promise<DIDDocument | null> => {
-      didResolutions += 1;
-      return served.resolve(did);
-    },
-  };
+  const didResolver = input.resolveDid === undefined
+    ? makeMultiResolver(input.didDocuments ?? {}, new StaticFetchProvider({}))
+    : runnerResolver(input.resolveDid);
   const lists = input.statusLists === undefined ? undefined : statusListCheckers(input.statusLists, didResolver, now);
   const credentials = {
     didResolver,
@@ -259,7 +261,7 @@ async function entityCardVerification(input: EntityCardInput): Promise<{ result:
       : {}),
   };
   const result = await verifyCard(card, deps);
-  return { result, didResolutions };
+  return { result };
 }
 
 export class ReferenceConformanceAdapter implements ConformanceAdapter {
@@ -531,8 +533,8 @@ export class ReferenceConformanceAdapter implements ConformanceAdapter {
    */
   async verifyEntityCard(input: EntityCardInput): Promise<AdapterResult> {
     try {
-      const { result, didResolutions } = await entityCardVerification(input);
-      const report = entityCardReportOf(result, didResolutions);
+      const { result } = await entityCardVerification(input);
+      const report = entityCardReportOf(result);
       return result.ok
         ? { outcome: 'pass', report }
         : { outcome: 'fail', detail: `card rejected (level ${result.conformanceLevel})`, report };

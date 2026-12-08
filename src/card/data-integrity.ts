@@ -28,6 +28,7 @@ import { loggedWords, WITHHELD_SUFFIX } from '../utils/thrown-words.js';
 import { canonicalizeJson, canonicalizeJsonBytes, type CanonicalJsonOptions } from '../utils/canonical-json.js';
 import { isRecord, issuerOf } from '../utils/guards.js';
 import { DATE_TIME_FORM, parseDateTime } from '../utils/rfc3339.js';
+import { isFragment } from '../utils/uri-syntax.js';
 import { base58Decode, base58Encode } from '../utils/base58.js';
 import { base64urlDecodeToBytes } from '../utils/base64.js';
 import { verificationMethodJwk } from '../delegation/verification-method-key.js';
@@ -152,12 +153,15 @@ export async function checkEddsaJcs2022Proof(
 
 /**
  * Whether `keyId` names a key of `issuer` in a form SPEC-ENTITY-CARD.md §4.1.2 rule 5 reads: the
- * issuer's DID as the same string, then `#` and a fragment of at least one character, so with no
- * path or query; or, when `fragmentAlone`, as a JWT's `kid` may, `#` and such a fragment alone.
+ * issuer's DID as the same string, then `#` and a fragment of at least one character, written as
+ * RFC 3986 §3.5 writes a `fragment`, so with no path or query; or, when `fragmentAlone`, as a JWT's
+ * `kid` may, `#` and such a fragment alone.
  */
 export function namesIssuerKey(keyId: string, issuer: string, fragmentAlone: boolean): boolean {
-  if (fragmentAlone && keyId.startsWith('#')) return keyId.length > 1;
-  return keyId.startsWith(`${issuer}#`) && keyId.length > issuer.length + 1;
+  const prefix = fragmentAlone && keyId.startsWith('#') ? '#' : `${issuer}#`;
+  if (!keyId.startsWith(prefix)) return false;
+  const fragment = keyId.slice(prefix.length);
+  return fragment.length > 0 && isFragment(fragment);
 }
 
 /** The Ed25519 signature `proofValue` holds as base58btc multibase, or `undefined` when it holds none. */

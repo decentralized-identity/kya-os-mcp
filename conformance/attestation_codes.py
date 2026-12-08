@@ -31,6 +31,7 @@ import re
 import sys
 import time
 import zlib
+from fractions import Fraction
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -240,7 +241,9 @@ def _days_from_civil(year, month, day):
 def rfc3339_ms(value):
     """SPEC.md 6.6: "A date is an [RFC3339] 5.6 date-time, which always states its offset from UTC
     ... a date-time no calendar has, such as the 30th of February or a 60th second, [is] not [a date]
-    either." The instant in epoch milliseconds, or None for anything that is not such a date."""
+    either." The instant in epoch milliseconds, held exactly as a Fraction however many digits its
+    fraction of a second has, so no bound is read wider than it is stated, or None for anything that
+    is not such a date."""
     if not isinstance(value, str):
         return None
     match = _RFC3339.fullmatch(value)
@@ -259,7 +262,7 @@ def rfc3339_ms(value):
             return None
         shift = (oh * 60 + om) * (1 if offset[0] == "+" else -1)
     fraction = match.group(7)
-    millis = float(fraction) * 1000 if fraction else 0.0
+    millis = Fraction(fraction) * 1000 if fraction else 0
     seconds = _days_from_civil(year, month, day) * 86400 + hour * 3600 + minute * 60 + second - shift * 60
     return seconds * 1000 + millis
 
@@ -339,7 +342,8 @@ class Verifier:
         resolver found no document and says no why"); one that is "not a document of the DID", "as
         its `id` is not the DID, or its `verificationMethod`, where it states one, is not a list of
         conforming verification methods, each a map whose `id`, `type` and `controller` are
-        non-empty strings", is `did_invalid`, "whatever resolver read it"."""
+        non-empty strings, or a verification relationship it states is not a list", is
+        `did_invalid`, "whatever resolver read it"."""
         self.did_resolutions += 1
         if isinstance(did, str) and did.startswith("did:key:"):
             return did_key_document(did)
@@ -352,7 +356,13 @@ class Verifier:
             methods = document["verificationMethod"]
             if not isinstance(methods, list) or not all(_conforming(method) for method in methods):
                 raise Refusal("did_invalid")
+        if any(name in document and not isinstance(document[name], list) for name in VERIFICATION_RELATIONSHIPS):
+            raise Refusal("did_invalid")
         return document
+
+
+# Appendix D.6: "the verification relationships [CID] §2.3 defines".
+VERIFICATION_RELATIONSHIPS = ("authentication", "assertionMethod", "keyAgreement", "capabilityInvocation", "capabilityDelegation")
 
 
 def _conforming(method):
@@ -800,8 +810,15 @@ def rule4_trusted(credential, trusted):
 
 def _verification_method_of_issuer(value, issuer):
     """Rule 5(c): "the credential's issuer as the same string, then `#` and a fragment of at least
-    one character, so a DID URL with no path and no query"."""
-    return isinstance(value, str) and value.startswith(issuer + "#") and len(value) > len(issuer) + 1
+    one character, written as RFC 3986 [RFC3986] §3.5 writes a `fragment`, as [DID-CORE] §3.2
+    writes a DID URL's, so a DID URL with no path and no query"."""
+    return isinstance(value, str) and value.startswith(issuer + "#") and _key_fragment(value[len(issuer) + 1:])
+
+
+def _key_fragment(value):
+    """Rule 5(c): "a fragment of at least one character, written as RFC 3986 [RFC3986] §3.5 writes a
+    `fragment`": `fragment = *( pchar / "/" / "?" )`."""
+    return len(value) > 0 and _URI_FRAGMENT.fullmatch(value) is not None
 
 
 def rule5_proof(verifier, credential):
@@ -848,7 +865,7 @@ def rule5_proof(verifier, credential):
     # or as `#` and such a fragment alone (`key_not_authorized`)"
     kid = header.get("kid")
     if "kid" in header and not (_verification_method_of_issuer(kid, issuer)
-                                or (isinstance(kid, str) and kid.startswith("#") and len(kid) > 1)):
+                                or (isinstance(kid, str) and kid.startswith("#") and _key_fragment(kid[1:]))):
         raise Refusal("key_not_authorized")
     # (i) "Its signature is 64 bytes (`invalid_proof`)"
     if len(credential.signature) != 64:
@@ -915,15 +932,23 @@ def rule7_status(verifier, credential, keeper):
 _DIGITS = re.compile(r"[0-9]+")
 
 
+def _at_most_2_53_less_1(digits):
+    """Whether the ASCII digits `digits` write a value of at most 2^53 - 1, read without converting a
+    string longer than the 16 digits of 2^53 - 1, which Python refuses past 4300 digits."""
+    significant = digits.lstrip("0")
+    return len(significant) < 16 or (len(significant) == 16 and int(significant) <= 2**53 - 1)
+
+
 def _readable_entry(entry):
     """Rule 7(c) "The checker can read the entry (`attestation_malformed`)": Bitstring Status List
     v1.0 2.1 `statusListIndex` "an arbitrary size integer greater than or equal to 0, expressed as a
-    string in base 10"; `statusListCredential` an absolute URL; SPEC.md 6.6 "an `id` it states MUST
+    string in base 10", which rule 7(c) bounds: "a value of at most 2^53 - 1, as SPEC.md §6.6 bounds
+    it"; `statusListCredential` an absolute URL; SPEC.md 6.6 "an `id` it states MUST
     NOT be the URL of its list", a `statusSize` "an integer greater than zero", and 1 for these
     purposes. A member stated as `null` is stated (SPEC-ENTITY-CARD 4.1.2 **Checks**)."""
     url = entry.get("statusListCredential")
     index = entry.get("statusListIndex")
-    if not isinstance(index, str) or _DIGITS.fullmatch(index) is None:
+    if not isinstance(index, str) or _DIGITS.fullmatch(index) is None or not _at_most_2_53_less_1(index):
         raise Refusal("attestation_malformed")
     # "its `statusListCredential` is a string that is an absolute URL"
     if not isinstance(url, str) or not _absolute_url(url):
@@ -934,7 +959,7 @@ def _readable_entry(entry):
     size = entry.get("statusSize", 1)
     if isinstance(size, bool) or not isinstance(size, (int, float)) or size != 1:
         raise Refusal("attestation_malformed")
-    return url, int(index)
+    return url, int(index.lstrip("0") or "0")
 
 
 # SPEC.md 6.6: an absolute URL is "a `URI` as RFC 3986 [RFC3986] §3 defines one". The grammar of
@@ -978,6 +1003,7 @@ _URI_HIER_PART = ("(?://" + _URI_AUTHORITY + "(?:/" + _URI_SEGMENT + ")*"       
               + "|" + _URI_SEGMENT_NZ + "(?:/" + _URI_SEGMENT + ")*"            # path-rootless
               + "|)")                                                  # path-empty
 _URI_QUERY = "(?:" + _URI_PCHAR + "|[/?])*"
+_URI_FRAGMENT = re.compile(_URI_QUERY)
 _SCHEME = re.compile(r"[A-Za-z][A-Za-z0-9+.\-]*:")
 _URI = re.compile(_SCHEME.pattern + _URI_HIER_PART + r"(?:\?" + _URI_QUERY + ")?(?:#" + _URI_QUERY + ")?")
 
@@ -1337,7 +1363,9 @@ def card_revocation_check(verifier, card, accountability):
     except IndexPastEnd:
         return Check("refused", CARD_INDEX_PAST_END_CODE)
     except Refusal as refusal:
-        if refusal.code in TRANSIENT or refusal.code == "configuration_error":
+        # Subject: "A check that refused with a code that is not transient, `configuration_error`
+        # or `host_refused` decided that the Card does not bind its `responsibleParty`".
+        if refusal.code in TRANSIENT or refusal.code in ("configuration_error", "host_refused"):
             return Check("undecided", refusal.code)
         return Check("refused", refusal.code)
     if bit_set:
@@ -1351,9 +1379,9 @@ class Binding:
     def __init__(self, card, accountability, revocation):
         self.named = card.get("responsibleParty") is not None
         checks = [c for c in (accountability, revocation) if c is not None]
-        # "A check that refused with a code that is neither transient nor `configuration_error`
-        # decided that the Card does not bind its `responsibleParty`"; a Check is "refused" for such
-        # a code alone, and "undecided" for any other.
+        # "A check that refused with a code that is not transient, `configuration_error` or
+        # `host_refused` decided that the Card does not bind its `responsibleParty`"; a Check is
+        # "refused" for such a code alone, and "undecided" for any other.
         self.decided_unbound = any(c.state == "refused" for c in checks)
         undecided = [c for c in checks if c.could_not_decide]
         self.undecided = not self.decided_unbound and bool(undecided)

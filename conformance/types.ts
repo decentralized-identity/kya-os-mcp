@@ -395,11 +395,20 @@ export interface EntityCardInput {
    */
   statusLists?: Record<string, unknown>;
   /**
-   * OPTIONAL (suite 1.17.0 or later): the DID documents the verifier's resolver serves, keyed by
-   * DID. A did:key resolves from the DID itself; any other DID this does not list resolves to
+   * OPTIONAL (suite 1.17.0 or later): the DID documents the vector serves, keyed by DID. The runner
+   * never hands them to the adapter: it serves them through {@link resolveDid}, which counts each
+   * request. A did:key resolves from the DID itself; any other DID this does not list resolves to
    * nothing, so a credential from it is refused as `did_unavailable`.
    */
   didDocuments?: Record<string, unknown>;
+  /**
+   * Given by the runner (suite 1.17.0 or later) in place of `didDocuments`: the document the vector
+   * serves for `did`, a copy of its own, or `null` for a DID it serves none for. The adapter's
+   * verifier resolves every DID but a did:key through it, a status list's issuer included, and a
+   * did:key from the DID itself. The runner counts each call, and holds the adapter to that count
+   * where a vector states `didResolutions` ({@link EntityCardExpectation}).
+   */
+  resolveDid?: (did: string) => Promise<Record<string, unknown> | null>;
   /**
    * OPTIONAL (suite 1.17.0 or later): the verifier's clock, in epoch milliseconds, which a
    * credential's window and a status list's are read against.
@@ -446,8 +455,6 @@ export interface EntityCardReport {
   code?: string;
   /** For a refused Card, whether its code is transient, so the verifier could not decide (§4.1.2). */
   transient?: boolean;
-  /** How many times the verifier asked its DID resolver for a DID document while it verified the Card. */
-  didResolutions?: number;
 }
 
 /**
@@ -455,8 +462,9 @@ export interface EntityCardReport {
  * `attestations`, `requiredAttestations` and `code` always, an absent `requiredAttestations`
  * meaning the report lists no requirement and an absent `code` that it has none, each
  * attestation's `recognized`, `checked`, `verified` and `code` always and its `transient` when it
- * is given, and `verifiedCapabilities`, each name in its place, `transient` and `didResolutions`
- * when they are given.
+ * is given, and `verifiedCapabilities`, each name in its place, and `transient` when they are
+ * given; and `didResolutions`, when it is given, with how many times the adapter called the
+ * runner's `resolveDid`, which the runner counts itself.
  */
 export interface EntityCardExpectation {
   /** One entry per attestation on the Card, in the Card's order. */
@@ -476,9 +484,9 @@ export interface EntityCardExpectation {
   /** For a refused Card, whether its code is transient; given where `code` is. */
   transient?: boolean;
   /**
-   * How many times the verifier may ask its DID resolver while it verifies the Card; given only as
-   * `0`, where SPEC-ENTITY-CARD.md §4.1.2 refuses or skips every credential before its issuer is
-   * resolved.
+   * How many times the verifier may call the runner's `resolveDid` while it verifies the Card, which
+   * the runner counts, never the adapter; given only as `0`, where SPEC-ENTITY-CARD.md §4.1.2
+   * refuses or skips every credential before its issuer is resolved.
    */
   didResolutions?: number;
 }

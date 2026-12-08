@@ -17,11 +17,22 @@ describe('parseDateTime', () => {
     ['at the offset -00:00', '2026-11-17T00:00:00-00:00', MIDNIGHT],
     ['with milliseconds', '2026-11-17T00:00:00.250Z', MIDNIGHT + 250],
     ['with one digit of a second', '2026-11-17T00:00:00.5Z', MIDNIGHT + 500],
-    ['with nanoseconds, cut to the millisecond and never rounded up', '2026-11-17T00:00:00.999999999Z', MIDNIGHT + 999],
+    ['with nanoseconds, read down to the millisecond, as an end is', '2026-11-17T00:00:00.999999999Z', MIDNIGHT + 999],
     ['on the 29th of February of a leap year', '2028-02-29T00:00:00Z', Date.UTC(2028, 1, 29)],
     ['on the 29th of February of a year divisible by 400', '2000-02-29T00:00:00Z', Date.UTC(2000, 1, 29)],
   ])('reads a date-time %s', (_label, value, instant) => {
     expect(parseDateTime(value)).toBe(instant);
+  });
+
+  it.each<[string, string, number]>([
+    ['a fraction finer than a millisecond, to the millisecond after it', '2026-11-17T00:00:00.0005Z', MIDNIGHT + 1],
+    ['nanoseconds just short of a second, to that second', '2026-11-17T00:00:00.999999999Z', MIDNIGHT + 1000],
+    ['the last instant of a day, to the next day', '2026-11-16T23:59:59.9999Z', MIDNIGHT],
+    ['at an offset', '2026-11-17T05:30:00.2501+05:30', MIDNIGHT + 251],
+    ['milliseconds written with zeros past them, as they are', '2026-11-17T00:00:00.250000Z', MIDNIGHT + 250],
+    ['a whole second, as it is', '2026-11-17T00:00:00Z', MIDNIGHT],
+  ])('reads up, as a start is, %s', (_label, value, instant) => {
+    expect(parseDateTime(value, 'up')).toBe(instant);
   });
 
   it('reads a year before 100 as that year, not as one of the twentieth century', () => {

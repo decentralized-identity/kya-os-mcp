@@ -192,8 +192,8 @@ It admits any non-empty `type`, and keeps an attestation's `subject` and `issuer
 
 The new refusal codes are `attestation_malformed`, `attestation_subject_mismatch`, `attestation_expired`, `attestation_not_yet_valid`, `attestation_revoked`, `attestation_suspended`, `untrusted_issuer` and `attestation_required`; none is transient.
 `RefusalCode` gains them, so a `Record<RefusalCode, string>` or an exhaustive `switch` over `RefusalCode` no longer compiles until it names them.
-`Attestation['type']` is now a `string`, so code that assigns it to the old union `'IdentityVerification' | 'CapabilityAttestation'`, or a function that returns from a `switch` over the two old kinds with no `default`, no longer compiles.
-A `switch` that does not return from each case still compiles, and now matches no attestation of the new kinds, so search for the two old names as well.
+`Attestation['type']` is now a `string`, so code that assigns it to the old union `'IdentityVerification' | 'CapabilityAttestation'` no longer compiles, nor does a function with a declared return type, or any function under `noImplicitReturns`, that returns from a `switch` over the two old kinds with no `default`.
+Without either, such a function still compiles and returns `undefined` for an attestation of a new kind, as does a `switch` that does not return from each case, which matches none of them, so search for the two old names as well.
 Neither old kind counts for anything now, so remove that code, or give the `switch` a `default`.
 For the same reason `AttestationSchema.shape.type` is a `ZodString`, with no `options`; read the kinds this version defines from `KNOWN_ATTESTATION_TYPES`.
 
@@ -284,7 +284,7 @@ What to do, where it applies to you:
   State a requirement, with `required: false` where the Card need not carry the credential, for each kind and party you show: an attestation no requirement asks for is not checked, so it is never `verified: true`.
   Show as verified only an entry whose `verified` is `true`, and never one with `recognized: false`.
   An entry with `checked: false` was not checked, so count it neither for nor against the Entity.
-  Count no transient code, nor `configuration_error`, against the Entity: each says the verifier could not decide.
+  Count no transient code, nor `configuration_error` or `host_refused`, against the Entity: each says the verifier could not decide, the last by its own policy on a host.
 
 ### A status entry no list could answer is refused before any list is read
 
@@ -368,11 +368,12 @@ CONFORMANCE.md has the input of each vector and what each negative breaks.
 
 ### Conformance suite 1.17.0
 
-The suite adds 237 `entity-card` vectors in `entity-card-attestation.json`, for 507 vectors: each rule of SPEC-ENTITY-CARD.md §4.1.2 a credential can break, each step of deciding a requirement, and the capability context of §9.2.
+The suite adds 257 `entity-card` vectors in `entity-card-attestation.json`, for 527 vectors: each rule of SPEC-ENTITY-CARD.md §4.1.2 a credential can break, each step of deciding a requirement, and the capability context of §9.2.
 It adds no adapter method, so an adapter written for suite 1.16.0 still type-checks against `conformance/types.ts`.
-The `entity-card` input may now carry `requireAttestations`, `statusLists`, `didDocuments`, `nowMs`, `callerProof` and `accountabilityUnanswered`, a vector may carry `expectedReport` beside its `expected` outcome, never given to your adapter, and `AdapterResult` may carry `report`, a plain `EntityCardReport` of the Card: each attestation `recognized`, `checked` and `verified`, with its `code` and whether it is `transient`, each requirement, the verified capabilities, a refused Card's `code` and `transient`, and `didResolutions`, how many times your verifier asked its DID resolver.
+The `entity-card` input may now carry `requireAttestations`, `statusLists`, `didDocuments`, `nowMs`, `callerProof` and `accountabilityUnanswered`, a vector may carry `expectedReport` beside its `expected` outcome, never given to your adapter, and `AdapterResult` may carry `report`, a plain `EntityCardReport` of the Card: each attestation `recognized`, `checked` and `verified`, with its `code` and whether it is `transient`, each requirement, the verified capabilities, and a refused Card's `code` and `transient`.
+The runner hands your adapter `resolveDid` in place of `didDocuments`, and counts each call.
 Every vector of the file states `expectedReport`, and the runner passes it only when your outcome is the vector's `expected` and your `report` matches `expectedReport`, a refused Card's `code` included, so an adapter that returns no `report` fails every vector of the file.
-Wire your attestation and capability verifiers to a resolver that reads a did:key from the DID itself and any other DID from the vector's `didDocuments`, counting each time it is asked, your status-list checkers to the vector's `statusLists`, a list given as a string served as that text, your accountability check to no answer where `accountabilityUnanswered` is `true`, and your clock to `nowMs`, and return what your verifier reports of the Card as `report` on either outcome, as the `entity-card` section of CONFORMANCE.md says.
+Wire your attestation and capability verifiers, and the signer of each status list, to a resolver that reads a did:key from the DID itself and any other DID through `resolveDid`, whose calls the runner counts, your status-list checkers to the vector's `statusLists`, a list given as a string served as that text, your accountability check to no answer where `accountabilityUnanswered` is `true`, and your clock to `nowMs`, and return what your verifier reports of the Card as `report` on either outcome, as the `entity-card` section of CONFORMANCE.md says.
 `pnpm run conformance:generate:card-attestation` writes the file, the same bytes on every run.
 
 ## From 1.25.0

@@ -1097,7 +1097,7 @@ An entry that states none is one bit wide.
 An entry's status is the value at the position its `statusListIndex` multiplied by its `statusSize` gives (§3.2, step 10), so the bit at the index of a wider entry belongs to another entry.
 Bitstring Status List v1.0 §2.1 describes the `revocation` and `suspension` purposes as one status bit each, and gives entries of several values to the `message` purpose.
 A verifier that checks the `revocation` or `suspension` purpose MUST therefore reject a credential whose entry states a `statusSize` other than 1, before it fetches any list.
-A verifier reads an entry whole before it fetches the entry's list, and MUST reject as malformed (`delegation_malformed`) an entry no list could answer: one whose `statusListIndex` is not a string of the ASCII digits 0 to 9, whose `statusListCredential` is not a string that is an absolute URL, that states a `statusSize` other than 1, or whose `id` is the URL of its list, whether or not its list can be read.
+A verifier reads an entry whole before it fetches the entry's list, and MUST reject as malformed (`delegation_malformed`) an entry no list could answer: one whose `statusListIndex` is not a string of the ASCII digits 0 to 9 whose value is at most 2^53 - 1, the largest integer I-JSON holds exactly ([RFC7493] §2.2) and past the end of any list a verifier reads, whose `statusListCredential` is not a string that is an absolute URL, that states a `statusSize` other than 1, or whose `id` is the URL of its list, whether or not its list can be read.
 An absolute URL is a `URI` as RFC 3986 [RFC3986] §3 defines one, with nothing before or after it: a string with white space at either end or within it, a character outside ASCII, or a `%` that does not open two hexadecimal digits is not one, whatever a URL parser makes of it.
 Whether the host it names can be reached is no part of that: an entry whose URL is one, but names a port past 65535 or a host no reader can resolve, is read, and its list is one that could not be read.
 
@@ -1128,6 +1128,7 @@ One that states no offset, such as `2026-11-17T00:00:00`, names no single instan
 A date alone, such as `2026-11-17`, an HTTP date, and a date-time no calendar has, such as the 30th of February or a 60th second, are not dates either.
 This holds for `issuanceDate` and `expirationDate` too, though [VC-DATA-MODEL] lets an `xsd:dateTime` leave its offset out.
 A verifier MAY hold each bound with a tolerance for the difference between its clock and the issuer's, of no more than 600 seconds, the largest skew of §10.1: it then reads a list from its `validFrom` less the tolerance until its `validUntil` plus the tolerance.
+A verifier that holds instants to a coarser precision than a bound is written to, such as the millisecond, reads a start as the first instant of that precision at or after it and an end as the last at or before it, so it never reads a list outside its window.
 Without one, a list whose issuer stamps its `validFrom` with the moment it publishes the list is refused, for as long as the difference, by every verifier whose clock runs behind the issuer's.
 The reference implementation holds both bounds with a tolerance of 120 seconds, the default skew of §11.3, which each status-list reader's `maxClockSkewMs` option sets, from 0 to 600,000 milliseconds.
 A list that states no end is read until its issuer replaces it, so an earlier version of it can be served for as long as it verifies.
@@ -1335,7 +1336,7 @@ A hop may also state its end as its `expirationDate`, the member [VC-DATA-MODEL]
 Likewise a hop may state its start as its `issuanceDate`, the member [VC-DATA-MODEL] 1.1 names for it, which its proof covers, so a hop is before its start until every start it states, its `validFrom` and its `issuanceDate`, has come, whether or not it states a `validFrom`.
 Each of these, and each date the narrowing invariants compare, MUST be a date as §6.6 defines one, an [RFC3339] date-time with its offset from UTC.
 A hop that states one in any other form, a date-time with no offset included, is malformed and invalidates the chain.
-A verifier MAY hold each bound with the clock tolerance §6.6 permits for a status list, of no more than 600 seconds.
+A verifier MAY hold each bound with the clock tolerance §6.6 permits for a status list, of no more than 600 seconds, and reads a bound finer than the instants it holds as §6.6 reads a list's.
 The reference implementation reads a hop's window and a status list's by one rule, with 120 seconds unless the `maxClockSkewMs` option of `validateDelegationChain`, `evaluateDelegationChain`, `verifyRequestDelegation` or `requireDelegation` sets it.
 It refuses a hop past its end as `delegation_expired`, one before its start as `delegation_not_yet_valid`, and one whose date is malformed as `delegation_malformed`.
 

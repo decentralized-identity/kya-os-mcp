@@ -184,16 +184,19 @@ function readAccountability(answer: unknown): AccountabilityRead {
  * it does once the accountability check verified the party, and only while the Card's credential
  * is not revoked. When it does not, `why` says which check refused. A check that decided, such as
  * one that answered no or found the Card revoked, leaves the party unbound, whatever the other
- * check found. Only when every check that refused could not decide, its code transient or
- * `configuration_error`, is nothing known of the party, and `undecided` carries the refusal of the
+ * check found. Only when every check that refused could not decide, its code transient,
+ * `configuration_error` or `host_refused`, is nothing known of the party, and `undecided` carries the refusal of the
  * first of them, accountability then revocation, whose code is not transient, else of the first, as
  * a Card's own code is chosen: the party is bound only once both checks decide, so while one cannot
  * decide until the verifier's configuration changes, asking again will not bind it.
  */
 export type ResponsiblePartyBinding = { readonly bound: true } | { readonly bound: false; readonly why: string; readonly undecided?: Coded };
 
-/** Whether `code` says a check could not decide, and so says nothing of the Entity (SPEC-ENTITY-CARD §4.1.2). */
-const undecided = (code: RefusalCode): boolean => isTransientRefusal(code) || code === 'configuration_error';
+/**
+ * Whether `code` says a check could not decide, and so says nothing of the Entity (SPEC-ENTITY-CARD
+ * §4.1.2): a transient code, an incomplete configuration, or the verifier's own policy on a host.
+ */
+const undecided = (code: RefusalCode): boolean => isTransientRefusal(code) || code === 'configuration_error' || code === 'host_refused';
 
 /**
  * Whether the Card binds its `responsibleParty` ({@link ResponsiblePartyBinding}), from `party`, its

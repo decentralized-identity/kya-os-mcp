@@ -78,7 +78,9 @@ export const REFUSAL_CODES = Object.freeze({
    * redirect: a private or local host, a scheme the reader does not read, or a redirect it does not
    * follow. In local development, `development: true` admits private and local hosts. A name that
    * resolves to a private address is not refused with this code: the lookup decided that, so it is
-   * refused as a name that does not resolve is, and the log says `host_refused`.
+   * refused as a name that does not resolve is, and the log says `host_refused`. Not transient, it
+   * still says the verifier could not decide, by its own policy, so `verifyCard` never takes it to
+   * decide that a Card does not bind its `responsibleParty` (SPEC-ENTITY-CARD.md §4.1.2).
    */
   host_refused: 'host_refused',
   /** The chain's root is issued by a DID that `trustedRootIssuers` does not list, or that is not the `resourceOwner` the verifier pins. */

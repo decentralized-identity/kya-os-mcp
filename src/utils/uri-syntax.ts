@@ -48,6 +48,13 @@ const SCHEME = '[A-Za-z][A-Za-z0-9+\\-.]*';
 
 const URI = new RegExp(`^${SCHEME}:${HIER_PART}(?:\\?${QUERY_OR_FRAGMENT})?(?:#${QUERY_OR_FRAGMENT})?$`);
 
+const FRAGMENT = new RegExp(`^${QUERY_OR_FRAGMENT}$`);
+
+/** Whether `value` is a `fragment` as RFC 3986 §3.5 writes one, the part of a URI after its `#`. */
+export function isFragment(value: string): boolean {
+  return FRAGMENT.test(value);
+}
+
 /** Whether `value` is a `URI` as RFC 3986 §3 writes one, so an absolute URL as SPEC.md §6.6 reads one. */
 export function isUri(value: string): boolean {
   return URI.test(value);

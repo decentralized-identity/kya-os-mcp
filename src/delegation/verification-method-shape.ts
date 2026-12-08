@@ -30,15 +30,22 @@ export function hasWellFormedMethods(document: DIDDocument): boolean {
   return methods === undefined || (Array.isArray(methods) && methods.every((method) => hasIdTypeAndController(method)));
 }
 
+/** The verification relationships W3C Controlled Identifiers v1.0 §2.3 defines, each a set. */
+export const VERIFICATION_RELATIONSHIPS = ['authentication', 'assertionMethod', 'keyAgreement', 'capabilityInvocation', 'capabilityDelegation'] as const;
+
 /**
- * Why `document` is not a document of `did`, in the words the library's did:web, did:webvh and
- * cheqd resolvers refuse one with, or `undefined` when it is one: a method its `verificationMethod`
- * lists has no `id`, `type` and `controller` that are non-empty strings, or its `id` is not `did`.
- * SPEC-ENTITY-CARD.md Appendix D.6 refuses such a document as `did_invalid`, whichever resolver
- * handed it back, so the Card's checks hold a document to it themselves.
+ * Why `document` is not a document of `did`, or `undefined` when it is one: a method its
+ * `verificationMethod` lists has no `id`, `type` and `controller` that are non-empty strings, in the
+ * words the library's did:web, did:webvh and cheqd resolvers refuse one with; a verification
+ * relationship it states is not a list, as Controlled Identifiers v1.0 §2.3 makes each a set; or its
+ * `id` is not `did`. SPEC-ENTITY-CARD.md Appendix D.6 refuses such a document as `did_invalid`,
+ * whichever resolver handed it back, so the Card's checks hold a document to it themselves.
  */
 export function notADocumentOf(document: DIDDocument, did: string): string | undefined {
   if (!hasWellFormedMethods(document)) return 'has a verification method without an id, a type and a controller';
+  const stated = document as unknown as Record<string, unknown>;
+  const notAList = VERIFICATION_RELATIONSHIPS.find((name) => stated[name] !== undefined && !Array.isArray(stated[name]));
+  if (notAList !== undefined) return `states its ${notAList} as something other than a list`;
   if (document.id !== did) return 'names another DID as its id';
   return undefined;
 }

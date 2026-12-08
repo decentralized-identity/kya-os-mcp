@@ -200,13 +200,19 @@ function cardProofVerifier(input: CardProofInput): CardProofVerifier {
  * `createCapabilityVerifier` and `createAttestationVerifier`, whose issuers resolve offline (a
  * did:key from the DID itself; any other from the vector's `didDocuments`, or from nothing), at
  * the vector's `nowMs`. The vector's `statusLists`, when it gives them, are the only lists its credentials' and
- * its Card's status entries are read from, each held to its proof; without them there is no
- * status-list checker. Its `callerProof` is held as a `card-proof` vector is. Throws for a Card
- * `parseCard` refuses, and for requirements `verifyCard` cannot take.
+ * its Card's status entries are read from, each held to its proof, a list given as a string served
+ * as that text; without them there is no status-list checker. Its `accountability` is the chain the
+ * accountability verifier recomputes, and without it there is no accountability verifier; where
+ * `accountabilityUnanswered` is `true`, the accountability verifier never answers. Its
+ * `callerProof` is held as a `card-proof` vector is. Throws for a Card `parseCard` refuses, and for
+ * requirements `verifyCard` cannot take.
  */
 export async function entityCardReport(input: EntityCardInput): Promise<VerifyCardResult> {
   return (await entityCardVerification(input)).result;
 }
+
+/** How long `verifyCard` waits on each seam where an `entity-card` vector's accountability check gets no answer. */
+const UNANSWERED_DEADLINE_MS = 50;
 
 /**
  * What {@link entityCardReport} reports, and how many times the verifier asked its DID resolver for
@@ -234,9 +240,13 @@ async function entityCardVerification(input: EntityCardInput): Promise<{ result:
   const deps: VerifyCardDeps = {
     ...(input.trustedIssuers ? { trustedIssuers: input.trustedIssuers } : {}),
     ...(input.cimdKeyProven !== undefined ? { cimdKeyProven: input.cimdKeyProven } : {}),
-    ...(input.accountability
-      ? { accountabilityVerifier: makeAccountabilityVerifier(input.accountability) }
-      : {}),
+    // An accountability verifier that never answers, under a deadline short enough that the vector
+    // does not wait on it; the deadline holds every seam, so such a vector asks no other that could take as long.
+    ...(input.accountabilityUnanswered === true
+      ? { accountabilityVerifier: (): Promise<never> => new Promise<never>(() => {}), dependencyTimeoutMs: UNANSWERED_DEADLINE_MS }
+      : input.accountability
+        ? { accountabilityVerifier: makeAccountabilityVerifier(input.accountability) }
+        : {}),
     capabilityVerifier: createCapabilityVerifier(credentials),
     attestationVerifier: createAttestationVerifier(credentials),
     // verifyCard holds each requirement to its rules, and rejects one it cannot take.

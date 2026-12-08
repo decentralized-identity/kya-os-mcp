@@ -352,8 +352,20 @@ export interface EntityCardInput {
    * for capability credentials (SPEC-ENTITY-CARD.md §9.5), never for an attestation.
    */
   trustedIssuers?: string[];
-  /** For a card carrying `responsibleParty`: the delegation chain + context to recompute. */
+  /**
+   * For a card carrying `responsibleParty`: the delegation chain + context to recompute. Absent, the
+   * verifier has no means to check the `responsibleParty`, so its accountability check refuses it as
+   * `configuration_error`.
+   */
   accountability?: EntityCardAccountabilityInput;
+  /**
+   * OPTIONAL (suite 1.17.0 or later): `true` when the verifier's accountability check gets no
+   * answer, as when what it reads the Card's delegation chain from does not answer in time. The
+   * check then cannot decide for now, and refuses the Card's `responsibleParty` with a transient
+   * code, whatever `accountability` gives; the reference's accountability verifier does not answer
+   * within its deadline (`deadline_exceeded`).
+   */
+  accountabilityUnanswered?: boolean;
   /** Echoes the caller's CIMD L1 key-possession evidence. */
   cimdKeyProven?: boolean;
   /**
@@ -365,10 +377,12 @@ export interface EntityCardInput {
   /**
    * OPTIONAL (suite 1.17.0 or later): the status-list credentials the verifier reads, keyed by
    * the URL each is served at; a URL not given answers 404, so its status cannot be read
-   * (`status_unavailable`). Present, the verifier reads every entry of the purpose `revocation` or
-   * `suspension` (§4.1.2 rule 7), and the Card's own `revocation` entry, from these, holding each
-   * list to its proof and its keeper (SPEC.md §6.6). Absent, it has no status-list checker, so a
-   * credential or a Card that states such an entry is refused as `configuration_error`.
+   * (`status_unavailable`). A list given as a string, such as one secured as a compact JWT, is
+   * served as that text, and any other as its JSON. Present, the verifier reads every entry of the
+   * purpose `revocation` or `suspension` (§4.1.2 rule 7), and the Card's own `revocation` entry,
+   * from these, holding each list to its proof and its keeper (SPEC.md §6.6). Absent, it has no
+   * status-list checker, so a credential or a Card that states such an entry is refused as
+   * `configuration_error`.
    */
   statusLists?: Record<string, unknown>;
   /**

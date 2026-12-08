@@ -181,8 +181,9 @@ export function asMessage(error: unknown): string {
  * The status-list checkers an `entity-card` vector's `statusLists` gives the verifier: one for the
  * purpose `revocation`, which reads a credential's revocation entries and the Card's own
  * `revocation` entry, and one for `suspension`. Each reads a list only from the vector's map, a URL
- * it does not hold answering 404, and only once the list's proof verifies under a key its issuer
- * lists under `assertionMethod`, at the vector's clock.
+ * it does not hold answering 404, a list given as a string served as that text and any other as its
+ * JSON, and only once the list's proof verifies under a key its issuer lists under
+ * `assertionMethod`, at the vector's clock.
  */
 export function statusListCheckers(
   lists: Readonly<Record<string, unknown>>,
@@ -191,10 +192,11 @@ export function statusListCheckers(
 ): { revocation: BitstringRevocationChecker; suspension: BitstringRevocationChecker } {
   const fetch: SafeFetch = async (url) => {
     const body = Object.prototype.hasOwnProperty.call(lists, url) ? lists[url] : undefined;
+    if (body === undefined) return { ok: false, status: 404, json: async () => null };
+    // A string, such as a list secured as a compact JWT, is the body as sent, which JSON may not decode.
+    if (typeof body === 'string') return { ok: true, status: 200, json: async () => JSON.parse(body) as unknown, text: async () => body };
     // A copy, so that nothing the verifier does to a list reaches the vector.
-    return body === undefined
-      ? { ok: false, status: 404, json: async () => null }
-      : { ok: true, status: 200, json: async () => structuredClone(body) };
+    return { ok: true, status: 200, json: async () => structuredClone(body) };
   };
   const shared = { fetch, verifyStatusList: createStatusListProofVerifier({ didResolver }), ...(now ? { now } : {}) };
   return {

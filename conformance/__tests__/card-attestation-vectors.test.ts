@@ -61,6 +61,7 @@ const CASES = [
   'attestation-string-lone-surrogate',
   'attestation-status-not-objects',
   'attestation-status-no-type',
+  'attestation-status-type-empty',
   'attestation-status-no-purpose',
   'attestation-context-appended-v2',
   'attestation-context-appended-v1',
@@ -92,6 +93,8 @@ const CASES = [
   'attestation-jwt-kid-host-case-before-resolution',
   'attestation-jwt-crit-b64-before-resolution',
   'attestation-jwt-b64-before-resolution',
+  'attestation-jwt-signature-short-before-resolution',
+  'attestation-jwt-signature-empty-before-resolution',
   'attestation-proof-cryptosuite-before-resolution',
   'attestation-proof-purpose-before-resolution',
   'attestation-proof-key-of-other-did-before-resolution',
@@ -135,6 +138,7 @@ const CASES = [
   'attestation-status-other-purpose',
   'attestation-status-list-other-issuer',
   'attestation-status-list-forged',
+  'attestation-status-list-jwt',
   // §9.2
   'capability-credential-context',
   'capability-credential-no-context',
@@ -150,6 +154,8 @@ const CASES = [
   'attestation-optional-transient-first',
   'attestation-required-non-transient-first',
   'attestation-optional-read-candidate-first',
+  'attestation-required-unread-other-party',
+  'attestation-required-read-other-party',
   'attestation-optional-below-level',
   'attestation-optional-below-level-expired',
   'attestation-not-asked-kind',
@@ -160,6 +166,8 @@ const CASES = [
   'attestation-responsible-party-met',
   'attestation-responsible-party-unbound',
   'attestation-responsible-party-undecided',
+  'attestation-responsible-party-no-accountability-verifier',
+  'attestation-responsible-party-no-status-checker',
   'attestation-responsible-party-not-named',
   'attestation-responsible-party-is-id-bound',
   'attestation-responsible-party-is-id-kind',
@@ -446,15 +454,22 @@ describe('the credentials from an issuer the vectors do not serve', () => {
   it('are did_unavailable when well formed, as an object and as a JWT, where each pre-resolution vector is refused for its proof or its form', async () => {
     const wellFormed = [unservedIssuerObject(), unservedIssuerJwt({ alg: 'EdDSA', typ: 'vc+jwt', kid: UNSERVED_WEB_ISSUER_KEY })];
     for (const id of [
+      'entity-card/attestation-forged',
+      'entity-card/attestation-forged-expired',
+      'entity-card/attestation-proof-no-purpose',
       'entity-card/attestation-proof-cryptosuite-before-resolution',
       'entity-card/attestation-jwt-alg-before-resolution',
       'entity-card/attestation-jwt-kid-bare-fragment-before-resolution',
       'entity-card/attestation-jwt-crit-b64-before-resolution',
+      'entity-card/attestation-jwt-signature-short-before-resolution',
+      'entity-card/attestation-jwt-signature-empty-before-resolution',
       'entity-card/attestation-proof-previous-proof-before-resolution',
       'entity-card/attestation-proof-key-no-fragment-before-resolution',
+      'entity-card/attestation-proof-created-date-only',
       'entity-card/attestation-proof-created-before-resolution',
       'entity-card/attestation-string-lone-surrogate',
       'entity-card/attestation-status-no-type',
+      'entity-card/attestation-status-type-empty',
       'entity-card/attestation-status-no-purpose',
     ]) {
       for (const vc of wellFormed) {
@@ -503,8 +518,11 @@ describe('the proof under a key of small order', () => {
 describe('the status lists of the attestation vectors', () => {
   it('inflate, with any GZIP reader, to 16 KiB with only the bits each was made with set', async () => {
     const lists = new Map<string, Record<string, unknown>>();
+    // A list secured as a compact JWT is its payload.
+    const listOf = (served: unknown): Record<string, unknown> =>
+      (typeof served === 'string' ? JSON.parse(Buffer.from(served.split('.')[1]!, 'base64url').toString('utf8')) : served) as Record<string, unknown>;
     for (const vector of await attestationVectors()) {
-      for (const [url, list] of Object.entries(inputOf(vector).statusLists ?? {})) lists.set(url, list as Record<string, unknown>);
+      for (const [url, list] of Object.entries(inputOf(vector).statusLists ?? {})) lists.set(url, listOf(list));
     }
     const setBits = new Map<string, number[]>();
     for (const [url, list] of lists) {
@@ -523,6 +541,7 @@ describe('the status lists of the attestation vectors', () => {
       'https://kyb.example/credentials/status/4': [2002],
       'https://kyb.example/credentials/status/5': [],
       'https://kyb.example/credentials/status/6': [],
+      'https://kyb.example/credentials/status/7': [],
     });
   });
 

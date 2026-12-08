@@ -22,6 +22,8 @@ export interface RootIssuerOptionNames {
   readonly prefix: string;
   /** Whether the API takes `resourceOwner`, which pins the root too, so its messages name it beside the list. */
   readonly resourceOwner: boolean;
+  /** Whether the API takes `trustedRootHosts`, which pins the root too, so its messages name it beside the list. */
+  readonly rootHosts?: boolean;
 }
 
 /** An API's settings for the rule, as its caller gave them. */
@@ -30,6 +32,8 @@ export interface RootIssuerSettings {
   readonly allowAnyRootIssuer: unknown;
   /** The `resourceOwner` option, for an API that takes one. */
   readonly resourceOwner?: unknown;
+  /** The `trustedRootHosts` option, for an API that takes one. */
+  readonly trustedRootHosts?: unknown;
   /** Whether development is on, as the API's own switch has read it. */
   readonly development: boolean;
 }

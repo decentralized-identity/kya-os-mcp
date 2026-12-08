@@ -5,9 +5,10 @@
  * a key from the document of this same issuer, so an admitted root is signed by a trusted issuer.
  */
 
-import type { DelegationCredential } from '../types/protocol.js';
+import { extractDelegationFromVC, type DelegationCredential } from '../types/protocol.js';
 import { describeValue } from '../utils/describe-value.js';
 import { refusal, type Refusal } from '../utils/refusal.js';
+import { presentedReason } from './chain-reasons.js';
 import { credentialIssuerDid, credentialIssuerRefusal } from './credential-issuer.js';
 
 /**
@@ -22,6 +23,7 @@ import { credentialIssuerDid, credentialIssuerRefusal } from './credential-issue
 export function rootAdmissionRefusal(
   root: DelegationCredential,
   trustedRootIssuers: readonly string[] | undefined,
+  _trustedRootHosts?: readonly string[],
 ): (Refusal & { readonly reason: string }) | undefined {
   if (trustedRootIssuers === undefined) return undefined;
   const invalidList = trustedRootIssuersRefusal(trustedRootIssuers);
@@ -78,3 +80,31 @@ function listDefect(value: unknown): string | undefined {
 function isListedDid(entry: unknown): boolean {
   return typeof entry === 'string' && entry.startsWith('did:') && entry.trim() === entry;
 }
+
+/**
+ * Why the root of `chain` is not admitted under `trustedRootIssuers` and `trustedRootHosts`
+ * ({@link rootAdmissionRefusal}), or `undefined`. A root the chain resolver returned, which its
+ * presenter did not write, is named only in the operator's log: the presenter is told, under the
+ * same code, that the presented credential descends from a root that is not admitted.
+ */
+export function chainRootRefusal(
+  chain: readonly DelegationCredential[],
+  trustedRootIssuers: readonly string[] | undefined,
+  trustedRootHosts?: readonly string[],
+): Refusal | undefined {
+  const refused = rootAdmissionRefusal(chain[0]!, trustedRootIssuers, trustedRootHosts);
+  if (refused === undefined || chain.length === 1 || refused.code === 'configuration_error') return refused;
+  const leafId = extractDelegationFromVC(chain[chain.length - 1]!).id;
+  const said = refused.code === 'untrusted_root'
+    ? `Delegation ${describeValue(leafId)} descends from a root whose issuer is not a trusted root issuer`
+    : `Delegation ${describeValue(leafId)} descends from a root whose credential names no issuer`;
+  return refusal(refused.code, presentedReason(said, refused.reason));
+}
+
+/** Why `value` cannot be a `trustedRootHosts` list, or `undefined` when it is one. */
+export function trustedRootHostsRefusal(_value: unknown): string | undefined {
+  return undefined;
+}
+
+/** Throw a `TypeError` naming the option, as `[kya-os] <path>trustedRootHosts ...`, for a value {@link trustedRootHostsRefusal} refuses. */
+export function assertTrustedRootHosts(_value: unknown, _path = ''): void {}

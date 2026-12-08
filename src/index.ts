@@ -515,6 +515,7 @@ export {
   serveInProcess,
   type InProcessServer,
 } from './middleware/index.js';
+export type { OperatorList, OperatorListEntry } from './delegation/operator-list.js';
 
 // Policy-as-Code subsystem + step-up gate
 export * from './policy/index.js';

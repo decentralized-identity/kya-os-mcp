@@ -27,6 +27,7 @@ import type {
 } from "../delegation/vc-verifier.js";
 import type { DIDResolverRegistry } from "../delegation/did-resolver-registry.js";
 import type { RevocationChecker } from "../delegation/chain-enforcement.js";
+import type { OperatorList } from "../delegation/operator-list.js";
 import type { RequestBindingMode } from "../delegation/stated-delegation.js";
 import type { DidWebvhPolicy } from "../delegation/did-webvh-policy.js";
 import type { DelegationCredential, ResponseProofProfile } from "../types/protocol.js";
@@ -139,6 +140,18 @@ export interface KyaOsDelegationConfig {
    */
   revocationChecker?: RevocationChecker;
   /**
+   * The operator's own list of denied grants, read beside the status list
+   * the grant's issuer keeps: asked about every credential of a verified
+   * chain, root first, after `revocationChecker`, by the grant's id and the
+   * DID it was made to. Only `false` lets the call through: `true` refuses
+   * it as `delegation_revoked`, a throw or any other answer as
+   * `status_unavailable`, and no answer within `dependencyTimeoutMs` as
+   * `deadline_exceeded`, so a list that cannot be read refuses. Creating the
+   * middleware throws a `TypeError` for a value without an `isDenied`
+   * function.
+   */
+  operatorList?: OperatorList;
+  /**
    * DIDs allowed to issue root delegations, the chain's Responsible Party
    * (SPEC §6). When set, a delegation whose root credential is issued by any
    * other DID is rejected, both when presented and when a stored grant is
@@ -160,6 +173,21 @@ export interface KyaOsDelegationConfig {
    * creating the middleware throws a `TypeError`.
    */
   trustedRootIssuers?: readonly string[];
+  /**
+   * The hosts whose did:webvh DIDs may grant authority, beside
+   * `trustedRootIssuers`, such as the hosts of the wallets whose people
+   * this server takes grants from. A chain's root is admitted when its
+   * issuer is a did:webvh DID whose location's host, with any port dropped,
+   * is one of these; a did:web DID at such a host is not. Each entry is a
+   * host name in lower case, with no scheme, port, path or wildcard. With
+   * this list set, a root that neither list admits is refused, so an
+   * organisation's own DID stays admitted only through `trustedRootIssuers`.
+   * A DID this list admits is not pinned: its log is read under the
+   * private-network rule, as any other DID's is. It pins the root as
+   * `trustedRootIssuers` does, so `allowAnyRootIssuer: true` beside it is a
+   * `TypeError`, as is a list that is not one.
+   */
+  trustedRootHosts?: readonly string[];
   /**
    * Accept a delegation from any issuer, by name: the opt-out from
    * `trustedRootIssuers` for a server that gates a tool on a delegation

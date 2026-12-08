@@ -37,7 +37,8 @@ import {
 } from "./chain-reasons.js";
 import { chainCommitmentRefusal, chainLinkageRefusal } from "./chain-linkage.js";
 import { checkConstraintAttenuation } from "./constraint-attenuation.js";
-import { rootAdmissionRefusal } from "./root-admission.js";
+import { operatorListRefusal, type OperatorList } from "./operator-list.js";
+import { chainRootRefusal } from "./root-admission.js";
 import { hasDelegationShape, resolvedAncestors } from "./resolved-chain.js";
 import type { AncestorReading, EvaluatedCredentials } from "./resolved-chain.js";
 import type { RefusalCoding } from "./vc-verifier.types.js";
@@ -124,6 +125,18 @@ export interface ChainEnforcementDeps extends AncestorReading {
    * any root issuer.
    */
   trustedRootIssuers?: readonly string[];
+  /**
+   * Host names whose did:webvh DIDs may sign the chain's root, beside `trustedRootIssuers`: a root
+   * is admitted when that list names its issuer, or its issuer is a did:webvh DID whose location's
+   * host, with any port dropped, is one of these. With either set, any other root is refused before
+   * anything is verified. A list that is not one refuses every chain, as for `trustedRootIssuers`.
+   */
+  trustedRootHosts?: readonly string[];
+  /**
+   * The operator's list, asked about every credential of a verified chain after the revocation
+   * checker, root first (`./operator-list.ts`): only a literal `false` lets the chain pass.
+   */
+  operatorList?: OperatorList;
   /**
    * Local cost limit: the most credentials this verifier will verify in one
    * chain, root to leaf inclusive. Each credential costs a signature check and
@@ -294,7 +307,7 @@ async function enforceChain(
   if (linkage !== undefined) {
     return refusal("chain_invalid", linkage.logged === undefined ? linkage.reason : presentedReason(linkage.reason, linkage.logged));
   }
-  const rootRefusal = admissionRefusal(chain, deps.trustedRootIssuers);
+  const rootRefusal = chainRootRefusal(chain, deps.trustedRootIssuers, deps.trustedRootHosts);
   if (rootRefusal !== undefined) return rootRefusal;
 
   // Every result of the walk carries the credentials it reached, root first.
@@ -303,22 +316,6 @@ async function enforceChain(
   // The walk examines the presented credential first, so every verdict covers it.
   const evaluated = [...chain.slice(0, reached.ancestors), leafCredential];
   return { ...verdict, evaluated };
-}
-
-/**
- * Why the root of `chain` is not admitted under `trustedRootIssuers` ({@link rootAdmissionRefusal}),
- * or `undefined`. A root the chain resolver returned, which its presenter did not write, is named
- * only in the operator's log: the presenter is told, under the same code, that the presented
- * credential descends from a root that is not admitted.
- */
-function admissionRefusal(chain: readonly DelegationCredential[], trustedRootIssuers: readonly string[] | undefined): Refusal | undefined {
-  const refused = rootAdmissionRefusal(chain[0]!, trustedRootIssuers);
-  if (refused === undefined || chain.length === 1 || refused.code === "configuration_error") return refused;
-  const leafId = extractDelegationFromVC(chain[chain.length - 1]!).id;
-  const said = refused.code === "untrusted_root"
-    ? `Delegation ${describeValue(leafId)} descends from a root whose issuer is not a trusted root issuer`
-    : `Delegation ${describeValue(leafId)} descends from a root whose credential names no issuer`;
-  return refusal(refused.code, presentedReason(said, refused.reason));
 }
 
 /** How far the walk of a chain reached: how many of its ancestors, root first, past the presented credential. */
@@ -397,6 +394,10 @@ async function walkChain(
       const revoked = revocationRefusal(leafDelegation.id, delegationId, answer);
       if (revoked !== undefined) return revoked;
     }
+  }
+  if (deps.operatorList) {
+    const denied = await operatorListRefusal(chain, deps.operatorList, ask);
+    if (denied !== undefined) return denied;
   }
 
   return {

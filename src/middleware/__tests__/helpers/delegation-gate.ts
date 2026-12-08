@@ -5,7 +5,9 @@
  * the `error` of a refusal or a challenge, with its reason; in a session, whether the answer carries
  * the server's response proof, and whether that proof verifies as its client checks a refusal's.
  */
+import { vi } from 'vitest';
 import type { AuditTrailService } from '../../../audit/service.js';
+import { logger } from '../../../logging/index.js';
 import type { DIDResolver } from '../../../delegation/vc-verifier.types.js';
 import type { CryptoProvider, FetchProvider } from '../../../providers/base.js';
 import type { GrantStore } from '../../../providers/grant-store.js';
@@ -19,8 +21,10 @@ import { crypto, handshake, proofOf, served, verifyReceived } from './received-p
 export type Resolution = { readonly didResolver: DIDResolver } | { readonly fetchProvider: FetchProvider };
 
 export interface GateOptions {
-  /** The issuers the gate trusts as roots. */
-  readonly trustedRootIssuers: string[];
+  /** The issuers the gate trusts as roots, if any: `config` may pin the root otherwise. */
+  readonly trustedRootIssuers?: string[];
+  /** The middleware's `development` switch (default: off). */
+  readonly development?: boolean;
   readonly resolution?: Resolution;
   /** The server's crypto (default: Node's). */
   readonly provider?: CryptoProvider;
@@ -41,6 +45,7 @@ export async function delegationGate({
   record,
   grantStore,
   config,
+  development,
 }: GateOptions) {
   const server = await crypto.generateKeyPair();
   const did = generateDidKeyFromBase64(server.publicKey);
@@ -48,7 +53,8 @@ export async function delegationGate({
     {
       identity: { did, kid: `${did}#${didKeyFragment(did)}`, ...server },
       session: { sessionTtlMinutes: 60 },
-      delegation: { ...config, ...resolution, trustedRootIssuers },
+      delegation: { ...config, ...resolution, ...(trustedRootIssuers === undefined ? {} : { trustedRootIssuers }) },
+      ...(development === undefined ? {} : { development }),
       ...(record === undefined ? {} : { audit: { record } }),
       ...(grantStore === undefined ? {} : { grantStore }),
     },
@@ -74,6 +80,22 @@ export async function delegationGate({
   };
   return {
     call: async (delegation: unknown) => (await answer(delegation)).outcome,
+    /**
+     * The gate's answer to a call with `delegation`: `ran`, or, for a refusal, the code it logged
+     * for the operator, which the client is not told. It watches the logger's warnings for the
+     * call alone, so a test that watches them itself does not use it.
+     */
+    coded: async (delegation: unknown) => {
+      const warn = vi.spyOn(logger, 'warn').mockImplementation(() => undefined);
+      try {
+        const { outcome } = await answer(delegation);
+        if (outcome === 'ran') return outcome;
+        const logged = warn.mock.calls.find(([line]) => String(line).startsWith('[kya-os] Delegation verification failed for "orders.place": '));
+        return logged === undefined ? `${outcome}, with no code logged` : (logged[1] as { code: string }).code;
+      } finally {
+        warn.mockRestore();
+      }
+    },
     /** The gate's answer in `sessionId`, to a call with `delegation`, or with none. */
     callIn: async (sessionId: string, delegation?: unknown) => (await answer(delegation, sessionId)).outcome,
     /** The gate's answer, and its reason for a refusal. */

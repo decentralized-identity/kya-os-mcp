@@ -30,12 +30,19 @@ const crypto = new NodeCryptoProvider();
 /** What every trust-root warning says, whichever setting let the server start. */
 const WARNING = 'delegation.trustedRootIssuers is not set';
 
-/** The refusal `wrapWithDelegation` throws for `tool`, outside development, with neither setting. */
+/** What every trust-root message says first: that no setting pins the root. */
+const UNPINNED = 'delegation.trustedRootIssuers is not set and neither is delegation.trustedRootHosts';
+
+/** How every trust-root message says to pin the root. */
+const PIN_FIX =
+  'Set delegation.trustedRootIssuers to the DIDs allowed to grant authority, or delegation.trustedRootHosts to ' +
+  'the hosts whose did:webvh DIDs may grant it';
+
+/** The refusal `wrapWithDelegation` throws for `tool`, outside development, with no setting. */
 const refusal = (tool: string) =>
-  `[kya-os] delegation.trustedRootIssuers is not set, so wrapWithDelegation("${tool}") would accept a delegation ` +
-  'from any issuer, including one an agent signs for itself. Set delegation.trustedRootIssuers to the DIDs ' +
-  'allowed to grant authority; in local development, set development: true; to accept any issuer anyway, set ' +
-  'delegation.allowAnyRootIssuer: true.';
+  `[kya-os] ${UNPINNED}, so wrapWithDelegation("${tool}") would accept a delegation from any issuer, including ` +
+  `one an agent signs for itself. ${PIN_FIX}; in local development, set development: true; to accept any issuer ` +
+  'anyway, set delegation.allowAnyRootIssuer: true.';
 
 afterEach(() => {
   vi.unstubAllEnvs();
@@ -129,6 +136,15 @@ describe('a server that gates a tool on a delegation, outside development', () =
     expect(warnings()).toEqual([]);
   });
 
+  it('with trustedRootHosts set and no trustedRootIssuers, wraps silently and refuses a self-issued chain', async () => {
+    const warnings = watchWarnings();
+    const agent = await party();
+    const kyaos = await delegating({ trustedRootHosts: ['wallet.example'] });
+    expect(() => gate(kyaos, 'orders.place')).not.toThrow();
+    expect(await runs(kyaos, await delegationFor(kyaos, agent, agent))).toBe(false);
+    expect(warnings()).toEqual([]);
+  });
+
   it('with an empty trustedRootIssuers, wraps silently and trusts no issuer', async () => {
     const warnings = watchWarnings();
     const [owner, agent] = [await party(), await party()];
@@ -148,9 +164,8 @@ describe('delegation.allowAnyRootIssuer: true', () => {
     gate(kyaos, 'orders.cancel');
     expect(await runs(kyaos, await delegationFor(kyaos, agent, agent))).toBe(true);
     expect(warnings()).toEqual([
-      '[kya-os] delegation.trustedRootIssuers is not set, so a delegation from any issuer is accepted, including ' +
-        'one an agent signs for itself, because delegation.allowAnyRootIssuer is true. Set ' +
-        'delegation.trustedRootIssuers to the DIDs allowed to grant authority.',
+      `[kya-os] ${UNPINNED}, so a delegation from any issuer is accepted, including one an agent signs for itself, ` +
+        `because delegation.allowAnyRootIssuer is true. ${PIN_FIX}.`,
     ]);
   });
 
@@ -201,9 +216,8 @@ describe('development: true, with neither setting', () => {
     gate(kyaos, 'orders.cancel');
     expect(await runs(kyaos, await delegationFor(kyaos, agent, agent))).toBe(true);
     expect(warnings()).toEqual([
-      '[kya-os] delegation.trustedRootIssuers is not set, so a delegation from any issuer is accepted, including ' +
-        'one an agent signs for itself, because development is true; outside development, wrapWithDelegation ' +
-        'throws without it. Set delegation.trustedRootIssuers to the DIDs allowed to grant authority.',
+      `[kya-os] ${UNPINNED}, so a delegation from any issuer is accepted, including one an agent signs for itself, ` +
+        `because development is true; outside development, wrapWithDelegation throws without one of them. ${PIN_FIX}.`,
     ]);
   });
 

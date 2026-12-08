@@ -1,0 +1,15 @@
+kind: Spec
+body: |-
+    **SPEC-PQ.md, a draft post-quantum signature profile for TAAWG review.**
+    A signer that publishes an ML-DSA-44 or SLH-DSA-SHA2-128s key adds a
+    companion signature beside its Ed25519 signature: under
+    `org.kya-os/request-proof-pq` or `org.kya-os/response-proof-pq` in
+    `_meta`, or as the second proof of a Data Integrity proof set. A verifier
+    of the profile refuses a signature from that signer without its companion.
+    Verifiers that do not implement the profile ignore the companion. The
+    profile also asks for SLH-DSA attestations of audit checkpoints and keeps
+    post-quantum bytes out of HTTP headers. SPEC.md §4.2 now lists the suites
+    in a table, and SPEC.md, SPEC-ENTITY-CARD.md, SPEC-MCP-EXTENSION.md and
+    AUDITABILITY.md point to the draft. Nothing in the ratified text changes
+    for an implementation that does not adopt the profile.
+time: 2026-12-08T12:00:00.000000-06:00

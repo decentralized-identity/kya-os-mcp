@@ -156,6 +156,8 @@ KYA-OS implementations MUST support:
 | `did:web` | Production servers, organizational identity | HTTPS fetch of `/.well-known/did.json` or path-based document |
 | `did:webvh` | Production servers and organizational identity with a verifiable history (did:webvh v1.0) | HTTPS fetch of the DID's log, `did.jsonl`, verified whole as [SPEC-ENTITY-CARD.md](./SPEC-ENTITY-CARD.md) §5.5 specifies |
 
+The draft post-quantum profile ([SPEC-PQ.md](./SPEC-PQ.md) §6) recommends against a `did:key` for any identity whose signatures must outlive the Ed25519 suite, since a `did:key` cannot list a second key.
+
 Implementations MAY support additional DID methods. `did:cheqd` support, when
 implemented, MUST be additive: it MUST NOT replace or weaken existing `did:key`
 or `did:web` behavior, and it MUST NOT make cheqd resolution mandatory for
@@ -163,13 +165,19 @@ deployments that have not configured it.
 
 ### 4.2 Key Material
 
-KYA-OS uses Ed25519 (EdDSA over Curve25519) for all cryptographic operations:
+Every signature this specification defines is an Ed25519 (EdDSA over Curve25519) signature, and every implementation MUST support Ed25519.
+The Entity Card request proof may also be ES256 (SPEC-ENTITY-CARD.md §8.4).
 
-- **Key Size**: 32-byte private seed, 32-byte public key
-- **Signature Size**: 64 bytes
-- **Algorithm Identifier**: `EdDSA` (in JWS headers)
-- **JWK Key Type**: `OKP` (Octet Key Pair)
-- **JWK Curve**: `Ed25519`
+The draft KYA-OS Post-Quantum Signature Profile ([SPEC-PQ.md](./SPEC-PQ.md)), not yet reviewed by TAAWG, adds post-quantum companion signatures beside the Ed25519 signature.
+An implementation that does not implement that profile ignores companion signatures, and nothing in this specification requires them.
+
+| Suite | Status | Algorithm | JWS `alg` | JWK | Public key | Signature |
+|---|---|---|---|---|---|---|
+| Ed25519 | Base, REQUIRED | EdDSA over Curve25519 [RFC8032] | `EdDSA` | `kty` `OKP`, `crv` `Ed25519` | 32 bytes | 64 bytes |
+| ML-DSA-44 | Draft companion, SPEC-PQ.md §2 | ML-DSA [FIPS204] | `ML-DSA-44` | `kty` `AKP` [RFC9964] | 1,312 bytes | 2,420 bytes |
+| SLH-DSA-SHA2-128s | Draft companion, SPEC-PQ.md §2 | SLH-DSA [FIPS205] | `SLH-DSA-SHA2-128s` | `kty` `AKP` | 32 bytes | 7,856 bytes |
+
+An Ed25519 secret key is a 32-byte seed.
 
 > **Terminology.** This specification uses _secret key_ for the private half of a
 > key pair, following current cryptographic convention. _Private key_ is synonymous
@@ -2319,7 +2327,7 @@ and the residual risk an operator carries.
 
 ### 11.5 Key Rotation
 
-- did:key: Generate new DID (no rotation mechanism)
+- did:key: Generate new DID (no rotation mechanism). A did:key cannot add a key, so it cannot add a post-quantum key either (SPEC-PQ.md §6, draft)
 - did:web: Update `did.json` with new verification method
 - Old keys SHOULD remain in `did.json` for proof verification
 - An old key SHOULD stay listed under `assertionMethod` while any delegation credential or status list it signed is still outstanding, or any detached proof it signed is retained for verification (§12.4), since verifiers retrieve those keys only from that relationship (§6.2, §6.6, §7.2)
@@ -2357,6 +2365,7 @@ An adversary or non-compliant client may omit KYA-OS headers entirely, bypassing
 - A session is not an identity: sessions are OPTIONAL (§5), so this rule never refuses a call because it names no session
 - Servers SHOULD NOT fall back to unauthenticated mode for tools that require delegation
 - The `/.well-known/mcp` endpoint allows clients to discover server requirements before connecting
+- An adversary able to forge Ed25519 signatures could strip a post-quantum companion signature and present the rest; the draft profile SPEC-PQ.md §5 refuses a signature without its companion once the signer's DID document lists a post-quantum key
 
 ### 11.8 Delegation Credential Theft
 
@@ -2637,6 +2646,7 @@ rules, and operational requirements are specified in [`AUDITABILITY.md`](./AUDIT
 ### Normative References
 
 - **[RFC 2119]** IETF. *Key words for use in RFCs to Indicate Requirement Levels*. https://datatracker.ietf.org/doc/html/rfc2119
+- **[RFC8032]** IETF. *Edwards-Curve Digital Signature Algorithm (EdDSA)*. https://datatracker.ietf.org/doc/html/rfc8032
 - **[DID-CORE]** W3C. *Decentralized Identifiers (DIDs) v1.0*. https://www.w3.org/TR/did-core/
 - **[CID]** W3C. *Controlled Identifiers v1.0*. https://www.w3.org/TR/cid-1.0/
 - **[VC-DATA-MODEL]** W3C. *Verifiable Credentials Data Model v1.1*. https://www.w3.org/TR/vc-data-model/
@@ -2661,6 +2671,10 @@ rules, and operational requirements are specified in [`AUDITABILITY.md`](./AUDIT
 - **[VC-JOSE-COSE]** W3C. *Securing Verifiable Credentials using JOSE and COSE*. https://www.w3.org/TR/vc-jose-cose/
 - **[MULTICODEC]** Multiformats. *Multicodec Table*. https://github.com/multiformats/multicodec
 - **[MULTIBASE]** Multiformats. *Multibase Specification*. https://github.com/multiformats/multibase
+- **[FIPS204]** NIST. *FIPS 204: Module-Lattice-Based Digital Signature Standard*. https://csrc.nist.gov/pubs/fips/204/final
+- **[FIPS205]** NIST. *FIPS 205: Stateless Hash-Based Digital Signature Standard*. https://csrc.nist.gov/pubs/fips/205/final
+- **[RFC9964]** IETF. *ML-DSA for JSON Object Signing and Encryption (JOSE) and CBOR Object Signing and Encryption (COSE)*. https://www.rfc-editor.org/rfc/rfc9964
+- **[SPEC-PQ]** KYA-OS. *KYA-OS Post-Quantum Signature Profile* (draft). [SPEC-PQ.md](./SPEC-PQ.md)
 
 ---
 

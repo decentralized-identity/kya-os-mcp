@@ -22,6 +22,7 @@ credential: a proof made for another purpose, or under a key listed only for aut
 verifies here and is refused by the rules this does not read.
 """
 
+import base64
 import hashlib
 
 from base64url import jws_segment_bytes, padded_base64url_bytes, strict_base64url_bytes
@@ -110,6 +111,18 @@ MADE_NOT_TO_VERIFY = {
     "entity-card/attestation-jwt-duplicate-issuer-last-read": ("attestations[0]", "its last issuer is another DID, whose key its kid does not name"),
     "entity-card/attestation-status-list-signer-key-small-order": ("statusLists[https://attestations.example/credentials/status/1]", "the list is signed under a key of small order"),
     "entity-card/attestation-status-list-signer-multibase-no-header": ("statusLists[https://attestations.example/credentials/status/1]", "the list's key is a publicKeyMultibase with no Multikey header"),
+    "entity-card/attestation-key-x-spare-bit": ("attestations[0]", "the x of the key it names is spelled with a bit set past its last byte"),
+    "entity-card/attestation-jwt-key-x-spare-bit": ("attestations[0]", "the x of the key its kid names is spelled with a bit set past its last byte"),
+    "entity-card/attestation-key-x-padded": ("attestations[0]", "the x of the key it names is spelled with = padding"),
+    "entity-card/attestation-jwt-key-x-padded": ("attestations[0]", "the x of the key its kid names is spelled with = padding"),
+    "entity-card/attestation-key-x-standard-alphabet": ("attestations[0]", "the x of the key it names is spelled with the standard alphabet"),
+    "entity-card/attestation-jwt-key-x-standard-alphabet": ("attestations[0]", "the x of the key its kid names is spelled with the standard alphabet"),
+    "entity-card/attestation-key-x-space": ("attestations[0]", "the x of the key it names is spelled with a space inside it"),
+    "entity-card/attestation-jwt-key-x-space": ("attestations[0]", "the x of the key its kid names is spelled with a space inside it"),
+    "entity-card/attestation-status-list-signer-x-spare-bit": ("statusLists[https://attestations.example/credentials/status/1]", "the x of the list's key is spelled with a bit set past its last byte"),
+    "entity-card/attestation-status-list-signer-x-padded": ("statusLists[https://attestations.example/credentials/status/1]", "the x of the list's key is spelled with = padding"),
+    "entity-card/attestation-status-list-signer-x-standard-alphabet": ("statusLists[https://attestations.example/credentials/status/1]", "the x of the list's key is spelled with the standard alphabet"),
+    "entity-card/attestation-status-list-signer-x-space": ("statusLists[https://attestations.example/credentials/status/1]", "the x of the list's key is spelled with a space inside it"),
     "entity-card/attestation-status-list-jwt-no-break-space": ("statusLists[https://kyb.example/credentials/status/7]", "it is served after a NO-BREAK SPACE, so as served it is no compact JWT"),
 }
 
@@ -131,6 +144,9 @@ def _ed25519_jwk_key(jwk):
     try:
         key = strict_base64url_bytes(jwk["x"])
     except ValueError:
+        return None
+    # 4.1.2 rule 5(l): the one spelling of its bytes, so no set bits past the last byte.
+    if base64.urlsafe_b64encode(key).rstrip(b"=").decode("ascii") != jwk["x"]:
         return None
     return key if len(key) == 32 else None
 

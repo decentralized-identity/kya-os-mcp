@@ -40,6 +40,7 @@ import { NetworkRefusalError, thrownReason, unreadStatusList } from '../utils/th
 import { carriedContext } from '../utils/status-check-carrier.js';
 import { operatorNamedHops } from '../utils/verified-root.js';
 import { codedVariantOf } from './coded-proof-verifier.js';
+import { trimJsonWhitespace } from '../utils/json-whitespace.js';
 import { withStatusListIssuersRemedy } from '../utils/statuslist-remedy.js';
 import { sayBindingsNoRedirectReaches } from '../utils/statuslist-binding-reach.js';
 import {
@@ -411,7 +412,7 @@ async function fetchStatusList(
   if (!res.ok) throw new Error(`revocation: status-list GET ${url} → ${res.status}`);
   // A fetch written without text() is read with json(), as SafeFetchResponse says.
   // Only JSON's own whitespace (RFC 8259 §2) surrounds what is served, as JSON.parse reads it.
-  const text = res.text === undefined ? undefined : (await res.text()).replace(/^[ \t\n\r]+|[ \t\n\r]+$/g, '');
+  const text = res.text === undefined ? undefined : trimJsonWhitespace(await res.text());
   let body: unknown;
   if (text === undefined) {
     body = await res.json();

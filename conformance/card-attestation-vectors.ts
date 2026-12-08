@@ -1176,6 +1176,24 @@ const keyBytes = (key: KeyedParty): Uint8Array => new Uint8Array(Buffer.from(key
 /** `bytes` as an Ed25519 Multikey (W3C Controlled Identifiers v1.0 §2.2.2): `z`, then base58btc of `0xed 0x01` and the key. */
 const multikey = (bytes: Uint8Array): string => `z${base58Encode(new Uint8Array([0xed, 0x01, ...bytes]))}`;
 
+/**
+ * The spellings of `key`'s `x` other than the one RFC 7515 §2 writes, each of the same 32 bytes, by
+ * the name of its vector: a bit set past the last byte, which RFC 4648 §3.5 has an encoder leave
+ * zero; `=` padding; the standard alphabet's `+` and `/` for `-` and `_`; and a space inside it.
+ */
+function otherSpellingsOfX(key: KeyedParty): [string, string, string][] {
+  const x = base64url(key.publicKey);
+  const alphabet = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_';
+  const standard = x.replace(/-/g, '+').replace(/_/g, '/');
+  if (standard === x) throw new Error('the key\'s x has no character the standard alphabet spells otherwise');
+  return [
+    ['spare-bit', 'a bit set past its last byte', `${x.slice(0, -1)}${alphabet[alphabet.indexOf(x.slice(-1)) | 1]}`],
+    ['padded', 'its = padding', `${x}=`],
+    ['standard-alphabet', 'the standard alphabet\'s + and / for - and _', standard],
+    ['space', 'a space inside it', `${x.slice(0, 21)} ${x.slice(21)}`],
+  ];
+}
+
 /** A status list of {@link SERVED_WEB_ISSUER}'s the vectors serve, whose signer's key the vector states. */
 const SERVED_LIST_URL = 'https://attestations.example/credentials/status/1';
 
@@ -1235,13 +1253,17 @@ function listSignerInput(
     didDocuments: {
       [SERVED_WEB_ISSUER]: {
         ...document,
-        verificationMethod: [...(document.verificationMethod as unknown[]), { id: listKey, type: 'Multikey', controller: SERVED_WEB_ISSUER, ...members }],
+        verificationMethod: [...(document.verificationMethod as unknown[]), { id: listKey, type: methodType(members), controller: SERVED_WEB_ISSUER, ...members }],
         assertionMethod: [...(document.assertionMethod as unknown[]), listKey],
       },
     },
     statusLists: { [SERVED_LIST_URL]: list(unsignedStatusList(SERVED_LIST_URL, 'revocation', [], SERVED_WEB_ISSUER), listKey) },
   };
 }
+
+/** The type of a verification method that states its key in `members`, which rule 5(l) does not read. */
+const methodType = (members: Record<string, unknown>): string =>
+  'publicKeyJwk' in members ? 'JsonWebKey2020' : 'publicKeyBase58' in members ? 'Ed25519VerificationKey2018' : 'Multikey';
 
 /** Appendix D.6: a status list's signer's key is read, and held to a usable Ed25519 key, as rule 5(l) holds a credential's. */
 function listSignerVectors(requirements: EntityCardRequirement[]): ConformanceVector[] {
@@ -1267,6 +1289,13 @@ function listSignerVectors(requirements: EntityCardRequirement[]): ConformanceVe
         requireAttestations: requirements,
         expected: { attestations: [VERIFIED], requiredAttestations: [met()] },
       }),
+    ...otherSpellingsOfX(WEB_ISSUER_KEY).map(([name, spelling, x]) => {
+      const input = listSignerInput({ publicKeyJwk: { ...ed25519Jwk(WEB_ISSUER_KEY), x } });
+      return ruleVector(`attestation-status-list-signer-x-${name}`,
+        `The same credential, its issuer's list signed under a key its DID document states as a publicKeyJwk whose x is the key's bytes with ${spelling}`,
+        'Appendix D.6 and rule 5(l): a JWK\'s x is base64url as RFC 7515 §2 writes it, with no set bits past its last byte, so any other spelling of the key gives no key and the list is did_invalid, though the bytes it spells are the key that signed the list',
+        input.attestation, 'did_invalid', { requirements, didDocuments: input.didDocuments, statusLists: input.statusLists });
+    }),
   ];
 }
 
@@ -1410,6 +1439,34 @@ function issuerDocumentVectors(): ConformanceVector[] {
       'Rule 1(c): the payload\'s issuer is the lexically last, did:web:evil.example, an issuer the requirement does not name, so the credential is untrusted_issuer, before its issuer is resolved, and is no credential the requirement could take, which is attestation_required, though the first issuer is the one the requirement trusts and its key signed it',
       [KYB, compactJwtOfTexts(JSON.stringify({ ...noKid, kid: `${SERVED_WEB_ISSUER}#key-1` }), JSON.stringify(credential()).replace(/\}$/, ',"issuer":"did:web:evil.example"}'), WEB_ISSUER_KEY)],
       'untrusted_issuer', { ...served, requirementCode: 'attestation_required', didDocuments: servedIssuerDocument([['key-1', ed25519Jwk(WEB_ISSUER_KEY)]], ['key-1']), beforeResolution: true }),
+    ...otherSpellingsOfX(WEB_ISSUER_KEY).flatMap(([name, spelling, x]) => {
+      const didDocuments = servedIssuerDocument([['key-1', { ...ed25519Jwk(WEB_ISSUER_KEY), x }]], ['key-1']);
+      return [
+        ruleVector(`attestation-key-x-${name}`,
+          `A KYB credential from did:web:attestations.example whose proof names the key its DID document lists under assertionMethod as a publicKeyJwk whose x is the key's bytes with ${spelling}`,
+          'Rule 5(l): a JWK\'s x is the key\'s 32 bytes in base64url as RFC 7515 §2 writes it, 43 characters with no set bits past the last byte, so any other spelling gives no key and the credential is did_invalid, though the bytes it spells are the key that signed it',
+          [KYB, signed(credential(), WEB_ISSUER_KEY, `${SERVED_WEB_ISSUER}#key-1`)], 'did_invalid', { ...served, didDocuments }),
+        ruleVector(`attestation-jwt-key-x-${name}`,
+          `The same credential as a JWT whose kid names that key, its x the key's bytes with ${spelling}`,
+          'Rule 5(l): a credential as a JWT reads its key as one as an object does, so an x spelled otherwise than RFC 7515 §2 writes it gives no key and the JWT is did_invalid',
+          [KYB, compactJwt({ ...noKid, kid: `${SERVED_WEB_ISSUER}#key-1` }, credential(), WEB_ISSUER_KEY)], 'did_invalid', { ...served, didDocuments }),
+      ];
+    }),
+    ...(['object', 'jwt'] as const).map((form) => {
+      const didDocuments = servedIssuerDocument([['key-1', { ...ed25519Jwk(WEB_ISSUER_KEY), key_ops: ['sign'] }]], ['key-1']);
+      const attestation: Attestation = form === 'object'
+        ? [KYB, signed(credential(), WEB_ISSUER_KEY, `${SERVED_WEB_ISSUER}#key-1`)]
+        : [KYB, compactJwt({ ...noKid, kid: `${SERVED_WEB_ISSUER}#key-1` }, credential(), WEB_ISSUER_KEY)];
+      return vector(form === 'object' ? 'attestation-key-jwk-key-ops' : 'attestation-jwt-key-jwk-key-ops',
+        `A KYB credential ${form === 'object' ? 'as an object' : 'as a JWT'} from did:web:attestations.example signed under the key its DID document lists under assertionMethod, a publicKeyJwk that also states key_ops ["sign"]`,
+        'Rule 5(l): a JWK gives its key as its x, and no other member of it is read, so its key_ops does not keep the key from verifying, in either form, and the credential meets the requirement',
+        {
+          card: card(AGENT, [attestation]),
+          didDocuments,
+          requireAttestations: [{ ...kybOfEntity(), issuers: [SERVED_WEB_ISSUER] }],
+          expected: { attestations: [VERIFIED], requiredAttestations: [met()] },
+        });
+    }),
     ...listSignerVectors(served.requirements),
     ruleVector('attestation-issuer-not-listed',
       'A KYB credential from did:web:kyb.example, an issuer the requirement names, the vector serving the DID document of did:web:attestations.example and no other',
@@ -1608,6 +1665,10 @@ function statusVectors(): ConformanceVector[] {
       'A KYB credential with a revocation entry whose statusListIndex is "x", at a list the vector does not serve',
       'Rule 7(c): an index that is not ASCII digits names no bit of any list, and the verifier reads the entry before its list, so it is attestation_malformed, never the transient status_unavailable of the list it could not read',
       withStatus({ ...statusEntry('revocation', UNSERVED_LIST_URL, REVOKED_INDEX), statusListIndex: 'x' }), 'attestation_malformed', { statusLists: STATUS_LISTS }),
+    ruleVector('attestation-status-index-not-digits-no-checker',
+      'A KYB credential with a revocation entry whose statusListIndex is "x", read by a verifier given no status lists, so with no checker for any entry',
+      'Rule 7: each entry is held to (b), that there is a checker for it, before (c), that the checker can read it, so with no checker the entry is configuration_error, which says the verifier could not decide, and never attestation_malformed',
+      withStatus({ ...statusEntry('revocation', UNSERVED_LIST_URL, REVOKED_INDEX), statusListIndex: 'x' }), 'configuration_error'),
     ruleVector('attestation-status-index-not-digits-then-clear',
       'The same entry, then a revocation entry whose bit is clear in its issuer\'s revocation list',
       'Rule 7: with no entry\'s bit set, the credential is refused with the code of the first entry that could not be read, here attestation_malformed, which asking again does not change, though the list it names cannot be read',

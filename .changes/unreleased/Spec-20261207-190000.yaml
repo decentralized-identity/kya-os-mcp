@@ -1,18 +1,19 @@
 kind: Spec
 body: |-
     **SPEC-ENTITY-CARD §4.1.2 settles the cases a Verifier could read two
-    ways.** A member stated as `null` is stated, in a credential, its
-    proof, a status entry, a JWT's header and payload and a verification
-    method: an object that states no `proof` is of neither form
+    ways.** A member stated as `null` is stated, in a credential, its proof,
+    a status entry, a JWT's header and payload and a verification method: an
+    object that states no `proof` is of neither form
     (`attestation_malformed`), and one whose `proof` is `null` is held to
     one proof (`invalid_proof`). A JWT's header and payload keep, of the
     members that share a name, the lexically last, as SPEC.md §7.8 reads a
     VC-JWT's. Rule 5(l) reads the key from the first of `publicKeyJwk`,
     `publicKeyMultibase` and `publicKeyBase58`, in that order, a
-    verification method states, a `publicKeyMultibase` as a Multikey with its header
-    `0xed 0x01`. SPEC.md §6.6 defines an absolute URL as a `URI` of
-    RFC 3986 §3, with nothing before or after it, whether or not its host
-    can be reached, and Appendix D.6 refuses a status list whose signer's
-    key is not a usable Ed25519 key as `did_invalid`. Conformance suite
-    1.17.0 adds a vector for each.
+    verification method states, a `publicKeyMultibase` as a Multikey with
+    its header `0xed 0x01` and a `publicKeyJwk` as its `x` alone, base64url
+    as RFC 7515 §2 writes it with no set bits past its last byte. SPEC.md
+    §6.6 defines an absolute URL as a `URI` of RFC 3986 §3, with nothing
+    before or after it, whether or not its host can be reached, and Appendix
+    D.6 refuses a status list whose signer's key is not a usable Ed25519 key
+    as `did_invalid`. Conformance suite 1.17.0 adds a vector for each.
 time: 2026-12-07T19:00:00.000000-06:00

@@ -5,7 +5,9 @@ body: |-
     SPEC-ENTITY-CARD.md §4.1.2 rule 5(l) does**: from the first of
     `publicKeyJwk`, `publicKeyMultibase` and `publicKeyBase58`, in that
     order, its verification method states, a `publicKeyMultibase` only as a
-    Multikey. A revocation checker built with
+    Multikey and a `publicKeyJwk` as its `x` alone, in its one base64url
+    spelling, so a JWK's `key_ops` no longer refuses a credential as a JWT
+    that verifies as an object. A revocation checker built with
     `createStatusListProofVerifier` refuses a list signed under a listed key
     that is not a usable Ed25519 key as `did_invalid`, as that code is
     documented, where it gave `status_signer_untrusted`; the function itself

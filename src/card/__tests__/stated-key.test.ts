@@ -7,8 +7,8 @@ const JWK = { kty: 'OKP', crv: 'Ed25519', x: Buffer.from(KEY).toString('base64ur
 const MULTIKEY = `z${base58Encode(new Uint8Array([0xed, 0x01, ...KEY]))}`;
 
 describe('statedEd25519Jwk: the key a verification method states, as SPEC-ENTITY-CARD.md §4.1.2 rule 5(l) reads it', () => {
-  it('reads a publicKeyJwk as it is, a Multikey publicKeyMultibase and a publicKeyBase58 as the same key', () => {
-    expect(statedEd25519Jwk({ publicKeyJwk: JWK })).toEqual(JWK);
+  it('reads a publicKeyJwk, a Multikey publicKeyMultibase and a publicKeyBase58 as the same key', () => {
+    expect(statedEd25519Jwk({ publicKeyJwk: JWK })).toStrictEqual(JWK);
     expect(statedEd25519Jwk({ publicKeyMultibase: MULTIKEY })).toEqual(JWK);
     expect(statedEd25519Jwk({ publicKeyBase58: base58Encode(KEY) })).toEqual(JWK);
   });
@@ -19,6 +19,28 @@ describe('statedEd25519Jwk: the key a verification method states, as SPEC-ENTITY
     expect(statedEd25519Jwk({ publicKeyBase58: base58Encode(KEY), publicKeyMultibase: other })?.x).not.toBe(JWK.x);
   });
 
+  it('reads a publicKeyJwk as its kty, crv and x alone, so no other member it states holds the key to anything', () => {
+    const stated = { ...JWK, key_ops: ['sign'], use: 'enc', alg: 'ES256', kid: 'other', ext: false };
+    expect(statedEd25519Jwk({ publicKeyJwk: stated })).toStrictEqual(JWK);
+  });
+
+  /** A key whose base64url holds both characters the standard alphabet spells otherwise. */
+  const SPELLED = { ...JWK, x: Buffer.from(new Uint8Array(32).fill(0xfb)).toString('base64url') };
+
+  it('reads an x spelled with the base64url alphabet\'s - and _', () => {
+    expect(statedEd25519Jwk({ publicKeyJwk: SPELLED })).toStrictEqual(SPELLED);
+  });
+
+  it.each([
+    ['a bit set past its last byte', { ...JWK, x: `${JWK.x.slice(0, -1)}${String.fromCharCode(JWK.x.charCodeAt(JWK.x.length - 1) + 1)}` }],
+    ['= padding', { ...JWK, x: `${JWK.x}=` }],
+    ['the standard alphabet', { ...SPELLED, x: SPELLED.x.replace(/-/g, '+').replace(/_/g, '/') }],
+    ['a space inside it', { ...JWK, x: `${JWK.x.slice(0, 21)} ${JWK.x.slice(21)}` }],
+    ['a line break after it', { ...JWK, x: `${JWK.x}\n` }],
+  ])('gives no key for a publicKeyJwk whose x is spelled with %s, though base64url decoders read its bytes', (_, jwk) => {
+    expect(statedEd25519Jwk({ publicKeyJwk: jwk })).toBeUndefined();
+  });
+
   it('reads a member stated as null as stated, so it gives no key though a later member would', () => {
     expect(statedEd25519Jwk({ publicKeyJwk: null, publicKeyMultibase: MULTIKEY })).toBeUndefined();
     expect(statedEd25519Jwk({ publicKeyMultibase: null, publicKeyBase58: base58Encode(KEY) })).toBeUndefined();
@@ -27,6 +49,7 @@ describe('statedEd25519Jwk: the key a verification method states, as SPEC-ENTITY
   it.each([
     ['no key member', {}],
     ['a publicKeyJwk that is not an object', { publicKeyJwk: 'x' }],
+    ['a publicKeyJwk whose x is not a string', { publicKeyJwk: { ...JWK, x: 12 } }],
     ['a publicKeyMultibase without the multibase prefix z', { publicKeyMultibase: MULTIKEY.slice(1) }],
     ['a publicKeyMultibase without the Multikey header', { publicKeyMultibase: `z${base58Encode(KEY)}` }],
     ['a publicKeyMultibase whose header names another key type', { publicKeyMultibase: `z${base58Encode(new Uint8Array([0xe7, 0x01, ...KEY]))}` }],

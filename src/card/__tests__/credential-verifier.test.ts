@@ -758,6 +758,18 @@ describe('createAttestationVerifier', () => {
       expect(reads).not.toHaveBeenCalled();
     });
 
+    // SPEC-ENTITY-CARD.md §4.1.2 rule 7: each entry is held to (b), a checker for it, before (c), that the checker can read it.
+    it('is refused as configuration_error, not attestation_malformed, for an entry it has no checker for and could not read', async () => {
+      const reads = vi.fn(checkerOf());
+      const unreadable = kybCredential(issuer, ORG, { credentialStatus: [revocation, { ...suspension, statusListIndex: 'x' }] });
+      expect(await verdictOf({ type: 'KYBCredential', vc: unreadable }, ORG, { statusListChecker: reads })).toEqual({
+        verified: false,
+        code: 'configuration_error',
+        reason: 'the credential states a suspension status and no suspensionChecker was supplied to read it',
+      });
+      expect(reads).not.toHaveBeenCalled();
+    });
+
     it('does not read a refresh or a message entry, which says nothing of whether the credential holds', async () => {
       const refresh = { ...revocation, statusPurpose: 'refresh' };
       const message = { ...suspension, statusPurpose: 'message', statusSize: 2, statusMessage: [{ status: '0x0', message: 'pending' }] };

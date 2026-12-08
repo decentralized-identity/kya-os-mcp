@@ -452,10 +452,12 @@ def usable_ed25519_key(method):
     """Rule 5(l) / Appendix D.6 `did_invalid`: "a 32-byte Ed25519 public key ... that is no encoding
     of a point of small order", the one "the first of `publicKeyJwk`, `publicKeyMultibase` and
     `publicKeyBase58` the verification method states gives, taken in that order", a member stated as
-    `null` included (4.1.2 **Checks**), "whatever the others state": a `publicKeyJwk` "whose `kty` is `OKP` and `crv`
-    is `Ed25519` gives it as its `x`"; a `publicKeyMultibase` is a Multikey, "the multibase prefix `z`
-    and then, in base58btc, the header `0xed 0x01` and the 32 bytes of the key"; and a
-    `publicKeyBase58` the key alone in base58btc. A key of 32 bytes that encodes no point is usable
+    `null` included (4.1.2 **Checks**), "whatever the others state": a `publicKeyJwk` "whose `kty`
+    is `OKP` and `crv` is `Ed25519` gives it as its `x`", which is "the key's 32 bytes in base64url
+    as RFC 7515 §2 writes it", with no set bits past its last byte (strict_base64url), and "no
+    member of the JWK but `kty`, `crv` and `x` is read"; a `publicKeyMultibase` is a Multikey, "the
+    multibase prefix `z` and then, in base58btc, the header `0xed 0x01` and the 32 bytes of the
+    key"; and a `publicKeyBase58` the key alone in base58btc. A key of 32 bytes that encodes no point is usable
     by that rule, and verifies no signature (rule 5(m), `invalid_proof`)."""
     member = next((name for name in KEY_MEMBERS if name in method), None)
     value = method[member] if member is not None else None

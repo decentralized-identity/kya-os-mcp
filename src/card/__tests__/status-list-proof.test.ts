@@ -330,3 +330,35 @@ describe('a status list signer\'s key, read as rule 5(l) reads a credential\'s',
     expect(await checkUnder(smallOrder, forged)).toEqual({ revoked: true, fresh: false, reason: expect.any(String), ...codedAs('did_invalid') });
   });
 });
+
+// ── A list served as text, read in time linear in its length ─────────────────
+
+describe('createRevocationChecker reading a list served as text', () => {
+  const textFetch = (body: string): SafeFetch => async () => ({ ok: true, status: 200, text: () => Promise.resolve(body), json: () => Promise.resolve(JSON.parse(body)) });
+  const entry = { statusListCredential: STATUS_URL, statusListIndex: '5' };
+  const ofIssuer = { credentialIssuer: ISSUER };
+  const checkServed = (body: string) =>
+    createRevocationChecker({ fetch: textFetch(body), now: NOW, verifyStatusList: createStatusListProofVerifier({ didResolver: resolverFor(didDocument()) }) })(entry, ofIssuer);
+
+  it('reads a list with 512 KiB of JSON whitespace on each side', async () => {
+    const pad = ' \t\n\r'.repeat(128 * 1024);
+    expect(await checkServed(`${pad}${JSON.stringify(signEddsaJcs2022(statusList([5])))}${pad}`)).toEqual({ revoked: true, fresh: true, ...BIT_SET });
+  });
+
+  // A presenter names the URL of a Card's own list, so its body is counterparty data: a trim that
+  // took time quadratic in a run of whitespace blocked the event loop for about 20 s on this body,
+  // and for minutes on 1 MiB, which no deadline interrupts.
+  it('reads a body whose whitespace sits inside it in time comparable to one of the same length without', async () => {
+    vi.spyOn(logger, 'warn').mockImplementation(() => undefined);
+    const length = 192 * 1024;
+    const timed = async (body: string): Promise<number> => {
+      const start = performance.now();
+      expect(await checkServed(body)).toEqual({ revoked: true, fresh: false, reason: expect.any(String), ...codedAs('status_signer_untrusted') });
+      return performance.now() - start;
+    };
+    await timed(`{"a":"${'x'.repeat(length)}"}`); // warm up
+    const baseline = await timed(`{"a":"${'x'.repeat(length)}"}`);
+    // Generous: the quadratic trim took over a hundred times the baseline here.
+    expect(await timed(`{"a":${' '.repeat(length)}1}`)).toBeLessThan(10 * baseline + 250);
+  });
+});

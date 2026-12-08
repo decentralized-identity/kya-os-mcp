@@ -102,6 +102,10 @@ export {
   type CheckedWebvhLog,
 } from './did-webvh-resolver.js';
 export {
+  createWebvhVersionStore,
+  type WebvhVersionRecords,
+} from './did-webvh-records.js';
+export {
   verifyDidLinkage,
   type DidLinkageVerificationResult,
   type VerifyDidLinkageOptions,

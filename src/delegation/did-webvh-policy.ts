@@ -47,8 +47,8 @@ export interface DidWebvhPolicy {
    * Where the last version of each log seen is kept, so that no log older than one seen is taken.
    * Default: the store every verifier of the process shares, `sharedWebvhVersionsSeen()`. Pass one
    * backed by storage that outlives the process to keep the versions across restarts and share them
-   * between processes. Anything but an object with `admit` and `lastSeen` methods throws a
-   * `TypeError` naming the option.
+   * between processes, such as one `createWebvhVersionStore` makes. Anything but an object with
+   * `admit` and `lastSeen` methods throws a `TypeError` naming the option.
    */
   readonly versionsSeen?: WebvhVersionStore;
   /**

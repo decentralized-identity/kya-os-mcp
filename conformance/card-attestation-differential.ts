@@ -164,7 +164,8 @@ export async function differentialVectorFile(seed = DEFAULT_SEED, count = DEFAUL
       const listed = urls.map((url) => pool.lists.get(url)).filter((each) => each !== undefined);
       const [requirement] = statusBase.input.requireAttestations!;
       const required = [undefined, true, false][between(0, 2, next)];
-      const { required: _stated, ...rest } = requirement!;
+      const rest: EntityCardRequirement = { ...requirement! };
+      delete rest.required;
       input = {
         ...statusBase.input,
         card: { ...(statusBase.input.card as object), attestations: [kybAttestationWithStatus(status)] },
@@ -177,7 +178,8 @@ export async function differentialVectorFile(seed = DEFAULT_SEED, count = DEFAUL
       const base = pool.sources[Math.floor(next() * pool.sources.length)]!;
       const attestations = draw(pool.attestations, between(1, 4, next), next);
       const requirements: EntityCardRequirement[] = draw(pool.requirements, between(0, 3, next), next);
-      const { requireAttestations: _given, ...rest } = base.input;
+      const rest: EntityCardInput = { ...base.input };
+      delete rest.requireAttestations;
       input = {
         ...rest,
         card: { ...(base.input.card as object), attestations: attestations.map(({ entry }) => entry) },

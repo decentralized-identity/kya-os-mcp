@@ -10,6 +10,9 @@ import { isRefusalCode, isTransientRefusal, type RefusalCode } from '../refusal-
 import { DeadlineExceededError } from './deadline.js';
 import { readFailureKind } from './read-failure.js';
 
+/** The catalog's code type, for the modules that build a refusal with {@link coded}. */
+export type { RefusalCode } from '../refusal-codes.js';
+
 /** A refusal's code, and whether it is transient, as every refusal carries them. */
 export interface Coded {
   readonly code: RefusalCode;

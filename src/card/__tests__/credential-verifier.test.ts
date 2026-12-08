@@ -501,6 +501,24 @@ describe('createAttestationVerifier', () => {
     });
   });
 
+  it('refuses a did:key issuer that decodes to no Ed25519 key as did_invalid from the DID alone, never asking a resolver that says no why', async () => {
+    const asked: string[] = [];
+    const sayingNoWhy: DIDResolver = { resolve: async (did) => { asked.push(did); return null; } };
+    const p256 = 'did:key:zDnaerDaTF5BXEavCrfRZEk316dpbLsfPDZ3WJ5hRTPFU2169';
+    for (const did of [p256, `${issuer.did.slice(0, -1)}0`, `did:key:u${issuer.did.slice('did:key:z'.length)}`]) {
+      const vc = kybCredential({ ...issuer, did, method: `${did}#key-1` }, ORG);
+      expect(await verdictOf({ type: 'KYBCredential', vc }, ORG, { didResolver: sayingNoWhy }, [did])).toEqual({
+        verified: false,
+        code: 'did_invalid',
+        reason: `Could not resolve issuer DID: "${did}" (the DID is not an Ed25519 did:key whose public key decodes)`,
+      });
+    }
+    expect(asked).toEqual([]);
+    // A did:key that decodes is asked for, and a resolver that finds it no document and says no why leaves it unavailable.
+    expect(await verdictOf({ type: 'KYBCredential', vc: kybCredential(issuer, ORG) }, ORG, { didResolver: sayingNoWhy })).toEqual(refusedAs('did_unavailable'));
+    expect(asked).toEqual([issuer.did]);
+  });
+
   describe('a credential that states a status', () => {
     const withStatus = kybCredential(issuer, ORG, { credentialStatus: ENTRY });
 
@@ -691,23 +709,45 @@ describe('createAttestationVerifier', () => {
 
     it('takes a read that ran out of time as the verdict only when no entry it read before has a set bit, reading no entry once the wait is spent', async () => {
       const set = { ...ENTRY, statusListIndex: '9' };
-      const reads = vi.fn<BitstringRevocationChecker>(async (entry) =>
-        (entry as { statusListIndex?: string }).statusListIndex === '9' ? { revoked: true, fresh: true, code: 'delegation_revoked' } : never(),
-      );
+      let signal = (): void => undefined;
+      const read = (): Promise<void> => new Promise((resolve) => (signal = resolve));
+      const reads = vi.fn<BitstringRevocationChecker>(async (entry) => {
+        signal();
+        return (entry as { statusListIndex?: string }).statusListIndex === '9' ? { revoked: true, fresh: true, code: 'delegation_revoked' } : never();
+      });
       const options = { statusListChecker: reads, dependencyTimeoutMs: 50 };
-      expect(await verdictOf({ type: 'KYBCredential', vc: kybCredential(issuer, ORG, { credentialStatus: [set, ENTRY] }) }, ORG, options)).toEqual(refusedAs('attestation_revoked'));
-      reads.mockClear();
-      expect(await verdictOf({ type: 'KYBCredential', vc: kybCredential(issuer, ORG, { credentialStatus: [ENTRY, set] }) }, ORG, options)).toEqual(refusedAs('deadline_exceeded'));
-      expect(reads).toHaveBeenCalledTimes(1);
+      const stalled = (): Promise<AttestationVerdict> =>
+        verdictOf({ type: 'KYBCredential', vc: kybCredential(issuer, ORG, { credentialStatus: [ENTRY, set] }) }, ORG, options);
+      // The clocks and timers move only when the test moves them, so resolving the issuer and
+      // checking the proof spend none of the wait, however long a loaded machine takes over them.
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date', 'performance'] });
+      try {
+        expect(await verdictOf({ type: 'KYBCredential', vc: kybCredential(issuer, ORG, { credentialStatus: [set, ENTRY] }) }, ORG, options)).toEqual(refusedAs('attestation_revoked'));
+        reads.mockClear();
+        const reading = read();
+        const verdict = stalled();
+        await reading;
+        await vi.advanceTimersByTimeAsync(50);
+        expect(await verdict).toEqual(refusedAs('deadline_exceeded'));
+        expect(reads).toHaveBeenCalledTimes(1);
+      } finally {
+        vi.useRealTimers();
+      }
       // A timer may fire a little before a clock shows its time gone, so a read the wait's own timer
       // ended spent the wait whatever the clock says: held still, the clocks show all of it left.
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
       const clocks = [vi.spyOn(Date, 'now').mockReturnValue(Date.now()), vi.spyOn(performance, 'now').mockReturnValue(performance.now())];
       try {
         reads.mockClear();
-        expect(await verdictOf({ type: 'KYBCredential', vc: kybCredential(issuer, ORG, { credentialStatus: [ENTRY, set] }) }, ORG, options)).toEqual(refusedAs('deadline_exceeded'));
+        const reading = read();
+        const verdict = stalled();
+        await reading;
+        await vi.advanceTimersByTimeAsync(50);
+        expect(await verdict).toEqual(refusedAs('deadline_exceeded'));
         expect(reads).toHaveBeenCalledTimes(1);
       } finally {
         for (const clock of clocks) clock.mockRestore();
+        vi.useRealTimers();
       }
     });
 

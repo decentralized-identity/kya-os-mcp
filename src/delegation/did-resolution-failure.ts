@@ -31,6 +31,7 @@ import { readFailureKind } from '../utils/read-failure.js';
 import { presentable, WITHHELD_SUFFIX } from '../utils/thrown-words.js';
 import type { DIDDocument, DIDResolver, DidResolutionFailure, DidResolutionFailureCause } from './vc-verifier.types.js';
 import { resolveWithinLimits, type ResolutionDeadline } from './did-resource-limits.js';
+import { decodesToEd25519Key, UNDECODABLE_DID_KEY } from './did-key-decoding.js';
 
 /** Every {@link DidResolutionFailureCause}, to check one a resolver of the host's reports. */
 const CAUSES: ReadonlySet<string> = new Set<DidResolutionFailureCause>([
@@ -235,11 +236,19 @@ export type ExplainedResolution =
  * ({@link refusalEnding}), with the code of its cause ({@link unresolvedCode}). When the limits
  * refused the DID, its key or what the resolver returned, it is nothing, since the resolver's last
  * failure is then not this one, with `did_invalid`. A resolver that throws, or a deadline that
- * passes, rejects, as `resolveWithinLimits` does.
+ * passes, rejects, as `resolveWithinLimits` does. A did:key that does not decode to an Ed25519
+ * public key is found to have no document before `resolver` is asked, `did_invalid` with the why
+ * shown, whatever `resolver` would answer: a did:key names its key in itself, so no resolver
+ * could find a document for it, and asking again cannot change that (SPEC-ENTITY-CARD.md
+ * Appendix D.6).
  */
 export async function resolveExplained(
   resolver: DIDResolver, did: string, key?: unknown, within?: ResolutionDeadline | number,
 ): Promise<ExplainedResolution> {
+  if (did.startsWith('did:key:') && !decodesToEd25519Key(did)) {
+    const undecodable = invalidDid(UNDECODABLE_DID_KEY);
+    return { document: null, why: refusalEnding(did, undecodable), code: unresolvedCode(undecodable) };
+  }
   const resolution = await resolveWithinLimits(resolver, did, key, within);
   if (resolution.status === 'found') return { document: resolution.document };
   if (resolution.status === 'refused') return { document: null, why: '', code: 'did_invalid' };

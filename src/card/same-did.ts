@@ -19,11 +19,13 @@ import { describeValue } from '../utils/describe-value.js';
  * SCID is read as a `did:web` DID's is. The method name is kept, so a `did:webvh` DID never equals
  * the `did:web` DID of its location. Other DID methods (e.g. `did:key`, case-sensitive base58)
  * compare verbatim. Throws a `URIError` for a `did:web` or `did:webvh` segment whose
- * percent-encoding is malformed.
+ * percent-encoding is malformed, and for a `did:webvh` DID with no location after its SCID, which
+ * did:webvh v1.0 does not allow: neither has a normal form (SPEC-ENTITY-CARD.md §4.1.2 rule 4).
  */
 export function didNormalForm(did: string): string {
   if (did.startsWith('did:webvh:')) {
     const [scid = '', ...location] = did.slice('did:webvh:'.length).split(':');
+    if (location.length === 0) throw new URIError(`${describeValue(did)} names no location after its SCID`);
     return `did:webvh:${[scid, ...normalizedLocation(location)].join(':')}`;
   }
   if (!did.startsWith('did:web:')) return did;

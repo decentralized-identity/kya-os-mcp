@@ -93,6 +93,8 @@ const NOT_UTF8_DID = 'did:web:example.com:agents:acme%FFpay';
 const WEBVH_SCID = 'QmQMUhfnw2CVdT78AMNctNhispT5Y3XVHryT5ceEZfZgTS';
 const MISSPELT_WEBVH_ISSUER = `did:webvh:${WEBVH_SCID}:KYB.example`;
 const NORMAL_WEBVH_ISSUER = `did:webvh:${WEBVH_SCID}:kyb.example`;
+/** A did:webvh DID with its SCID and no location after it, which did:webvh v1.0 does not allow. */
+const WEBVH_NO_LOCATION = `did:webvh:${WEBVH_SCID}`;
 
 /**
  * did:web:kyb.example with the "k" of its host percent-encoded, in lower-case hexadecimal: the same
@@ -459,6 +461,33 @@ function objectCredential(spec: CredentialSpec): Record<string, unknown> {
  */
 export function kybAttestationWithStatus(status: unknown): { type: string; vc: Record<string, unknown> } {
   return { type: KYB, vc: objectCredential(kyb({ status })) };
+}
+
+/**
+ * A KYB credential the KYB issuer's key signed that names `issuerDid` as its issuer and is about
+ * `subject`, as an object whose proof names `kid` or as a compact JWT whose header's `kid` is
+ * `kid`, and a DID document of `issuerDid` that lists that key as `kid` under `assertionMethod`.
+ * The differential check (`card-attestation-differential.ts`) signs one for each issuer and
+ * subject spelling it draws, so that it holds rules 1 and 3 to 5 and Appendix D.6 to DIDs no
+ * vector names.
+ */
+export function kybAttestationNaming(
+  issuerDid: string,
+  kid: string,
+  subject: string,
+  form: 'object' | 'jwt',
+): { attestation: { type: string; vc: unknown }; document: Record<string, unknown> } {
+  const spec = kyb({ issuerDid, subject: { id: subject, provider: 'Example KYB' } });
+  const vc = form === 'object'
+    ? signed(objectDocument(spec), KYB_ISSUER, kid)
+    : compactJwt({ alg: 'EdDSA', typ: 'vc+jwt', kid }, unsignedCredential(spec), KYB_ISSUER);
+  const document = {
+    '@context': ['https://www.w3.org/ns/did/v1'],
+    id: issuerDid,
+    verificationMethod: [{ id: kid, type: 'JsonWebKey2020', controller: issuerDid, publicKeyJwk: ed25519Jwk(KYB_ISSUER) }],
+    assertionMethod: [kid],
+  };
+  return { attestation: { type: KYB, vc }, document };
 }
 
 /**
@@ -1026,6 +1055,11 @@ function partyAndIssuerVectors(): ConformanceVector[] {
       'Rule 3: a did:web DID with a segment that decodes to bytes that are not UTF-8 has no normal form and is the same DID as none, its own spelling included, so the credential is about no party the Card is bound to: attestation_subject_mismatch; the requirement is attestation_required',
       [KYB, objectCredential(kyb({ subject: { id: NOT_UTF8_DID, provider: 'Example KYB' } }))], 'attestation_subject_mismatch',
       { base: { id: NOT_UTF8_DID, entityType: 'agent', name: 'Acme Pay Agent' }, requirementCode: 'attestation_required' }),
+    ruleVector('attestation-subject-webvh-no-location',
+      `A KYB credential whose subject is ${WEBVH_NO_LOCATION}, a did:webvh DID with no location after its SCID, on the Card whose id is the same string`,
+      'Rule 3: a did:webvh DID with no location after its SCID has no normal form and is the same DID as none, its own spelling included, so the credential is about no party the Card is bound to: attestation_subject_mismatch; the requirement is attestation_required',
+      [KYB, objectCredential(kyb({ subject: { id: WEBVH_NO_LOCATION, provider: 'Example KYB' } }))], 'attestation_subject_mismatch',
+      { base: { id: WEBVH_NO_LOCATION, entityType: 'agent', name: 'Acme Pay Agent' }, requirementCode: 'attestation_required' }),
     ruleVector('attestation-issuer-other-party',
       'A KYB credential about the Entity from the issuer the relying party trusts only for the responsible party\'s KYB credential',
       'Rule 4: an issuer one requirement names is trusted only for its kind and its party, so this one is untrusted_issuer for the Entity; neither requirement is met',
@@ -1045,6 +1079,22 @@ function partyAndIssuerVectors(): ConformanceVector[] {
       {
         card: card(AGENT, [[KYB, misspelt(MISSPELT_WEBVH_ISSUER)]]),
         requireAttestations: [{ ...kybOfEntity(false), issuers: [NORMAL_WEBVH_ISSUER] }],
+        expected: { attestations: [refused('untrusted_issuer')], requiredAttestations: [notMet('attestation_required')], didResolutions: 0 },
+      }),
+    vector('attestation-issuer-webvh-no-location',
+      `A KYB credential whose issuer is ${WEBVH_NO_LOCATION}, a did:webvh DID with no location after its SCID, the requirement naming it spelled the same way, the vector serving a DID document for it that lists under assertionMethod the key that signed it`,
+      'Rule 4: a did:webvh DID with no location after its SCID has no normal form, so it is the same DID as none, its own spelling included, and the credential is untrusted_issuer, before its DID is resolved, though a verifier that resolved it would find the key that signed it; no issuer the requirement names issued it, so the requirement is attestation_required',
+      {
+        card: card(AGENT, [[KYB, misspelt(WEBVH_NO_LOCATION)]]),
+        requireAttestations: [{ ...kybOfEntity(false), issuers: [WEBVH_NO_LOCATION] }],
+        didDocuments: {
+          [WEBVH_NO_LOCATION]: {
+            '@context': ['https://www.w3.org/ns/did/v1'],
+            id: WEBVH_NO_LOCATION,
+            verificationMethod: [{ id: `${WEBVH_NO_LOCATION}#key-1`, type: 'JsonWebKey2020', controller: WEBVH_NO_LOCATION, publicKeyJwk: ed25519Jwk(KYB_ISSUER) }],
+            assertionMethod: [`${WEBVH_NO_LOCATION}#key-1`],
+          },
+        },
         expected: { attestations: [refused('untrusted_issuer')], requiredAttestations: [notMet('attestation_required')], didResolutions: 0 },
       }),
     vector('attestation-issuer-percent-encoded',
@@ -1159,6 +1209,50 @@ function createdVectors(): ConformanceVector[] {
         expected: { attestations: [VERIFIED], requiredAttestations: [met()] },
       }),
   ];
+}
+
+/** `did:key:z` and the base58btc of `header` and `key`, a did:key of the multicodec `header` names. */
+const didKeyOf = (header: readonly number[], key: readonly number[]): string => `did:key:z${base58Encode(new Uint8Array([...header, ...key]))}`;
+
+/** The P-256 key {@link P256_JWK} states, compressed (SEC 1 §2.3.3): its x, after 2 for an even y or 3 for an odd one. */
+function p256Compressed(): number[] {
+  const y = Buffer.from(P256_JWK.y, 'base64url');
+  return [(y[y.length - 1]! & 1) === 1 ? 3 : 2, ...Buffer.from(P256_JWK.x, 'base64url')];
+}
+
+/**
+ * Appendix D.6: did:key DIDs that do not decode to an Ed25519 public key, each named as the issuer
+ * of a KYB credential the requirement trusts it for. Each is refused as `did_invalid` from the DID
+ * alone, whatever a resolver answers for it, so none is ever `did_unavailable`, and no resolver is
+ * asked.
+ */
+function didKeyIssuerVectors(): ConformanceVector[] {
+  const ed25519 = [0xed, 0x01];
+  const key = [...Buffer.from(KYB_ISSUER.publicKey, 'base64')];
+  const wellFormed = didKeyOf(ed25519, key);
+  const cases: [string, string, string][] = [
+    ['p256', didKeyOf([0x80, 0x24], p256Compressed()), 'a P-256 key, the multicodec header 0x80 0x24 and 33 bytes'],
+    ['x25519', didKeyOf([0xec, 0x01], key), 'an X25519 key, the multicodec header 0xec 0x01 and 32 bytes'],
+    ['ed25519-short', didKeyOf(ed25519, key.slice(0, 31)), 'the Ed25519 multicodec header 0xed 0x01 and 31 bytes'],
+    ['ed25519-long', didKeyOf(ed25519, [...key, 0]), 'the Ed25519 multicodec header 0xed 0x01 and 33 bytes'],
+    ['not-base58', `${wellFormed.slice(0, -1)}0`, 'an Ed25519 did:key with its last character 0, which base58btc does not use'],
+    ['not-base58btc', `did:key:u${Buffer.from([...ed25519, ...key]).toString('base64url')}`, 'the multibase base64url (u) of the Ed25519 header and the issuer\'s key, not base58btc (z)'],
+  ];
+  return cases.flatMap(([name, did, what]) => {
+    const kid = `${did}#${did.slice('did:key:'.length)}`;
+    const options = { requirements: [{ ...kybOfEntity(false), issuers: [did] }], beforeResolution: true };
+    const reason = 'Appendix D.6: a did:key names its key in itself, so one that does not decode to an Ed25519 public key has no document any resolver could find and is did_invalid, from the DID alone and whatever a resolver answers, never did_unavailable; the requirement takes its code';
+    return [
+      ruleVector(`attestation-issuer-did-key-${name}`,
+        `A KYB credential from ${did}, ${what}, which the requirement names, its proof naming ${kid}`,
+        reason, [KYB, signed(objectDocument(kyb({ issuerDid: did })), KYB_ISSUER, kid)], 'did_invalid', options),
+      ...(name === 'p256' || name === 'not-base58'
+        ? [ruleVector(`attestation-jwt-issuer-did-key-${name}`,
+            `The same KYB credential as a JWT, its kid ${kid}`,
+            reason, [KYB, compactJwt({ alg: 'EdDSA', typ: 'vc+jwt', kid }, unsignedCredential(kyb({ issuerDid: did })), KYB_ISSUER)], 'did_invalid', options)]
+        : []),
+    ];
+  });
 }
 
 /** `party`'s public key as an Ed25519 JWK. */
@@ -1431,6 +1525,7 @@ function issuerDocumentVectors(): ConformanceVector[] {
         expected: { attestations: [VERIFIED], requiredAttestations: [met()] },
       }),
     ...documentFaultVectors(served, credential, noKid),
+    ...didKeyIssuerVectors(),
     ruleVector('attestation-key-authentication-only',
       'A KYB credential from did:web:attestations.example whose proof names a key its DID document lists under authentication, not assertionMethod, signed under that key',
       'Rule 5: the proof verifies under a key its issuer lists under assertionMethod, so one under a key listed for authentication alone is key_not_authorized, though its signature verifies under that key',

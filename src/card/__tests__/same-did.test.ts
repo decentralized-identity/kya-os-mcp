@@ -45,6 +45,16 @@ describe('didNormalForm', () => {
   });
 });
 
+describe('a did:webvh DID with no location after its SCID', () => {
+  it('has no normal form, so it is the same DID as none, its own spelling included, and is never trusted', () => {
+    const noLocation = `did:webvh:${SCID}`;
+    expect(isDid(noLocation)).toBe(true);
+    expect(() => didNormalForm(noLocation)).toThrow(URIError);
+    expect(sameDid(noLocation, noLocation)).toBe(false);
+    expect(issuerTrust([noLocation], noLocation)).toBe('untrusted');
+  });
+});
+
 describe('sameDid', () => {
   it('folds the case of a did:web host in its ASCII letters alone', () => {
     expect(sameDid('did:web:KYB.example', 'did:web:kyb.example')).toBe(true);

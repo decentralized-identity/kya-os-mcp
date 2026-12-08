@@ -1,0 +1,12 @@
+kind: Fixed
+body: |-
+    **An issuer or status-list signer that is a `did:key` not decoding to
+    an Ed25519 public key is `did_invalid` from the DID alone**, such as a
+    P-256 `did:key`, for an attestation, a capability credential, a status
+    list and a delegation, and the `didResolver` given is not asked for it,
+    where a resolver that found it no document and said no why made it the
+    transient `did_unavailable`. **A `did:webvh` DID with no location after
+    its SCID has no normal form**: `didNormalForm` throws a `URIError` for
+    it, so it is never a trusted issuer and a credential about it is about
+    no party, where it was read as a DID whose location is empty.
+time: 2026-12-08T13:00:00.000000-06:00

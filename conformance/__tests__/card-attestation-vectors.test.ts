@@ -106,9 +106,11 @@ const CASES = [
   'attestation-kyb-about-human',
   'attestation-subject-host-kelvin-sign',
   'attestation-subject-not-utf8',
+  'attestation-subject-webvh-no-location',
   'attestation-issuer-other-party',
   'attestation-issuer-not-normal-form',
   'attestation-issuer-webvh-not-normal-form',
+  'attestation-issuer-webvh-no-location',
   'attestation-issuer-percent-encoded',
   // Rule 5
   'attestation-forged',
@@ -171,6 +173,14 @@ const CASES = [
   'attestation-key-embedded-and-listed',
   'attestation-key-embedded-no-type',
   'attestation-key-other-relationship-embeds',
+  'attestation-issuer-did-key-p256',
+  'attestation-jwt-issuer-did-key-p256',
+  'attestation-issuer-did-key-x25519',
+  'attestation-issuer-did-key-ed25519-short',
+  'attestation-issuer-did-key-ed25519-long',
+  'attestation-issuer-did-key-not-base58',
+  'attestation-jwt-issuer-did-key-not-base58',
+  'attestation-issuer-did-key-not-base58btc',
   'attestation-key-authentication-only',
   'attestation-key-p256',
   'attestation-key-small-order',
@@ -702,12 +712,22 @@ describe('the credentials from an issuer the vectors do not serve', () => {
         && requirements.some(({ issuers }) => issuers?.includes(UNSERVED_WEB_ISSUER));
     });
     // Of the vectors that state no resolution, these are not refused before it for their proof or
-    // form under a requirement naming that issuer: one names a did:webvh issuer, two the issuer the
-    // vectors serve, and two carry a credential no verifier checks.
+    // form under a requirement naming that issuer: two name a did:webvh issuer, eight a did:key
+    // issuer refused from the DID alone, two the issuer the vectors serve, and two carry a
+    // credential no verifier checks.
     expect(vectors
       .filter((vector) => reportOf(vector).didResolutions === 0 && !refusedBeforeResolution.includes(vector))
       .map(({ id }) => id)).toEqual([
       'entity-card/attestation-issuer-webvh-not-normal-form',
+      'entity-card/attestation-issuer-webvh-no-location',
+      'entity-card/attestation-issuer-did-key-p256',
+      'entity-card/attestation-jwt-issuer-did-key-p256',
+      'entity-card/attestation-issuer-did-key-x25519',
+      'entity-card/attestation-issuer-did-key-ed25519-short',
+      'entity-card/attestation-issuer-did-key-ed25519-long',
+      'entity-card/attestation-issuer-did-key-not-base58',
+      'entity-card/attestation-jwt-issuer-did-key-not-base58',
+      'entity-card/attestation-issuer-did-key-not-base58btc',
       'entity-card/attestation-jwt-duplicate-kid-last-read',
       'entity-card/attestation-jwt-duplicate-issuer-last-read',
       'entity-card/attestation-unknown-kind-alone',

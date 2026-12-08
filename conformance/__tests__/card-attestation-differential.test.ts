@@ -1,15 +1,16 @@
 import { beforeAll, describe, expect, it } from 'vitest';
 import { differentialVectorFile, runAttestationCodes } from '../card-attestation-differential.js';
-import type { ConformanceVector, EntityCardExpectation, VectorFile } from '../types.js';
+import type { ConformanceVector, EntityCardExpectation, EntityCardInput, VectorFile } from '../types.js';
 import { PYTHON_TEST_TIMEOUT_MS, requirePython } from './python.js';
 
 const reportOf = (vector: ConformanceVector): EntityCardExpectation => vector.expectedReport as EntityCardExpectation;
+const inputOf = (vector: ConformanceVector): EntityCardInput => vector.input as EntityCardInput;
 
 describe('the differential check of the attestation rules', () => {
   // Drawn once and shared, so the file adds little load to the workers running beside it.
   let drawn: VectorFile;
   beforeAll(async () => {
-    drawn = await differentialVectorFile(1, 300);
+    drawn = await differentialVectorFile(1, 600);
   }, 60_000);
 
   it('draws the same Cards from a seed on every run, and others from another seed', async () => {
@@ -27,13 +28,25 @@ describe('the differential check of the attestation rules', () => {
     expect(vectors.filter(({ expected }) => expected === 'fail').length).toBeGreaterThan(50);
     expect(vectors.filter(({ expected }) => expected === 'pass').length).toBeGreaterThan(50);
     expect(vectors.filter((vector) => reportOf(vector).attestations.length > 1).length).toBeGreaterThan(50);
-    expect(vectors.filter(({ description }) => description.startsWith('A KYB credential signed for the draw')).length).toBe(100);
+    expect(vectors.filter(({ description }) => description.startsWith('A KYB credential signed for the draw')).length).toBe(200);
+  });
+
+  it('draws issuer and subject spellings no vector holds, reaching every code a spelling decides, and credentials that verify', () => {
+    const spelled = drawn.vectors.filter(({ description }) => description.startsWith('A KYB credential from the drawn issuer'));
+    expect(spelled).toHaveLength(200);
+    const reports = spelled.map((vector) => reportOf(vector).attestations[0]!);
+    for (const code of ['attestation_malformed', 'attestation_subject_mismatch', 'untrusted_issuer', 'did_invalid', 'did_unavailable']) {
+      expect(reports.filter((report) => report.code === code).length, code).toBeGreaterThan(0);
+    }
+    expect(reports.filter(({ verified }) => verified).length).toBeGreaterThan(0);
+    const issuers = spelled.map((vector) => (inputOf(vector).requireAttestations as { issuers: string[] }[])[0]!.issuers[0]!);
+    for (const method of ['did:key:', 'did:web:', 'did:webvh:']) expect(issuers.some((did) => did.startsWith(method)), method).toBe(true);
   });
 
   it('finds that attestation_codes.py gives the reference\'s report for each Card', { timeout: PYTHON_TEST_TIMEOUT_MS * 2 }, async (context) => {
     const python = requirePython(context);
     const { status, output } = runAttestationCodes(drawn, python);
-    expect(output).toContain('300 of 300 vectors match');
+    expect(output).toContain('600 of 600 vectors match');
     expect(status).toBe(0);
   });
 

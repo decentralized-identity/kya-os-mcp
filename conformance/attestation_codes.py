@@ -207,8 +207,9 @@ def normal_did(did):
     if did.startswith("did:webvh:"):
         rest = did[len("did:webvh:"):]
         scid, colon, location = rest.partition(":")
+        # Rule 4: "A `did:webvh` DID with no location after its SCID ... has no normal form".
         if not colon:
-            return did
+            return None
         location = _web_location_normal(location)
         return None if location is None else "did:webvh:" + scid + ":" + location
     return did
@@ -377,7 +378,10 @@ def _conforming(method):
 
 def did_key_document(did):
     """The did:key method's document: one Ed25519 key, `z` and the base58btc of 0xed01 and the key,
-    listed under `assertionMethod` with the multibase value as its fragment."""
+    listed under `assertionMethod` with the multibase value as its fragment. Appendix D.6: "The DID
+    is a `did:key` that does not decode to an Ed25519 public key, the multibase base58btc value (`z`)
+    of the multicodec header `0xed 0x01` and 32 bytes" is `did_invalid`, decided "from the DID alone,
+    before it asks a resolver and whatever one would answer"."""
     multikey = did[len("did:key:"):]
     raw = base58btc(multikey[1:]) if multikey.startswith("z") else None
     if raw is None or len(raw) != 34 or raw[:2] != b"\xed\x01":

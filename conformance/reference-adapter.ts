@@ -23,6 +23,7 @@ import {
   parseVCJWT,
   requireExtension,
   type DIDDocument,
+  type DIDResolver,
   type CredentialStatus,
   acceptEntrySize,
   acceptStatusList,
@@ -215,8 +216,13 @@ export async function entityCardReport(input: EntityCardInput): Promise<VerifyCa
 /** How long `verifyCard` waits on each seam where an `entity-card` vector's accountability check gets no answer. */
 const UNANSWERED_DEADLINE_MS = 50;
 
-/** The resolver a vector's credentials are verified with: a did:key from the DID itself, and any other DID through `resolveDid`. */
-function runnerResolver(resolveDid: (did: string) => Promise<Record<string, unknown> | null>): { resolve(did: string): Promise<DIDDocument | null> } {
+/**
+ * The resolver a vector's credentials are verified with: a did:key from the DID itself, and any
+ * other DID through `resolveDid`, which says no why. The verifiers never ask it for a did:key that
+ * does not decode to an Ed25519 key, which they refuse as `did_invalid` from the DID alone
+ * (SPEC-ENTITY-CARD.md Appendix D.6), so it need not say why it finds none.
+ */
+function runnerResolver(resolveDid: (did: string) => Promise<Record<string, unknown> | null>): DIDResolver {
   const didKey = createDidKeyResolver();
   return {
     resolve: async (did: string): Promise<DIDDocument | null> =>

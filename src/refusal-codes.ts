@@ -120,14 +120,19 @@ export const REFUSAL_CODES = Object.freeze({
    */
   claim_unverified: 'claim_unverified',
   /**
-   * An Entity Card attestation's credential is not one of the kind its `type` names: it is not a
-   * credential the verifier reads, as an object or a compact JWT, its own `type` does not list the
-   * attestation's or lists another attestation kind too, its `@context` does not list a base
-   * context first and the attestation context, it names no issuer DID or not exactly one subject
-   * with an `id`, it carries no proof, a time it states is not a date, a member its kind requires is
-   * missing or not one the kind allows, or a status entry it states states no `type`, or is a
-   * `BitstringStatusListEntry` with no string `statusPurpose`. An entry of a type or purpose the
-   * verifier has no checker for is `configuration_error`, not this.
+   * An Entity Card attestation's credential, or a capability credential, is not one of the kind its
+   * `type` names, or a status entry it states cannot be read (SPEC-ENTITY-CARD.md §4.1.2 rules 1, 2
+   * and 7, Appendix D.6): it is not a credential the verifier reads, as an object or a compact JWT,
+   * its own `type` does not list the attestation's or lists another attestation kind too, its
+   * `@context` does not list a base context first and the attestation context, it names no issuer
+   * DID or not exactly one subject with an `id`, it carries no proof, a time it states is not a
+   * date, a member its kind requires is missing or not one the kind allows, or a status entry it
+   * states states no `type`, or is a `BitstringStatusListEntry` with no string `statusPurpose`; or
+   * the checker cannot read an entry it states, whose `statusListIndex` is not a string of ASCII
+   * digits or names a bit past 2^53 - 1, whose `statusListCredential` is not an absolute URL, whose
+   * `statusSize` is not 1, or whose `id` is the URL of its list (rule 7(c)); or an entry's index is
+   * at or past the end of the list it reads (rule 7(e)). An entry of a type or purpose the verifier
+   * has no checker for is `configuration_error`, not this.
    */
   attestation_malformed: 'attestation_malformed',
   /**

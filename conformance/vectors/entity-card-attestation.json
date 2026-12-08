@@ -4073,6 +4073,83 @@
       }
     },
     {
+      "id": "entity-card/attestation-subject-webvh-no-location",
+      "category": "entity-card",
+      "description": "A KYB credential whose subject is did:webvh:QmQMUhfnw2CVdT78AMNctNhispT5Y3XVHryT5ceEZfZgTS, a did:webvh DID with no location after its SCID, on the Card whose id is the same string",
+      "expected": "pass",
+      "reason": "Rule 3: a did:webvh DID with no location after its SCID has no normal form and is the same DID as none, its own spelling included, so the credential is about no party the Card is bound to: attestation_subject_mismatch; the requirement is attestation_required",
+      "input": {
+        "card": {
+          "id": "did:webvh:QmQMUhfnw2CVdT78AMNctNhispT5Y3XVHryT5ceEZfZgTS",
+          "entityType": "agent",
+          "name": "Acme Pay Agent",
+          "attestations": [
+            {
+              "type": "KYBCredential",
+              "vc": {
+                "@context": [
+                  "https://www.w3.org/ns/credentials/v2",
+                  "https://kya-os.org/ns/attestation/v1"
+                ],
+                "type": [
+                  "VerifiableCredential",
+                  "KYBCredential"
+                ],
+                "issuer": "did:key:z6Mkfy5141yWewXMBeeYJDigtRJuy3mucY1dnYpCL28C3d5i",
+                "validFrom": "2026-01-01T00:00:00Z",
+                "validUntil": "2027-01-01T00:00:00Z",
+                "credentialSubject": {
+                  "id": "did:webvh:QmQMUhfnw2CVdT78AMNctNhispT5Y3XVHryT5ceEZfZgTS",
+                  "provider": "Example KYB"
+                },
+                "proof": {
+                  "type": "DataIntegrityProof",
+                  "cryptosuite": "eddsa-jcs-2022",
+                  "created": "2026-01-01T00:00:00Z",
+                  "verificationMethod": "did:key:z6Mkfy5141yWewXMBeeYJDigtRJuy3mucY1dnYpCL28C3d5i#z6Mkfy5141yWewXMBeeYJDigtRJuy3mucY1dnYpCL28C3d5i",
+                  "proofPurpose": "assertionMethod",
+                  "@context": [
+                    "https://www.w3.org/ns/credentials/v2",
+                    "https://kya-os.org/ns/attestation/v1"
+                  ],
+                  "proofValue": "z37ENSYv57CzVLdf6n1PM8sCyS94by7HKXATfuGKnMWEwz1ohXSqWCojmKpAiv1wonANpCgWTeAMRHX2eorvJZNMb"
+                }
+              }
+            }
+          ]
+        },
+        "requireAttestations": [
+          {
+            "type": "KYBCredential",
+            "subject": "entity",
+            "issuers": [
+              "did:key:z6Mkfy5141yWewXMBeeYJDigtRJuy3mucY1dnYpCL28C3d5i"
+            ],
+            "required": false
+          }
+        ],
+        "nowMs": 1782820800000
+      },
+      "expectedReport": {
+        "attestations": [
+          {
+            "recognized": true,
+            "checked": true,
+            "verified": false,
+            "code": "attestation_subject_mismatch",
+            "transient": false
+          }
+        ],
+        "requiredAttestations": [
+          {
+            "met": false,
+            "code": "attestation_required",
+            "transient": false
+          }
+        ]
+      }
+    },
+    {
       "id": "entity-card/attestation-issuer-other-party",
       "category": "entity-card",
       "description": "A KYB credential about the Entity from the issuer the relying party trusts only for the responsible party's KYB credential",
@@ -4403,6 +4480,109 @@
             "required": false
           }
         ],
+        "nowMs": 1782820800000
+      },
+      "expectedReport": {
+        "attestations": [
+          {
+            "recognized": true,
+            "checked": true,
+            "verified": false,
+            "code": "untrusted_issuer",
+            "transient": false
+          }
+        ],
+        "requiredAttestations": [
+          {
+            "met": false,
+            "code": "attestation_required",
+            "transient": false
+          }
+        ],
+        "didResolutions": 0
+      }
+    },
+    {
+      "id": "entity-card/attestation-issuer-webvh-no-location",
+      "category": "entity-card",
+      "description": "A KYB credential whose issuer is did:webvh:QmQMUhfnw2CVdT78AMNctNhispT5Y3XVHryT5ceEZfZgTS, a did:webvh DID with no location after its SCID, the requirement naming it spelled the same way, the vector serving a DID document for it that lists under assertionMethod the key that signed it",
+      "expected": "pass",
+      "reason": "Rule 4: a did:webvh DID with no location after its SCID has no normal form, so it is the same DID as none, its own spelling included, and the credential is untrusted_issuer, before its DID is resolved, though a verifier that resolved it would find the key that signed it; no issuer the requirement names issued it, so the requirement is attestation_required",
+      "input": {
+        "card": {
+          "id": "did:web:example.com:agents:acme-pay",
+          "entityType": "agent",
+          "name": "Acme Pay Agent",
+          "kid": "did:web:example.com:agents:acme-pay#key-1",
+          "proofProfile": "org.kya-os/proof.v1",
+          "attestations": [
+            {
+              "type": "KYBCredential",
+              "vc": {
+                "@context": [
+                  "https://www.w3.org/ns/credentials/v2",
+                  "https://kya-os.org/ns/attestation/v1"
+                ],
+                "type": [
+                  "VerifiableCredential",
+                  "KYBCredential"
+                ],
+                "issuer": "did:webvh:QmQMUhfnw2CVdT78AMNctNhispT5Y3XVHryT5ceEZfZgTS",
+                "validFrom": "2026-01-01T00:00:00Z",
+                "validUntil": "2027-01-01T00:00:00Z",
+                "credentialSubject": {
+                  "id": "did:web:example.com:agents:acme-pay",
+                  "provider": "Example KYB"
+                },
+                "proof": {
+                  "type": "DataIntegrityProof",
+                  "cryptosuite": "eddsa-jcs-2022",
+                  "created": "2026-01-01T00:00:00Z",
+                  "verificationMethod": "did:webvh:QmQMUhfnw2CVdT78AMNctNhispT5Y3XVHryT5ceEZfZgTS#key-1",
+                  "proofPurpose": "assertionMethod",
+                  "@context": [
+                    "https://www.w3.org/ns/credentials/v2",
+                    "https://kya-os.org/ns/attestation/v1"
+                  ],
+                  "proofValue": "z4diwTvPmbaC7FEkqEN64t1UDe4vEDzd6WznaPJRmJVgYKaHwnJVSCqgSJJ7dWB5ZzPoZMHf6FE1APSwee5GwiYqV"
+                }
+              }
+            }
+          ]
+        },
+        "requireAttestations": [
+          {
+            "type": "KYBCredential",
+            "subject": "entity",
+            "issuers": [
+              "did:webvh:QmQMUhfnw2CVdT78AMNctNhispT5Y3XVHryT5ceEZfZgTS"
+            ],
+            "required": false
+          }
+        ],
+        "didDocuments": {
+          "did:webvh:QmQMUhfnw2CVdT78AMNctNhispT5Y3XVHryT5ceEZfZgTS": {
+            "@context": [
+              "https://www.w3.org/ns/did/v1"
+            ],
+            "id": "did:webvh:QmQMUhfnw2CVdT78AMNctNhispT5Y3XVHryT5ceEZfZgTS",
+            "verificationMethod": [
+              {
+                "id": "did:webvh:QmQMUhfnw2CVdT78AMNctNhispT5Y3XVHryT5ceEZfZgTS#key-1",
+                "type": "JsonWebKey2020",
+                "controller": "did:webvh:QmQMUhfnw2CVdT78AMNctNhispT5Y3XVHryT5ceEZfZgTS",
+                "publicKeyJwk": {
+                  "kty": "OKP",
+                  "crv": "Ed25519",
+                  "x": "Fn6fvKpwgJKreoJmfNUwZF838Y9_M6lR0b0UCXjqOEE"
+                }
+              }
+            ],
+            "assertionMethod": [
+              "did:webvh:QmQMUhfnw2CVdT78AMNctNhispT5Y3XVHryT5ceEZfZgTS#key-1"
+            ]
+          }
+        },
         "nowMs": 1782820800000
       },
       "expectedReport": {
@@ -9162,6 +9342,590 @@
             "transient": false
           }
         ]
+      }
+    },
+    {
+      "id": "entity-card/attestation-issuer-did-key-p256",
+      "category": "entity-card",
+      "description": "A KYB credential from did:key:zDnaerGBD7Zxzau2fdfEFaaaTDYBu5XEBYdGV2BmERp3MDSov, a P-256 key, the multicodec header 0x80 0x24 and 33 bytes, which the requirement names, its proof naming did:key:zDnaerGBD7Zxzau2fdfEFaaaTDYBu5XEBYdGV2BmERp3MDSov#zDnaerGBD7Zxzau2fdfEFaaaTDYBu5XEBYdGV2BmERp3MDSov",
+      "expected": "pass",
+      "reason": "Appendix D.6: a did:key names its key in itself, so one that does not decode to an Ed25519 public key has no document any resolver could find and is did_invalid, from the DID alone and whatever a resolver answers, never did_unavailable; the requirement takes its code",
+      "input": {
+        "card": {
+          "id": "did:web:example.com:agents:acme-pay",
+          "entityType": "agent",
+          "name": "Acme Pay Agent",
+          "kid": "did:web:example.com:agents:acme-pay#key-1",
+          "proofProfile": "org.kya-os/proof.v1",
+          "attestations": [
+            {
+              "type": "KYBCredential",
+              "vc": {
+                "@context": [
+                  "https://www.w3.org/ns/credentials/v2",
+                  "https://kya-os.org/ns/attestation/v1"
+                ],
+                "type": [
+                  "VerifiableCredential",
+                  "KYBCredential"
+                ],
+                "issuer": "did:key:zDnaerGBD7Zxzau2fdfEFaaaTDYBu5XEBYdGV2BmERp3MDSov",
+                "validFrom": "2026-01-01T00:00:00Z",
+                "validUntil": "2027-01-01T00:00:00Z",
+                "credentialSubject": {
+                  "id": "did:web:example.com:agents:acme-pay",
+                  "provider": "Example KYB"
+                },
+                "proof": {
+                  "type": "DataIntegrityProof",
+                  "cryptosuite": "eddsa-jcs-2022",
+                  "created": "2026-01-01T00:00:00Z",
+                  "verificationMethod": "did:key:zDnaerGBD7Zxzau2fdfEFaaaTDYBu5XEBYdGV2BmERp3MDSov#zDnaerGBD7Zxzau2fdfEFaaaTDYBu5XEBYdGV2BmERp3MDSov",
+                  "proofPurpose": "assertionMethod",
+                  "@context": [
+                    "https://www.w3.org/ns/credentials/v2",
+                    "https://kya-os.org/ns/attestation/v1"
+                  ],
+                  "proofValue": "z283qUtxHG6xqRyx1WFWtmA3gMW2wk9gv8mfx2tHbC3p2LxVewFSsdsWwgNDhUS5fMsha6KN7nKMNPb84m4xNSND2"
+                }
+              }
+            }
+          ]
+        },
+        "requireAttestations": [
+          {
+            "type": "KYBCredential",
+            "subject": "entity",
+            "issuers": [
+              "did:key:zDnaerGBD7Zxzau2fdfEFaaaTDYBu5XEBYdGV2BmERp3MDSov"
+            ],
+            "required": false
+          }
+        ],
+        "nowMs": 1782820800000
+      },
+      "expectedReport": {
+        "attestations": [
+          {
+            "recognized": true,
+            "checked": true,
+            "verified": false,
+            "code": "did_invalid",
+            "transient": false
+          }
+        ],
+        "requiredAttestations": [
+          {
+            "met": false,
+            "code": "did_invalid",
+            "transient": false
+          }
+        ],
+        "didResolutions": 0
+      }
+    },
+    {
+      "id": "entity-card/attestation-jwt-issuer-did-key-p256",
+      "category": "entity-card",
+      "description": "The same KYB credential as a JWT, its kid did:key:zDnaerGBD7Zxzau2fdfEFaaaTDYBu5XEBYdGV2BmERp3MDSov#zDnaerGBD7Zxzau2fdfEFaaaTDYBu5XEBYdGV2BmERp3MDSov",
+      "expected": "pass",
+      "reason": "Appendix D.6: a did:key names its key in itself, so one that does not decode to an Ed25519 public key has no document any resolver could find and is did_invalid, from the DID alone and whatever a resolver answers, never did_unavailable; the requirement takes its code",
+      "input": {
+        "card": {
+          "id": "did:web:example.com:agents:acme-pay",
+          "entityType": "agent",
+          "name": "Acme Pay Agent",
+          "kid": "did:web:example.com:agents:acme-pay#key-1",
+          "proofProfile": "org.kya-os/proof.v1",
+          "attestations": [
+            {
+              "type": "KYBCredential",
+              "vc": "eyJhbGciOiJFZERTQSIsInR5cCI6InZjK2p3dCIsImtpZCI6ImRpZDprZXk6ekRuYWVyR0JEN1p4emF1MmZkZkVGYWFhVERZQnU1WEVCWWRHVjJCbUVScDNNRFNvdiN6RG5hZXJHQkQ3Wnh6YXUyZmRmRUZhYWFURFlCdTVYRUJZZEdWMkJtRVJwM01EU292In0.eyJAY29udGV4dCI6WyJodHRwczovL3d3dy53My5vcmcvbnMvY3JlZGVudGlhbHMvdjIiLCJodHRwczovL2t5YS1vcy5vcmcvbnMvYXR0ZXN0YXRpb24vdjEiXSwidHlwZSI6WyJWZXJpZmlhYmxlQ3JlZGVudGlhbCIsIktZQkNyZWRlbnRpYWwiXSwiaXNzdWVyIjoiZGlkOmtleTp6RG5hZXJHQkQ3Wnh6YXUyZmRmRUZhYWFURFlCdTVYRUJZZEdWMkJtRVJwM01EU292IiwidmFsaWRGcm9tIjoiMjAyNi0wMS0wMVQwMDowMDowMFoiLCJ2YWxpZFVudGlsIjoiMjAyNy0wMS0wMVQwMDowMDowMFoiLCJjcmVkZW50aWFsU3ViamVjdCI6eyJpZCI6ImRpZDp3ZWI6ZXhhbXBsZS5jb206YWdlbnRzOmFjbWUtcGF5IiwicHJvdmlkZXIiOiJFeGFtcGxlIEtZQiJ9fQ.n4-A28KkMCYCQK66_3VXnU-2InWZciv45RERkcoia-BKTbvIOHwsXzqcWWDYZ4JzXGZR3cOnIfhbfgzKEQ55Bg"
+            }
+          ]
+        },
+        "requireAttestations": [
+          {
+            "type": "KYBCredential",
+            "subject": "entity",
+            "issuers": [
+              "did:key:zDnaerGBD7Zxzau2fdfEFaaaTDYBu5XEBYdGV2BmERp3MDSov"
+            ],
+            "required": false
+          }
+        ],
+        "nowMs": 1782820800000
+      },
+      "expectedReport": {
+        "attestations": [
+          {
+            "recognized": true,
+            "checked": true,
+            "verified": false,
+            "code": "did_invalid",
+            "transient": false
+          }
+        ],
+        "requiredAttestations": [
+          {
+            "met": false,
+            "code": "did_invalid",
+            "transient": false
+          }
+        ],
+        "didResolutions": 0
+      }
+    },
+    {
+      "id": "entity-card/attestation-issuer-did-key-x25519",
+      "category": "entity-card",
+      "description": "A KYB credential from did:key:z6LSdBz7z5XwQrkdAYBc9JGoMuyPzd3AuFwRyWcwzCohqn56, an X25519 key, the multicodec header 0xec 0x01 and 32 bytes, which the requirement names, its proof naming did:key:z6LSdBz7z5XwQrkdAYBc9JGoMuyPzd3AuFwRyWcwzCohqn56#z6LSdBz7z5XwQrkdAYBc9JGoMuyPzd3AuFwRyWcwzCohqn56",
+      "expected": "pass",
+      "reason": "Appendix D.6: a did:key names its key in itself, so one that does not decode to an Ed25519 public key has no document any resolver could find and is did_invalid, from the DID alone and whatever a resolver answers, never did_unavailable; the requirement takes its code",
+      "input": {
+        "card": {
+          "id": "did:web:example.com:agents:acme-pay",
+          "entityType": "agent",
+          "name": "Acme Pay Agent",
+          "kid": "did:web:example.com:agents:acme-pay#key-1",
+          "proofProfile": "org.kya-os/proof.v1",
+          "attestations": [
+            {
+              "type": "KYBCredential",
+              "vc": {
+                "@context": [
+                  "https://www.w3.org/ns/credentials/v2",
+                  "https://kya-os.org/ns/attestation/v1"
+                ],
+                "type": [
+                  "VerifiableCredential",
+                  "KYBCredential"
+                ],
+                "issuer": "did:key:z6LSdBz7z5XwQrkdAYBc9JGoMuyPzd3AuFwRyWcwzCohqn56",
+                "validFrom": "2026-01-01T00:00:00Z",
+                "validUntil": "2027-01-01T00:00:00Z",
+                "credentialSubject": {
+                  "id": "did:web:example.com:agents:acme-pay",
+                  "provider": "Example KYB"
+                },
+                "proof": {
+                  "type": "DataIntegrityProof",
+                  "cryptosuite": "eddsa-jcs-2022",
+                  "created": "2026-01-01T00:00:00Z",
+                  "verificationMethod": "did:key:z6LSdBz7z5XwQrkdAYBc9JGoMuyPzd3AuFwRyWcwzCohqn56#z6LSdBz7z5XwQrkdAYBc9JGoMuyPzd3AuFwRyWcwzCohqn56",
+                  "proofPurpose": "assertionMethod",
+                  "@context": [
+                    "https://www.w3.org/ns/credentials/v2",
+                    "https://kya-os.org/ns/attestation/v1"
+                  ],
+                  "proofValue": "z7CA8a4tQ3bfPaFYBVsNVnrVDiSF6SexykT1W5wovSfmkUyDxoHPhEwxkWBMNmqXzyhkuuRA7Wjnk5hkoDYVkVn8"
+                }
+              }
+            }
+          ]
+        },
+        "requireAttestations": [
+          {
+            "type": "KYBCredential",
+            "subject": "entity",
+            "issuers": [
+              "did:key:z6LSdBz7z5XwQrkdAYBc9JGoMuyPzd3AuFwRyWcwzCohqn56"
+            ],
+            "required": false
+          }
+        ],
+        "nowMs": 1782820800000
+      },
+      "expectedReport": {
+        "attestations": [
+          {
+            "recognized": true,
+            "checked": true,
+            "verified": false,
+            "code": "did_invalid",
+            "transient": false
+          }
+        ],
+        "requiredAttestations": [
+          {
+            "met": false,
+            "code": "did_invalid",
+            "transient": false
+          }
+        ],
+        "didResolutions": 0
+      }
+    },
+    {
+      "id": "entity-card/attestation-issuer-did-key-ed25519-short",
+      "category": "entity-card",
+      "description": "A KYB credential from did:key:z2DQVK9A5JtmnJLZffSGhc46sAaxxHwafs5DsCHaqGD3xRV, the Ed25519 multicodec header 0xed 0x01 and 31 bytes, which the requirement names, its proof naming did:key:z2DQVK9A5JtmnJLZffSGhc46sAaxxHwafs5DsCHaqGD3xRV#z2DQVK9A5JtmnJLZffSGhc46sAaxxHwafs5DsCHaqGD3xRV",
+      "expected": "pass",
+      "reason": "Appendix D.6: a did:key names its key in itself, so one that does not decode to an Ed25519 public key has no document any resolver could find and is did_invalid, from the DID alone and whatever a resolver answers, never did_unavailable; the requirement takes its code",
+      "input": {
+        "card": {
+          "id": "did:web:example.com:agents:acme-pay",
+          "entityType": "agent",
+          "name": "Acme Pay Agent",
+          "kid": "did:web:example.com:agents:acme-pay#key-1",
+          "proofProfile": "org.kya-os/proof.v1",
+          "attestations": [
+            {
+              "type": "KYBCredential",
+              "vc": {
+                "@context": [
+                  "https://www.w3.org/ns/credentials/v2",
+                  "https://kya-os.org/ns/attestation/v1"
+                ],
+                "type": [
+                  "VerifiableCredential",
+                  "KYBCredential"
+                ],
+                "issuer": "did:key:z2DQVK9A5JtmnJLZffSGhc46sAaxxHwafs5DsCHaqGD3xRV",
+                "validFrom": "2026-01-01T00:00:00Z",
+                "validUntil": "2027-01-01T00:00:00Z",
+                "credentialSubject": {
+                  "id": "did:web:example.com:agents:acme-pay",
+                  "provider": "Example KYB"
+                },
+                "proof": {
+                  "type": "DataIntegrityProof",
+                  "cryptosuite": "eddsa-jcs-2022",
+                  "created": "2026-01-01T00:00:00Z",
+                  "verificationMethod": "did:key:z2DQVK9A5JtmnJLZffSGhc46sAaxxHwafs5DsCHaqGD3xRV#z2DQVK9A5JtmnJLZffSGhc46sAaxxHwafs5DsCHaqGD3xRV",
+                  "proofPurpose": "assertionMethod",
+                  "@context": [
+                    "https://www.w3.org/ns/credentials/v2",
+                    "https://kya-os.org/ns/attestation/v1"
+                  ],
+                  "proofValue": "z5JmBctCqeep4vw8LHEg834Cu4J4xK4EMiBZUfEwPqtw8zsCFPW2gRSxEx899ZGGtZobv4euciMsZfTP3BUKiMiGt"
+                }
+              }
+            }
+          ]
+        },
+        "requireAttestations": [
+          {
+            "type": "KYBCredential",
+            "subject": "entity",
+            "issuers": [
+              "did:key:z2DQVK9A5JtmnJLZffSGhc46sAaxxHwafs5DsCHaqGD3xRV"
+            ],
+            "required": false
+          }
+        ],
+        "nowMs": 1782820800000
+      },
+      "expectedReport": {
+        "attestations": [
+          {
+            "recognized": true,
+            "checked": true,
+            "verified": false,
+            "code": "did_invalid",
+            "transient": false
+          }
+        ],
+        "requiredAttestations": [
+          {
+            "met": false,
+            "code": "did_invalid",
+            "transient": false
+          }
+        ],
+        "didResolutions": 0
+      }
+    },
+    {
+      "id": "entity-card/attestation-issuer-did-key-ed25519-long",
+      "category": "entity-card",
+      "description": "A KYB credential from did:key:zQebkzUfEKJRtTex61Ah91913xJ4nPFDDqsoN3RJzwxjkaFmy, the Ed25519 multicodec header 0xed 0x01 and 33 bytes, which the requirement names, its proof naming did:key:zQebkzUfEKJRtTex61Ah91913xJ4nPFDDqsoN3RJzwxjkaFmy#zQebkzUfEKJRtTex61Ah91913xJ4nPFDDqsoN3RJzwxjkaFmy",
+      "expected": "pass",
+      "reason": "Appendix D.6: a did:key names its key in itself, so one that does not decode to an Ed25519 public key has no document any resolver could find and is did_invalid, from the DID alone and whatever a resolver answers, never did_unavailable; the requirement takes its code",
+      "input": {
+        "card": {
+          "id": "did:web:example.com:agents:acme-pay",
+          "entityType": "agent",
+          "name": "Acme Pay Agent",
+          "kid": "did:web:example.com:agents:acme-pay#key-1",
+          "proofProfile": "org.kya-os/proof.v1",
+          "attestations": [
+            {
+              "type": "KYBCredential",
+              "vc": {
+                "@context": [
+                  "https://www.w3.org/ns/credentials/v2",
+                  "https://kya-os.org/ns/attestation/v1"
+                ],
+                "type": [
+                  "VerifiableCredential",
+                  "KYBCredential"
+                ],
+                "issuer": "did:key:zQebkzUfEKJRtTex61Ah91913xJ4nPFDDqsoN3RJzwxjkaFmy",
+                "validFrom": "2026-01-01T00:00:00Z",
+                "validUntil": "2027-01-01T00:00:00Z",
+                "credentialSubject": {
+                  "id": "did:web:example.com:agents:acme-pay",
+                  "provider": "Example KYB"
+                },
+                "proof": {
+                  "type": "DataIntegrityProof",
+                  "cryptosuite": "eddsa-jcs-2022",
+                  "created": "2026-01-01T00:00:00Z",
+                  "verificationMethod": "did:key:zQebkzUfEKJRtTex61Ah91913xJ4nPFDDqsoN3RJzwxjkaFmy#zQebkzUfEKJRtTex61Ah91913xJ4nPFDDqsoN3RJzwxjkaFmy",
+                  "proofPurpose": "assertionMethod",
+                  "@context": [
+                    "https://www.w3.org/ns/credentials/v2",
+                    "https://kya-os.org/ns/attestation/v1"
+                  ],
+                  "proofValue": "z4LF9mYS9oBZiEBXPq2Ds6dcMXLgeDAac6kchUHidL7pNTwFuqaTv3AZLmxKsqMGHCsPRqxdc6WCtDSChvA5YS4a7"
+                }
+              }
+            }
+          ]
+        },
+        "requireAttestations": [
+          {
+            "type": "KYBCredential",
+            "subject": "entity",
+            "issuers": [
+              "did:key:zQebkzUfEKJRtTex61Ah91913xJ4nPFDDqsoN3RJzwxjkaFmy"
+            ],
+            "required": false
+          }
+        ],
+        "nowMs": 1782820800000
+      },
+      "expectedReport": {
+        "attestations": [
+          {
+            "recognized": true,
+            "checked": true,
+            "verified": false,
+            "code": "did_invalid",
+            "transient": false
+          }
+        ],
+        "requiredAttestations": [
+          {
+            "met": false,
+            "code": "did_invalid",
+            "transient": false
+          }
+        ],
+        "didResolutions": 0
+      }
+    },
+    {
+      "id": "entity-card/attestation-issuer-did-key-not-base58",
+      "category": "entity-card",
+      "description": "A KYB credential from did:key:z6Mkfy5141yWewXMBeeYJDigtRJuy3mucY1dnYpCL28C3d50, an Ed25519 did:key with its last character 0, which base58btc does not use, which the requirement names, its proof naming did:key:z6Mkfy5141yWewXMBeeYJDigtRJuy3mucY1dnYpCL28C3d50#z6Mkfy5141yWewXMBeeYJDigtRJuy3mucY1dnYpCL28C3d50",
+      "expected": "pass",
+      "reason": "Appendix D.6: a did:key names its key in itself, so one that does not decode to an Ed25519 public key has no document any resolver could find and is did_invalid, from the DID alone and whatever a resolver answers, never did_unavailable; the requirement takes its code",
+      "input": {
+        "card": {
+          "id": "did:web:example.com:agents:acme-pay",
+          "entityType": "agent",
+          "name": "Acme Pay Agent",
+          "kid": "did:web:example.com:agents:acme-pay#key-1",
+          "proofProfile": "org.kya-os/proof.v1",
+          "attestations": [
+            {
+              "type": "KYBCredential",
+              "vc": {
+                "@context": [
+                  "https://www.w3.org/ns/credentials/v2",
+                  "https://kya-os.org/ns/attestation/v1"
+                ],
+                "type": [
+                  "VerifiableCredential",
+                  "KYBCredential"
+                ],
+                "issuer": "did:key:z6Mkfy5141yWewXMBeeYJDigtRJuy3mucY1dnYpCL28C3d50",
+                "validFrom": "2026-01-01T00:00:00Z",
+                "validUntil": "2027-01-01T00:00:00Z",
+                "credentialSubject": {
+                  "id": "did:web:example.com:agents:acme-pay",
+                  "provider": "Example KYB"
+                },
+                "proof": {
+                  "type": "DataIntegrityProof",
+                  "cryptosuite": "eddsa-jcs-2022",
+                  "created": "2026-01-01T00:00:00Z",
+                  "verificationMethod": "did:key:z6Mkfy5141yWewXMBeeYJDigtRJuy3mucY1dnYpCL28C3d50#z6Mkfy5141yWewXMBeeYJDigtRJuy3mucY1dnYpCL28C3d50",
+                  "proofPurpose": "assertionMethod",
+                  "@context": [
+                    "https://www.w3.org/ns/credentials/v2",
+                    "https://kya-os.org/ns/attestation/v1"
+                  ],
+                  "proofValue": "zeDiN2EmiQMdcRyTqdWBv7r8RcJr4cDyQS2ccGFWsfGkWffGpKDi8yzTNPhu6o9kSTKCj8XV5VsEhAxWaqEBDFXc"
+                }
+              }
+            }
+          ]
+        },
+        "requireAttestations": [
+          {
+            "type": "KYBCredential",
+            "subject": "entity",
+            "issuers": [
+              "did:key:z6Mkfy5141yWewXMBeeYJDigtRJuy3mucY1dnYpCL28C3d50"
+            ],
+            "required": false
+          }
+        ],
+        "nowMs": 1782820800000
+      },
+      "expectedReport": {
+        "attestations": [
+          {
+            "recognized": true,
+            "checked": true,
+            "verified": false,
+            "code": "did_invalid",
+            "transient": false
+          }
+        ],
+        "requiredAttestations": [
+          {
+            "met": false,
+            "code": "did_invalid",
+            "transient": false
+          }
+        ],
+        "didResolutions": 0
+      }
+    },
+    {
+      "id": "entity-card/attestation-jwt-issuer-did-key-not-base58",
+      "category": "entity-card",
+      "description": "The same KYB credential as a JWT, its kid did:key:z6Mkfy5141yWewXMBeeYJDigtRJuy3mucY1dnYpCL28C3d50#z6Mkfy5141yWewXMBeeYJDigtRJuy3mucY1dnYpCL28C3d50",
+      "expected": "pass",
+      "reason": "Appendix D.6: a did:key names its key in itself, so one that does not decode to an Ed25519 public key has no document any resolver could find and is did_invalid, from the DID alone and whatever a resolver answers, never did_unavailable; the requirement takes its code",
+      "input": {
+        "card": {
+          "id": "did:web:example.com:agents:acme-pay",
+          "entityType": "agent",
+          "name": "Acme Pay Agent",
+          "kid": "did:web:example.com:agents:acme-pay#key-1",
+          "proofProfile": "org.kya-os/proof.v1",
+          "attestations": [
+            {
+              "type": "KYBCredential",
+              "vc": "eyJhbGciOiJFZERTQSIsInR5cCI6InZjK2p3dCIsImtpZCI6ImRpZDprZXk6ejZNa2Z5NTE0MXlXZXdYTUJlZVlKRGlndFJKdXkzbXVjWTFkbllwQ0wyOEMzZDUwI3o2TWtmeTUxNDF5V2V3WE1CZWVZSkRpZ3RSSnV5M211Y1kxZG5ZcENMMjhDM2Q1MCJ9.eyJAY29udGV4dCI6WyJodHRwczovL3d3dy53My5vcmcvbnMvY3JlZGVudGlhbHMvdjIiLCJodHRwczovL2t5YS1vcy5vcmcvbnMvYXR0ZXN0YXRpb24vdjEiXSwidHlwZSI6WyJWZXJpZmlhYmxlQ3JlZGVudGlhbCIsIktZQkNyZWRlbnRpYWwiXSwiaXNzdWVyIjoiZGlkOmtleTp6Nk1rZnk1MTQxeVdld1hNQmVlWUpEaWd0Ukp1eTNtdWNZMWRuWXBDTDI4QzNkNTAiLCJ2YWxpZEZyb20iOiIyMDI2LTAxLTAxVDAwOjAwOjAwWiIsInZhbGlkVW50aWwiOiIyMDI3LTAxLTAxVDAwOjAwOjAwWiIsImNyZWRlbnRpYWxTdWJqZWN0Ijp7ImlkIjoiZGlkOndlYjpleGFtcGxlLmNvbTphZ2VudHM6YWNtZS1wYXkiLCJwcm92aWRlciI6IkV4YW1wbGUgS1lCIn19.WUIqZ7KaLOjFk_I1JXMPtORqgw8vtSHND500bCJHuvQ8acbul3K_BlmYnF2o18DddR9nO-z7JmlMFAEPCaPYBQ"
+            }
+          ]
+        },
+        "requireAttestations": [
+          {
+            "type": "KYBCredential",
+            "subject": "entity",
+            "issuers": [
+              "did:key:z6Mkfy5141yWewXMBeeYJDigtRJuy3mucY1dnYpCL28C3d50"
+            ],
+            "required": false
+          }
+        ],
+        "nowMs": 1782820800000
+      },
+      "expectedReport": {
+        "attestations": [
+          {
+            "recognized": true,
+            "checked": true,
+            "verified": false,
+            "code": "did_invalid",
+            "transient": false
+          }
+        ],
+        "requiredAttestations": [
+          {
+            "met": false,
+            "code": "did_invalid",
+            "transient": false
+          }
+        ],
+        "didResolutions": 0
+      }
+    },
+    {
+      "id": "entity-card/attestation-issuer-did-key-not-base58btc",
+      "category": "entity-card",
+      "description": "A KYB credential from did:key:u7QEWfp-8qnCAkqt6gmZ81TBkXzfxj38zqVHRvRQJeOo4QQ, the multibase base64url (u) of the Ed25519 header and the issuer's key, not base58btc (z), which the requirement names, its proof naming did:key:u7QEWfp-8qnCAkqt6gmZ81TBkXzfxj38zqVHRvRQJeOo4QQ#u7QEWfp-8qnCAkqt6gmZ81TBkXzfxj38zqVHRvRQJeOo4QQ",
+      "expected": "pass",
+      "reason": "Appendix D.6: a did:key names its key in itself, so one that does not decode to an Ed25519 public key has no document any resolver could find and is did_invalid, from the DID alone and whatever a resolver answers, never did_unavailable; the requirement takes its code",
+      "input": {
+        "card": {
+          "id": "did:web:example.com:agents:acme-pay",
+          "entityType": "agent",
+          "name": "Acme Pay Agent",
+          "kid": "did:web:example.com:agents:acme-pay#key-1",
+          "proofProfile": "org.kya-os/proof.v1",
+          "attestations": [
+            {
+              "type": "KYBCredential",
+              "vc": {
+                "@context": [
+                  "https://www.w3.org/ns/credentials/v2",
+                  "https://kya-os.org/ns/attestation/v1"
+                ],
+                "type": [
+                  "VerifiableCredential",
+                  "KYBCredential"
+                ],
+                "issuer": "did:key:u7QEWfp-8qnCAkqt6gmZ81TBkXzfxj38zqVHRvRQJeOo4QQ",
+                "validFrom": "2026-01-01T00:00:00Z",
+                "validUntil": "2027-01-01T00:00:00Z",
+                "credentialSubject": {
+                  "id": "did:web:example.com:agents:acme-pay",
+                  "provider": "Example KYB"
+                },
+                "proof": {
+                  "type": "DataIntegrityProof",
+                  "cryptosuite": "eddsa-jcs-2022",
+                  "created": "2026-01-01T00:00:00Z",
+                  "verificationMethod": "did:key:u7QEWfp-8qnCAkqt6gmZ81TBkXzfxj38zqVHRvRQJeOo4QQ#u7QEWfp-8qnCAkqt6gmZ81TBkXzfxj38zqVHRvRQJeOo4QQ",
+                  "proofPurpose": "assertionMethod",
+                  "@context": [
+                    "https://www.w3.org/ns/credentials/v2",
+                    "https://kya-os.org/ns/attestation/v1"
+                  ],
+                  "proofValue": "z3P7R7dHj9Bbi7MhSF98h4KtEB3u8X8jiUiF9BK1c2mnJspLaMFNVu81LJADb7iZhNFnvBdXinDvpTqFFT5mttZkV"
+                }
+              }
+            }
+          ]
+        },
+        "requireAttestations": [
+          {
+            "type": "KYBCredential",
+            "subject": "entity",
+            "issuers": [
+              "did:key:u7QEWfp-8qnCAkqt6gmZ81TBkXzfxj38zqVHRvRQJeOo4QQ"
+            ],
+            "required": false
+          }
+        ],
+        "nowMs": 1782820800000
+      },
+      "expectedReport": {
+        "attestations": [
+          {
+            "recognized": true,
+            "checked": true,
+            "verified": false,
+            "code": "did_invalid",
+            "transient": false
+          }
+        ],
+        "requiredAttestations": [
+          {
+            "met": false,
+            "code": "did_invalid",
+            "transient": false
+          }
+        ],
+        "didResolutions": 0
       }
     },
     {

@@ -233,6 +233,8 @@ What to do, where it applies to you:
   A checker built with `verifyStatusList: createStatusListProofVerifier(...)` reads the key a list is signed under as a credential's is read, for a credential's list, the Card's own and a delegation hop's: a list whose proof names a key its signer lists that is not a usable Ed25519 key is `did_invalid`, as that code's documentation says, where the checker gave `status_signer_untrusted`.
   A `publicKeyMultibase` without its Multikey header, which the checker read before, is such a key; the function `createStatusListProofVerifier` returns still resolves `false` for such a list, as it does on every failure.
   A credential JWT whose signature is not 64 bytes, the length of an Ed25519 signature, is `invalid_proof` before its issuer is resolved, where an issuer that could not be reached made it `did_unavailable`.
+  An issuer or list signer that is a `did:key` not decoding to an Ed25519 public key, such as a P-256 `did:key`, is `did_invalid` from the DID alone, and your `didResolver` is not asked for it, where a resolver that found it no document and said no why made it the transient `did_unavailable`; a delegation's issuer is held to the same rule.
+  A `did:webvh` DID with no location after its SCID, which did:webvh v1.0 does not allow, has no normal form, so `didNormalForm` throws a `URIError` for it, it is never a trusted issuer, and a credential about it is about no party, where it was read as a DID whose location is empty.
   One that states a `suspension` entry, as Bitstring Status List v1.0 lets an issuer pause a credential it may later restore, also needs a `suspensionChecker`, such as `createRevocationChecker` given `statusPurpose: 'suspension'` and the same `verifyStatusList`; a set bit is `attestation_suspended`.
   A `BitstringStatusListEntry` of purpose `refresh` or `message` is not read; an entry of another type is never left unread for its purpose, and is `configuration_error`, below.
   Entries are read in the credential's order, and the first set bit decides, though a list before it could not be read; only when no bit is set does a list that could not be read refuse the credential, with that list's code.
@@ -280,6 +282,10 @@ What to do, where it applies to you:
   It reads the validity window at its own clock.
   Answer `{ verified: false, code, reason }` to say why one did not verify.
   If it throws, `verifyCard` no longer rejects: that one entry is reported unverified, with `runtime_error` or the code the thrown refusal carries.
+- **You call a function typed `AttestationVerifier` yourself.**
+  Its answer is an `AttestationVerdict`, an object, so code that keeps it as a `boolean`, as `const ok: boolean = await verify(attestation, ctx)`, no longer compiles.
+  Code that tests the answer itself, as `if (await verify(attestation, ctx))` or `(await verify(attestation, ctx)) ? accept() : refuse()`, still compiles, and now always takes the first branch, a refusal included.
+  Read `(await verify(attestation, ctx)).verified === true` instead.
 - **You show a Card's attestations.**
   State a requirement, with `required: false` where the Card need not carry the credential, for each kind and party you show: an attestation no requirement asks for is not checked, so it is never `verified: true`.
   Show as verified only an entry whose `verified` is `true`, and never one with `recognized: false`.
@@ -368,7 +374,7 @@ CONFORMANCE.md has the input of each vector and what each negative breaks.
 
 ### Conformance suite 1.17.0
 
-The suite adds 261 `entity-card` vectors in `entity-card-attestation.json`, for 531 vectors: each rule of SPEC-ENTITY-CARD.md §4.1.2 a credential can break, each step of deciding a requirement, and the capability context of §9.2.
+The suite adds 271 `entity-card` vectors in `entity-card-attestation.json`, for 541 vectors: each rule of SPEC-ENTITY-CARD.md §4.1.2 a credential can break, each step of deciding a requirement, and the capability context of §9.2.
 It adds no adapter method, so an adapter written for suite 1.16.0 still type-checks against `conformance/types.ts`.
 The `entity-card` input may now carry `requireAttestations`, `statusLists`, `didDocuments`, `nowMs`, `callerProof` and `accountabilityUnanswered`, a vector may carry `expectedReport` beside its `expected` outcome, never given to your adapter, and `AdapterResult` may carry `report`, a plain `EntityCardReport` of the Card: each attestation `checked` and `verified`, and `recognized` where your implementation reports it, with its `code` and whether it is `transient`, each requirement, the verified capabilities, and a refused Card's `code` and `transient`.
 The runner hands your adapter `resolveDid` in place of `didDocuments`, and counts each call.

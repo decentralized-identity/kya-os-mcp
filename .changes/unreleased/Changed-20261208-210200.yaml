@@ -1,0 +1,10 @@
+kind: Changed
+body: |-
+    **`verifyCard` asks its attestation verifier about at most 16 distinct
+    credentials of one kind on one Card**, the first the Card carries that
+    reach it, and reports each later one of that kind with `checked: false`
+    and no code, so a 1 MiB Card of forged credentials naming a trusted
+    issuer costs about 30 ms of CPU where it cost about 190 ms. A
+    requirement that only such a credential could meet is refused as
+    `attestation_required`.
+time: 2026-12-08T21:02:00.000000-06:00

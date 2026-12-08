@@ -4,7 +4,7 @@
  * and a key that is not JSON is asked on its own.
  */
 import { describe, expect, it, vi } from 'vitest';
-import { askOncePerCopy } from '../once-per-copy.js';
+import { admitWithinBound, askOncePerCopy } from '../once-per-copy.js';
 
 describe('askOncePerCopy', () => {
   it('asks once for keys that are the same JSON, member order aside, and once for each key that differs', async () => {
@@ -37,5 +37,25 @@ describe('askOncePerCopy', () => {
       expect(ask).toHaveBeenCalledTimes(2);
       expect(asked.size).toBe(0);
     }
+  });
+});
+
+describe('admitWithinBound', () => {
+  it('admits new keys up to the bound and then none, while a copy of an admitted key is always admitted', () => {
+    const admitted = new Set<string>();
+    expect(admitWithinBound(admitted, { a: 1, b: 2 }, 2)).toBe(true);
+    expect(admitWithinBound(admitted, { c: 3 }, 2)).toBe(true);
+    expect(admitWithinBound(admitted, { d: 4 }, 2)).toBe(false);
+    expect(admitWithinBound(admitted, { b: 2, a: 1 }, 2)).toBe(true);
+    expect(admitted.size).toBe(2);
+  });
+
+  it('counts each key that is not JSON as new, since it is asked on its own', () => {
+    const admitted = new Set<string>();
+    const notJson = { n: 1n };
+    expect(admitWithinBound(admitted, notJson, 2)).toBe(true);
+    expect(admitWithinBound(admitted, notJson, 2)).toBe(true);
+    expect(admitWithinBound(admitted, notJson, 2)).toBe(false);
+    expect(admitWithinBound(admitted, { a: 1 }, 2)).toBe(false);
   });
 });

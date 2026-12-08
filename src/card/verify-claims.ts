@@ -21,7 +21,7 @@ import type { AttestationVerifier, CapabilityCheckResult, CardAttestationResult,
 import { ATTESTATION_KIND_RULES, expectationRefusal, expiresAtOf, readCredential } from './attestation-credential.js';
 import { issuersNamed, requirementsAsking, type AttestationRequirement, type CheckedAttestation } from './attestation-requirements.js';
 import { sameDid, untrustedIssuerReason } from './same-did.js';
-import { askOncePerCopy } from './once-per-copy.js';
+import { admitWithinBound, askOncePerCopy } from './once-per-copy.js';
 import type { ProofAssurance, ProofVerifyResult } from './proof/index.js';
 import { describeValue } from '../utils/describe-value.js';
 import { answerWithinDeadline, DeadlineExceededError } from '../utils/deadline.js';
@@ -266,6 +266,10 @@ function partiesOf(subject: string, card: EntityCard): AttestationSubject[] {
  * window, its proof and its status.
  * The seam is asked once about each attestation however many times the Card carries it, as the same
  * kind and the same credential JSON, member order aside, and each copy is reported with its answer.
+ * It is asked about at most {@link MAX_ATTESTATIONS_CHECKED_PER_KIND} distinct credentials of one
+ * kind, the first the Card carries that reach it; a later one of that kind is not checked, and is
+ * reported with `checked: false`, no code and what its credential states, since the seam's signature
+ * checks spend CPU that no deadline bounds (§12.12).
  * Each is reported with what its credential states and, when it did not verify, the code of why: the
  * rule it broke, `deadline_exceeded` when the verifier has not answered in time, the code its
  * verdict gives, `claim_unverified` when that gives none, and `runtime_error` when its answer could
@@ -274,6 +278,14 @@ function partiesOf(subject: string, card: EntityCard): AttestationSubject[] {
  * `attestationVerifier` whenever a requirement names an issuer, so the seam is there whenever one
  * reaches it.
  */
+/**
+ * The most distinct credentials of one kind on one Card that `checkAttestations` passes to the
+ * attestation verifier, which resolves, verifies and reads status (SPEC-ENTITY-CARD §12.12). An
+ * honest Card carries one of a kind for each party and issuer a relying party may ask about, far
+ * fewer than this.
+ */
+export const MAX_ATTESTATIONS_CHECKED_PER_KIND = 16;
+
 export async function checkAttestations(
   card: EntityCard,
   deps: VerifyCardDeps,
@@ -283,6 +295,8 @@ export async function checkAttestations(
 ): Promise<CheckedAttestation[]> {
   const verifier = deps.attestationVerifier as AttestationVerifier;
   const answers = new Map<string, Promise<unknown>>();
+  // Each attestation's checks up to its seam call run without waiting, so the Card's order decides which are admitted.
+  const admitted = new Map<string, Set<string>>();
   return Promise.all(
     (card.attestations ?? []).map(async (attestation): Promise<CheckedAttestation> => {
       const { type } = attestation;
@@ -312,6 +326,11 @@ export async function checkAttestations(
       const trustedIssuers = issuersNamed(asking);
       const untrusted = untrustedIssuerReason(trustedIssuers, stated.issuer, `a requirement of ${type} about its subject names`);
       if (untrusted !== undefined) return unverified({ reason: untrusted, ...coded('untrusted_issuer') });
+      const ofKind = admitted.get(type) ?? new Set<string>();
+      admitted.set(type, ofKind);
+      if (!admitWithinBound(ofKind, attestation.vc, MAX_ATTESTATIONS_CHECKED_PER_KIND)) {
+        return { report: { type, verified: false, checked: false, ...stating } };
+      }
       let answer: unknown;
       try {
         answer = await askOncePerCopy(answers, [type, attestation.vc], () =>

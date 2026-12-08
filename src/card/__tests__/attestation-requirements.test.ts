@@ -341,4 +341,49 @@ describe('verifyCard with requireAttestations', () => {
     );
     expect(asked).toBe(false);
   });
+
+  describe('how many credentials of one kind it checks (SPEC-ENTITY-CARD §12.12)', () => {
+    /** Distinct KYC credentials about the Entity, `count` of them, at `level` from the last on. */
+    const many = (count: number, last = 'IAL2') =>
+      Array.from({ length: count }, (_, index) => kyc(index === count - 1 ? last : 'IAL1', { validUntil: iso(DAY_MS * (index + 1)) }));
+
+    it('asks the attestation verifier about at most 16 distinct credentials of one kind, and reports the rest unchecked', async () => {
+      let asked = 0;
+      const counting: AttestationVerifier = async () => {
+        asked += 1;
+        return { verified: false, code: 'invalid_proof' };
+      };
+      const result = await verifyCard(human(...many(20)), deps([kycOfEntity()], { attestationVerifier: counting }));
+      expect(asked).toBe(16);
+      expect(result.attestations?.slice(0, 16).every((attestation) => attestation.code === 'invalid_proof')).toBe(true);
+      for (const attestation of result.attestations?.slice(16) ?? []) {
+        expect(attestation).toMatchObject({ type: 'KYCCredential', verified: false, checked: false, subject: PERSON, issuer: issuer.did });
+        expect(attestation).not.toHaveProperty('code');
+      }
+      expect(result).toMatchObject({ ok: false, ...codedAs('invalid_proof') });
+    });
+
+    it('leaves a requirement only a credential past the bound could meet unmet', async () => {
+      const within = await verifyCard(human(...many(16, 'IAL3')), deps([kycOfEntity({ minLevel: 'IAL3' })]));
+      expect(within.ok).toBe(true);
+      const past = await verifyCard(human(...many(17, 'IAL3')), deps([kycOfEntity({ minLevel: 'IAL3' })]));
+      expect(past).toMatchObject({ ok: false, ...codedAs('attestation_required') });
+      expect(past.attestations?.[16]).toMatchObject({ checked: false });
+    });
+
+    it('counts copies of one credential once, and credentials refused before the verifier is asked not at all', async () => {
+      let asked = 0;
+      const counting: AttestationVerifier = async () => {
+        asked += 1;
+        return { verified: true };
+      };
+      const one = kyc('IAL2');
+      const copies = Array.from({ length: 40 }, () => one);
+      const untrusted = Array.from({ length: 20 }, (_, index) => kyc('IAL2', { validUntil: iso(DAY_MS * (index + 1)) }, PERSON, other));
+      const result = await verifyCard(human(...copies, ...untrusted, kyc('IAL3')), deps([kycOfEntity()], { attestationVerifier: counting }));
+      expect(asked).toBe(2);
+      expect(result.ok).toBe(true);
+      expect(result.attestations?.at(-1)).toMatchObject({ verified: true });
+    });
+  });
 });

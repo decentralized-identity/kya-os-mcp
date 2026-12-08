@@ -19,6 +19,14 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
+/** The runtime's `setImmediate`, kept from before any test fakes the timers. */
+const realSetImmediate = setImmediate;
+
+/** Twenty turns of the real event loop, for work the fake clock does not drive. */
+async function realTurns(): Promise<void> {
+  for (let turn = 0; turn < 20; turn += 1) await new Promise<void>((resolve) => realSetImmediate(resolve));
+}
+
 /** A compact JWS whose payload is `payload`, as the middleware keeps a VC-JWT leaf's: its signature is not read here. */
 const compact = (payload: Record<string, unknown>) =>
   [{ alg: "EdDSA" }, payload].map((part) => Buffer.from(JSON.stringify(part)).toString("base64url")).join(".") + ".c2ln";
@@ -66,7 +74,8 @@ async function walk(deps: Partial<ChainEnforcementDeps>) {
 /**
  * What `work` has come to on a faked clock, 1 ms before `ms` and at `ms` from when it first asks
  * the dependency it is handed, one that never answers, or from when it settled without asking it:
- * `pending`, or the value it settled to; and how many timers it left behind.
+ * `pending`, or the value it settled to, once it has had a few real turns to settle in; and how
+ * many timers it left behind. Work that never settles is read as `pending`, never waited on.
  */
 async function byTheClock<T>(ms: number, work: (hang: Hang) => Promise<T>) {
   vi.useFakeTimers();
@@ -83,10 +92,11 @@ async function byTheClock<T>(ms: number, work: (hang: Hang) => Promise<T>) {
   });
   await Promise.race([reached, done]);
   await vi.advanceTimersByTimeAsync(ms - 1);
+  await Promise.race([done, realTurns()]);
   const before = settled === undefined ? "pending" : settled.value;
   await vi.advanceTimersByTimeAsync(1);
-  await done;
-  return { before, at: settled!.value, timers: vi.getTimerCount() };
+  await Promise.race([done, realTurns()]);
+  return { before, at: settled === undefined ? "pending" : settled.value, timers: vi.getTimerCount() };
 }
 
 /** The refusal of {@link chain} with `code` and `reason`. */
@@ -214,13 +224,14 @@ describe.each(DEADLINES)("the operator's list, %s", (_label, option, ms, stated)
         }),
       );
       vi.useRealTimers();
-      expect({ before, at: settled.result, timers }).toEqual({
+      const walked = typeof settled === "string" ? { result: settled, evaluated: [] } : settled;
+      expect({ before, at: walked.result, timers }).toEqual({
         before: "pending",
         at: refused(
           "deadline_exceeded",
           `Operator's list check failed for delegation "${id}": the operator's list did not answer within ${stated}`,
           true,
-          settled.evaluated,
+          walked.evaluated,
         ),
         timers: 0,
       });

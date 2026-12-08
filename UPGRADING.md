@@ -18,6 +18,7 @@ Check these, where they apply to you:
 - You read `ProofMeta.sessionId`, or call `ProofGenerator.generateProof` with a session of your own: [ProofMeta.sessionId is optional](#proofmetasessionid-is-optional).
 - You issue KYC or KYB credentials, verify Card attestations, gate anything on a Card's attestations, or show them: [Attestations are checked against their own credential, and refuse the Card only where required](#attestations-are-checked-against-their-own-credential-and-refuse-the-card-only-where-required).
 - You load the Card or detached proof schema by its `$id`, implement the conformance adapter, mount a did:webvh Card, run several processes that resolve did:webvh DIDs, or resolve did:webvh on Node 20: [A Card DID may be a did:webvh](#a-card-did-may-be-a-didwebvh).
+- You check a delegation's status with `StatusList2021Manager.checkStatus` or `CheqdStatusListResolver`, and act on why it refuses: [A status entry no list could answer is refused before any list is read](#a-status-entry-no-list-could-answer-is-refused-before-any-list-is-read).
 - You run the conformance suite against an adapter of your own: [Conformance suite 1.17.0](#conformance-suite-1170).
 
 ### A Card request proof covers a call with no params by its method
@@ -210,6 +211,10 @@ What to do, where it applies to you:
   Sign the `@context` you state: a credential whose proof states an `@context` other than the credential's own, such as one with a context appended after it was signed, is refused as `attestation_malformed`, and `signCardCredential` signs the whole `@context`.
   Sign a JWT with the `alg` `EdDSA`, or `Ed25519`, the name RFC 9864 registers for the same signature, give it no `kid`, or one written as a `verificationMethod` is or as `#` and the key's fragment alone, and state neither `crit` nor `b64` in its header, which RFC 7797 forbids a JWT; any other is refused before your DID is resolved.
   Serve each status list as a credential as an object with its `eddsa-jcs-2022` proof embedded, as SPEC.md §6.6 reads one: a verifier refuses a list served as a compact JWT as `status_signer_untrusted`.
+  State the key you sign credentials and lists under in the first of `publicKeyJwk`, `publicKeyMultibase` and `publicKeyBase58`, in that order, its verification method states, and a `publicKeyMultibase` as a Multikey, with its header `0xed 0x01`: a verifier reads the key from that member alone, whatever the others state, and refuses one that member does not give as `did_invalid`.
+  Leave out a member you do not state rather than writing it as `null`: a `credentialStatus`, or a JWT's `exp` or `nbf`, of `null` is `attestation_malformed`, and a `proof` of `null` is `invalid_proof`.
+  Name each member of a JWT's header and payload once: of the members that share a name a verifier reads the lexically last, as SPEC.md §7.8 reads a VC-JWT's.
+  Write each `statusListCredential` as a `URI` as RFC 3986 §3 writes one, with nothing before or after it: one with white space, a character outside ASCII or a `%` that opens no two hexadecimal digits is `attestation_malformed`.
   Give each status entry a `type`, and a `BitstringStatusListEntry` its `statusPurpose`; a verifier reads only a `BitstringStatusListEntry` of the purpose `revocation` or `suspension`, and refuses a credential with another entry as `configuration_error`, which it cannot show holds.
   A verifier on an earlier release refuses a Card that carries either kind, since its schema admits only the two old ones, so carry them only for verifiers that have upgraded.
 - **You issue capability credentials.**
@@ -221,12 +226,15 @@ What to do, where it applies to you:
   Build it with `verifyStatusList`, which reads each list only from its keeper: both factories throw a `TypeError` for a `createRevocationChecker` without it, as `statusListChecker` or `suspensionChecker`, since that checker reads whatever list the entry's URL serves, and a list nobody signed would show a revoked credential as clear.
   A checker you write yourself is taken as it is, and must hold each list to its keeper (SPEC.md §6.6) itself.
   A checker built with `verifyStatusList` refuses a list served as a compact JWT, which it cannot verify, as `status_signer_untrusted`, where it gave `status_unavailable`, for a credential's list and for the Card's own; asking again does not change it.
+  A checker built with `verifyStatusList: createStatusListProofVerifier(...)` reads the key a list is signed under as a credential's is read, for a credential's list, the Card's own and a delegation hop's: a list whose proof names a key its signer lists that is not a usable Ed25519 key is `did_invalid`, as that code's documentation says, where the checker gave `status_signer_untrusted`.
+  A `publicKeyMultibase` without its Multikey header, which the checker read before, is such a key; the function `createStatusListProofVerifier` returns still resolves `false` for such a list, as it does on every failure.
   A credential JWT whose signature is not 64 bytes, the length of an Ed25519 signature, is `invalid_proof` before its issuer is resolved, where an issuer that could not be reached made it `did_unavailable`.
   One that states a `suspension` entry, as Bitstring Status List v1.0 lets an issuer pause a credential it may later restore, also needs a `suspensionChecker`, such as `createRevocationChecker` given `statusPurpose: 'suspension'` and the same `verifyStatusList`; a set bit is `attestation_suspended`.
   A `BitstringStatusListEntry` of purpose `refresh` or `message` is not read; an entry of another type is never left unread for its purpose, and is `configuration_error`, below.
   Entries are read in the credential's order, and the first set bit decides, though a list before it could not be read; only when no bit is set does a list that could not be read refuse the credential, with that list's code.
   An entry whose index is at or past the end of its list names no bit, and is `attestation_malformed`, which asking again does not change.
   So is an entry no list could answer, which the checker refuses before it fetches the list: a `statusListIndex` that is not a string of ASCII digits, which may open with zeros, a `statusListCredential` that is not an absolute URL, or an `id` that is the URL of its list.
+  An absolute URL is a `URI` as RFC 3986 §3 writes one, with nothing before or after it, whether or not its host can be reached: one with a port past 65535 is read, and its list could not be read (`status_unavailable`).
   A list at an `http` URL your checker's configuration does not bind is `host_refused`, before any request.
   An entry that states no `type`, or a `BitstringStatusListEntry` that states no `statusPurpose`, is `attestation_malformed`, and its issuer is not resolved.
   An entry whose `type` is an array is a `BitstringStatusListEntry` when the array lists that type.
@@ -273,6 +281,12 @@ What to do, where it applies to you:
   Show as verified only an entry whose `verified` is `true`, and never one with `recognized: false`.
   An entry with `checked: false` was not checked, so count it neither for nor against the Entity.
   Count no transient code, nor `configuration_error`, against the Entity: each says the verifier could not decide.
+
+### A status entry no list could answer is refused before any list is read
+
+`StatusList2021Manager.checkStatus` and `CheqdStatusListResolver.checkStatus` now hold a delegation's status entry to SPEC.md §6.6 before they read any list, as the Card's checkers do.
+An entry whose `statusListCredential` is not an absolute URL, a `URI` as RFC 3986 §3 writes one with nothing before or after it, or whose `id` is the URL of its list, which each read like any other before, throws a `RefusalError` with the code `delegation_malformed`.
+An index that is not a string of ASCII digits, a `statusListCredential` that is not a string, and a `statusSize` other than 1 throw as before, with the same messages.
 
 ### A Card DID may be a did:webvh
 
@@ -350,10 +364,10 @@ CONFORMANCE.md has the input of each vector and what each negative breaks.
 
 ### Conformance suite 1.17.0
 
-The suite adds 182 `entity-card` vectors in `entity-card-attestation.json`, for 452 vectors: each rule of SPEC-ENTITY-CARD.md §4.1.2 a credential can break, each step of deciding a requirement, and the capability context of §9.2.
+The suite adds 208 `entity-card` vectors in `entity-card-attestation.json`, for 478 vectors: each rule of SPEC-ENTITY-CARD.md §4.1.2 a credential can break, each step of deciding a requirement, and the capability context of §9.2.
 It adds no adapter method, so an adapter written for suite 1.16.0 still type-checks against `conformance/types.ts`.
-The `entity-card` input may now carry `requireAttestations`, `statusLists`, `didDocuments`, `nowMs`, `callerProof`, `accountabilityUnanswered` and `expected`, and `AdapterResult` may carry `report`, a plain `EntityCardReport` of the Card: each attestation `recognized`, `checked` and `verified`, with its `code` and whether it is `transient`, each requirement, the verified capabilities, a refused Card's `code` and `transient`, and `didResolutions`, how many times your verifier asked its DID resolver.
-Every vector of the file states `expected`, and the runner passes it only when your outcome is the vector's and your `report` matches `expected`, a refused Card's `code` included, so an adapter that returns no `report` fails every vector of the file.
+The `entity-card` input may now carry `requireAttestations`, `statusLists`, `didDocuments`, `nowMs`, `callerProof` and `accountabilityUnanswered`, a vector may carry `expectedReport` beside its `expected` outcome, never given to your adapter, and `AdapterResult` may carry `report`, a plain `EntityCardReport` of the Card: each attestation `recognized`, `checked` and `verified`, with its `code` and whether it is `transient`, each requirement, the verified capabilities, a refused Card's `code` and `transient`, and `didResolutions`, how many times your verifier asked its DID resolver.
+Every vector of the file states `expectedReport`, and the runner passes it only when your outcome is the vector's `expected` and your `report` matches `expectedReport`, a refused Card's `code` included, so an adapter that returns no `report` fails every vector of the file.
 Wire your attestation and capability verifiers to a resolver that reads a did:key from the DID itself and any other DID from the vector's `didDocuments`, counting each time it is asked, your status-list checkers to the vector's `statusLists`, a list given as a string served as that text, your accountability check to no answer where `accountabilityUnanswered` is `true`, and your clock to `nowMs`, and return what your verifier reports of the Card as `report` on either outcome, as the `entity-card` section of CONFORMANCE.md says.
 `pnpm run conformance:generate:card-attestation` writes the file, the same bytes on every run.
 

@@ -59,6 +59,15 @@ export interface ConformanceVector {
   reason: string;
   /** Category-specific input. Validated structurally by the loader. */
   input: unknown;
+  /**
+   * OPTIONAL, for an `entity-card` vector (suite 1.17.0 or later): what the verifier must report of
+   * the Card's attestations, requirements and capability credentials, and the code of a Card it
+   * refuses. The runner holds the adapter's `report` to it and never gives it to the adapter, which
+   * is given `input` alone. Present, the vector passes only when the adapter's outcome is
+   * `expected` and its `report` is given and matches this in every member given, a refused Card's
+   * included; an adapter that gives no `report` fails it.
+   */
+  expectedReport?: EntityCardExpectation;
 }
 
 /** A versioned file of vectors as stored on disk under `conformance/vectors/`. */
@@ -81,8 +90,8 @@ export interface AdapterResult {
   detail?: string;
   /**
    * For an `entity-card` vector (suite 1.17.0 or later): what the implementation reports of the
-   * Card, on either outcome. An `entity-card` vector whose input states `expected` passes only
-   * when this is given and matches it ({@link EntityCardInput.expected}); others ignore it.
+   * Card, on either outcome. An `entity-card` vector that states `expectedReport` passes only
+   * when this is given and matches it ({@link ConformanceVector.expectedReport}); others ignore it.
    */
   report?: EntityCardReport;
 }
@@ -402,14 +411,6 @@ export interface EntityCardInput {
    * DID is the Card's `id` (§4.1.2).
    */
   callerProof?: CardProofInput;
-  /**
-   * OPTIONAL (suite 1.17.0 or later): what the verifier must report of the Card's attestations,
-   * requirements and capability credentials, and the code of a Card it refuses. Present, the runner
-   * passes the vector only when the adapter's outcome is the vector's `expected` and its `report`
-   * is given and matches this in every member given, a refused Card's included; an adapter that
-   * gives no `report` fails it.
-   */
-  expected?: EntityCardExpectation;
 }
 
 /**

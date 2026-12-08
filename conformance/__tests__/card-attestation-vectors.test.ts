@@ -8,7 +8,8 @@
  * it was made with.
  */
 
-import { readFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { gunzipSync } from 'node:zlib';
 import { describe, expect, it } from 'vitest';
@@ -44,8 +45,10 @@ async function attestationVectors(): Promise<ConformanceVector[]> {
   return loadVectors().filter(({ id }) => ids.has(id));
 }
 
-const inputOf = (vector: ConformanceVector): EntityCardInput & { expected: EntityCardExpectation } =>
-  vector.input as EntityCardInput & { expected: EntityCardExpectation };
+const inputOf = (vector: ConformanceVector): EntityCardInput => vector.input as EntityCardInput;
+
+/** What `vector` says a verifier reports of its Card. */
+const reportOf = (vector: ConformanceVector): EntityCardExpectation => vector.expectedReport!;
 
 /** The case of §4.1.2 each vector holds, by its id after `entity-card/`. */
 const CASES = [
@@ -69,6 +72,10 @@ const CASES = [
   'attestation-proof-expires-number',
   'attestation-jwt-exp-not-numeric-date',
   'attestation-jwt-nbf-not-numeric-date',
+  'attestation-no-proof',
+  'attestation-status-null',
+  'attestation-jwt-exp-null',
+  'attestation-jwt-nbf-null',
   'attestation-string-lone-surrogate',
   'attestation-v2-valid-until-unicode-digits',
   'attestation-jwt-kid-number-before-resolution',
@@ -103,6 +110,7 @@ const CASES = [
   'attestation-issuer-percent-encoded',
   // Rule 5
   'attestation-forged',
+  'attestation-proof-null',
   'attestation-altered',
   'attestation-proof-context-unstated',
   'attestation-forged-expired',
@@ -141,6 +149,23 @@ const CASES = [
   'attestation-key-small-order',
   'attestation-key-small-order-non-canonical',
   'attestation-key-no-point',
+  'attestation-jwt-key-p256',
+  'attestation-jwt-key-small-order',
+  'attestation-jwt-key-small-order-non-canonical',
+  'attestation-jwt-key-no-point',
+  'attestation-key-multikey',
+  'attestation-key-multibase-no-header',
+  'attestation-key-base58',
+  'attestation-key-jwk-null-first',
+  'attestation-key-first-member-read',
+  'attestation-jwt-key-multibase-no-header',
+  'attestation-jwt-key-base58',
+  'attestation-jwt-duplicate-kid-last-read',
+  'attestation-jwt-duplicate-kid-escaped',
+  'attestation-jwt-duplicate-issuer-last-read',
+  'attestation-status-list-signer-key-small-order',
+  'attestation-status-list-signer-multibase-no-header',
+  'attestation-status-list-signer-base58',
   'attestation-issuer-not-listed',
   // Rule 6
   'attestation-expired-v2',
@@ -165,6 +190,10 @@ const CASES = [
   'attestation-status-index-not-digits-unserved',
   'attestation-status-index-not-digits-then-clear',
   'attestation-status-url-relative',
+  'attestation-status-url-leading-space',
+  'attestation-status-url-not-ascii',
+  'attestation-status-url-bad-percent',
+  'attestation-status-url-port-past-range',
   'attestation-status-id-is-list-url',
   'attestation-status-unreadable-then-malformed',
   'attestation-status-malformed-then-revoked',
@@ -330,9 +359,9 @@ describe('the reference verifier on the attestation vectors', () => {
       const input = inputOf(vector);
       const result = await entityCardReport(input);
       const { report } = await new ReferenceConformanceAdapter().verifyEntityCard(input);
-      expect(entityCardReportMismatch(report!, input.expected), vector.id).toBeUndefined();
+      expect(entityCardReportMismatch(report!, reportOf(vector)), vector.id).toBeUndefined();
       expect(result.ok, vector.id).toBe(vector.expected === 'pass');
-      expect(result.code, vector.id).toBe(input.expected.code);
+      expect(result.code, vector.id).toBe(reportOf(vector).code);
     }
   });
 
@@ -343,6 +372,40 @@ describe('the reference verifier on the attestation vectors', () => {
 });
 
 describe('the runner on the attestation vectors', () => {
+  it('gives the adapter no part of what a verifier reports, so one that gives back what it was given passes none', async () => {
+    const vectors = await attestationVectors();
+    for (const vector of vectors) {
+      expect(reportOf(vector), vector.id).toBeTypeOf('object');
+      expect(JSON.stringify(vector.input), vector.id).not.toContain('"expectedReport"');
+      expect(Object.keys(inputOf(vector)), vector.id).not.toContain('expected');
+    }
+    class Echo extends ReferenceConformanceAdapter {
+      override async verifyEntityCard(input: EntityCardInput): Promise<AdapterResult> {
+        const { outcome } = await super.verifyEntityCard(input);
+        const given = input as unknown as Record<string, unknown>;
+        return { outcome, report: (given['expectedReport'] ?? given['expected']) as EntityCardReport };
+      }
+    }
+    const report = await runConformance(new Echo(), vectors);
+    expect(report.passed).toBe(0);
+    expect(report.results.every(({ actual, expected }) => actual === expected)).toBe(true);
+  });
+
+  it('refuses to load an entity-card vector that states what a verifier reports in its input', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'kya-os-vectors-'));
+    try {
+      const [vector] = JSON.parse(readFileSync(join(VECTORS_DIR, 'entity-card-attestation.json'), 'utf8')).vectors as ConformanceVector[];
+      const { expectedReport, ...rest } = vector!;
+      const file = (v: unknown) => JSON.stringify({ version: '1.0.0', category: 'entity-card', vectors: [v] });
+      writeFileSync(join(dir, 'leaky.json'), file({ ...rest, input: { ...(rest.input as object), expected: expectedReport } }));
+      expect(() => loadVectors(dir)).toThrow(/states "expected" in its input/);
+      writeFileSync(join(dir, 'leaky.json'), file({ ...rest, category: undefined, expectedReport: 'pass' }));
+      expect(() => loadVectors(dir)).toThrow(/"expectedReport" that is not an entity-card vector's object/);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
   it('fails every vector for an adapter that accepts every Card and reports nothing of it', async () => {
     class AlwaysPass extends ReferenceConformanceAdapter {
       override async verifyEntityCard(): Promise<AdapterResult> {
@@ -397,7 +460,7 @@ describe('the runner on the attestation vectors', () => {
   it('fails a vector refused before resolution whose verifier the adapter says resolved a DID, and only that one', async () => {
     const id = 'entity-card/attestation-proof-created-date-only';
     const vectors = await attestationVectors();
-    expect(inputOf(vectorOf(vectors, id)).expected.didResolutions).toBe(0);
+    expect(reportOf(vectorOf(vectors, id)).didResolutions).toBe(0);
     const adapter = new ChangedReport(vectorOf(vectors, id), (report) => ({ ...report, didResolutions: 1 }));
     const report = await runConformance(adapter, vectors);
     expect(report.results.filter(({ ok }) => !ok).map((result) => [result.id, result.detail])).toEqual([
@@ -407,7 +470,7 @@ describe('the runner on the attestation vectors', () => {
 
   it('fails each vector that states how many DIDs were resolved for an adapter that does not count them, and only those', async () => {
     const vectors = await attestationVectors();
-    const counted = vectors.filter((vector) => inputOf(vector).expected.didResolutions !== undefined).map(({ id }) => id);
+    const counted = vectors.filter((vector) => reportOf(vector).didResolutions !== undefined).map(({ id }) => id);
     expect(counted.length).toBeGreaterThan(0);
     const uncounted = new (class extends ReferenceConformanceAdapter {
       override async verifyEntityCard(input: EntityCardInput): Promise<AdapterResult> {
@@ -436,7 +499,7 @@ describe('the runner on the attestation vectors', () => {
   it('fails a vector whose Card the adapter refuses with its code but says the code is not transient, and only that one', async () => {
     const id = 'entity-card/attestation-required-transient-first';
     const vectors = await attestationVectors();
-    expect(inputOf(vectorOf(vectors, id)).expected).toMatchObject({ code: 'status_unavailable', transient: true });
+    expect(reportOf(vectorOf(vectors, id))).toMatchObject({ code: 'status_unavailable', transient: true });
     const adapter = new ChangedReport(vectorOf(vectors, id), (report) => ({ ...report, transient: false }));
     const report = await runConformance(adapter, vectors);
     expect(report.results.filter(({ ok }) => !ok).map((result) => [result.id, result.detail])).toEqual([
@@ -606,6 +669,7 @@ describe('the status lists of the attestation vectors', () => {
       setBits.set(url, set);
     }
     expect(Object.fromEntries(setBits)).toEqual({
+      'https://attestations.example/credentials/status/1': [],
       'http://kyb.example/credentials/status/3': [],
       'https://kyb.example/credentials/status/3': [1001],
       'https://kyb.example/credentials/status/4': [2002],

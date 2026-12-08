@@ -31,6 +31,7 @@ import { DATE_TIME_FORM, parseDateTime } from '../utils/rfc3339.js';
 import { base58Decode, base58Encode } from '../utils/base58.js';
 import { base64urlDecodeToBytes } from '../utils/base64.js';
 import { verificationMethodJwk } from '../delegation/verification-method-key.js';
+import { statedEd25519Jwk } from './stated-key.js';
 import type { DIDDocument, DIDResolver } from '../delegation/vc-verifier.types.js';
 import {
   proofPurposeMismatch,
@@ -75,10 +76,18 @@ export interface EddsaJcs2022CheckOptions {
    * RFC 3339 date-time with its zone (`invalid_proof`), since VC Data Integrity 1.0 §2.1 makes
    * `created` a `dateTimeStamp` and verifying an `eddsa-jcs-2022` proof runs its proof
    * configuration (Data Integrity EdDSA Cryptosuites v1.0 §3.3.2 step 6), which raises an error for
-   * a `created` that is not a date-time (§3.3.5 step 3). Off by default, so the proofs of
-   * delegations and status lists are read as before.
+   * a `created` that is not a date-time (§3.3.5 step 3). It reads the key as `statedKeys` does.
+   * Off by default, so the proofs of delegations and status lists are read as before.
    */
   readonly cardCredential?: boolean;
+  /**
+   * Read the key the proof names as SPEC-ENTITY-CARD.md §4.1.2 rule 5(l) reads it
+   * ({@link statedEd25519Jwk}): from the first of `publicKeyJwk`, `publicKeyMultibase` and
+   * `publicKeyBase58` the method states, a `publicKeyMultibase` as a Multikey with its header. On
+   * for a Card credential, and for a status list the Card's checkers read, whose signer's key
+   * Appendix D.6 holds to the same rule. Off by default, so a delegation's proof is read as before.
+   */
+  readonly statedKeys?: boolean;
 }
 
 /**
@@ -131,7 +140,7 @@ export async function checkEddsaJcs2022Proof(
   if (method === undefined) {
     return refusal('key_not_authorized', `Verification method ${describeValue(verificationMethod)} not found under ${proofPurpose} of ${describeValue(did)}`);
   }
-  const jwk = verificationMethodJwk(method);
+  const jwk = card || options.statedKeys === true ? statedEd25519Jwk(method) : verificationMethodJwk(method);
   if (!jwk || jwk.kty !== 'OKP' || jwk.crv !== 'Ed25519' || !usableEd25519Key(jwk.x)) {
     return refusal('did_invalid', `Verification method ${describeValue(verificationMethod)} has no usable Ed25519 public key`);
   }

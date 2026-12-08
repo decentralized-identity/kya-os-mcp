@@ -9,7 +9,7 @@ import { compactVerify, importJWK } from "jose";
 import type { JWK } from "jose";
 import { DID_RESOLUTION_TIMEOUT_MS } from "./did-resource-limits.js";
 import { resolveExplained, unresolvedIssuer, type ExplainedResolution } from "./did-resolution-failure.js";
-import type { DIDResolver } from "./vc-verifier.types.js";
+import type { DIDResolver, VerificationMethod } from "./vc-verifier.types.js";
 import type { SignatureCheck } from "./vc-verification-checks.js";
 import { verificationMethodJwk } from "./verification-method-key.js";
 import { assertionMethodRefusal, selectAssertionMethod } from "./verification-relationship.js";
@@ -29,7 +29,8 @@ function errMsg(err: unknown): string {
  * Check a VC-JWT's EdDSA envelope signature against the issuer's published key, as
  * `verifyVcJwtSignature` documents, with the refusal's code and whether it is transient typed as
  * always present. `algorithms` are the JWS `alg`s it takes, each an Ed25519 signature: `EdDSA`
- * alone by default, as a delegation is signed.
+ * alone by default, as a delegation is signed. `methodKey` reads the key the selected verification
+ * method states: {@link verificationMethodJwk} by default, as a delegation's is read.
  */
 export async function checkVcJwtSignature(
   jwt: string,
@@ -38,6 +39,7 @@ export async function checkVcJwtSignature(
   didResolver: DIDResolver | undefined,
   timeoutMs: number = DID_RESOLUTION_TIMEOUT_MS,
   algorithms: readonly string[] = ["EdDSA"],
+  methodKey: (method: VerificationMethod) => { kty: string; crv: string; x: string } | undefined = verificationMethodJwk,
 ): Promise<SignatureCheck> {
   const startTime = Date.now();
   const durationMs = (): number => Date.now() - startTime;
@@ -74,7 +76,7 @@ export async function checkVcJwtSignature(
   if (!("method" in selection)) {
     return refused("key_not_authorized", assertionMethodRefusal(selection, "JWT kid", kid, issuerDid));
   }
-  const publicKeyJwk = verificationMethodJwk(selection.method);
+  const publicKeyJwk = methodKey(selection.method);
   if (!publicKeyJwk) {
     return refused(
       "did_invalid",

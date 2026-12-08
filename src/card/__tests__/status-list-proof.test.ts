@@ -283,3 +283,50 @@ describe('createRevocationChecker with verifyStatusList', () => {
     expect(result.ok).toBe(false);
   });
 });
+
+// ── The signer's key, read as SPEC-ENTITY-CARD.md §4.1.2 rule 5(l) reads it (Appendix D.6) ──────
+
+describe('a status list signer\'s key, read as rule 5(l) reads a credential\'s', () => {
+  const keyBytes = new Uint8Array(Buffer.from(publicJwk.x, 'base64url'));
+  const multikey = `z${base58Encode(new Uint8Array([0xed, 0x01, ...keyBytes]))}`;
+  const ofIssuer = { credentialIssuer: ISSUER };
+  const entry = { statusListCredential: STATUS_URL, statusListIndex: '6' };
+  const checkUnder = (method: Record<string, unknown>, list: Record<string, unknown> = signEddsaJcs2022(statusList([5]))) =>
+    createRevocationChecker({
+      fetch: jsonFetch(list),
+      now: NOW,
+      verifyStatusList: createStatusListProofVerifier({ didResolver: resolverFor(didDocument({ id: METHOD, ...method })) }),
+    })(entry, ofIssuer);
+
+  it('verifies a list under a Multikey publicKeyMultibase and under a publicKeyBase58', async () => {
+    expect(await verify(signEddsaJcs2022(statusList([5])), didDocument({ id: METHOD, publicKeyMultibase: multikey }))).toBe(true);
+    expect(await verify(signEddsaJcs2022(statusList([5])), didDocument({ id: METHOD, publicKeyBase58: base58Encode(keyBytes) }))).toBe(true);
+  });
+
+  it('refuses as did_invalid a list whose signer states its key as a publicKeyMultibase without the Multikey header, or a null publicKeyJwk first', async () => {
+    const invalid = { revoked: true, fresh: false, reason: expect.any(String), ...codedAs('did_invalid') };
+    expect(await checkUnder({ publicKeyMultibase: `z${base58Encode(keyBytes)}` })).toEqual(invalid);
+    expect(await checkUnder({ publicKeyJwk: null, publicKeyMultibase: multikey })).toEqual(invalid);
+  });
+
+  it('reads the first of publicKeyJwk, publicKeyMultibase and publicKeyBase58 a method states, in that order, whatever the others state', async () => {
+    const other = generateKeyPairSync('ed25519').publicKey.export({ format: 'jwk' }) as { kty: string; crv: string; x: string };
+    const otherBytes = new Uint8Array(Buffer.from(other.x, 'base64url'));
+    const list = signEddsaJcs2022(statusList([5]));
+    expect(await verify(list, didDocument({ id: METHOD, publicKeyMultibase: multikey, publicKeyJwk: other }))).toBe(false);
+    expect(await verify(list, didDocument({ id: METHOD, publicKeyBase58: base58Encode(keyBytes), publicKeyMultibase: `z${base58Encode(new Uint8Array([0xed, 0x01, ...otherBytes]))}` }))).toBe(false);
+    expect(await verify(list, didDocument({ id: METHOD, publicKeyBase58: base58Encode(otherBytes), publicKeyJwk: publicJwk }))).toBe(true);
+  });
+
+  it('refuses as did_invalid a list signed under a key of small order, whose forged signature meets the equation, and the function it returns resolves false', async () => {
+    const identity = new Uint8Array([1, ...new Array<number>(31).fill(0)]);
+    const forged = (() => {
+      const list = statusList([]);
+      const proof = { type: 'DataIntegrityProof', cryptosuite: 'eddsa-jcs-2022', created: '2026-01-01T00:00:00Z', verificationMethod: METHOD, proofPurpose: 'assertionMethod', '@context': list['@context'] };
+      return { ...list, proof: { ...proof, proofValue: `z${base58Encode(new Uint8Array([1, ...new Array<number>(63).fill(0)]))}` } };
+    })();
+    const smallOrder = { publicKeyJwk: { kty: 'OKP', crv: 'Ed25519', x: Buffer.from(identity).toString('base64url') } };
+    expect(await verify(forged, didDocument({ id: METHOD, ...smallOrder }))).toBe(false);
+    expect(await checkUnder(smallOrder, forged)).toEqual({ revoked: true, fresh: false, reason: expect.any(String), ...codedAs('did_invalid') });
+  });
+});

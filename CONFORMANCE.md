@@ -506,9 +506,8 @@ exact same evidence.
 
 ### What it covers
 
-Each vector is a self-contained JSON object — `{ id, category, description, input,
-expected: "pass" | "fail", reason }` — and carries fully-formed signed artifacts
-so it is reproducible against any implementation without re-signing.
+Each vector is a self-contained JSON object, `{ id, category, description, input, expected: "pass" | "fail", reason }`, to which an `entity-card` vector of suite 1.17.0 or later may add `expectedReport`.
+It carries fully-formed signed artifacts, so it is reproducible against any implementation without re-signing.
 
 | File | Category | Positive | Negative |
 |------|----------|----------|----------|
@@ -716,9 +715,9 @@ Its thirty-one vectors hold each check of SPEC-ENTITY-CARD.md §5.5 one at a tim
 `card-proof-webvh.json` and `entity-card-webvh.json` hold a did:webvh `kid` and a did:webvh Card `id` as their did:web counterparts are held.
 The four files are generated deterministically, from test-only keys whose seeds are the SHA-256 of their labels, at fixed times in 2026, by `pnpm run conformance:generate:webvh`, which writes no other file; the other vector files change only their `version`.
 The Python cross-language check reads every `did-webvh-resolution` vector with `webvh_log.py`, holds each negative to the reason it was made for, holds a vector that serves the did:web document of the DID's location, which lists the key, to failing without that document being read, resolves the did:webvh issuers of `delegation-chain-webvh.json` from their logs and checks each delegation's signature under the key its issuer lists, and checks both `card-proof-webvh.json` proofs.
-Suite 1.17.0 adds the 182 vectors of `entity-card-attestation.json`, for 452 vectors total (SPEC-ENTITY-CARD.md §4.1.2, §9.2).
-They are `entity-card` vectors, so the suite adds no adapter method: the `entity-card` input gains seven optional members, `requireAttestations`, `statusLists`, `didDocuments`, `nowMs`, `callerProof`, `accountabilityUnanswered` and `expected`, and `AdapterResult` gains an optional `report`, which [the `entity-card` section](#entity-card--the-typed-card-parsecard--verifycard) describes.
-Every vector of the file states `expected`, and the runner passes one only when the adapter's outcome is the vector's and its `report` of the Card matches `expected`, a refused Card's `code` included.
+Suite 1.17.0 adds the 208 vectors of `entity-card-attestation.json`, for 478 vectors total (SPEC-ENTITY-CARD.md §4.1.2, §9.2).
+They are `entity-card` vectors, so the suite adds no adapter method: the `entity-card` input gains six optional members, `requireAttestations`, `statusLists`, `didDocuments`, `nowMs`, `callerProof` and `accountabilityUnanswered`, a vector gains an optional `expectedReport` beside its `expected` outcome, and `AdapterResult` gains an optional `report`, which [the `entity-card` section](#entity-card--the-typed-card-parsecard--verifycard) describes.
+Every vector of the file states `expectedReport`, and the runner passes one only when the adapter's outcome is the vector's `expected` and its `report` of the Card matches `expectedReport`, a refused Card's `code` included.
 An adapter written for suite 1.16.0 or earlier still type-checks against `conformance/types.ts`, and fails every vector of the file, since it returns no `report`; so does an adapter that accepts every Card, and one that refuses a Card with another code than the vector's fails that vector.
 One hundred and thirty-three hold the seven rules of **Checks** one case at a time.
 One hundred and twenty carry a credential that breaks one rule and keeps the others, under a requirement the Card need not meet, so the Card is accepted and the attestation and the requirement are each held to their code, and eleven carry one that keeps every rule, named below, which verifies and meets its requirement.
@@ -1015,10 +1014,11 @@ Without `statusLists` the verifier has no status-list checker, so a credential o
 `didDocuments` gives the DID documents the verifier's resolver serves, keyed by DID; a did:key resolves from the DID itself, and any other DID it does not list resolves to nothing (`did_unavailable`).
 `nowMs` is the verifier's clock, in epoch milliseconds, which each credential's window and each list's are read against.
 `callerProof` is the caller's `org.kya-os/proof.v1` proof, given as a `card-proof` vector's input gives one, and a met requirement speaks for the caller only when it verifies and its DID is the Card's `id`, a did:web DID's host compared in any case.
-`expected` states what the verifier reports: `attestations`, one `{ recognized, checked, verified, code?, transient? }` for each attestation in the Card's order, `recognized` false for one of a kind this version does not define and `checked` false for one no requirement asks for, neither of which has a code, and `transient`, with each code, whether that code says the verifier could not decide (`did_unavailable`, `status_unavailable`, `deadline_exceeded`, `runtime_error`, the transient codes §4.1.2 lists); `requiredAttestations`, one `{ met: true, forCaller }` or `{ met: false, code, transient }` for each requirement in its order; `verifiedCapabilities`, where a vector checks them; `code` and `transient`, the code a refused Card carries and whether it is transient; and `didResolutions`, given only as `0`, where §4.1.2 refuses or skips every credential the Card carries before its issuer is resolved.
-A vector whose `expected` states no `code` expects `pass`, and one whose `expected` states a `code` expects `fail`.
-`verifyEntityCard` returns, on either outcome, `report`, what its implementation reports of the Card as an `EntityCardReport` (`conformance/types.ts`): `attestations`; `requiredAttestations`, when it was given requirements; `verifiedCapabilities`; `code` and `transient`, when it refuses the Card; and `didResolutions`, how many times it asked its DID resolver for a document while it verified the Card; each entry in the shape `expected` gives it.
-The runner, not the adapter, compares the two: it passes a vector that states `expected` only when the outcome is the vector's and `report` matches `expected` in `attestations`, each attestation's `recognized`, `checked`, `verified` and `code` among them, and in `code`, an absent `code` meaning none, and in each `transient`, `requiredAttestations`, `verifiedCapabilities` and `didResolutions` where `expected` gives them, a refused Card's included.
+`expectedReport`, a member of the vector beside `expected` and not of its `input`, states what the verifier reports: `attestations`, one `{ recognized, checked, verified, code?, transient? }` for each attestation in the Card's order, `recognized` false for one of a kind this version does not define and `checked` false for one no requirement asks for, neither of which has a code, and `transient`, with each code, whether that code says the verifier could not decide (`did_unavailable`, `status_unavailable`, `deadline_exceeded`, `runtime_error`, the transient codes §4.1.2 lists); `requiredAttestations`, one `{ met: true, forCaller }` or `{ met: false, code, transient }` for each requirement in its order; `verifiedCapabilities`, where a vector checks them; `code` and `transient`, the code a refused Card carries and whether it is transient; and `didResolutions`, given only as `0`, where §4.1.2 refuses or skips every credential the Card carries before its issuer is resolved.
+A vector whose `expectedReport` states no `code` expects `pass`, and one whose `expectedReport` states a `code` expects `fail`.
+The adapter is given the vector's `input` alone, so the report a vector expects is never among what it reads, and the loader refuses an `entity-card` vector whose `input` states an `expected` member.
+`verifyEntityCard` returns, on either outcome, `report`, what its implementation reports of the Card as an `EntityCardReport` (`conformance/types.ts`): `attestations`; `requiredAttestations`, when it was given requirements; `verifiedCapabilities`; `code` and `transient`, when it refuses the Card; and `didResolutions`, how many times it asked its DID resolver for a document while it verified the Card; each entry in the shape `expectedReport` gives it.
+The runner, not the adapter, compares the two: it passes a vector that states `expectedReport` only when the outcome is the vector's `expected` and `report` matches `expectedReport` in `attestations`, each attestation's `recognized`, `checked`, `verified` and `code` among them, and in `code`, an absent `code` meaning none, and in each `transient`, `requiredAttestations`, `verifiedCapabilities` and `didResolutions` where `expectedReport` gives them, a refused Card's included.
 An adapter that returns no `report` fails each such vector, as does one that accepts the Card with another code for one attestation, refuses it with another code, reports a kind it does not recognise as recognized, or says a code is transient that is not.
 An adapter wires its attestation and capability verifiers to a resolver that resolves a did:key from the DID itself, its status-list checkers to the vector's lists, each list held to its proof, its accountability check to the vector's `accountability`, or to no answer where `accountabilityUnanswered` is `true`, and its clock to `nowMs`, and returns what its verifier reports; the reference adapter's `verifyEntityCard` does so through `createAttestationVerifier`, `createCapabilityVerifier` and `createRevocationChecker`, and builds its `report` with `entityCardReportOf`.
 
@@ -1178,7 +1178,7 @@ KYA-OS cross-language verifier (Python 3.x, stdlib-only)
   [PASS] forgeries of the proof cases satisfy the verification equation under their keys
   [PASS] response proofs are held to what the TypeScript reference holds them to
   [PASS] NaN and Infinity are not JSON, in a vector file or in what a proof signs
-  [PASS] of members that share a name the last is read, as JSON.parse reads it
+  [PASS] of members that share a name the last is read, as SPEC.md 7.8 reads them
   [PASS] values that have no signed form are refused a digest
   [PASS] credential ids are read, and referred to, as 7.8 has them
   [PASS] did:webvh log held whole: SCID, hash chain, each proof under the update keys in force
@@ -1199,7 +1199,7 @@ KYA-OS cross-language verifier (Python 3.x, stdlib-only)
   [PASS] delegation of a did:webvh issuer verified with the key its log lists now, and no other
   [PASS] card proof whose kid is a did:webvh DID URL, and not one of the did:web DID of its location
   [PASS] entity-card attestation credentials: every eddsa-jcs-2022 proof and JWT signature verifies, but those made not to
-  [PASS] entity-card attestation codes: each vector's verdicts, codes and requirements, derived from the specification alone
+  [PASS] entity-card attestation codes: each vector's verdicts, codes and requirements, by a second reading of the specification
 RESULT: PASS — cross-language JCS + Ed25519 parity confirmed
 ```
 

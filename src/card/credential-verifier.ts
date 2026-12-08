@@ -69,7 +69,8 @@ import { checkEddsaJcs2022Proof, namesIssuerKey, signEddsaJcs2022, type EddsaJcs
 import type { ProofSigner } from './proof/types.js';
 import { askOncePerCopy } from './once-per-copy.js';
 import { checkWithinDeadline } from './revocation-deadline.js';
-import { statusEntryReadingRefusal } from './status-entry-reading.js';
+import { statusEntryReadingRefusal } from '../utils/status-entry-reading.js';
+import { statedEd25519Jwk } from './stated-key.js';
 import { markOwnDeadline } from './credential-verifier-mark.js';
 import type { BitstringRevocationChecker, RevocationStatusEntry } from './revocation.js';
 import { readsUnauthenticatedStatusLists } from './status-checker-mark.js';
@@ -329,7 +330,7 @@ async function checkProof(stated: StatedCredential, options: CheckedOptions, tim
     if (signatureBytes !== ED25519_SIGNATURE_BYTES) {
       return refusedCredential('invalid_proof', `the credential's JWT signature is ${signatureBytes} bytes, not the ${ED25519_SIGNATURE_BYTES} of an Ed25519 signature`);
     }
-    const signature = await checkVcJwtSignature(secured.jwt, stated.issuer, kid, options.didResolver, timeoutMs, CREDENTIAL_JWT_ALGS);
+    const signature = await checkVcJwtSignature(secured.jwt, stated.issuer, kid, options.didResolver, timeoutMs, CREDENTIAL_JWT_ALGS, statedEd25519Jwk);
     return signature.valid
       ? verifiedCredential
       : refusedCredential(signature.code, signature.reason ?? "the credential's JWT signature does not verify");

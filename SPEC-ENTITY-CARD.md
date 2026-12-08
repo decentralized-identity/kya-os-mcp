@@ -282,15 +282,18 @@ It MUST NOT check, and MUST report as not checked, with no code and nothing reso
 A relying party that wants an attestation checked where a Card carries one, without refusing a Card that carries none, states a requirement that the Card need not meet.
 
 **Checks.** A Verifier checks any other attestation in this order, and the first rule its credential breaks is its verdict, reported with the code the rule, or the lettered check of it the credential breaks, names.
+A credential, its proof, each status entry it states, a JWT's header and payload, and each verification method of its issuer's DID document state a member when they hold its name, whatever its value, `null` included, so each check holds a member stated as `null` to what it asks of a member stated, and never reads it as one left out.
 Rules 1 to 4 need no DID document of the credential's issuer, so a credential that breaks one of them never has its issuer resolved:
 
 1. It is well formed (`attestation_malformed`), which a Verifier checks before its issuer is resolved:
    - (a) It is a credential of one of the two forms that names one issuer DID and one subject DID: its `credentialSubject` is one object, or an array that holds one object.
+     A credential as an object is one that states a `proof`, whatever its value, which rule 5(a) holds to one proof: an object that states none is of neither form, while one whose `proof` is `null`, a string or an array is of the object form, and rule 5(a) refuses it (`invalid_proof`).
    - (b) It is a Verifiable Credential of one data model: its `type` lists `VerifiableCredential`, and its `@context` lists the model's base context first, `https://www.w3.org/ns/credentials/v2` for VC Data Model 2.0 [VC-DATA-MODEL-2] or `https://www.w3.org/2018/credentials/v1` for 1.1 [VC-DATA-MODEL-1.1].
    - (c) As a JWT, it is a 1.1 credential in a VC-JWT's `vc` claim, or a 2.0 credential that is the payload, secured with JOSE [VC-JOSE-COSE].
      The JWT's `iss`, when it states one, is the same string as the credential's `issuer`, when that states one, and its `sub` is so the same as the credential's `credentialSubject.id`.
      Either alone names the subject, and either alone the issuer of a 1.1 credential, while a 2.0 credential states its `issuer`, which [VC-DATA-MODEL-2] §4.7 requires of every credential, so a JWT's `iss` alone does not name it.
      Its header's `kid`, when it states one, is a string, as RFC 7515 [RFC7515] §4.1.4 requires, so a `kid` of another type is malformed here and never a key id rule 5(h) reads.
+     Its header and payload are read as SPEC.md §7.8 reads a VC-JWT's: of the members of one object that share a name once their escapes are decoded, the lexically last, as RFC 7515 §4 and RFC 7519 [RFC7519] §4 let a JWS or JWT parser read them, and a Verifier whose parser keeps another of them, or refuses the text, MUST still read it so, since two Verifiers that kept different members could read one JWT as two credentials.
    - (d) Each of a JWT's three parts is base64url as RFC 7515 [RFC7515] §2 writes it, with no set bits past its last byte, as RFC 4648 [RFC4648] §3.5 has an encoder write them, so each JWT has one spelling.
    - (e) It states its window with its model's members only, `validFrom` and `validUntil` in 2.0, and in 1.1 `expirationDate` and `issuanceDate`, which 1.1 requires and a VC-JWT may state as its `nbf`.
    - (f) Each date of its window, these members and its proof's `expires` (rule 6), is an RFC 3339 date-time with its offset from UTC (SPEC.md §6.6), in 1.1 as in 2.0, although a 1.1 date, an XML Schema `dateTime`, may leave its offset out, since such a date names no one instant to hold a window to.
@@ -327,7 +330,9 @@ Rules 1 to 4 need no DID document of the credential's issuer, so a credential th
    It then resolves the issuer:
    - (j) Its issuer's DID document is read (the code Appendix D.6 gives for why it could not be read).
    - (k) The key is one that document lists under `assertionMethod`: the key a credential as an object's `verificationMethod` names; the key a JWT's `kid` names, or, when its header states no `kid`, the first key the document lists under `assertionMethod` (`key_not_authorized`).
-   - (l) That key is a usable Ed25519 key (`did_invalid`): a 32-byte Ed25519 public key (RFC 8032 [RFC8032] §5.1.5), stated as a `publicKeyJwk` whose `kty` is `OKP` and `crv` is `Ed25519`, or as a `publicKeyMultibase` or `publicKeyBase58` states one, that is no encoding of a point of small order, of order 1, 2, 4 or 8, its sign bit set or clear and its encoding canonical or not.
+   - (l) That key is a usable Ed25519 key (`did_invalid`): a 32-byte Ed25519 public key (RFC 8032 [RFC8032] §5.1.5) that is no encoding of a point of small order, of order 1, 2, 4 or 8, its sign bit set or clear and its encoding canonical or not.
+     The key is the one the first of `publicKeyJwk`, `publicKeyMultibase` and `publicKeyBase58` the verification method states gives, taken in that order and not in the order the document writes them: a `publicKeyJwk` whose `kty` is `OKP` and `crv` is `Ed25519` gives it as its `x`; a `publicKeyMultibase` is a Multikey ([CID] §2.2.2), the multibase prefix `z` and then, in base58btc, the header `0xed 0x01` and the 32 bytes of the key; and a `publicKeyBase58` is the 32 bytes of the key alone in base58btc.
+     A method that states more than one of them, which [CID] §2.2.1 asks a method not to do, gives the key the first of them in that order gives, whatever the others state, so every Verifier reads one key from it.
      Under a key of small order the signature whose R is the identity point and whose S is 0 verifies for every message, since RFC 8032 §5.1.7 checks no order, so anyone could sign as the issuer.
      Thirty-two bytes that encode no point of the curve pass this check, and no signature verifies under them (m), since RFC 8032 §5.1.7 decodes the key before it checks anything.
    - (m) The signature verifies under that key (`invalid_proof`), as [VC-DI-EDDSA] §3.3.2 verifies an `eddsa-jcs-2022` proof: one that states no `@context` is checked with none in the configuration it signed.
@@ -340,7 +345,7 @@ Rules 1 to 4 need no DID document of the credential's issuer, so a credential th
    - (b) The Verifier has a checker to read each entry it reads (`configuration_error` when it has none for an entry of its type or purpose, since it then cannot show the credential is not revoked or suspended, and the credential is not at fault).
      An entry of another type than `BitstringStatusListEntry`, such as a `StatusList2021Entry`, or of a purpose other than the four Bitstring Status List v1.0 §2.1 defines, which §2.1 lets an issuer name, is one this version defines no reading of, so the Verifier has no checker for it.
      Whether the Verifier has a checker for each entry, and whether that checker can read it (c), is decided before any list is read: the entries are taken in the credential's order, each held to (b) and then to (c), and the first check an entry fails gives the code.
-   - (c) The checker can read the entry (`attestation_malformed` for an entry it cannot read): its `statusListIndex` is a string of the ASCII digits 0 to 9, which may open with zeros, naming the bit of its value (Bitstring Status List v1.0 §2.1); its `statusListCredential` is a string that is an absolute URL; its `statusSize`, when it states one, is 1; and its `id`, when it states one, is not the URL of its list (SPEC.md §6.6).
+   - (c) The checker can read the entry (`attestation_malformed` for an entry it cannot read): its `statusListIndex` is a string of the ASCII digits 0 to 9, which may open with zeros, naming the bit of its value (Bitstring Status List v1.0 §2.1); its `statusListCredential` is a string that is an absolute URL, a `URI` as RFC 3986 [RFC3986] §3 defines one, as SPEC.md §6.6 reads it; its `statusSize`, when it states one, is 1; and its `id`, when it states one, is not the URL of its list (SPEC.md §6.6).
      So an entry no list could answer makes the credential `attestation_malformed` whether or not any list can be read and though a later entry's bit is set, never the code of a list that could not be read: what makes the entry unreadable is in the entry, and no read of a list changes it.
    - (d) The entry's list is read from a list whose keeper (SPEC.md §6.6) is the credential's issuer or the issuer the Verifier's configuration binds the list's URL to (the code Appendix D.6 gives for why the list, or its signer's DID document, could not be read).
      A list is read as a credential as an object with its proof embedded, as SPEC.md §6.6 reads one, so a list secured otherwise, such as one served as a compact JWT as [VC-JOSE-COSE] secures it, is one whose proof does not verify (`status_signer_untrusted`, Appendix D.6), which asking again will not change.
@@ -1869,6 +1874,7 @@ Those two checks add three codes, none transient: `claim_unverified`, when the a
 | Any other: the host could not be reached or did not answer with a document or a list, the resolver found no document and says no why, or a reader or resolver the Verifier depends on threw. | `did_unavailable` | `status_unavailable` |
 
 A status list whose signer's DID document cannot be read is refused with the code that document's failure gets in the first column.
+A status list whose proof names a key its signer's DID document lists that is not a usable Ed25519 key, as rule 5(l) reads one, is refused as `did_invalid`, as the codes table says, and not as a list whose proof does not verify.
 A Verifier that refuses a host for an address its name resolves to refuses it as a read that failed for any other reason, `did_unavailable` or `status_unavailable`, never as `host_refused`: a code that told the two apart would tell whoever chose the name which names the Verifier's resolver answers with a private address (SPEC.md §4.4.2).
 
 ---
@@ -1879,10 +1885,12 @@ A Verifier that refuses a host for an address its name resolves to refuses it as
 
 - **[RFC2119]** IETF. *Key words for use in RFCs to Indicate Requirement Levels*. https://datatracker.ietf.org/doc/html/rfc2119
 - **[RFC8174]** IETF. *Ambiguity of Uppercase vs Lowercase in RFC 2119 Key Words*. https://datatracker.ietf.org/doc/html/rfc8174
+- **[RFC3986]** IETF. *Uniform Resource Identifier (URI): Generic Syntax*. https://datatracker.ietf.org/doc/html/rfc3986
 - **[RFC4343]** IETF. *Domain Name System (DNS) Case Insensitivity Clarification*. https://datatracker.ietf.org/doc/html/rfc4343
 - **[RFC4648]** IETF. *The Base16, Base32, and Base64 Data Encodings*. https://datatracker.ietf.org/doc/html/rfc4648
 - **[RFC7515]** IETF. *JSON Web Signature (JWS)*. https://datatracker.ietf.org/doc/html/rfc7515
 - **[RFC7517]** IETF. *JSON Web Key (JWK)*. https://datatracker.ietf.org/doc/html/rfc7517
+- **[RFC7519]** IETF. *JSON Web Token (JWT)*. https://datatracker.ietf.org/doc/html/rfc7519
 - **[RFC7638]** IETF. *JSON Web Key (JWK) Thumbprint*. https://datatracker.ietf.org/doc/html/rfc7638
 - **[RFC7797]** IETF. *JSON Web Signature (JWS) Unencoded Payload Option*. https://datatracker.ietf.org/doc/html/rfc7797
 - **[RFC8032]** IETF. *Edwards-Curve Digital Signature Algorithm (EdDSA)*. https://datatracker.ietf.org/doc/html/rfc8032

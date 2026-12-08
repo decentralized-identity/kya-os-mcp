@@ -77,7 +77,8 @@ import {
   parseStatusListIndex,
   readStatusBit,
 } from '../../utils/statuslist-bits.js';
-import { acceptEntrySize, acceptStatusList } from '../../utils/statuslist-acceptance.js';
+import { acceptStatusList } from '../../utils/statuslist-acceptance.js';
+import { statusEntryReadingRefusal } from '../../utils/status-entry-reading.js';
 import { acceptStatusListValidity, assertStatusListValidity } from '../../utils/statuslist-validity.js';
 import { clockSkewOption } from '../../utils/validity-window.js';
 import { bytesToBase64 } from '../../utils/base64.js';
@@ -177,20 +178,19 @@ export class CheqdStatusListResolver implements StatusListResolver {
 
   /** TRUE = revoked. Throws on anything unprovable — the verifier fails closed. */
   async checkStatus(status: CredentialStatus): Promise<boolean> {
-    const url = status.statusListCredential;
+    // SPEC.md §6.6: an entry no list could answer, one whose index, URL or size cannot be read or whose
+    // id is its list's URL, is malformed, decided before its URL is held to https or any list is fetched.
+    const index = parseStatusListIndex(status.statusListIndex);
+    const url: unknown = status.statusListCredential;
     if (typeof url !== 'string') {
       throw new RefusalError('delegation_malformed', 'credentialStatus.statusListCredential must be an https URL');
     }
+    const unreadable = statusEntryReadingRefusal(status as unknown as Record<string, unknown>);
+    if (unreadable !== undefined) throw new RefusalError('delegation_malformed', unreadable);
     if (!/^https:\/\//.test(url)) {
       throw new RefusalError('host_refused', 'credentialStatus.statusListCredential must be an https URL');
     }
-    // One bit is read per entry, so an entry of another size is refused before any fetch.
-    const size = acceptEntrySize(status.statusSize);
-    if (!size.valid) {
-      throw new RefusalError('delegation_malformed', size.reason);
-    }
 
-    const index = parseStatusListIndex(status.statusListIndex);
     const credential = await this.fetchAndVerifyList(url, status.statusPurpose);
 
     const bits = await decodeStatusListPayload(

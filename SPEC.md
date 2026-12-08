@@ -1098,6 +1098,8 @@ An entry's status is the value at the position its `statusListIndex` multiplied 
 Bitstring Status List v1.0 §2.1 describes the `revocation` and `suspension` purposes as one status bit each, and gives entries of several values to the `message` purpose.
 A verifier that checks the `revocation` or `suspension` purpose MUST therefore reject a credential whose entry states a `statusSize` other than 1, before it fetches any list.
 A verifier reads an entry whole before it fetches the entry's list, and MUST reject as malformed (`delegation_malformed`) an entry no list could answer: one whose `statusListIndex` is not a string of the ASCII digits 0 to 9, whose `statusListCredential` is not a string that is an absolute URL, that states a `statusSize` other than 1, or whose `id` is the URL of its list, whether or not its list can be read.
+An absolute URL is a `URI` as RFC 3986 [RFC3986] §3 defines one, with nothing before or after it: a string with white space at either end or within it, a character outside ASCII, or a `%` that does not open two hexadecimal digits is not one, whatever a URL parser makes of it.
+Whether the host it names can be reached is no part of that: an entry whose URL is one, but names a port past 65535 or a host no reader can resolve, is read, and its list is one that could not be read.
 
 The credential is also rejected when the list's `statusPurpose` does not include the purpose of the credential's status entry.
 Only a list typed as a Bitstring Status List v1.0 list in both places its §2.2 names, a `type` array that includes `BitstringStatusListCredential` and a subject whose `type` is `BitstringStatusList`, may state its `statusPurpose` as an array of strings.
@@ -2660,6 +2662,7 @@ rules, and operational requirements are specified in [`AUDITABILITY.md`](./AUDIT
 - **[RFC8785]** IETF. *JSON Canonicalization Scheme (JCS)*. https://datatracker.ietf.org/doc/html/rfc8785
 - **[RFC7493]** IETF. *The I-JSON Message Format*. https://datatracker.ietf.org/doc/html/rfc7493
 - **[RFC3339]** IETF. *Date and Time on the Internet: Timestamps*. https://datatracker.ietf.org/doc/html/rfc3339
+- **[RFC3986]** IETF. *Uniform Resource Identifier (URI): Generic Syntax*. https://datatracker.ietf.org/doc/html/rfc3986
 
 ### Informative References
 

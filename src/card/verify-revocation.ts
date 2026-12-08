@@ -19,7 +19,7 @@ import type { StatusCheckContext } from '../utils/statuslist-keeper.js';
 import type { RefusalCode } from '../refusal-codes.js';
 import { checkWithinDeadline } from './revocation-deadline.js';
 import { pinnedRootOf, verifiedRootContext } from '../utils/verified-root.js';
-import { statusEntryReadingRefusal } from './status-entry-reading.js';
+import { statusEntryReadingRefusal } from '../utils/status-entry-reading.js';
 
 /**
  * The Card's revocation as `verifyCard` reports it: whether it is revoked and fresh, why when its

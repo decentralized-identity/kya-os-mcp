@@ -100,7 +100,7 @@ name. What it checks with is in the modules beside it, one job to each:
     proof_cases.py       the cases a response proof is held to beyond the vectors
     status_list.py       a status list's authority, its proofs, its window and the bit an entry indexes
     attestation_proofs.py  the signatures of the credentials an entity-card-attestation vector carries
-    attestation_codes.py   what each entity-card-attestation vector reports, derived from the spec alone
+    attestation_codes.py   what each entity-card-attestation vector reports, by a second reading of the spec
     webvh_log.py         a did:webvh DID resolved from its log (SPEC-ENTITY-CARD.md 5.5)
 
     run:  python3 conformance/verify.py   (npm run conformance:verify:crosslang)
@@ -592,7 +592,7 @@ def main() -> int:
     # Of the members of one object that share a name the last is read (7.8), as JSON.parse
     # reads it, at any depth: in a VC-JWT payload (among the ids further down) and in a
     # credential object (among the digests).
-    results.append(("of members that share a name the last is read, as JSON.parse reads it",
+    results.append(("of members that share a name the last is read, as SPEC.md 7.8 reads them",
                     read_json('{"a":1,"b":{"c":2,"c":3},"a":[4]}') == {"a": [4], "b": {"c": 3}}))
 
     # The tables of delegation_cases.py, which the TypeScript tests hold their reading to as well.
@@ -697,7 +697,7 @@ def main() -> int:
     code_mismatches = attestation_code_mismatches(attestation_vectors)
     for mismatch in code_mismatches:
         print(f"  entity-card-attestation: {mismatch}", file=sys.stderr)
-    results.append(("entity-card attestation codes: each vector's verdicts, codes and requirements, derived from the specification alone",
+    results.append(("entity-card attestation codes: each vector's verdicts, codes and requirements, by a second reading of the specification",
                     not code_mismatches))
 
     print(f"KYA-OS cross-language verifier (Python {sys.version.split()[0]}, stdlib-only)")

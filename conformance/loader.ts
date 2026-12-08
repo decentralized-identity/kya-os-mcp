@@ -156,6 +156,17 @@ function assertVector(
   if (!('input' in v)) {
     throw new Error(`Vector ${String(v['id'])} in ${source} is missing "input"`);
   }
+  if ('expectedReport' in v) {
+    const report = v['expectedReport'];
+    if (category !== 'entity-card' || typeof report !== 'object' || report === null || Array.isArray(report)) {
+      throw new Error(`Vector ${String(v['id'])} in ${source} has an "expectedReport" that is not an entity-card vector's object`);
+    }
+  }
+  const input = v['input'];
+  if (category === 'entity-card' && typeof input === 'object' && input !== null && 'expected' in input) {
+    // What a verifier must report is the vector's own, never part of what the adapter is given.
+    throw new Error(`Vector ${String(v['id'])} in ${source} states "expected" in its input; an entity-card vector states it as "expectedReport"`);
+  }
   if (category === 'did-webvh-resolution') {
     const why = whyNotDidWebvhInput(v['input']);
     if (why !== undefined) throw new Error(`Vector ${String(v['id'])} in ${source}: ${why}`);

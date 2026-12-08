@@ -209,13 +209,30 @@ describe('CheqdStatusListResolver (real crypto, stubbed transport)', () => {
     await expect(makeResolver().checkStatus(clearEntry)).rejects.toThrow(/HTTP 500/);
   });
 
-  it('quotes a list URL it cannot fetch as a refusal quotes any value', async () => {
+  it('quotes a list URL it cannot fetch, and one no list could answer, as a refusal quotes any value', async () => {
     const long = `https://status.example/${'l'.repeat(100_000)}`;
-    const urls: [string, string][] = [[long, `"${long.slice(0, 64)}"...`], ['https://status.example/\uD800', '"https://status.example/\\ud800"']];
-    for (const [statusListCredential, quoted] of urls) {
-      await expect(makeResolver().checkStatus({ ...clearEntry, statusListCredential }))
-        .rejects.toMatchObject({ message: `Status list fetch failed: HTTP 404 for ${quoted}` });
+    await expect(makeResolver().checkStatus({ ...clearEntry, statusListCredential: long }))
+      .rejects.toMatchObject({ message: `Status list fetch failed: HTTP 404 for "${long.slice(0, 64)}"...` });
+    // A lone surrogate is no character of a URI (RFC 3986 §2), so the entry is malformed before any fetch (SPEC.md §6.6).
+    await expect(makeResolver().checkStatus({ ...clearEntry, statusListCredential: 'https://status.example/\uD800' }))
+      .rejects.toMatchObject({
+        code: 'delegation_malformed',
+        message: 'the entry\'s statusListCredential ("https://status.example/\\ud800") is not an absolute URL',
+      });
+  });
+
+  it('refuses an entry no list could answer as malformed, before it holds the URL to https or fetches anything (SPEC.md §6.6)', async () => {
+    const unanswerable: [Record<string, unknown>, string][] = [
+      [{ statusListCredential: 'status/1' }, 'the entry\'s statusListCredential ("status/1") is not an absolute URL'],
+      [{ statusListCredential: ` ${listUrl}` }, `the entry's statusListCredential (" ${listUrl}") is not an absolute URL`],
+      [{ statusListCredential: 'http://status.example/a b' }, 'the entry\'s statusListCredential ("http://status.example/a b") is not an absolute URL'],
+      [{ id: listUrl }, `the entry's id is the URL of its list ("${listUrl}")`],
+    ];
+    for (const [change, message] of unanswerable) {
+      await expect(makeResolver().checkStatus({ ...clearEntry, ...change } as CredentialStatus))
+        .rejects.toMatchObject({ code: 'delegation_malformed', message });
     }
+    expect(fetchLog).toEqual([]);
   });
 
   it('fail-closes when the resource is not a StatusList2021Credential', async () => {

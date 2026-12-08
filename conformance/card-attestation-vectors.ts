@@ -168,6 +168,15 @@ function signed<T extends Record<string, unknown>>(
   return { ...document, proof: { ...proof, proofValue: `z${base58Encode(new Uint8Array(signature))}` } };
 }
 
+/**
+ * A compact JWT of the JSON texts `header` and `payload`, as written, signed with EdDSA by `signer`:
+ * for a header or payload that names one member twice, which no object can hold.
+ */
+function compactJwtOfTexts(header: string, payload: string, signer: KeyedParty): string {
+  const input = `${Buffer.from(header, 'utf8').toString('base64url')}.${Buffer.from(payload, 'utf8').toString('base64url')}`;
+  return `${input}.${sign(null, Buffer.from(input, 'ascii'), keyOf(signer)).toString('base64url')}`;
+}
+
 /** A compact JWT of `payload` under `header`, signed with EdDSA by `signer`. */
 function compactJwt(header: Record<string, unknown>, payload: Record<string, unknown>, signer: KeyedParty): string {
   const part = (value: unknown): string => Buffer.from(JSON.stringify(value), 'utf8').toString('base64url');
@@ -665,7 +674,7 @@ function vector(
   id: string,
   description: string,
   reason: string,
-  input: Omit<EntityCardInput, 'expected' | 'nowMs'> & { expected: EntityCardExpectation },
+  input: Omit<EntityCardInput, 'nowMs'> & { expected: EntityCardExpectation },
 ): ConformanceVector {
   const { expected: stated, ...rest } = input;
   const expected = stated.code === undefined ? stated : { ...stated, transient: transient(stated.code) };
@@ -675,7 +684,8 @@ function vector(
     description,
     expected: expected.code === undefined ? 'pass' : 'fail',
     reason,
-    input: { ...rest, nowMs: T0_MS, expected } satisfies EntityCardInput,
+    input: { ...rest, nowMs: T0_MS } satisfies EntityCardInput,
+    expectedReport: expected,
   };
 }
 
@@ -824,6 +834,22 @@ function wellFormedVectors(): ConformanceVector[] {
       'The same VC-JWT from did:web:kyb.example, its exp a NumericDate and its nbf the string "2026-01-01T00:00:00Z"',
       'Rule 1: a JWT\'s nbf is a finite NumericDate, so this one is attestation_malformed, before its issuer is resolved, though the string is a date-time before the verifier\'s clock',
       [KYB, unservedIssuerVcJwt({ nbf: VALID_FROM })], 'attestation_malformed', unserved),
+    ruleVector('attestation-no-proof',
+      'A KYB credential as an object from did:web:kyb.example, whose DID document the vector does not serve, that states no proof',
+      'Rule 1(a): a credential as an object is one that states a proof, so an object that states none is of neither form and is attestation_malformed, before its issuer is resolved, never invalid_proof, the code of a proof that is not one proof',
+      [KYB, objectDocument(kyb({ issuerDid: UNSERVED_WEB_ISSUER }))], 'attestation_malformed', unserved),
+    ruleVector('attestation-status-null',
+      'A KYB credential as an object from did:web:kyb.example, whose DID document the vector does not serve, whose credentialStatus is null',
+      'Rule 1(g) and **Checks**: a member stated as null is stated, and a credentialStatus is an object or an array of objects, so this one is attestation_malformed, before its issuer is resolved, never a credential that states no status',
+      [KYB, unservedIssuerObject(undefined, { status: null })], 'attestation_malformed', unserved),
+    ruleVector('attestation-jwt-exp-null',
+      'A VC Data Model 1.1 KYB credential in a VC-JWT from did:web:kyb.example, whose DID document the vector does not serve, whose exp is null',
+      'Rule 1(f) and **Checks**: a member stated as null is stated, and a JWT\'s exp is a finite NumericDate, so this one is attestation_malformed, before its issuer is resolved, never a JWT whose window has no end',
+      [KYB, unservedIssuerVcJwt({ exp: null })], 'attestation_malformed', unserved),
+    ruleVector('attestation-jwt-nbf-null',
+      'The same VC-JWT from did:web:kyb.example, its exp a NumericDate and its nbf null',
+      'Rule 1(f) and **Checks**: a JWT\'s nbf, stated as null, is no finite NumericDate, so this one is attestation_malformed, before its issuer is resolved, never a JWT whose window has no start',
+      [KYB, unservedIssuerVcJwt({ nbf: null })], 'attestation_malformed', unserved),
     ruleVector('attestation-string-lone-surrogate',
       'A KYB credential from did:web:kyb.example, an issuer the requirement names whose DID document the vector does not serve, whose subject states a legalName holding a lone high surrogate, its proof made over the form a canonicalizer that escapes it writes',
       'Rule 1: a credential as an object has an RFC 8785 form, so it holds no string that is not well-formed Unicode; this one has none, so it is attestation_malformed before its issuer is resolved or its proof read, though its subject states members a verifier does not read',
@@ -1011,6 +1037,10 @@ function proofVectors(): ConformanceVector[] {
       'A KYB credential naming did:web:kyb.example, an issuer the requirement names whose DID document the vector does not serve, signed by another party under its own key',
       'Rule 5: the proof\'s verificationMethod is not a key of the issuer the credential names, so it is key_not_authorized, checked before the issuer is resolved, never the code of the resolution that would fail, and the requirement takes that code',
       [KYB, forged()], 'key_not_authorized', unserved),
+    ruleVector('attestation-proof-null',
+      'A KYB credential as an object from did:web:kyb.example, whose DID document the vector does not serve, whose proof is null',
+      'Rule 1(a) and rule 5(a): a credential that states a proof, null included, is of the object form, and its proof is held to one DataIntegrityProof of the eddsa-jcs-2022 cryptosuite, so this one is invalid_proof, before its issuer is resolved, never attestation_malformed',
+      [KYB, { ...unservedIssuerObject(), proof: null }], 'invalid_proof', unserved),
     ruleVector('attestation-altered',
       'A KYB credential its issuer signed, whose provider was changed after signing',
       'Rule 5: the signature does not verify over the credential as carried, so it is invalid_proof',
@@ -1123,6 +1153,32 @@ function servedIssuerDocument(
   };
 }
 
+/**
+ * The DID document of {@link SERVED_WEB_ISSUER} with one key, `key-1`, listed under
+ * `assertionMethod`, a verification method of `type` that states its key in `members`, in whatever
+ * form they give it.
+ */
+function servedIssuerKeyMembers(members: Record<string, unknown>, type = 'Multikey'): Record<string, Record<string, unknown>> {
+  const key = `${SERVED_WEB_ISSUER}#key-1`;
+  return {
+    [SERVED_WEB_ISSUER]: {
+      '@context': ['https://www.w3.org/ns/did/v1'],
+      id: SERVED_WEB_ISSUER,
+      verificationMethod: [{ id: key, type, controller: SERVED_WEB_ISSUER, ...members }],
+      assertionMethod: [key],
+    },
+  };
+}
+
+/** `party`'s 32-byte Ed25519 public key. */
+const keyBytes = (key: KeyedParty): Uint8Array => new Uint8Array(Buffer.from(key.publicKey, 'base64'));
+
+/** `bytes` as an Ed25519 Multikey (W3C Controlled Identifiers v1.0 §2.2.2): `z`, then base58btc of `0xed 0x01` and the key. */
+const multikey = (bytes: Uint8Array): string => `z${base58Encode(new Uint8Array([0xed, 0x01, ...bytes]))}`;
+
+/** A status list of {@link SERVED_WEB_ISSUER}'s the vectors serve, whose signer's key the vector states. */
+const SERVED_LIST_URL = 'https://attestations.example/credentials/status/1';
+
 /** RFC 7517 Appendix A.1's example P-256 public key: a usable key, but not an Ed25519 one. */
 const P256_JWK = { kty: 'EC', crv: 'P-256', x: 'f83OJ3D2xF1Bg8vub9tLe1gHMzV76e8Tus9uPHvRVEU', y: 'x_FEzRu9m36HLN_tue659LNpXW6pCyStikYjKIWI5a0' };
 
@@ -1149,10 +1205,71 @@ function signedUnderSmallOrderKey(document: Record<string, unknown>, verificatio
 }
 
 /**
+ * `payload` as a compact JWT under `header` whose signature is R = identity, S = 0, made with no
+ * private key: under a key of small order it meets the verification equation for every message.
+ */
+function jwtUnderSmallOrderKey(header: Record<string, unknown>, payload: Record<string, unknown>): string {
+  const part = (value: unknown): string => Buffer.from(JSON.stringify(value), 'utf8').toString('base64url');
+  return `${part(header)}.${part(payload)}.${Buffer.from([1, ...new Array<number>(63).fill(0)]).toString('base64url')}`;
+}
+
+/**
  * Rule 5 under an issuer whose DID document the vector serves: the key a JWT with no `kid` is
  * verified under, a key listed only for authentication, a listed key that is not a usable Ed25519
  * key, and an issuer whose document is not served.
  */
+/**
+ * A KYB credential of {@link SERVED_WEB_ISSUER}'s with a revocation entry at an index whose bit is
+ * clear in the list at {@link SERVED_LIST_URL}, which the issuer signs under `key-9`, a key its DID
+ * document lists under `assertionMethod` and states in `members`; `list` signs the list another way.
+ */
+function listSignerInput(
+  members: Record<string, unknown>,
+  list: (document: Record<string, unknown>, verificationMethod: string) => Record<string, unknown> = (document, method) => signed(document, WEB_ISSUER_KEY, method),
+): { attestation: Attestation; didDocuments: Record<string, unknown>; statusLists: Record<string, unknown> } {
+  const document = servedIssuerDocument([['key-1', ed25519Jwk(WEB_ISSUER_KEY)]], ['key-1'])[SERVED_WEB_ISSUER]!;
+  const listKey = `${SERVED_WEB_ISSUER}#key-9`;
+  const credential = unsignedCredential(kyb({ issuerDid: SERVED_WEB_ISSUER, status: [statusEntry('revocation', SERVED_LIST_URL, EXAMPLE_REVOCATION_INDEX)] }));
+  return {
+    attestation: [KYB, signed(credential, WEB_ISSUER_KEY, `${SERVED_WEB_ISSUER}#key-1`)],
+    didDocuments: {
+      [SERVED_WEB_ISSUER]: {
+        ...document,
+        verificationMethod: [...(document.verificationMethod as unknown[]), { id: listKey, type: 'Multikey', controller: SERVED_WEB_ISSUER, ...members }],
+        assertionMethod: [...(document.assertionMethod as unknown[]), listKey],
+      },
+    },
+    statusLists: { [SERVED_LIST_URL]: list(unsignedStatusList(SERVED_LIST_URL, 'revocation', [], SERVED_WEB_ISSUER), listKey) },
+  };
+}
+
+/** Appendix D.6: a status list's signer's key is read, and held to a usable Ed25519 key, as rule 5(l) holds a credential's. */
+function listSignerVectors(requirements: EntityCardRequirement[]): ConformanceVector[] {
+  const smallOrder = listSignerInput({ publicKeyJwk: SMALL_ORDER_JWK }, signedUnderSmallOrderKey);
+  const noHeader = listSignerInput({ publicKeyMultibase: `z${base58Encode(keyBytes(WEB_ISSUER_KEY))}` });
+  const base58 = listSignerInput({ publicKeyBase58: base58Encode(keyBytes(WEB_ISSUER_KEY)) });
+  return [
+    ruleVector('attestation-status-list-signer-key-small-order',
+      `A KYB credential from did:web:attestations.example with a revocation entry whose bit is clear in the list at ${SERVED_LIST_URL}, its issuer's list, whose proof names a key the issuer's DID document lists under assertionMethod, the Ed25519 identity point, its signature R = identity, S = 0, which no private key made`,
+      'Appendix D.6: a list whose proof names a key that is not a usable Ed25519 key, as rule 5(l) reads one, is refused as did_invalid, not as a list whose proof does not verify, since under that key the forged signature verifies, so a verifier that skipped the check would read the list\'s clear bit as the issuer\'s',
+      smallOrder.attestation, 'did_invalid', { requirements, didDocuments: smallOrder.didDocuments, statusLists: smallOrder.statusLists }),
+    ruleVector('attestation-status-list-signer-multibase-no-header',
+      'The same credential, its issuer\'s list signed under a key its DID document states as a publicKeyMultibase with no Multikey header, the key that signed the list',
+      'Appendix D.6 and rule 5(l): a list\'s signer\'s publicKeyMultibase is a Multikey, so 32 bytes without its header state no Ed25519 key and the list is did_invalid, though its signature verifies under those bytes',
+      noHeader.attestation, 'did_invalid', { requirements, didDocuments: noHeader.didDocuments, statusLists: noHeader.statusLists }),
+    vector('attestation-status-list-signer-base58',
+      'The same credential, its issuer\'s list signed under a key its DID document states as a publicKeyBase58',
+      'Appendix D.6 and rule 5(l): a list\'s signer\'s publicKeyBase58 is the key alone in base58btc, so the list verifies, the entry\'s bit is clear, and the credential meets the requirement',
+      {
+        card: card(AGENT, [base58.attestation]),
+        didDocuments: base58.didDocuments,
+        statusLists: base58.statusLists,
+        requireAttestations: requirements,
+        expected: { attestations: [VERIFIED], requiredAttestations: [met()] },
+      }),
+  ];
+}
+
 function issuerDocumentVectors(): ConformanceVector[] {
   const served = { requirements: [{ ...kybOfEntity(false), issuers: [SERVED_WEB_ISSUER] }] };
   const credential = (): Record<string, unknown> => unsignedCredential(kyb({ issuerDid: SERVED_WEB_ISSUER }));
@@ -1207,6 +1324,93 @@ function issuerDocumentVectors(): ConformanceVector[] {
       'Rule 5: 32 bytes that encode no point are no key of small order, so they pass rule 5(l), and no signature verifies under them, so this one is invalid_proof',
       [KYB, signedUnderSmallOrderKey(credential(), `${SERVED_WEB_ISSUER}#key-1`)], 'invalid_proof',
       { ...served, didDocuments: servedIssuerDocument([['key-1', NO_POINT_JWK]], ['key-1']) }),
+    ruleVector('attestation-jwt-key-p256',
+      'A KYB credential as a JWT from did:web:attestations.example whose kid names the key its DID document lists under assertionMethod, a P-256 JWK',
+      'Rule 5(l): a credential as a JWT is held to a usable Ed25519 key as one as an object is, so a P-256 key is did_invalid, whatever the signature',
+      [KYB, compactJwt({ ...noKid, kid: `${SERVED_WEB_ISSUER}#key-1` }, credential(), WEB_ISSUER_KEY)], 'did_invalid',
+      { ...served, didDocuments: servedIssuerDocument([['key-1', P256_JWK]], ['key-1']) }),
+    ruleVector('attestation-jwt-key-small-order',
+      'A KYB credential as a JWT from did:web:attestations.example whose kid names the key its DID document lists under assertionMethod, the Ed25519 identity point, its signature R = identity, S = 0, which no private key made',
+      'Rule 5(l): a key of small order is not a usable Ed25519 key for a JWT either, since under it that signature meets the verification equation for every message, so a verifier that skipped the check would take a forgery as the issuer\'s; this one is did_invalid, never verified',
+      [KYB, jwtUnderSmallOrderKey({ ...noKid, kid: `${SERVED_WEB_ISSUER}#key-1` }, credential())], 'did_invalid',
+      { ...served, didDocuments: servedIssuerDocument([['key-1', SMALL_ORDER_JWK]], ['key-1']) }),
+    ruleVector('attestation-jwt-key-small-order-non-canonical',
+      'The same JWT, the DID document listing the identity point in its non-canonical encoding, y = p + 1',
+      'Rule 5(l): a key is of small order in any encoding, canonical or not, so this one is did_invalid for a JWT as for a credential as an object',
+      [KYB, jwtUnderSmallOrderKey({ ...noKid, kid: `${SERVED_WEB_ISSUER}#key-1` }, credential())], 'did_invalid',
+      { ...served, didDocuments: servedIssuerDocument([['key-1', SMALL_ORDER_NON_CANONICAL_JWK]], ['key-1']) }),
+    ruleVector('attestation-jwt-key-no-point',
+      'The same JWT, the DID document listing 32 bytes that encode no point of the curve, y = 2',
+      'Rule 5: 32 bytes that encode no point pass rule 5(l), and no signature verifies under them, so this JWT is invalid_proof',
+      [KYB, jwtUnderSmallOrderKey({ ...noKid, kid: `${SERVED_WEB_ISSUER}#key-1` }, credential())], 'invalid_proof',
+      { ...served, didDocuments: servedIssuerDocument([['key-1', NO_POINT_JWK]], ['key-1']) }),
+    vector('attestation-key-multikey',
+      'A KYB credential from did:web:attestations.example whose proof names the key its DID document lists under assertionMethod as a Multikey, its publicKeyMultibase z and then the header 0xed 0x01 and the key in base58btc',
+      'Rule 5(l): a publicKeyMultibase is a Multikey, so the key is the 32 bytes after its header, and the credential verifies under it and meets the requirement',
+      {
+        card: card(AGENT, [[KYB, signed(credential(), WEB_ISSUER_KEY, `${SERVED_WEB_ISSUER}#key-1`)]]),
+        didDocuments: servedIssuerKeyMembers({ publicKeyMultibase: multikey(keyBytes(WEB_ISSUER_KEY)) }),
+        requireAttestations: [{ ...kybOfEntity(), issuers: [SERVED_WEB_ISSUER] }],
+        expected: { attestations: [VERIFIED], requiredAttestations: [met()] },
+      }),
+    ruleVector('attestation-key-multibase-no-header',
+      'The same credential, its DID document stating the key as a publicKeyMultibase that is z and the 32 bytes of the key alone in base58btc, with no Multikey header',
+      'Rule 5(l): a publicKeyMultibase is a Multikey, whose header is 0xed 0x01, so 32 bytes without it state no Ed25519 key and the key is did_invalid, though the bytes are the key that signed the credential',
+      [KYB, signed(credential(), WEB_ISSUER_KEY, `${SERVED_WEB_ISSUER}#key-1`)], 'did_invalid',
+      { ...served, didDocuments: servedIssuerKeyMembers({ publicKeyMultibase: `z${base58Encode(keyBytes(WEB_ISSUER_KEY))}` }) }),
+    vector('attestation-key-base58',
+      'The same credential, its DID document stating the key as an Ed25519VerificationKey2018 whose publicKeyBase58 is the 32 bytes of the key in base58btc',
+      'Rule 5(l): a publicKeyBase58 is the key alone in base58btc, so the credential verifies under it and meets the requirement',
+      {
+        card: card(AGENT, [[KYB, signed(credential(), WEB_ISSUER_KEY, `${SERVED_WEB_ISSUER}#key-1`)]]),
+        didDocuments: servedIssuerKeyMembers({ publicKeyBase58: base58Encode(keyBytes(WEB_ISSUER_KEY)) }, 'Ed25519VerificationKey2018'),
+        requireAttestations: [{ ...kybOfEntity(), issuers: [SERVED_WEB_ISSUER] }],
+        expected: { attestations: [VERIFIED], requiredAttestations: [met()] },
+      }),
+    ruleVector('attestation-key-jwk-null-first',
+      'The same credential, its DID document\'s method stating publicKeyJwk as null and then the key as a Multikey publicKeyMultibase',
+      'Rule 5(l) and **Checks**: the key is the one the first of publicKeyJwk, publicKeyMultibase and publicKeyBase58 in that order the method states gives, and a member stated as null is stated, so the key is read from a publicKeyJwk that states none and is did_invalid, though the publicKeyMultibase after it is the key that signed the credential',
+      [KYB, signed(credential(), WEB_ISSUER_KEY, `${SERVED_WEB_ISSUER}#key-1`)], 'did_invalid',
+      { ...served, didDocuments: servedIssuerKeyMembers({ publicKeyJwk: null, publicKeyMultibase: multikey(keyBytes(WEB_ISSUER_KEY)) }) }),
+    ruleVector('attestation-key-first-member-read',
+      'The same credential, its DID document\'s method stating another party\'s key as its publicKeyMultibase and the key that signed the credential as its publicKeyBase58',
+      'Rule 5(l): a method that states more than one key member gives the key the first of publicKeyJwk, publicKeyMultibase and publicKeyBase58 in that order gives, whatever the others state, so the credential is checked under the publicKeyMultibase key alone and is invalid_proof',
+      [KYB, signed(credential(), WEB_ISSUER_KEY, `${SERVED_WEB_ISSUER}#key-1`)], 'invalid_proof',
+      { ...served, didDocuments: servedIssuerKeyMembers({ publicKeyMultibase: multikey(keyBytes(FORGER)), publicKeyBase58: base58Encode(keyBytes(WEB_ISSUER_KEY)) }) }),
+    ruleVector('attestation-jwt-key-multibase-no-header',
+      'A KYB credential as a JWT from did:web:attestations.example whose kid names the key its DID document lists under assertionMethod, a publicKeyMultibase with no Multikey header',
+      'Rule 5(l): a credential as a JWT reads its key as one as an object does, so 32 bytes with no Multikey header state no Ed25519 key, and the key is did_invalid',
+      [KYB, compactJwt({ ...noKid, kid: `${SERVED_WEB_ISSUER}#key-1` }, credential(), WEB_ISSUER_KEY)], 'did_invalid',
+      { ...served, didDocuments: servedIssuerKeyMembers({ publicKeyMultibase: `z${base58Encode(keyBytes(WEB_ISSUER_KEY))}` }) }),
+    vector('attestation-jwt-key-base58',
+      'The same JWT, the DID document stating the key as an Ed25519VerificationKey2018 publicKeyBase58',
+      'Rule 5(l): a credential as a JWT reads a publicKeyBase58 as one as an object does, so it verifies and meets the requirement',
+      {
+        card: card(AGENT, [[KYB, compactJwt({ ...noKid, kid: `${SERVED_WEB_ISSUER}#key-1` }, credential(), WEB_ISSUER_KEY)]]),
+        didDocuments: servedIssuerKeyMembers({ publicKeyBase58: base58Encode(keyBytes(WEB_ISSUER_KEY)) }, 'Ed25519VerificationKey2018'),
+        requireAttestations: [{ ...kybOfEntity(), issuers: [SERVED_WEB_ISSUER] }],
+        expected: { attestations: [VERIFIED], requiredAttestations: [met()] },
+      }),
+    ruleVector('attestation-jwt-duplicate-kid-last-read',
+      'A KYB credential as a JWT from did:web:attestations.example whose header names kid twice, the issuer\'s key first and a key of did:web:evil.example last',
+      'Rule 1(c): a JWT\'s header is read as SPEC.md §7.8 reads one, keeping of the members that share a name the lexically last, so its kid names a key of another DID and it is key_not_authorized, before its issuer is resolved, though the first kid names the key that signed it',
+      [KYB, compactJwtOfTexts(`{"alg":"EdDSA","typ":"vc+jwt","kid":"${SERVED_WEB_ISSUER}#key-1","kid":"did:web:evil.example#key-1"}`, JSON.stringify(credential()), WEB_ISSUER_KEY)],
+      'key_not_authorized', { ...served, didDocuments: servedIssuerDocument([['key-1', ed25519Jwk(WEB_ISSUER_KEY)]], ['key-1']), beforeResolution: true }),
+    vector('attestation-jwt-duplicate-kid-escaped',
+      'The same JWT, its header naming a key of did:web:evil.example as its kid first and the issuer\'s key last under the name written "k\\u0069d"',
+      'Rule 1(c): members share a name once their escapes are decoded, so the last, the issuer\'s key, is the kid, and the JWT verifies and meets the requirement',
+      {
+        card: card(AGENT, [[KYB, compactJwtOfTexts(`{"alg":"EdDSA","typ":"vc+jwt","kid":"did:web:evil.example#key-1","k\\u0069d":"${SERVED_WEB_ISSUER}#key-1"}`, JSON.stringify(credential()), WEB_ISSUER_KEY)]]),
+        didDocuments: servedIssuerDocument([['key-1', ed25519Jwk(WEB_ISSUER_KEY)]], ['key-1']),
+        requireAttestations: [{ ...kybOfEntity(), issuers: [SERVED_WEB_ISSUER] }],
+        expected: { attestations: [VERIFIED], requiredAttestations: [met()] },
+      }),
+    ruleVector('attestation-jwt-duplicate-issuer-last-read',
+      'A KYB credential as a JWT from did:web:attestations.example, signed under its key, whose payload names issuer twice, did:web:attestations.example first and did:web:evil.example last',
+      'Rule 1(c): the payload\'s issuer is the lexically last, did:web:evil.example, an issuer the requirement does not name, so the credential is untrusted_issuer, before its issuer is resolved, and is no credential the requirement could take, which is attestation_required, though the first issuer is the one the requirement trusts and its key signed it',
+      [KYB, compactJwtOfTexts(JSON.stringify({ ...noKid, kid: `${SERVED_WEB_ISSUER}#key-1` }), JSON.stringify(credential()).replace(/\}$/, ',"issuer":"did:web:evil.example"}'), WEB_ISSUER_KEY)],
+      'untrusted_issuer', { ...served, requirementCode: 'attestation_required', didDocuments: servedIssuerDocument([['key-1', ed25519Jwk(WEB_ISSUER_KEY)]], ['key-1']), beforeResolution: true }),
+    ...listSignerVectors(served.requirements),
     ruleVector('attestation-issuer-not-listed',
       'A KYB credential from did:web:kyb.example, an issuer the requirement names, the vector serving the DID document of did:web:attestations.example and no other',
       'Rule 5: the issuer\'s DID document could not be read, so the credential is did_unavailable, which is transient: the verifier could not decide',
@@ -1413,6 +1617,22 @@ function statusVectors(): ConformanceVector[] {
       `A KYB credential with a revocation entry whose statusListCredential is "/credentials/status/3", a relative URL, at an index whose bit is clear in the list the vector serves at ${REVOCATION_LIST_URL}`,
       'Rule 7(c): an entry\'s statusListCredential is a string that is an absolute URL, so this entry names no list and is attestation_malformed, before any list is read, never a list that could not be read',
       withStatus({ ...statusEntry('revocation', REVOCATION_LIST_URL, EXAMPLE_REVOCATION_INDEX), statusListCredential: '/credentials/status/3' }), 'attestation_malformed', { statusLists: STATUS_LISTS }),
+    ruleVector('attestation-status-url-leading-space',
+      `A KYB credential with a revocation entry whose statusListCredential is " ${REVOCATION_LIST_URL}", the URL of a list the vector serves after a space, at an index whose bit is clear in that list`,
+      'Rule 7(c) and SPEC.md §6.6: an absolute URL is a URI as RFC 3986 §3 defines one, with nothing before or after it, so this entry names no list and is attestation_malformed, before any list is read, though a URL parser that trims the space would read the served list',
+      withStatus({ ...statusEntry('revocation', REVOCATION_LIST_URL, EXAMPLE_REVOCATION_INDEX), statusListCredential: ` ${REVOCATION_LIST_URL}` }), 'attestation_malformed', { statusLists: STATUS_LISTS }),
+    ruleVector('attestation-status-url-not-ascii',
+      'A KYB credential with a revocation entry whose statusListCredential is "https://kyb.example/credentials/st\u00e4tus/3", whose path holds a character outside ASCII',
+      'Rule 7(c) and SPEC.md §6.6: a URI holds no character outside ASCII (RFC 3986 §2), so this entry names no list and is attestation_malformed, before any list is read, though a URL parser would percent-encode the character and fetch the result',
+      withStatus({ ...statusEntry('revocation', REVOCATION_LIST_URL, EXAMPLE_REVOCATION_INDEX), statusListCredential: `${STATUS_BASE.replace('status', 'st\u00e4tus')}/3` }), 'attestation_malformed', { statusLists: STATUS_LISTS }),
+    ruleVector('attestation-status-url-bad-percent',
+      `A KYB credential with a revocation entry whose statusListCredential is "${STATUS_BASE}/%zz", a % that opens no two hexadecimal digits`,
+      'Rule 7(c) and SPEC.md §6.6: a URI\'s % opens two hexadecimal digits (RFC 3986 §2.1), so this entry names no list and is attestation_malformed, before any list is read, though a URL parser would read the % as it is',
+      withStatus({ ...statusEntry('revocation', REVOCATION_LIST_URL, EXAMPLE_REVOCATION_INDEX), statusListCredential: `${STATUS_BASE}/%zz` }), 'attestation_malformed', { statusLists: STATUS_LISTS }),
+    ruleVector('attestation-status-url-port-past-range',
+      'A KYB credential with a revocation entry whose statusListCredential is "https://kyb.example:99999/credentials/status/3", whose port is past 65535, a URL the vector serves no list at',
+      'Rule 7(c) and SPEC.md §6.6: RFC 3986 §3.2.3 writes a port as any digits, so this URL is a URI and the entry is read; whether its host can be reached is no part of the URL, and the list it names cannot be read (status_unavailable), though a URL parser refuses the port',
+      withStatus({ ...statusEntry('revocation', REVOCATION_LIST_URL, EXAMPLE_REVOCATION_INDEX), statusListCredential: 'https://kyb.example:99999/credentials/status/3' }), 'status_unavailable', { statusLists: STATUS_LISTS }),
     ruleVector('attestation-status-id-is-list-url',
       'A KYB credential with a revocation entry whose id is the URL of its list, at an index whose bit is clear in its issuer\'s revocation list',
       'Rule 7(c): an entry\'s id, when it states one, is not the URL of its list (SPEC.md §6.6), so this entry is attestation_malformed, though its list is served and its bit is clear',

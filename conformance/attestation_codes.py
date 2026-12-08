@@ -1,12 +1,14 @@
 #!/usr/bin/env python3
 """A second implementation of the Entity Card attestation rules, written from the specification
-text alone, that derives the codes of every `entity-card-attestation.json` vector and compares them
-with the vector's `expected`.
+text and checked against the vectors, that derives the codes of every `entity-card-attestation.json`
+vector and compares them with the vector's `expected` and `expectedReport`. It shows that a second
+reading of the text gives the vectors' reports; it does not show that the text admits no other.
 
 It reads SPEC-ENTITY-CARD.md (4.1.1, 4.1.2 with its seven rules and the five steps of "Deciding a
-requirement", 9.2, 10.3, 11.1, 11.2, Appendix D.6) and SPEC.md (6.2, 6.6, 6.10), and the documents
-they cite (VC Data Model 1.1 and 2.0, VC Data Integrity, eddsa-jcs-2022, Bitstring Status List
-v1.0, RFC 3339, RFC 4648, RFC 7515, RFC 7638, RFC 8785). It shares no code with the TypeScript
+requirement", 9.2, 10.3, 11.1, 11.2, Appendix D.6) and SPEC.md (6.2, 6.6, 6.10, 7.8), and the
+documents they cite (VC Data Model 1.1 and 2.0, VC Data Integrity, eddsa-jcs-2022, Bitstring Status
+List v1.0, W3C Controlled Identifiers v1.0, RFC 3339, RFC 3986, RFC 4648, RFC 7515, RFC 7638,
+RFC 8785). It shares no code with the TypeScript
 reference: RFC 8785 comes from strict_json.py, Ed25519 from ed25519.py, the 6.6 reading of an
 `encodedList` from base64url.py, the 8.3 covered request from card_proof.py, and the 7.8 digest of a
 delegation hop from signed_form.py.
@@ -441,19 +443,34 @@ def small_order_encoding(key):
     return y in _SMALL_ORDER_YS or (y >= _P and y - _P in _SMALL_ORDER_YS)
 
 
+# Rule 5(l): "the first of `publicKeyJwk`, `publicKeyMultibase` and `publicKeyBase58` the
+# verification method states", "taken in that order and not in the order the document writes them".
+KEY_MEMBERS = ("publicKeyJwk", "publicKeyMultibase", "publicKeyBase58")
+
+
 def usable_ed25519_key(method):
     """Rule 5(l) / Appendix D.6 `did_invalid`: "a 32-byte Ed25519 public key ... that is no encoding
-    of a point of small order". A key of 32 bytes that encodes no point is usable by that rule, and
-    verifies no signature (rule 5(m), `invalid_proof`)."""
+    of a point of small order", the one "the first of `publicKeyJwk`, `publicKeyMultibase` and
+    `publicKeyBase58` the verification method states gives, taken in that order", a member stated as
+    `null` included (4.1.2 **Checks**), "whatever the others state": a `publicKeyJwk` "whose `kty` is `OKP` and `crv`
+    is `Ed25519` gives it as its `x`"; a `publicKeyMultibase` is a Multikey, "the multibase prefix `z`
+    and then, in base58btc, the header `0xed 0x01` and the 32 bytes of the key"; and a
+    `publicKeyBase58` the key alone in base58btc. A key of 32 bytes that encodes no point is usable
+    by that rule, and verifies no signature (rule 5(m), `invalid_proof`)."""
+    member = next((name for name in KEY_MEMBERS if name in method), None)
+    value = method[member] if member is not None else None
     key = None
-    jwk = method.get("publicKeyJwk")
-    if isinstance(jwk, dict):
-        if jwk.get("kty") == "OKP" and jwk.get("crv") == "Ed25519":
-            key = strict_base64url(jwk.get("x"))
-    elif isinstance(method.get("publicKeyMultibase"), str) and method["publicKeyMultibase"].startswith("z"):
-        raw = base58btc(method["publicKeyMultibase"][1:])
-        if raw is not None and len(raw) == 34 and raw[:2] == b"\xed\x01":
-            key = raw[2:]
+    if member == "publicKeyJwk":
+        if isinstance(value, dict) and value.get("kty") == "OKP" and value.get("crv") == "Ed25519":
+            key = strict_base64url(value.get("x"))
+    elif member == "publicKeyMultibase":
+        if isinstance(value, str) and value.startswith("z"):
+            raw = base58btc(value[1:])
+            if raw is not None and len(raw) == 34 and raw[:2] == b"\xed\x01":
+                key = raw[2:]
+    elif member == "publicKeyBase58":
+        if isinstance(value, str):
+            key = base58btc(value)
     if key is None or len(key) != 32 or small_order_encoding(key):
         raise Refusal("did_invalid")
     return key
@@ -547,12 +564,14 @@ def _model_of(body):
     return {BASE_V2: "2.0", BASE_V1: "1.1"}.get(context[0])
 
 
-def _status_entries(value):
+def _status_entries(body):
     """Rule 1(g): "Its `credentialStatus`, when it states one, is an object or an array of objects,
     each stating its `type` as a string or a non-empty array of strings ... and each
-    `BitstringStatusListEntry` stating its `statusPurpose` as a string". None when it breaks that."""
-    if value is None:
+    `BitstringStatusListEntry` stating its `statusPurpose` as a string". None when it breaks that.
+    **Checks**: a member is stated "whatever its value, `null` included", so `null` breaks it."""
+    if "credentialStatus" not in body:
         return []
+    value = body["credentialStatus"]
     entries = value if isinstance(value, list) else [value]
     for entry in entries:
         if not isinstance(entry, dict):
@@ -565,18 +584,20 @@ def _status_entries(value):
     return entries
 
 
-def _window(credential, body, proof, nbf=None, exp=None):
+def _window(credential, body, proof, claims=None):
     """Rule 1(e)/(f): "It states its window with its model's members only, `validFrom` and
     `validUntil` in 2.0, and in 1.1 `expirationDate` and `issuanceDate`, which 1.1 requires and a
     VC-JWT may state as its `nbf`"; "Each date of its window, these members and its proof's
     `expires` (rule 6), is an RFC 3339 date-time with its offset from UTC"; "A JWT's `exp` and `nbf`
-    are each a finite NumericDate." Returns False when it breaks them."""
+    are each a finite NumericDate." `claims` is a JWT's payload, whose `nbf` and `exp` are stated
+    when it holds them, `null` included (**Checks**). Returns False when it breaks them."""
+    claims = claims if claims is not None else {}
     own, other = (("validFrom", "validUntil"), ("issuanceDate", "expirationDate"))
     if credential.model == "1.1":
         own, other = other, own
     if any(name in body for name in other):
         return False
-    if credential.model == "1.1" and "issuanceDate" not in body and nbf is None:
+    if credential.model == "1.1" and "issuanceDate" not in body and "nbf" not in claims:
         return False
     starts, ends = [], []
     for name in own:
@@ -590,8 +611,9 @@ def _window(credential, body, proof, nbf=None, exp=None):
         if instant is None:
             return False
         ends.append(instant)
-    for value, bucket in ((nbf, starts), (exp, ends)):
-        if value is not None:
+    for name, bucket in (("nbf", starts), ("exp", ends)):
+        if name in claims:
+            value = claims[name]
             if not is_number(value) or value != value or value in (float("inf"), float("-inf")):
                 return False
             bucket.append(value * 1000)
@@ -633,12 +655,16 @@ def _rule1_object(vc):
     if not is_did(credential.issuer) or credential.subject is None or not is_did(credential.subject.get("id")):
         return None
     credential.subject_id = credential.subject["id"]
-    credential.proof = vc.get("proof")
+    # (a) "A credential as an object is one that states a `proof`, whatever its value": an object
+    # that states none is of neither form; one that states any is held to one proof by rule 5(a).
+    if "proof" not in vc:
+        return None
+    credential.proof = vc["proof"]
     # (e), (f)
     if not _window(credential, vc, credential.proof):
         return None
     # (g)
-    entries = _status_entries(vc.get("credentialStatus"))
+    entries = _status_entries(vc)
     if entries is None:
         return None
     credential.status_entries = tuple(entries)
@@ -709,10 +735,10 @@ def _rule1_jwt(token):
     if not is_did(credential.issuer) or not is_did(credential.subject_id):
         return None
     # (e), (f)
-    if not _window(credential, body, None, payload.get("nbf"), payload.get("exp")):
+    if not _window(credential, body, None, payload):
         return None
     # (g)
-    entries = _status_entries(body.get("credentialStatus"))
+    entries = _status_entries(body)
     if entries is None:
         return None
     credential.status_entries = tuple(entries)
@@ -876,8 +902,9 @@ _DIGITS = re.compile(r"[0-9]+")
 def _readable_entry(entry):
     """Rule 7(c) "The checker can read the entry (`attestation_malformed`)": Bitstring Status List
     v1.0 2.1 `statusListIndex` "an arbitrary size integer greater than or equal to 0, expressed as a
-    string in base 10"; `statusListCredential` a URL; SPEC.md 6.6 "an `id` it states MUST NOT be the
-    URL of its list", a `statusSize` "an integer greater than zero", and 1 for these purposes."""
+    string in base 10"; `statusListCredential` an absolute URL; SPEC.md 6.6 "an `id` it states MUST
+    NOT be the URL of its list", a `statusSize` "an integer greater than zero", and 1 for these
+    purposes. A member stated as `null` is stated (SPEC-ENTITY-CARD 4.1.2 **Checks**)."""
     url = entry.get("statusListCredential")
     index = entry.get("statusListIndex")
     if not isinstance(index, str) or _DIGITS.fullmatch(index) is None:
@@ -894,26 +921,56 @@ def _readable_entry(entry):
     return url, int(index)
 
 
+# SPEC.md 6.6: an absolute URL is "a `URI` as RFC 3986 [RFC3986] §3 defines one". The grammar of
+# RFC 3986 sections 2 and 3, rule by rule, in ASCII character classes alone.
+_URI_UNRESERVED = r"A-Za-z0-9\-._~"
+_URI_SUB_DELIMS = r"!$&'()*+,;="
+_URI_PCT_ENCODED = r"%[0-9A-Fa-f]{2}"
+_URI_PCHAR = "(?:[" + _URI_UNRESERVED + _URI_SUB_DELIMS + ":@]|" + _URI_PCT_ENCODED + ")"
+_URI_DEC_OCTET = r"(?:25[0-5]|2[0-4][0-9]|1[0-9]{2}|[1-9][0-9]|[0-9])"
+_URI_IPV4ADDRESS = r"\.".join([_URI_DEC_OCTET] * 4)
+_URI_H16 = r"[0-9A-Fa-f]{1,4}"
+_URI_LS32 = "(?:" + _URI_H16 + ":" + _URI_H16 + "|" + _URI_IPV4ADDRESS + ")"
+
+
+def _URI_h16s(least, most):
+    """`least` to `most` of RFC 3986's `h16 ":"`."""
+    return "(?:" + _URI_H16 + ":){" + str(least) + "," + str(most) + "}"
+
+
+# IPv6address: the nine forms of RFC 3986 3.2.2, `[ *n( h16 ":" ) h16 ] "::"` opening all but the first.
+_URI_IPV6ADDRESS = "|".join("(?:" + form + ")" for form in [
+    _URI_h16s(6, 6) + _URI_LS32,
+    "::" + _URI_h16s(5, 5) + _URI_LS32,
+    "(?:" + _URI_H16 + ")?::" + _URI_h16s(4, 4) + _URI_LS32,
+    "(?:" + _URI_h16s(0, 1) + _URI_H16 + ")?::" + _URI_h16s(3, 3) + _URI_LS32,
+    "(?:" + _URI_h16s(0, 2) + _URI_H16 + ")?::" + _URI_h16s(2, 2) + _URI_LS32,
+    "(?:" + _URI_h16s(0, 3) + _URI_H16 + ")?::" + _URI_H16 + ":" + _URI_LS32,
+    "(?:" + _URI_h16s(0, 4) + _URI_H16 + ")?::" + _URI_LS32,
+    "(?:" + _URI_h16s(0, 5) + _URI_H16 + ")?::" + _URI_H16,
+    "(?:" + _URI_h16s(0, 6) + _URI_H16 + ")?::",
+])
+_URI_IP_LITERAL = r"\[(?:" + _URI_IPV6ADDRESS + r"|v[0-9A-Fa-f]+\.[" + _URI_UNRESERVED + _URI_SUB_DELIMS + r":]+)\]"
+# reg-name; an IPv4address is one too, so `host` needs no third alternative.
+_URI_REG_NAME = "(?:[" + _URI_UNRESERVED + _URI_SUB_DELIMS + "]|" + _URI_PCT_ENCODED + ")*"
+_URI_USERINFO = "(?:[" + _URI_UNRESERVED + _URI_SUB_DELIMS + ":]|" + _URI_PCT_ENCODED + ")*"
+_URI_AUTHORITY = "(?:" + _URI_USERINFO + "@)?(?:" + _URI_IP_LITERAL + "|" + _URI_REG_NAME + ")(?::[0-9]*)?"
+_URI_SEGMENT = _URI_PCHAR + "*"
+_URI_SEGMENT_NZ = _URI_PCHAR + "+"
+_URI_HIER_PART = ("(?://" + _URI_AUTHORITY + "(?:/" + _URI_SEGMENT + ")*"          # "//" authority path-abempty
+              + "|/(?:" + _URI_SEGMENT_NZ + "(?:/" + _URI_SEGMENT + ")*)?"      # path-absolute
+              + "|" + _URI_SEGMENT_NZ + "(?:/" + _URI_SEGMENT + ")*"            # path-rootless
+              + "|)")                                                  # path-empty
+_URI_QUERY = "(?:" + _URI_PCHAR + "|[/?])*"
 _SCHEME = re.compile(r"[A-Za-z][A-Za-z0-9+.\-]*:")
-# What the URL parser strips from either end of a URL: C0 controls and space.
-_C0_AND_SPACE = "".join(chr(c) for c in range(0x21))
-_SPECIAL_SCHEMES = ("http", "https", "ws", "wss", "ftp")
+_URI = re.compile(_SCHEME.pattern + _URI_HIER_PART + r"(?:\?" + _URI_QUERY + ")?(?:#" + _URI_QUERY + ")?")
 
 
 def _absolute_url(url):
-    """Whether `url` is an absolute URL as the URL Standard parses one with no base, as far as
-    whether it has a scheme and, for a special scheme other than `file`, a host that is not empty.
-    Leading and trailing C0 controls and spaces are ignored, as the URL parser ignores them. The
-    host's own syntax is not checked: no vector states a list URL whose host is malformed."""
-    text = url.strip(_C0_AND_SPACE)
-    match = _SCHEME.match(text)
-    if match is None:
-        return False
-    if match.group(0)[:-1].lower() not in _SPECIAL_SCHEMES:
-        return True
-    authority = re.split(r"[/\\?#]", text[match.end():].lstrip("/\\"), maxsplit=1)[0]
-    host = authority.rsplit("@", 1)[-1]
-    return not host.startswith(":") and host != ""
+    """SPEC.md 6.6: whether `url` is "a `URI` as RFC 3986 [RFC3986] §3 defines one", whole: a
+    string with white space or a character outside ASCII anywhere is not one. Whether its host can
+    be reached is no part of it: a read of one that cannot fails as any read fails."""
+    return _URI.fullmatch(url) is not None
 
 
 # Rule 7(d): "what is served, with the JSON whitespace around it ... removed, or the JSON string it is".
@@ -995,7 +1052,7 @@ def read_status_entry(verifier, entry, keeper, id_may_be_absent):
     """Read one status entry: whether its bit is set. Raises Refusal with the Appendix D.6 "Read
     failures" code. `keeper` is the one issuer SPEC.md 6.6 gives the entry's URL."""
     url, index = _readable_entry(entry)
-    if _SCHEME.match(url.strip(_C0_AND_SPACE)).group(0).lower() != "https:":
+    if _SCHEME.match(url).group(0).lower() != "https:":
         # SPEC.md 6.6: "It MUST NOT read over http a URL a credential names" unless configured;
         # D.6: "The Verifier's own policy refused the URL ... for ... its scheme" is `host_refused`.
         raise Refusal("host_refused")
@@ -1617,13 +1674,13 @@ def verify_card(vector_input):
 
 
 def compare(vector, ok, report):
-    """Each field `expected` gives, as CONFORMANCE.md's runner holds it: the outcome; each
+    """Each field `expectedReport` gives, as CONFORMANCE.md's runner holds it: the outcome; each
     attestation's `recognized`, `checked`, `verified` and `code` (absent meaning none) and its
     `transient` where given; `code` always; `transient`, `requiredAttestations`,
     `verifiedCapabilities` and `didResolutions` where given."""
     found = []
     vid = vector["id"]
-    expected = vector["input"]["expected"]
+    expected = vector["expectedReport"]
 
     def differ(field, want, got):
         if want != got:

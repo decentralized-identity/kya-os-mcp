@@ -11,8 +11,11 @@ credential as a JWT is signed over its first two segments with the alg `EdDSA` o
 (RFC 9864). Each is checked under the key of its issuer its `verificationMethod` or `kid` names, a
 DID URL of the issuer or a fragment of one, or, for a JWT that names none, the first key its
 issuer's DID document lists under `assertionMethod`: a did:key from the DID itself, any other DID
-from the vector's `didDocuments`. A key of another DID, or of small order (ed25519.py), verifies
-nothing.
+from the vector's `didDocuments`, where the key is the one the first of `publicKeyJwk`,
+`publicKeyMultibase` and `publicKeyBase58` the method states gives, in that order (4.1.2 rule
+5(l)). A key of
+another DID, a member that states no Ed25519 key in its form, or a key of small order (ed25519.py)
+verifies nothing.
 
 What is checked is whether the signature verifies, not whether the verifier may accept the
 credential: a proof made for another purpose, or under a key listed only for authentication,
@@ -59,6 +62,10 @@ MADE_NOT_TO_VERIFY = {
     "entity-card/attestation-key-small-order": ("attestations[0]", "the key it names is of small order"),
     "entity-card/attestation-key-small-order-non-canonical": ("attestations[0]", "the key it names is of small order, encoded non-canonically"),
     "entity-card/attestation-key-no-point": ("attestations[0]", "the key it names encodes no point"),
+    "entity-card/attestation-jwt-key-p256": ("attestations[0]", "the key its kid names is a P-256 key"),
+    "entity-card/attestation-jwt-key-small-order": ("attestations[0]", "the key its kid names is of small order"),
+    "entity-card/attestation-jwt-key-small-order-non-canonical": ("attestations[0]", "the key its kid names is of small order, encoded non-canonically"),
+    "entity-card/attestation-jwt-key-no-point": ("attestations[0]", "the key its kid names encodes no point"),
     "entity-card/attestation-issuer-not-listed": ("attestations[0]", "its issuer's DID document is not served"),
     "entity-card/attestation-status-list-forged": ("statusLists[https://kyb.example/credentials/status/6]", "the list names the KYB issuer and is signed under a key of another DID"),
     "entity-card/attestation-required-non-transient-first": ("attestations[0]", "its issuer's DID document is not served"),
@@ -90,6 +97,19 @@ MADE_NOT_TO_VERIFY = {
     "entity-card/attestation-proof-context-unstated": ("attestations[0]", "its proof states no @context, and the configuration signed held the credential's"),
     "entity-card/attestation-proof-purpose-and-value-before-resolution": ("attestations[0]", "its proofValue is base64url multibase, and its issuer's DID document is not served"),
     "entity-card/attestation-proof-previous-and-purpose-before-resolution": ("attestations[0]", "its issuer's DID document is not served"),
+    "entity-card/attestation-no-proof": ("attestations[0]", "it states no proof, and its issuer's DID document is not served"),
+    "entity-card/attestation-proof-null": ("attestations[0]", "its proof is null"),
+    "entity-card/attestation-status-null": ("attestations[0]", "its issuer's DID document is not served"),
+    "entity-card/attestation-jwt-exp-null": ("attestations[0]", "its issuer's DID document is not served"),
+    "entity-card/attestation-jwt-nbf-null": ("attestations[0]", "its issuer's DID document is not served"),
+    "entity-card/attestation-key-multibase-no-header": ("attestations[0]", "the key it names is a publicKeyMultibase with no Multikey header"),
+    "entity-card/attestation-key-jwk-null-first": ("attestations[0]", "the key it names states publicKeyJwk as null before its publicKeyMultibase"),
+    "entity-card/attestation-key-first-member-read": ("attestations[0]", "the first key member of the method it names is another party's key"),
+    "entity-card/attestation-jwt-key-multibase-no-header": ("attestations[0]", "the key its kid names is a publicKeyMultibase with no Multikey header"),
+    "entity-card/attestation-jwt-duplicate-kid-last-read": ("attestations[0]", "its last kid is a key of another DID"),
+    "entity-card/attestation-jwt-duplicate-issuer-last-read": ("attestations[0]", "its last issuer is another DID, whose key its kid does not name"),
+    "entity-card/attestation-status-list-signer-key-small-order": ("statusLists[https://attestations.example/credentials/status/1]", "the list is signed under a key of small order"),
+    "entity-card/attestation-status-list-signer-multibase-no-header": ("statusLists[https://attestations.example/credentials/status/1]", "the list's key is a publicKeyMultibase with no Multikey header"),
     "entity-card/attestation-status-list-jwt-no-break-space": ("statusLists[https://kyb.example/credentials/status/7]", "it is served after a NO-BREAK SPACE, so as served it is no compact JWT"),
 }
 
@@ -137,8 +157,26 @@ def _method_key(method: str, issuer: str, did_documents: dict):
         return None
     for entry in document.get("verificationMethod", []):
         if isinstance(entry, dict) and entry.get("id") in (f"{did}#{fragment}", f"#{fragment}"):
-            return _ed25519_jwk_key(entry.get("publicKeyJwk"))
+            return _stated_key(entry)
     return None
+
+
+def _stated_key(method: dict):
+    """The Ed25519 key the first of `publicKeyJwk`, `publicKeyMultibase` and `publicKeyBase58`,
+    in that order, `method` states gives, a member stated as null included, or None: a JWK; a Multikey, `z` and the
+    base58btc of 0xed01 and the key (W3C Controlled Identifiers v1.0 2.2.2); or the key alone in
+    base58btc."""
+    member = next((name for name in ("publicKeyJwk", "publicKeyMultibase", "publicKeyBase58") if name in method), None)
+    value = method.get(member) if member else None
+    if member == "publicKeyJwk":
+        return _ed25519_jwk_key(value)
+    if not isinstance(value, str):
+        return None
+    if member == "publicKeyMultibase":
+        raw = _base58btc_bytes(value[1:]) if value.startswith("z") else None
+        return raw[2:] if raw is not None and len(raw) == 34 and raw[:2] == b"\xed\x01" else None
+    raw = _base58btc_bytes(value)
+    return raw if raw is not None and len(raw) == 32 else None
 
 
 def _first_assertion_key(issuer, did_documents: dict):
@@ -156,6 +194,8 @@ def _first_assertion_key(issuer, did_documents: dict):
 # equation all the same, by where it is carried: only the refusal of a key of small order refuses it.
 EQUATION_HOLDS = {
     "entity-card/attestation-key-small-order": "attestations[0]",
+    "entity-card/attestation-jwt-key-small-order": "attestations[0]",
+    "entity-card/attestation-status-list-signer-key-small-order": "statusLists[https://attestations.example/credentials/status/1]",
 }
 
 
@@ -191,8 +231,9 @@ def object_verifies(credential: dict, did_documents: dict, check=ed25519_verify)
     return check(key, data, signature)
 
 
-def jwt_verifies(token: str, did_documents: dict) -> bool:
-    """Whether the signature of `token`, a credential as a compact JWT, verifies."""
+def jwt_verifies(token: str, did_documents: dict, check=ed25519_verify) -> bool:
+    """Whether the signature of `token`, a credential as a compact JWT, verifies, checked by
+    `check`: by default ed25519_verify, which refuses a key of small order."""
     parts = token.split(".")
     if len(parts) != 3:
         return False
@@ -209,7 +250,7 @@ def jwt_verifies(token: str, did_documents: dict) -> bool:
     issuer = issuer.get("id") if isinstance(issuer, dict) else issuer
     kid = header.get("kid")
     key = _method_key(kid, issuer, did_documents) if kid is not None else _first_assertion_key(issuer, did_documents)
-    return key is not None and ed25519_verify(key, (parts[0] + "." + parts[1]).encode("ascii"), signature)
+    return key is not None and check(key, (parts[0] + "." + parts[1]).encode("ascii"), signature)
 
 
 def credentials_of(vector_input: dict):
@@ -263,7 +304,8 @@ def mismatches(vector_file: dict) -> list:
             if verifies(credential, documents) == (where == made_not_to):
                 found.append(f"{vector['id']} at {where}: {'verifies' if where == made_not_to else 'does not verify'}")
             if EQUATION_HOLDS.get(vector["id"]) == where and not (
-                    isinstance(credential, dict) and object_verifies(credential, documents, ed25519_equation_holds)):
+                    object_verifies(credential, documents, ed25519_equation_holds) if isinstance(credential, dict)
+                    else isinstance(credential, str) and jwt_verifies(credential, documents, ed25519_equation_holds)):
                 found.append(f"{vector['id']} at {where}: does not meet the verification equation")
     found.extend(f"{name}: not in the file" for name in [*MADE_NOT_TO_VERIFY, *EQUATION_HOLDS] if name not in ids)
     return found

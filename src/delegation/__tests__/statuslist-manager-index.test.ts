@@ -37,6 +37,25 @@ describe('StatusList2021Manager and an index stored as a number', () => {
     );
   });
 
+  it('checkStatus refuses an entry no list could answer as malformed before it reads any list (SPEC.md §6.6)', async () => {
+    const { manager, storage } = await realStatusListManager();
+    const entry = await manager.allocateStatusEntry('revocation');
+    const reads: string[] = [];
+    const read = storage.getStatusList.bind(storage);
+    storage.getStatusList = async (id: string) => { reads.push(id); return read(id); };
+    const unanswerable: [Partial<Record<string, unknown>>, string][] = [
+      [{ statusListCredential: 'status/1' }, 'the entry\'s statusListCredential ("status/1") is not an absolute URL'],
+      [{ statusListCredential: `${entry.statusListCredential}\n` }, 'is not an absolute URL'],
+      [{ id: entry.statusListCredential }, 'the entry\'s id is the URL of its list'],
+      [{ statusSize: 2 }, 'only an entry of one bit is read'],
+    ];
+    for (const [change, reason] of unanswerable) {
+      await expect(manager.checkStatus({ ...entry, ...change } as CredentialStatus))
+        .rejects.toMatchObject({ code: 'delegation_malformed', message: expect.stringContaining(reason) });
+    }
+    expect(reads).toEqual([]);
+  });
+
   it('updateStatus refuses a negative, fractional, unsafe or non-finite number, and anything else not a string, and sets no bit', async () => {
     const { manager, storage } = await realStatusListManager();
     const entry = await manager.allocateStatusEntry('revocation');

@@ -6,10 +6,11 @@
  * a {@link ConformanceReport}. A vector PASSES the suite when the adapter's
  * outcome equals `expected` — so a `fail` vector (a tampered proof, broken chain,
  * revoked credential, malformed DID) passes the suite only when the
- * implementation correctly REJECTS it. An `entity-card` vector whose input
- * states `expected` (suite 1.17.0 or later) also needs the adapter's `report` of
- * the Card, on either outcome, to match it: the runner holds the report, so an
- * adapter cannot pass such a vector by its outcome alone.
+ * implementation correctly REJECTS it. An `entity-card` vector that states
+ * `expectedReport` (suite 1.17.0 or later) also needs the adapter's `report` of
+ * the Card, on either outcome, to match it: the runner holds the report, and
+ * gives the adapter only the vector's `input`, so an adapter cannot pass such a
+ * vector by its outcome alone, nor by giving back what it was given.
  *
  * The runner is implementation-agnostic: it never imports `@kya-os/mcp`. To run
  * the reference implementation, pass {@link ./reference-adapter}; a third party
@@ -150,12 +151,12 @@ export function entityCardReportMismatch(
 
 /**
  * Why `result` fails `vector` although its outcome is the vector's `expected`,
- * or `undefined` when it does not: an `entity-card` vector whose input states
- * `expected` needs a `report` that matches it.
+ * or `undefined` when it does not: an `entity-card` vector that states
+ * `expectedReport` needs a `report` that matches it.
  */
 function reportMismatch(vector: ConformanceVector, result: AdapterResult): string | undefined {
   if (vector.category !== 'entity-card') return undefined;
-  const expected = (vector.input as EntityCardInput).expected;
+  const expected = vector.expectedReport;
   if (expected === undefined) return undefined;
   const report: unknown = result.report;
   if (typeof report !== 'object' || report === null) {

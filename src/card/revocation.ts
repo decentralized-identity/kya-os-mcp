@@ -64,7 +64,7 @@ import { clockSkewOption } from '../utils/validity-window.js';
 import type { SafeFetch } from '../utils/safe-fetch.js';
 import type { BitstringStatusListEntry } from './schema.js';
 import { markUnauthenticated } from './status-checker-mark.js';
-import { statusEntryReadingRefusal } from './status-entry-reading.js';
+import { statusEntryReadingRefusal } from '../utils/status-entry-reading.js';
 import type { StatusListProofVerifier } from './status-list-proof.js';
 import type { RefusalCoding } from '../delegation/vc-verifier.types.js';
 

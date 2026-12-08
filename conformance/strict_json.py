@@ -2,7 +2,9 @@
 
 A value is written as RFC 8785 (JCS) has it, exactly: ECMAScript number formatting and UTF-16
 code-unit object-key ordering, over the full admitted value space, fractional numbers and non-BMP
-keys included. A text is read as JSON.parse reads it. The serializer and the parser both recurse;
+keys included. A text is read as JSON.parse reads it, which keeps, of the members of one object
+that share a name, the lexically last, as SPEC.md 7.8 and SPEC-ENTITY-CARD.md 4.1.2 rule 1(c) read
+them. The serializer and the parser both recurse;
 the two loops here, which take no stack, say how deep a value or a text nests before either is
 handed it.
 """

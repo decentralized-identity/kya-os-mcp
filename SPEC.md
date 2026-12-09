@@ -741,6 +741,10 @@ Delegations form a directed acyclic graph (DAG):
 - A re-delegation that states `parentCredentialDigest` (§6.2) MUST state the digest of its parent credential, and a delegation with no `parentId` MUST NOT state one; a verifier MUST reject a chain in which either rule is broken
 - The root delegation's `issuerDid` MUST equal the `issuer` of its `DelegationCredential`, the DID whose key signs it (§6.2), and a verifier MUST reject a chain whose root names any other DID, so the Responsible Party is always a DID that signed
 - Every chain MUST terminate at a Responsible Party. The Responsible Party's DID is the `issuerDid` of the root `DelegationCredential` and is the entity ultimately accountable for actions taken under any descendant delegation. In personal use the Responsible Party equals the Principal; in organizational use the Responsible Party is the parent organization while the Principal is the immediate human delegator (see §2).
+  Where an agent re-delegates, the agent is its delegate's Principal: the Principal is whoever issued the delegation a party holds, person, organization or agent.
+- A delegation's subject MAY be its own issuer: a delegator MAY grant itself a narrower delegation, for one invocation say, so that the call carries no more authority than it needs.
+  Such a delegation is held to every rule of this section as any other is.
+  The graph is acyclic in its delegations, not in its DIDs, so one DID may be the subject of more than one delegation of a chain.
 
 **Chain length (non-normative).** The §6.2 profile does not limit how many times authority may be re-delegated.
 Separately, a verifier may cap how many credentials it will verify for one request, as a local resource limit: each credential costs a signature check and possibly a DID resolution.

@@ -154,7 +154,7 @@ model. See also the per-delegation-keys note (§13).
 | **Entity** | A first-class, DID-identified principal of exactly one `entityType` (§3). Each Entity has its own DID and its own Card. |
 | **Entity Card** (Card) | The typed, DID-anchored identity object of §4. It ASSERTS identity + type + declared capabilities; everything trust-bearing is PROVEN by referenced credentials (claim-minimalism, §4.2). |
 | **Responsible Party** | The entity **ultimately accountable** for an Entity's actions: the **root issuer** of its delegation chain (`issuer` of the root `DelegationCredential`). Carried on the Card as `responsibleParty`; verified as `responsibleParty === issuer(rootVC)`, never self-asserted (§10.2). |
-| **Principal** | The **immediate** delegator - typically the authorizing human - when it differs from the Responsible Party. Carried as `principal`. |
+| **Principal** | The **immediate** delegator, when it differs from the Responsible Party: the issuer of the delegation the Entity holds, which may be a person, an organization or another agent. Carried as `principal`. |
 | **Delegation Chain** | An ordered sequence of `DelegationCredential`s from the root delegator to the current Entity, each hop's delegate being the next hop's issuer (§10.1). |
 | **Capability** (Card field) | A declared operation NAME: what an Entity says it can do, a function it offers. Declaring one conveys no authority - authority is conveyed only by a delegation chain (§10), where the ZCAP-LD capability (the signed credential) is the authority object. A bare string is L1 (self-declared); an object `{ name, attestations }` is L2 (attested by a Verifiable Credential) (§4.1, §9). The schema fixes the field's name; where this document means a grant of authority, it says delegation, never capability alone. |
 | **Holder-of-Key Proof** | The per-request, sender-constrained `org.kya-os/proof.v1` object (§8) that proves the caller currently controls the DID key bound to the Card. |
@@ -196,6 +196,11 @@ An Entity Card MUST declare exactly one `entityType` from this closed set:
 
 Each type is a first-class principal with its own DID and its own Card.
 
+An organization is not an `entityType`.
+It takes part as the Responsible Party of the Entities it is accountable for (§2.2): its `did:web` or `did:webvh` DID signs the root of their delegation chains (§10.2), and a KYB attestation shows that it was checked (§10.4).
+A person who acts for an organization is the Principal under it, as SPEC.md §6.4 sets out: the organization is the chain's root, and the person its immediate delegator.
+A Card of an organization's own is an open item (§15.7).
+
 ### 3.2 Sub-resources are not entities
 
 `tool` and `skill` are **sub-resources**, functions *of* an `mcp` or `agent`, and MUST appear
@@ -229,7 +234,7 @@ top-level properties.
 | `capabilities` | array of (string \| `{name, attestations[≥1]}`) | MAY | Declared capabilities. A bare string is **L1**; an object with `attestations` is **L2** (§9). |
 | `conformanceLevel` | enum `L1`\|`L2`\|`L3` | MAY | **DERIVED** summary. A Verifier MUST ignore this on input and RECOMPUTE it (§9, §11). |
 | `responsibleParty` | DID | MAY | Root-accountable Entity (§2.2, §10.2). SHOULD be `did:web` or `did:webvh`. |
-| `principal` | DID | MAY | Immediate human delegator, when distinct. |
+| `principal` | DID | MAY | Immediate delegator, when distinct from `responsibleParty`: a person, an organization or another agent (§2.2). |
 | `delegationRef` | string | MAY | Locator for the signed delegation chain backing `responsibleParty`/`principal` (e.g. `vc_root>del_123`, hops joined by `>`); resolved, not inlined on the Card. A request may carry the chain itself instead (§10.5). |
 | `attestations` | array of `{type, vc}` | MAY | Signed credentials about the Entity or its verified `responsibleParty`, such as KYC or KYB. `type` is the type the credential states for itself (§4.1.2). An attestation's `subject` and `issuer` are deprecated and not read. |
 | `didDocument` | string | MAY | URL of the DID document (for `did:web`, otherwise derivable, §5.3), or of a `did:webvh`'s log (§5.4). |
@@ -407,6 +412,7 @@ A Card ASSERTS only identity + type + declared capabilities + accountability *lo
 trust-bearing - accountability (`responsibleParty` verified via `delegationRef`), attested
 capabilities (L2), KYC/KYB (`attestations`) - MUST be PROVEN by referenced, signed credentials that
 a Verifier resolves and checks, and MUST NOT be treated as true merely because the Card asserts it.
+This holds at L1 too, where the Card proves only that its DID's key is held (§9.1): a capability declared as a bare string is the Entity's word alone, which a Verifier MAY show and MUST NOT treat as attested.
 A Card builder MUST NOT set `conformanceLevel` on emit.
 
 ### 4.3 The proof is never on the Card
@@ -1055,6 +1061,7 @@ One `DelegationCredential` per delegation hop; a chain runs `root → … → le
 being the next hop's issuer, under the `https://kya-os.org/ns/delegation/v1` JSON-LD context. A
 chain is valid only if every hop attenuates its parent (actions, caveats, validity) and preserves
 continuity and a constant `invocationTarget`; any broadening hop invalidates the whole chain.
+A hop's delegate MAY be the hop's own issuer, as when a delegator grants itself a narrower delegation for one invocation (SPEC.md §6.4).
 Shape, fields, worked example, and the full invariant list: SPEC.md §6.10.
 
 ### 10.2 The join - recomputed, asserted nowhere
@@ -1139,6 +1146,8 @@ This is the cross-organizational case: a resource server can verify an agent act
    The caller controls its length, and each hop can cost a DID resolution and a status-list fetch, so a Verifier MUST hold what a chain can make it read, and for how long, by two rules.
    It MUST keep the order of §11.4: it resolves no hop's issuer before the chain's root is admitted and every hop above that hop has verified, reads no status list before every hop has verified, and stops at the first failure.
    Each DID it resolves is then one a verified hop delegated to, and of the hosts of other parties that a chain's hops name, one is read, not each.
+   Where the Verifier pins the root, as the resource owner or among its trusted root issuers, a chain under any other root is refused by a local comparison before anything is read (§11.4 steps 2 and 4), whatever its length, so only a delegate of a root it pins can make it walk a long chain.
+   A Verifier that pins no root accepts a chain that any party roots, and the time bound below is then what holds its cost.
    It MUST bound the time it spends on one chain, since hosts the chain's own signers serve can each answer slowly.
    A Verifier MAY also bound the length as local policy, as in SPEC.md §6.10, and one that does MUST apply the bound before it parses any entry.
    Every DID and status-list URL in a carried chain is caller-chosen, so each fetch it triggers goes through SafeFetch (§6.6).
@@ -1666,6 +1675,7 @@ The A2A extension-URI registration venue (§14.2); MCP registry acceptance of un
 key-pin (§12.8); the per-route nonce policy (§12.2, §12.9); and whether the Card should carry a
 field enumerating the access-control mechanisms an Entity supports (raised in review; today the
 mechanisms are implied by `proofProfile`, `cimd`, and the delegation locators rather than named).
+Raised in the same review: an `organization` `entityType`, for a Card of an organization's own, which extends the closed set of §3.1 and so needs the version bump §3.3 requires.
 
 ---
 

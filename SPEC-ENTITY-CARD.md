@@ -242,6 +242,11 @@ top-level properties.
 | `cimd` | `{clientId, jwksUri}` | MAY | CIMD on-ramp coordinates (§7). |
 | `revocation` | `{statusListCredential, statusListIndex}` | MAY | W3C Bitstring Status List v1.0 entry for the Card's backing credential, on a list the Entity signs, or the issuer the Verifier's configuration binds the list's URL to (§10.3). |
 
+**Capability names.** A capability's name SHOULD be the name the Entity's own interface gives the function it declares: for an `mcp` Entity, the name of a tool as its `tools/list` result gives it, and for an `agent`, the `id` of a skill its A2A AgentCard lists (§6.2).
+A Verifier, or a person, can then match a declared capability to a call the Entity accepts by comparing two strings, rather than by reading free text.
+An Entity whose interface names no such function MAY name a capability as it chooses, and a Verifier MUST NOT refuse a Card for a name it cannot match.
+A capability credential names the capability as the Card does (§9.2), so an L2 attestation is of the same name.
+
 ### 4.1.1 DID members
 
 Each DID member of a Card, `id`, `responsibleParty`, `principal`, and an attestation's deprecated `subject` and `issuer`, MUST be a DID as [DID-CORE] §3.1 writes one, of a method §5.1 lists.

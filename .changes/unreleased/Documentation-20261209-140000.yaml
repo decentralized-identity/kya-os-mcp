@@ -1,0 +1,13 @@
+kind: Documentation
+body: |-
+    **The documents say what a durable did:webvh version store costs.** A
+    store made with `createWebvhVersionStore` keeps a record for each DID
+    whose log passes the method's checks, whoever presented it and whatever
+    the verifier then decides, and never drops one, since a forgotten DID
+    can be rolled back: about 300 bytes a DID in Postgres or Redis. Watch
+    the count, and bound who can have your verifier resolve a DID.
+    REFERENCE-IMPLEMENTATION.md, "SPEC-ENTITY-CARD.md §5.5 did:webvh
+    resolution", and `examples/webvh-version-store` have the detail. The
+    example's stores now write nothing for a log that has not changed, and
+    compare its record on the primary all the same.
+time: 2026-12-09T14:00:00.000000-06:00

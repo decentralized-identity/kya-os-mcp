@@ -355,6 +355,14 @@ It asks the record within the resolution's deadline, and refuses the DID as unav
 That record keeps three kinds of DID apart, so that no kind pushes another out: the roots the operator pins, which it never forgets; up to 65,536 DIDs it has seen deactivated, forgetting the least recently held of them first; and up to 16,384 other DIDs, forgetting first the DIDs it has seen at version 1 alone, whose logs cannot be cut back, then the least recently held.
 The operator can set other bounds.
 So to have a deactivated DID resolve again from its log before the deactivation, an attacker must have the Verifier see more than 65,536 deactivated DIDs, deactivating each of its own (SPEC-ENTITY-CARD.md §12.8).
+
+The record an operator gives over storage of its own, as `createWebvhVersionStore` makes one, has no such bounds.
+It grows by one entry for each DID whose log passes the method's checks, whoever presented the DID and whatever the Verifier then decides of it, and it never shrinks, since a DID it forgot could be rolled back.
+An entry is a DID and its last version's number, `versionId` and deactivation: about 130 bytes of data for a DID of 75 characters, and about 300 bytes kept in a Postgres table or a Redis hash, so a million DIDs take about 300 MB.
+A DID costs its controller nothing to make, and the limits of [SPEC.md §4.4.2 Resource limits](#specmd-442-resource-limits) bound the work of one resolution, not how many DIDs are resolved over time.
+So an operator who gives such a record watches how many DIDs it holds, and bounds who can have the Verifier resolve a DID, by authenticating or rate-limiting a caller before the Verifier resolves the DIDs it names.
+`examples/webvh-version-store` has such records over Postgres, Redis and Durable Objects, and what an entry weighs in the first two.
+
 A resolver remembers a refusal of a log for a short while, so the same log is not read and checked again at once, and never a failed read, a missed deadline or a record that failed, which may pass at once.
 
 ## SPEC-ENTITY-CARD.md §6.6 SafeFetch

@@ -118,4 +118,4 @@ Verification MUST succeed after transport serialization; a JSON round trip MUST 
 - `read-contract` - the schema-tagged request/response types, Zod validators, parsers, and domain-to-envelope serializers.
 - `createInMemoryReferenceRecorder` - a self-contained recorder that produces genuine signed entries and serves this contract, for conformance tests and local development.
 
-The reference recorder and read service are the executable definition of this profile; where prose and code disagree, the conformance tests in `@kya-os/mcp` are authoritative for this draft.
+Where this profile and the reference recorder, the read service or the conformance tests in `@kya-os/mcp` disagree, this profile governs, and the difference is a bug in the implementation.

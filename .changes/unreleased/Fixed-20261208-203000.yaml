@@ -1,9 +1,0 @@
-kind: Fixed
-body: |-
-    **`createResponseProofSigner` signs an allowed call's response proof
-    only with that call's pass.** It took any pass of `requireProof` as
-    `verified`, so a server that mixed up the passes of two calls with the
-    same tool and arguments signed a response proof the other caller
-    accepted. A pass whose request proof is not the one the call carries
-    in `params._meta` is now refused with a `TypeError`.
-time: 2026-12-08T20:30:00.000000-06:00

@@ -511,10 +511,12 @@ export {
   KYA_OS_DELEGATION_META_KEY,
   KYA_OS_HOLDER_PROOF_META_KEY,
   KYA_OS_APPROVALS_META_KEY,
+  KYA_OS_ENTRY_NOTE_META_KEY,
   createKyaOsTransport,
   serveInProcess,
   type InProcessServer,
 } from './middleware/index.js';
+export type { OperatorList, OperatorListEntry } from './delegation/operator-list.js';
 
 // Policy-as-Code subsystem + step-up gate
 export * from './policy/index.js';

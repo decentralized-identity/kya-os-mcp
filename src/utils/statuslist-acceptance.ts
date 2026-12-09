@@ -188,6 +188,7 @@ const KEEPS_AS: Record<StatusListKeeper['why'], string> = {
   'configured-url': 'the issuer statusListIssuers binds this URL to',
   'configured-origin': "the issuer statusListIssuers binds this URL's origin to",
   'root-credential': 'the pinned root whose own credential names it',
+  'root-wallet': "the wallet whose entry note admitted the chain's root",
   'credential-issuer': 'the issuer of the credential',
   'resolver-issuer': 'the issuer this resolver is configured with',
 };

@@ -198,6 +198,25 @@ export interface KyaOsDelegationConfig {
    */
   trustedRootHosts?: readonly string[];
   /**
+   * The wallets whose entry notes may admit a chain's root, beside `trustedRootIssuers`: the DIDs of
+   * the wallets whose people this server takes grants from, such as kya.id's list signer. A root is
+   * admitted when the call carries an entry note for it that holds for one of these, compared whole: a
+   * compact JWS typed `kya-entry-note+jwt` that the wallet signed with the `#entry-note` key its DID
+   * document lists under `assertionMethod`, naming the root by its `jti`, its issuer, the SHA-256 of its
+   * exact VC-JWT and its status entry, for a person whose DID document names the wallet as its one
+   * `#list-signer`. The note rides the call's `params._meta` under `org.kya-os/entry-note`, or the
+   * `_kyaos_entry_note` argument, as the delegation does, and a grant the gate binds keeps it and has it
+   * checked again on each reuse. Only the presented VC-JWT can be admitted so: a root the chain
+   * resolver returns needs `trustedRootIssuers`. A wallet's DID is read as a pinned root's is, wherever
+   * it is; a root a note admits is not pinned, so the person's DID is read under the private-network
+   * rule. The list the root's own status entry names is kept by the note's wallet, and a status list
+   * resolver's `statusListIssuers` binding of it to another signer is a `configuration_error`. Each
+   * entry is a DID, as `trustedRootIssuers` takes one; creating the middleware with any other value
+   * throws a `TypeError`. It pins the root as `trustedRootIssuers` does, so `wrapWithDelegation` needs
+   * neither list but this one, and `allowAnyRootIssuer: true` beside it throws a `TypeError`.
+   */
+  trustedRootWallets?: readonly string[];
+  /**
    * Accept a delegation from any issuer, by name: the opt-out from
    * `trustedRootIssuers` for a server that gates a tool on a delegation
    * outside development, such as one whose trust decision is made by its

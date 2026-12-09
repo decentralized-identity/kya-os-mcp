@@ -73,6 +73,16 @@ export interface StatusCheckContext {
    * it is given; a context without it is read as one whose root list a presenter named.
    */
   trustedRootVerified?: VerifiedRootMark;
+  /**
+   * The wallet whose entry note admitted the chain's root (`delegation.trustedRootWallets`): the
+   * person's list signer, which keeps {@link rootWalletList}. Named only once the note has held.
+   */
+  rootWallet?: string;
+  /**
+   * The `statusListCredential` URL that the status entry of the chain's root names, which the entry
+   * note states. It means something only beside {@link rootWallet}, and is ignored without it.
+   */
+  rootWalletList?: string;
 }
 
 /** The one issuer whose list is read at a status-list URL, and why it is that issuer. */

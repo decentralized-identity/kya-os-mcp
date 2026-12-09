@@ -31,12 +31,12 @@ const crypto = new NodeCryptoProvider();
 const WARNING = 'delegation.trustedRootIssuers is not set';
 
 /** What every trust-root message says first: that no setting pins the root. */
-const UNPINNED = 'delegation.trustedRootIssuers is not set and neither is delegation.trustedRootHosts';
+const UNPINNED = 'delegation.trustedRootIssuers is not set and neither is delegation.trustedRootWallets';
 
 /** How every trust-root message says to pin the root. */
 const PIN_FIX =
-  'Set delegation.trustedRootIssuers to the DIDs allowed to grant authority, or delegation.trustedRootHosts to ' +
-  'the hosts whose did:webvh DIDs may grant it';
+  'Set delegation.trustedRootIssuers to the DIDs allowed to grant authority, or delegation.trustedRootWallets to ' +
+  'the wallets whose entry notes may admit a root';
 
 /** The refusal `wrapWithDelegation` throws for `tool`, outside development, with no setting. */
 const refusal = (tool: string) =>
@@ -136,10 +136,10 @@ describe('a server that gates a tool on a delegation, outside development', () =
     expect(warnings()).toEqual([]);
   });
 
-  it('with trustedRootHosts set and no trustedRootIssuers, wraps silently and refuses a self-issued chain', async () => {
+  it('with trustedRootWallets set and no trustedRootIssuers, wraps silently and refuses a self-issued chain', async () => {
     const warnings = watchWarnings();
     const agent = await party();
-    const kyaos = await delegating({ trustedRootHosts: ['wallet.example'] });
+    const kyaos = await delegating({ trustedRootWallets: ['did:web:wallet.example'] });
     expect(() => gate(kyaos, 'orders.place')).not.toThrow();
     expect(await runs(kyaos, await delegationFor(kyaos, agent, agent))).toBe(false);
     expect(warnings()).toEqual([]);

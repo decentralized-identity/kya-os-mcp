@@ -21,6 +21,12 @@ export const KYA_OS_HOLDER_PROOF_META_KEY = "org.kya-os/holder-proof";
 /** The approval grants a call resuming a step-up presents (SPEC.md §9.3). */
 export const KYA_OS_APPROVALS_META_KEY = "org.kya-os/approvals";
 
+/**
+ * The entry note a call carries for the credential it presents: the word of a wallet `delegation.trustedRootWallets`
+ * lists that the credential is the grant it gave, which admits the chain's root.
+ */
+export const KYA_OS_ENTRY_NOTE_META_KEY = "org.kya-os/entry-note";
+
 /** The 1.x argument each datum was carried in before it had a `params._meta` key. */
 const LEGACY_ARGUMENTS = {
   [KYA_OS_DELEGATION_META_KEY]: "_kyaos_delegation",

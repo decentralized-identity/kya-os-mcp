@@ -37,6 +37,12 @@ export interface GateOptions {
   readonly config?: KyaOsDelegationConfig;
 }
 
+/** What a call carries beside its delegation: further arguments, such as `_kyaos_entry_note`, and its `params._meta`. */
+export interface Carried {
+  readonly args?: Record<string, unknown>;
+  readonly requestMeta?: Record<string, unknown>;
+}
+
 export async function delegationGate({
   trustedRootIssuers,
   resolution,
@@ -71,9 +77,13 @@ export async function delegationGate({
       return { content: [{ type: 'text', text: 'placed' }] };
     },
   );
-  /** The answer to a call in `sessionId` (default: none) with `delegation`, or with none when it is undefined. */
-  const answer = async (delegation: unknown, sessionId?: string) => {
-    const result = await handler(delegation === undefined ? {} : { _kyaos_delegation: delegation }, sessionId);
+  /**
+   * The answer to a call in `sessionId` (default: none) with `delegation`, or with none when it is undefined, and with what
+   * `carried` adds.
+   */
+  const answer = async (delegation: unknown, sessionId?: string, carried: Carried = {}) => {
+    const args = { ...(delegation === undefined ? {} : { _kyaos_delegation: delegation }), ...carried.args };
+    const result = await handler(args, sessionId, carried.requestMeta === undefined ? undefined : { requestMeta: carried.requestMeta });
     const text = result.content[0]!.text;
     const denial = text === 'placed' ? undefined : (JSON.parse(text) as { error: string; reason?: string });
     return { result, outcome: denial?.error ?? 'ran', reason: denial?.reason };
@@ -92,6 +102,24 @@ export async function delegationGate({
         if (outcome === 'ran') return outcome;
         const logged = warn.mock.calls.find(([line]) => String(line).startsWith('[kya-os] Delegation verification failed for "orders.place": '));
         return logged === undefined ? `${outcome}, with no code logged` : (logged[1] as { code: string }).code;
+      } finally {
+        warn.mockRestore();
+      }
+    },
+    /**
+     * The gate's answer to a call with `delegation`, or with none, and with what `carried` adds, in `sessionId` when one is
+     * given: `ran`; for a refusal of the delegation, the code the gate logged for the operator, with `(transient)` after it
+     * when the log says it is; or, for any other refusal, its `error`. It watches the logger's warnings for the call alone.
+     */
+    logged: async (delegation: unknown, carried: Carried = {}, sessionId?: string) => {
+      const warn = vi.spyOn(logger, 'warn').mockImplementation(() => undefined);
+      try {
+        const { outcome } = await answer(delegation, sessionId, carried);
+        if (outcome === 'ran') return outcome;
+        const logged = warn.mock.calls.find(([line]) => String(line).startsWith('[kya-os] Delegation verification failed for "orders.place": '));
+        if (logged === undefined) return outcome;
+        const { code, transient } = logged[1] as { code: string; transient?: boolean };
+        return transient === true ? `${code} (transient)` : code;
       } finally {
         warn.mockRestore();
       }

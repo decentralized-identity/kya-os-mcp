@@ -26,6 +26,7 @@ import { digestDelegationChain } from '../../delegation/chain-digest.js';
 import { delegationRefOf } from '../../delegation/delegation-ref.js';
 import { NoSignedFormError } from '../../delegation/signed-form.js';
 import { PROOF_VERIFICATION_ERROR_CODES } from '../../proof/errors.js';
+import { LEGACY_CARD_PROOF_META_KEY } from '../proof/types.js';
 import type { ToolRequest } from '../../proof/generator.js';
 import {
   CHAIN,
@@ -148,9 +149,13 @@ describe('a Card response proof', () => {
 
   it('is not signed for a request proof with no signed form and no session: it would name no call', async () => {
     const { signer } = await server();
-    const { request, requestProof, verified } = await cardCall();
+    const call = await cardCall();
+    const { requestProof, verified } = call;
+    let { request } = call;
     const padded = { ...requestProof, jws: `${requestProof.jws}==` };
     const passOfPadded = { ...verified, requestProof: padded };
+    // The pass is this call's: the call carries the request proof it names.
+    request = { ...request, params: { ...request.params, _meta: { [PROOF_KEY]: padded } } };
 
     await expect(signer.sign({ request, verified: passOfPadded, response: RESULT })).rejects.toThrow(NoSignedFormError);
     await expect(signer.sign({ request, requestProof: padded, outcome: 'denied' })).rejects.toThrow(NoSignedFormError);
@@ -201,6 +206,43 @@ describe('a Card response proof', () => {
           new TypeError('[kya-os] createResponseProofSigner: verified must be the pass requireProof gave the call'),
         );
       }
+    });
+  });
+
+  describe("is not signed with another call's pass", () => {
+    it('even one with the same tool and arguments', async () => {
+      const { signer } = await server();
+      const first = await cardCall();
+      const second = await cardCall(`${NONCE}-second`);
+      expect(second.verified.ok && second.request).toEqual({ ...first.request, params: { ...first.request.params, _meta: second.request.params?._meta } });
+
+      await expect(signer.sign({ request: first.request, verified: second.verified, response: RESULT })).rejects.toThrow(new TypeError(
+        "[kya-os] createResponseProofSigner: verified must be this call's pass: its request proof is not the one the call carries in params._meta",
+      ));
+      // Without bindResponseProofs too: the pass is the call's or it is refused.
+      const { signer: plain } = await server({});
+      await expect(plain.sign({ request: first.request, verified: second.verified, response: RESULT, sessionId: 'sess_card' })).rejects.toThrow(TypeError);
+    });
+
+    it('or a pass for a call that carries no request proof', async () => {
+      const { signer } = await server();
+      const { request, verified } = await cardCall();
+      const { _meta: _dropped, ...params } = request.params as Record<string, unknown>;
+
+      for (const stripped of [{ ...request, params }, { method: request.method }]) {
+        await expect(signer.sign({ request: stripped as ToolRequest, verified, response: RESULT })).rejects.toThrow(TypeError);
+      }
+    });
+
+    it('and takes its own pass from a copy of the call, and under the earlier draft key', async () => {
+      const { signer } = await server();
+      const { request, verified } = await cardCall();
+      const copy = structuredClone(request);
+      await expect(signer.sign({ request: copy, verified, response: RESULT })).resolves.toBeDefined();
+
+      const meta = request.params?._meta as Record<string, unknown>;
+      const legacy = { ...request, params: { ...request.params, _meta: { [LEGACY_CARD_PROOF_META_KEY]: meta[PROOF_KEY] } } };
+      await expect(signer.sign({ request: legacy, verified, response: RESULT })).resolves.toBeDefined();
     });
   });
 

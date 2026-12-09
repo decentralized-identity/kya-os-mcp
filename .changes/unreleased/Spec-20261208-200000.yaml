@@ -7,11 +7,9 @@ body: |-
     Integrity 1.0 §4.5 lets a verifier verify a subset of a proof set. An
     issuer may therefore add a proof of another suite, such as a
     post-quantum one, and a Verifier of this version still reads the
-    credential; each proof it reads must verify, the issuer is resolved
-    once for all of them, and where several fail, the check rule 5 names
-    first decides, whatever the order of the set. §12.12 has a Verifier
-    check each distinct proof of a credential once. Rule 5(m) notes that
+    credential; each proof it reads must verify, and where several fail,
+    the Verifier reports the code of one of them. Rule 5(m) notes that
     RFC 8032 lets two Verifiers differ on a signature only the key's holder
     can make, and this version does not settle it. Conformance suite 1.17.0
-    adds fourteen vectors for proof sets.
+    adds ten vectors for proof sets.
 time: 2026-12-08T20:00:00.000000-06:00

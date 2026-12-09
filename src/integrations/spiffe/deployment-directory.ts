@@ -3,6 +3,7 @@
  * run as a workload, from a directory that is believed in nothing it answers until it is verified.
  */
 
+import { reportedFailure } from '../../delegation/did-resolution-failure.js';
 import type { DIDResolver } from '../../delegation/index.js';
 import { MAX_DEADLINE_MS, deadlineOption, openBudget, within, type Budget } from '../../utils/bounded-wait.js';
 import type { Sha256Digest } from '../../utils/digest.js';
@@ -85,7 +86,8 @@ function questionOption(query: unknown): DeploymentQuery {
 /**
  * A resolver for one question: each DID resolved at most once, whatever it answered, on a wait of
  * `keyWaitMs` of its own and within the question's `budget`. The waits it opens are added to
- * `waits`, to be closed with the question.
+ * `waits`, to be closed with the question. It reports the failure `given` reports for a DID, so a
+ * proof check tells a host that could not be read from a DID that has no document.
  */
 function resolverForQuestion(given: DIDResolver, keyWaitMs: number, budget: Budget, waits: Budget[]): DIDResolver {
   const resolutions = new Map<string, ReturnType<DIDResolver['resolve']>>();
@@ -102,6 +104,7 @@ function resolverForQuestion(given: DIDResolver, keyWaitMs: number, budget: Budg
       }
       return resolution;
     },
+    lastFailure: (did) => reportedFailure(given, did),
   };
 }
 

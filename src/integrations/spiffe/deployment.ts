@@ -306,8 +306,10 @@ const EXPECTED = ['agent', 'workload', 'responsibleParty'] as const;
  *   the Responsible Party expected nor a deployment issuer believed for the workload's trust domain.
  * - `unavailable`: it could not be checked. The lookup of the accountable entities accepted threw
  *   or answered with something that is not a list, or the DID resolver threw, answered with
- *   something that is not a DID document, or did not answer in time. Nothing is known against the
- *   credential, and it may be presented again.
+ *   something that is not a DID document, or did not answer in time, or found no document and
+ *   reports through `lastFailure`, as the library's own resolvers do, that the issuer's host could
+ *   not be reached or answered none, that its own rules refused the host, or that its read ran out
+ *   of time. Nothing is known against the credential, and it may be presented again.
  * - `signature`: its proof does not verify against a key of its issuer.
  * - `expired` / `not-yet-valid`: outside its validity window.
  * - `agent` / `workload`: it deploys another agent, or names another workload, than the one expected.
@@ -330,8 +332,12 @@ export type AgentDeploymentRejection =
  * The outcome of {@link verifyAgentDeployment}. A refusal carries the refusal code of what refused
  * it, with `transient`: `unavailable` is `runtime_error` when the lookup of the accountable
  * entities failed, and `deadline_exceeded` or `did_unavailable` when the DID resolver did not
- * answer in time or at all. A `malformed` credential that names a member `__proto__` has a
- * `detail` that says so, in the verifier's words and none of the credential's.
+ * answer in time or at all, or reports that the issuer's DID document did not arrive in time or
+ * could not be read, as the delegation verifier codes those causes. It is `host_refused`, which is
+ * not transient, when the resolver reports that its own rules refused the issuer's host: the
+ * operator admits the host, and the credential is then checked. A `malformed` credential that
+ * names a member `__proto__` has a `detail` that says so, in the verifier's words and none of the
+ * credential's.
  */
 export type AgentDeploymentResult =
   | { ok: true; deployment: VerifiedAgentDeployment }
@@ -494,9 +500,8 @@ export async function verifyAgentDeployment(
 
   // The signature check is over the document as received too: it covers the members no schema names.
   const proof = await proofVerdict(document, options.didResolver, 'assertionMethod', keyWaitMs);
-  if (proof === 'late') return refused('unavailable', 'deadline_exceeded');
-  if (proof === 'unavailable') return refused('unavailable', 'did_unavailable');
-  if (proof === 'fails') return refused('signature', 'invalid_proof');
+  if (proof.verdict === 'late' || proof.verdict === 'unavailable') return refused('unavailable', proof.code);
+  if (proof.verdict === 'fails') return refused('signature', 'invalid_proof');
   const now = readClock(options.now ?? Date.now);
   if (now === undefined) return refused('clock', 'runtime_error');
   const breach = windowBreach(validFrom, validUntil, now, tolerance * 1000);

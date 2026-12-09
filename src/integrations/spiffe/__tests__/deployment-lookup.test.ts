@@ -6,7 +6,12 @@ import {
   type AgentDeploymentVerifyOptions,
 } from '../index.js';
 import { WORKLOAD, world } from './helpers/deployment.js';
-import { coded } from '../../../utils/refusal.js';
+import { coded, type RefusalCode } from '../../../utils/refusal.js';
+import { createDidWebResolver, type DidWebResolverOptions } from '../../../delegation/index.js';
+import { logger } from '../../../logging/index.js';
+import { AnsweringFetchProvider } from '../../../__tests__/utils/adopter-providers.js';
+import { lookUpAgentDeployments } from '../deployment-directory.js';
+import { createTestIdentity } from '../testing.js';
 
 describe('a lookup that fails', () => {
   it.each<[string, () => unknown]>([
@@ -159,5 +164,56 @@ describe('a lookup that fails', () => {
     await expect(resolveAgentDeployments({ workload: WORKLOAD }, { byAgent: () => [], byWorkload: () => [] }, { ...options, ...over })).rejects.toThrow(
       message,
     );
+  });
+});
+
+describe("an issuer whose DID document the library's own did:web resolver cannot read", () => {
+  /**
+   * The library's did:web resolver over a network where every document is answered as `answer`
+   * says: a fetch the test hands it, so no request leaves the process. It finds no document for a
+   * DID it cannot read, and says why through `lastFailure`.
+   */
+  const stockResolver = (answer: (url: string) => unknown, options?: DidWebResolverOptions) => {
+    vi.spyOn(logger, 'warn').mockImplementation(() => undefined);
+    return createDidWebResolver(new AnsweringFetchProvider(answer), options);
+  };
+  const refusedAs = (code: RefusalCode) => ({ ok: false, reason: 'unavailable', ...coded(code) });
+
+  it.each<[string, () => unknown, RefusalCode]>([
+    ['cannot be reached', () => Promise.reject(new TypeError('fetch failed')), 'did_unavailable'],
+    ['answers with no document', () => new Response('not found', { status: 404 }), 'did_unavailable'],
+  ])('refuses the credential as unavailable, not as a bad signature, when its host %s', async (_name, answer, code) => {
+    const { options, deploy } = await world();
+    const credential = await deploy();
+    expect(await verifyAgentDeployment(credential, { ...options, didResolver: stockResolver(answer) })).toEqual(refusedAs(code));
+  });
+
+  it("refuses it as unavailable, at the resolver's own deadline, when its host does not answer in time", async () => {
+    const { options, deploy } = await world();
+    const didResolver = stockResolver(() => new Promise(() => undefined), { dependencyTimeoutMs: 50 });
+    expect(await verifyAgentDeployment(await deploy(), { ...options, didResolver })).toEqual(refusedAs('deadline_exceeded'));
+  });
+
+  it('refuses it as unavailable, with the code the delegation verifier gives, when the private-network rule refuses its host', async () => {
+    const { options, deploy } = await world();
+    const local = await createTestIdentity('did:web:issuer.localhost%3A4101');
+    const didResolver = stockResolver(() => Response.json(local.document));
+    const accepted = () => [local.did];
+    expect(await verifyAgentDeployment(await deploy({}, local.signer), { ...options, accepted, didResolver })).toEqual(refusedAs('host_refused'));
+  });
+
+  it("verifies the credential once the issuer's host serves its document", async () => {
+    const { acme, options, deploy } = await world();
+    const didResolver = stockResolver((url) => (url === 'https://acme.example/.well-known/did.json' ? Response.json(acme.document) : new Response(null, { status: 404 })));
+    expect(await verifyAgentDeployment(await deploy(), { ...options, didResolver })).toMatchObject({ ok: true });
+  });
+
+  it('has a lookup say it could not check an answer whose issuer it could not read, rather than find nothing', async () => {
+    const { agent, options, deploy } = await world();
+    const directory = { byAgent: async () => [await deploy()], byWorkload: async () => [] };
+    const down = stockResolver(() => Promise.reject(new TypeError('fetch failed')));
+    expect(await lookUpAgentDeployments({ agent: agent.did }, directory, { ...options, didResolver: down })).toEqual({ deployments: [], fault: 'did_unavailable' });
+    const slow = stockResolver(() => new Promise(() => undefined), { dependencyTimeoutMs: 50 });
+    expect(await lookUpAgentDeployments({ agent: agent.did }, directory, { ...options, didResolver: slow })).toEqual({ deployments: [], fault: 'deadline_exceeded' });
   });
 });

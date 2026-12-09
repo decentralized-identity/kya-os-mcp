@@ -4,7 +4,7 @@
 
 `@kya-os/mcp/spiffe` reads which workload is calling, as SPIFFE says it, and joins that to the agent KYA-OS knows.
 Its module documentation lists each part.
-This page is the reference for how the library reads the SPIFFE Workload API, which it does with a client of its own, and for what a verified agent deployment does and does not tell a relying party.
+This page is the reference for how the library reads the SPIFFE Workload API, which it does with a client of its own, for the X.509-SVID chains `verifyX509Svid` takes, and for what a verified agent deployment does and does not tell a relying party.
 
 ## The Workload API client
 
@@ -144,6 +144,22 @@ A connection whose agent is down holds nothing once its calls have failed.
 - Compressed messages, and messages over 4 MiB, the most gRPC reads by default: either fails the call with `INTERNAL`.
 - `ValidateJWTSVID`, as above.
 - Runtimes with no `node:http2`: there, an adopter fills `WorkloadApiClient` with a gRPC client of their platform, as before.
+
+## X.509-SVID paths
+
+`verifyX509Svid` takes a peer chain of at most 8 certificates (`MAX_X509_CHAIN_LENGTH`), and refuses every path from its leaf to a CA in the bundle of the leaf's trust domain that breaks one of these rules:
+
+- Signatures are ECDSA with SHA-256, SHA-384 or SHA-512 by a P-256, P-384 or P-521 key; RSASSA-PKCS1-v1_5 with SHA-256, SHA-384 or SHA-512 by an RSA key of 2,048 to 8,192 bits whose public exponent is odd and from 3 to 65537; or Ed25519, by a key not of small order.
+  RSASSA-PSS, anything with SHA-1, and every other algorithm, curve or key size are refused, and the leaf's own key is held to the same list.
+- The only extensions a certificate on the path may mark critical are basic constraints, key usage, extended key usage, subject alternative name, name constraints, and the subject and authority key identifiers.
+  Any other critical extension refuses the path, since nothing else is applied: no certificate policy is processed.
+- Name constraints are applied to URI names alone, by host: a host matches exactly, and a domain written with a leading `.` matches its subdomains.
+  A CA that constrains any other type of name, or gives a subtree a minimum or a maximum, refuses every path through it.
+- Every CA's `pathLenConstraint` is applied, the trust anchor's included, and a self-issued intermediate is not counted.
+- An intermediate is a CA with `keyCertSign`, and a bundle entry is a CA with `keyCertSign` or with no key usage at all.
+- A CA that carries a SPIFFE ID marks its key usage critical, and each SPIFFE ID it carries has no path and, on an intermediate, names the leaf's trust domain.
+- An issuer is found by comparing the DER bytes of its subject with the issuer the certificate below states, not by RFC 5280's name comparison.
+- No CRL or OCSP is read.
 
 ## Agent deployments
 

@@ -8,7 +8,11 @@ CHANGELOG.md says what changed and names the section here that says what to do a
 
 ### Do I need to do anything?
 
-Only if you set `delegation.trustedRootWallets`, or pass `trustedRootWallets` to `validateDelegationChain`, or write a wallet whose entry notes such a server takes: [A root a note admits states its audience and its end](#a-root-a-note-admits-states-its-audience-and-its-end).
+Most apps need nothing.
+Check these, where they apply to you:
+
+- You set `delegation.trustedRootWallets`, pass `trustedRootWallets` to `validateDelegationChain`, or write a wallet whose entry notes such a server takes: [A root a note admits states its audience and its end](#a-root-a-note-admits-states-its-audience-and-its-end).
+- You verify X.509-SVIDs for a trust domain whose root or intermediates another CA signs: [A CA limited by its extended key usages issues no X.509-SVID](#a-ca-limited-by-its-extended-key-usages-issues-no-x509-svid).
 
 ### A root a note admits states its audience and its end
 
@@ -29,6 +33,16 @@ The refusal's reason says which is missing: `it states no constraints.audience`,
 What the gate does with a bound a root states is unchanged.
 A stated audience that leaves the server out is still refused as `chain_invalid`, and a stated end that has passed as `delegation_expired`, each after the note has held.
 `validateDelegationChain` applies the same rule under its `trustedRootWallets`.
+
+### A CA limited by its extended key usages issues no X.509-SVID
+
+`verifyX509Svid` now reads the extended key usage extension of every CA on a path, the trust anchor included, where 1.28.0 read the leaf's alone.
+A CA that states the extension states `id-kp-clientAuth` or `anyExtendedKeyUsage` in it, or the path through it is refused as `trust-domain`, and the operator's log gives the cause as "a signing certificate its chain names may not issue for it".
+A CA that does not state the extension is not limited, and is read as before.
+
+The CA certificates SPIRE writes itself state no extended key usages, so a trust domain whose SPIRE server signs its own CA needs nothing.
+Check a trust domain whose root or intermediates another CA signs, such as an upstream authority or a cloud provider's private CA: `openssl x509 -noout -text -in ca.pem` prints a certificate's extensions, and a CA that states extended key usages has an `X509v3 Extended Key Usage` line among them.
+A CA whose line names neither `TLS Web Client Authentication` nor `Any Extended Key Usage` is reissued without the extension, or with client authentication in it.
 
 ## From 1.27.0
 

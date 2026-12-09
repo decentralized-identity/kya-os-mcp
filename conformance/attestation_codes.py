@@ -18,10 +18,19 @@ the vectors' harness does not make (the accountability verifier's hop proofs, fo
 a named constant or function below, marked ASSUMPTION or CHOICE, with the section it stands in for.
 Each place the text settles is marked with the section that settles it.
 
-    python3 conformance/attestation_codes.py [--tolerance SECONDS] [--vectors PATH] [--verbose]
+It reads the text twice. verify_card gives the one code the reference gives, by the first rule a
+credential breaks, and `--reference` holds each vector to it, as the reference suite
+(conformance/reference/) does. every_card_code gives every code the rules allow where a credential
+or the Card breaks more than one, and by default each vector of the normative suite is held to it:
+a code the vector lists must be one the rules allow, and every code they allow must be listed. By
+default it also checks that each vector the reference suite holds whole leaves the Verifier a
+choice of code, so that the normative suite could not hold it.
+
+    python3 conformance/attestation_codes.py [--reference] [--tolerance SECONDS] [--vectors PATH] [--verbose]
 
 prints one line per mismatch, `<vector id>: <field> expected X, computed Y`, then `RESULT: PASS` or
-`RESULT: FAIL (<n> mismatches)`, and exits non-zero on any mismatch. Python 3.9 or later, stdlib only.
+`RESULT: FAIL (<n> mismatches)`, and exits non-zero on any mismatch. `--vectors` reads that file alone,
+with no reference suite file. Python 3.9 or later, stdlib only.
 """
 
 import argparse
@@ -1780,18 +1789,446 @@ def verify_card(vector_input):
 
 
 # ---------------------------------------------------------------------------------------------
+# Every code: what the normative suite allows (CONFORMANCE.md, "The normative suite and the
+# reference suite").
+#
+# verify_card above gives the one code the reference gives, by the first rule a credential breaks.
+# The order of the rules, of the lettered checks of rule 5 and of a credential's status entries,
+# which of several failed candidates a requirement takes, and which of several refusals of one kind
+# a Card takes, are the reference's, so the normative suite allows, where more than one check
+# fails, the code of any of them. Here each check of 4.1.2 rules 1 to 7 is made on its own, on the
+# members it reads as far as they can be read, whatever any other check found, and every code a
+# check that fails names is kept, but for two the text says are never the verdict beside another:
+# the code of a resolution of the issuer that failed, beside a check that needs no DID document
+# (rule 5), and the code of a status list that could not be read, beside an entry no list could
+# answer or a set bit (rule 7). What stays normative is kept too: an unmet requirement is
+# transient where any candidate could not be decided (Deciding a requirement, step 5), and a
+# refused Card, or a responsibleParty whose binding could not be decided, takes a code that is not
+# transient where any refusal's is not (11.1 step 6, Subject).
+# ---------------------------------------------------------------------------------------------
+
+
+class _Unread:
+    """A member a check reads that the credential states in no form that check can read."""
+
+
+UNREAD = _Unread()
+
+
+def _lenient_base64url(segment):
+    """A JWT part read as base64url with its padding, and any set bits past its last byte, let
+    pass: what a Verifier that does not hold rule 1(d) reads. None for any other text."""
+    if not isinstance(segment, str):
+        return None
+    body = segment.rstrip("=")
+    if _B64URL.fullmatch(body) is None or len(body) % 4 == 1:
+        return None
+    return base64.urlsafe_b64decode(body + "=" * (-len(body) % 4))
+
+
+def _lenient_json_object(data):
+    try:
+        value = read_json(data.decode("utf-8"))
+    except (UnicodeDecodeError, ValueError, RecursionError):
+        return None
+    return value if isinstance(value, dict) else None
+
+
+def _lenient_window(credential, body, proofs, claims):
+    """The starts and ends of rule 6 that can be read as dates, whichever of rule 1(e) and (f) the
+    credential breaks: its model's members, or every member of both models where its model cannot
+    be read, the `expires` of each proof read, and a JWT's numeric `nbf` and `exp`."""
+    members = {"2.0": ("validFrom", "validUntil"), "1.1": ("issuanceDate", "expirationDate")}.get(
+        credential.model, ("validFrom", "validUntil", "issuanceDate", "expirationDate"))
+    starts, ends = [], []
+    for name in members:
+        instant = rfc3339_ms(body.get(name)) if name in body else None
+        if instant is not None:
+            (starts if name in ("validFrom", "issuanceDate") else ends).append(instant)
+    for read in proofs or []:
+        instant = rfc3339_ms(read.get("expires")) if "expires" in read else None
+        if instant is not None:
+            ends.append(instant)
+    for name, bucket in (("nbf", starts), ("exp", ends)):
+        value = claims.get(name)
+        if is_number(value) and value == value and value not in (float("inf"), float("-inf")):
+            bucket.append(value * 1000)
+    credential.starts, credential.ends = tuple(starts), tuple(ends)
+
+
+def _lenient_status_entries(body):
+    """Rule 7's entries, each an object, whether or not rule 1(g) holds of the others."""
+    if "credentialStatus" not in body:
+        return ()
+    value = body["credentialStatus"]
+    return tuple(entry for entry in (value if isinstance(value, list) else [value]) if isinstance(entry, dict))
+
+
+def read_leniently(vc):
+    """The credential as a check after rule 1 reads it when rule 1 has not refused it: each member
+    in the form that check reads, or UNREAD where it is stated in no such form or, for a JWT, where
+    its `iss` and `issuer`, or its `sub` and `credentialSubject.id`, name two values, so no check
+    could tell which it is. None when nothing of it can be read: neither an object nor a JWT of
+    three parts whose header and payload are JSON objects."""
+    credential = Credential()
+    if isinstance(vc, dict):
+        # Rule 1(a): "an object that states none is of neither form", so rule 5 holds it to nothing.
+        credential.form = "object" if "proof" in vc else None
+        body = vc
+        claims = {}
+        credential.proof = vc.get("proof")
+    elif isinstance(vc, str):
+        credential.form = "jwt"
+        parts = vc.split(".")
+        if len(parts) != 3:
+            return None
+        decoded = [_lenient_base64url(part) for part in parts]
+        if decoded[0] is None or decoded[1] is None:
+            return None
+        header, claims = _lenient_json_object(decoded[0]), _lenient_json_object(decoded[1])
+        if header is None or claims is None:
+            return None
+        credential.header = header
+        credential.signing_input = (parts[0] + "." + parts[1]).encode("ascii")
+        credential.signature = decoded[2]
+        body = claims["vc"] if isinstance(claims.get("vc"), dict) else claims
+    else:
+        return None
+    credential.body = body
+    context = body.get("@context")
+    credential.model = {BASE_V2: "2.0", BASE_V1: "1.1"}.get(context[0]) if isinstance(context, list) and context else None
+    stated_issuer = issuer_id(body.get("issuer")) if "issuer" in body else None
+    issuer = stated_issuer if stated_issuer is not None else claims.get("iss")
+    if "iss" in claims and stated_issuer is not None and claims["iss"] != stated_issuer:
+        issuer = UNREAD
+    credential.issuer = issuer if isinstance(issuer, str) else UNREAD
+    subject = _single_subject(body.get("credentialSubject"))
+    credential.subject = subject if subject is not None else UNREAD
+    subject_id = subject.get("id", claims.get("sub")) if subject is not None else None
+    if subject is not None and "id" in subject and "sub" in claims and not same_json(subject["id"], claims["sub"]):
+        subject_id = UNREAD
+    credential.subject_id = subject_id if isinstance(subject_id, str) else UNREAD
+    _lenient_window(credential, body, read_proofs(credential.proof) if credential.form == "object" else None, claims)
+    credential.status_entries = _lenient_status_entries(body)
+    return credential
+
+
+def every_proof_code(verifier, credential):
+    """Rule 5, every check on its own, as three sets of codes: those of the checks that need no DID
+    document, (a) to (e) for each proof read or (f) to (i) for a JWT, whether or not another failed;
+    that of (j), the resolution of the issuer, whenever it is a DID; and those of (k) to (m) for
+    each proof whose key the document can be asked for, (m) only for a signature of 64 bytes. A
+    credential of neither form, an object that states no `proof`, is held to none of them."""
+    before, resolution, after = set(), set(), set()
+    issuer = credential.issuer
+    issuer_read = isinstance(issuer, str)
+    keyed = []  # (proof or None for a JWT, the id of the key it names or None, its signature or None)
+    if credential.form == "object":
+        proofs = read_proofs(credential.proof)
+        if not proofs:
+            before.add("invalid_proof")  # (a)
+        for read in proofs or []:
+            if "previousProof" in read:
+                before.add("invalid_proof")  # (a)
+            if read.get("proofPurpose") != "assertionMethod":
+                before.add("key_not_authorized")  # (b)
+            method_id = read.get("verificationMethod")
+            if issuer_read and not _verification_method_of_issuer(method_id, issuer):
+                before.add("key_not_authorized")  # (c)
+            value = read.get("proofValue")
+            signature = base58btc(value[1:]) if isinstance(value, str) and value.startswith("z") else None
+            if signature is None or len(signature) != 64:
+                before.add("invalid_proof")  # (d)
+                signature = None
+            if "created" in read and (rfc3339_ms(read["created"]) is None
+                                      or isinstance(read["created"], str) and any(c in read["created"] for c in "tz")):
+                before.add("invalid_proof")  # (e)
+            if isinstance(method_id, str):
+                keyed.append((read, method_id, signature))
+    elif credential.form == "jwt":
+        header = credential.header
+        if header.get("alg") not in ("EdDSA", "Ed25519"):
+            before.add("invalid_proof")  # (f)
+        if "crit" in header or "b64" in header:
+            before.add("invalid_proof")  # (g)
+        kid = header.get("kid")
+        # Rule 1(c): a `kid` that is not a string is "never a key id rule 5(h) reads".
+        kid_read = isinstance(kid, str)
+        if kid_read and issuer_read and not (_verification_method_of_issuer(kid, issuer)
+                                             or (kid.startswith("#") and _key_fragment(kid[1:]))):
+            before.add("key_not_authorized")  # (h)
+        signature = credential.signature
+        if signature is None or len(signature) != 64:
+            before.add("invalid_proof")  # (i)
+            signature = None
+        if "kid" not in header or kid_read:
+            keyed.append((None, kid if kid_read else None, signature))
+    else:
+        return before, resolution, after
+    if not is_did(issuer):
+        return before, resolution, after
+    try:
+        document = verifier.resolve(issuer)  # (j)
+    except Refusal as refusal:
+        resolution.add(refusal.code)
+        return before, resolution, after
+    for read, method_id, signature in keyed:
+        try:
+            if read is not None:
+                key = assertion_method_key(document, issuer, method_id)  # (k), (l)
+            else:
+                method_id = _absolute(issuer, method_id) if method_id is not None else first_assertion_method_id(document, issuer)
+                key = assertion_method_key(document, issuer, method_id)  # (k), (l)
+        except Refusal as refusal:
+            after.add(refusal.code)
+            continue
+        if signature is None:
+            continue
+        if read is not None:
+            verifies = eddsa_jcs_2022_verifies(credential.body, read, key, signature)
+        else:
+            verifies = ed25519_verify(key, credential.signing_input, signature)
+        if not verifies:
+            after.add("invalid_proof")  # (m)
+    return before, resolution, after
+
+
+def every_window_code(verifier, credential):
+    """Rule 6, which gives one code for a window: `attestation_expired` for a clock past its end,
+    whether or not it is also before its start."""
+    try:
+        rule6_window(verifier, credential)
+    except Refusal as refusal:
+        return {refusal.code}
+    return set()
+
+
+def every_status_code(verifier, credential):
+    """Rule 7, each entry on its own: (b) and (c) of each, and, for each a checker can read, the
+    code of its list or its bit. Two of the rule's sentences give a reason a code of an entry whose
+    list could not be read, or whose index is past its list's end, is not the verdict: an entry
+    no list could answer (c) makes the credential `attestation_malformed` "whether or not any list
+    can be read ... never the code of a list that could not be read", and "the first set bit is the
+    verdict, though an entry before it could not be read: ... asking again cannot change that". So
+    those codes are allowed only where no entry fails (c) and no bit is set. Of the rest, which
+    entry decides is the order the reference takes them in."""
+    checker, unreadable, bits, unread = set(), set(), set(), set()
+    for entry in credential.status_entries:
+        purpose = entry.get("statusPurpose")
+        bitstring = lists_type(entry.get("type"), BSL_ENTRY)
+        if bitstring and purpose in ("refresh", "message"):
+            continue
+        if verifier.status_lists is None or not bitstring or purpose not in READ_PURPOSES:
+            checker.add("configuration_error")  # (b)
+            continue
+        try:
+            _readable_entry(entry)  # (c)
+        except Refusal as refusal:
+            unreadable.add(refusal.code)
+            continue
+        if not isinstance(credential.issuer, str):
+            continue
+        try:
+            if read_status_entry(verifier, entry, credential.issuer, id_may_be_absent=True):  # (d)
+                bits.add("attestation_revoked" if purpose == "revocation" else "attestation_suspended")  # (e)
+        except Refusal as refusal:
+            unread.add(refusal.code)
+    if unreadable or bits:
+        return checker | unreadable | bits
+    return checker | unread
+
+
+def binding_codes(binding, accountability, revocation):
+    """**Subject**: the codes a credential about an undecided `responsibleParty` may take. Of the
+    checks that could not decide, one whose code is not transient decides it; which of two such,
+    the accountability check's first, is the reference's."""
+    undecided = [c.code for c in (accountability, revocation) if c is not None and c.could_not_decide]
+    not_transient = {code for code in undecided if code not in TRANSIENT}
+    return not_transient or set(undecided)
+
+
+def every_attestation_code(verifier, card, entry, requirements, binding, bound_codes):
+    """4.1.2 **Not checked**, then every check of rules 1 to 7 on its own. The Attestation, its
+    `codes` the set of every code the normative suite allows it, empty when it verified.
+
+    Rules 1 to 4 and rule 5 (a) to (i) need no DID document, and rule 5 says why the code of a
+    resolution of the issuer that failed is never the verdict where one of them fails: "so a proof
+    that cannot verify is never refused with the code of a resolution that failed". So that code
+    is allowed only where none of them fails; whether the Verifier resolved the issuer at all is
+    the reference's (`didResolutions`)."""
+    kind = entry.get("type") if isinstance(entry, dict) else None
+    attestation = Attestation(kind)
+    attestation.codes = set()
+    if not attestation.recognized or not any(r["type"] == kind for r in requirements):
+        return attestation
+    vc = entry.get("vc")
+    strict = rule1_well_formed(vc)
+    kept = strict is not None and rule2_kind(strict, kind)
+    if kept:
+        named = parties_named(strict, card)
+        if named and not any(r["type"] == kind and r["subject"] in named for r in requirements):
+            return attestation
+    attestation.checked = True
+    attestation.credential = strict
+    codes = attestation.codes
+    before = set()
+    if not kept:
+        before.add("attestation_malformed")  # rules 1 and 2 give one code
+    credential = strict if strict is not None else read_leniently(vc)
+    if credential is None:
+        codes.update(before)
+        return attestation
+    # Rule 3, where the subject can be read as a string to compare.
+    if credential.subject_id is not UNREAD:
+        named = parties_named(credential, card)
+        if "entity" in named:
+            if not kind_can_be_about(kind, card.get("entityType")):
+                before.add("attestation_subject_mismatch")
+        elif "responsibleParty" in named:
+            if binding.decided_unbound:
+                before.add("attestation_subject_mismatch")
+            elif binding.undecided:
+                before.update(bound_codes)
+        else:
+            before.add("attestation_subject_mismatch")
+        # Rule 4: the issuers the requirements of its kind name for the party it is about, none
+        # for a credential about no party the Card is bound to.
+        if credential.issuer is not UNREAD:
+            trusted = [i for r in requirements if r["type"] == kind and r["subject"] in named for i in r["issuers"]]
+            if not rule4_trusted(credential, trusted):
+                before.add("untrusted_issuer")
+    unresolved, resolution, resolved = every_proof_code(verifier, credential)
+    before |= unresolved
+    codes.update(before)
+    if not before:
+        codes.update(resolution)
+    codes.update(resolved)
+    codes.update(every_window_code(verifier, credential))
+    codes.update(every_status_code(verifier, credential))
+    attestation.verified = not codes
+    return attestation
+
+
+def requirement_codes(candidates):
+    """**Deciding a requirement** step 5, its candidates each with its set of codes: transient where
+    any candidate could not be decided (normative), so a code that is not transient only where
+    every candidate may have one; which candidate's code, the reference's."""
+    if not candidates:
+        return {"attestation_required"}
+    transient = {code for codes in candidates for code in codes if code in TRANSIENT}
+    if all(any(code not in TRANSIENT for code in codes) for codes in candidates):
+        transient |= {code for codes in candidates for code in codes if code not in TRANSIENT}
+    return transient
+
+
+def card_codes(refusals):
+    """11.1 step 6, its refusals each with its set of codes: a code that is not transient where any
+    refusal may have one, and a transient code only where every refusal may have one; which
+    refusal's code, the reference's."""
+    not_transient = {code for codes in refusals for code in codes if code not in TRANSIENT}
+    if all(any(code in TRANSIENT for code in codes) for codes in refusals):
+        not_transient |= {code for codes in refusals for code in codes if code in TRANSIENT}
+    return not_transient
+
+
+def every_requirement_code(requirement, attestations, card, binding, bound_codes, for_caller):
+    """**Deciding a requirement**, its steps as decide_requirement makes them, each code a set: step
+    2 the codes **Subject** allows, and step 5 those requirement_codes allows its candidates."""
+    subject, kind = requirement["subject"], requirement["type"]
+    rp = card.get("responsibleParty")
+    if subject == "responsibleParty" and (rp is None or binding.decided_unbound):
+        return {"met": False, "codes": {"attestation_required"}}             # 1
+    if subject == "responsibleParty" and binding.undecided:
+        return {"met": False, "codes": set(bound_codes)}                      # 2
+    names_entity = subject == "entity" or same_did(rp, card.get("id"))
+    if names_entity and not kind_can_be_about(kind, card.get("entityType")):
+        return {"met": False, "codes": {"attestation_required"}}             # 3
+    decision = decide_requirement(requirement, attestations, card, binding, for_caller)
+    if decision["met"]:
+        return decision                                                       # 4
+    return {"met": False, "codes": requirement_codes([a.codes for a in _candidates(requirement, attestations, card)])}
+
+
+def every_card_code(vector_input):
+    """11.1 with every check of 4.1.2 on its own: the outcome and a report as verify_card gives
+    one, with `codes`, the sorted list of the codes the normative suite allows, in place of each
+    `code`. Raises ValueError for a Card whose own revocation entry the checker cannot read
+    (11.1 step 4): a Verifier that read its list too could find a second code, and the binding of
+    the Card's party would turn on which it found first, so no vector of the normative suite holds
+    one."""
+    verifier = Verifier(vector_input)
+    card = vector_input["card"]
+    if isinstance(card, str):
+        card = read_json(card)
+    requirements = [take_requirement(r) for r in vector_input.get("requireAttestations") or []]
+    trusted = vector_input.get("trustedIssuers")
+    verified_capabilities = check_capabilities(verifier, card, list(DEFAULT_TRUSTED_ISSUERS if trusted is None else trusted))
+    proof_did = caller_proof_did(vector_input.get("callerProof"))
+    for_caller = proof_did is not None and same_did(proof_did, card.get("id"))
+    accountability = accountability_check(card, vector_input, verifier.now_ms)
+    revocation = card_revocation_check(verifier, card, accountability)
+    if revocation is not None and revocation.code == CARD_UNREADABLE_ENTRY_CODE and isinstance(card.get("revocation"), dict):
+        try:
+            _readable_entry(card["revocation"])
+        except Refusal:
+            raise ValueError("the Card states a revocation entry the checker cannot read") from None
+    binding = Binding(card, accountability, revocation)
+    bound = binding_codes(binding, accountability, revocation)
+    attestations = [every_attestation_code(verifier, card, entry, requirements, binding, bound)
+                    for entry in as_list(card.get("attestations"))]
+    decided = [every_requirement_code(r, attestations, card, binding, bound, for_caller) for r in requirements]
+    refusals = []
+    if accountability is not None and accountability.refuses:
+        refusals.append({accountability.code})
+    if revocation is not None and revocation.refuses:
+        refusals.append({revocation.code})
+    for requirement, decision in zip(requirements, decided):
+        if not decision["met"] and requirement.get("required", True) is not False:
+            refusals.append(decision["codes"])
+    ok = not refusals
+    report = {
+        "attestations": [dict(a.report(), **({"codes": sorted(a.codes)} if a.codes else {})) for a in attestations],
+        "verifiedCapabilities": verified_capabilities,
+    }
+    if requirements:
+        report["requiredAttestations"] = [d if d["met"] else {"met": False, "codes": sorted(d["codes"])} for d in decided]
+    if not ok:
+        report["codes"] = sorted(card_codes(refusals))
+    return ok, report
+
+
+def _candidates(requirement, attestations, card):
+    """**Deciding a requirement** step 5's candidates, as decide_requirement reads them."""
+    kind, minimum = requirement["type"], requirement.get("minLevel")
+    candidates = []
+    for attestation in attestations:
+        if attestation.kind != kind or not attestation.checked or attestation.verified:
+            continue
+        if attestation.credential is None:
+            candidates.append(attestation)
+            continue
+        if not _about_requirement_party(attestation, requirement, card) or not _from_its_issuers(attestation, requirement):
+            continue
+        if minimum is not None and attestation.level is not None and _rank(attestation.level) < _rank(minimum):
+            continue
+        candidates.append(attestation)
+    return candidates
+
+
+# ---------------------------------------------------------------------------------------------
 # Comparison with the vectors.
 # ---------------------------------------------------------------------------------------------
 
 
-def compare(vector, ok, report):
-    """Each field `expectedReport` gives, as CONFORMANCE.md's runner holds it: the outcome; each
-    attestation's `recognized`, `checked`, `verified` and `code` (absent meaning none) and its
-    `transient` where given; `code` always; `transient`, `requiredAttestations`,
-    `verifiedCapabilities` and `didResolutions` where given."""
+def compare(vector, ok, report, expected=None):
+    """Each field `expected`, by default the vector's `expectedReport`, gives, as CONFORMANCE.md's
+    runner holds it: the outcome; each attestation's `recognized`, `checked`, `verified` and `code`
+    (absent meaning none) and its `transient` where given; `code` always; `transient`,
+    `requiredAttestations`, `verifiedCapabilities` and `didResolutions` where given. Each code is
+    the one verify_card gives, the reference's."""
     found = []
     vid = vector["id"]
-    expected = vector["expectedReport"]
+    expected = vector["expectedReport"] if expected is None else expected
 
     def differ(field, want, got):
         if want != got:
@@ -1826,6 +2263,72 @@ def compare(vector, ok, report):
     return found
 
 
+def _allowed(code):
+    """A code a vector of the normative suite gives, one code or a list, as the sorted list of the
+    codes it allows; None for none."""
+    if code is None:
+        return None
+    return sorted(code) if isinstance(code, list) else [code]
+
+
+def _transient_of(codes):
+    """Whether the codes `codes` allows are transient: True or False where they agree, None where
+    they do not, so a vector gives no `transient` beside them."""
+    kinds = {code in TRANSIENT for code in codes}
+    return kinds.pop() if len(kinds) == 1 else None
+
+
+def compare_normative(vector, ok, report):
+    """Each field of the vector's `expectedReport`, a vector of the normative suite, held to
+    every_card_code's report of its Card: the outcome; each attestation's `recognized`, `checked`
+    and `verified`; each code the vector gives, as the set of the codes it allows, equal to the set
+    every_card_code derives from the rules, so a vector that allows a code the rules do not, or
+    leaves out one they do, is a mismatch; each `transient` given, equal to what those codes agree
+    in, and none given beside codes that do not; and no `didResolutions`, which only the reference
+    suite gives."""
+    found = []
+    vid = vector["id"]
+    expected = vector["expectedReport"]
+
+    def differ(field, want, got):
+        if want != got:
+            found.append("{}: {} expected {}, computed {}".format(vid, field, _show(want), _show(got)))
+
+    def differ_codes(field, want, got_codes):
+        allowed = _allowed(want.get("code"))
+        differ(field + ".code", None if allowed is None else ", ".join(allowed),
+               None if not got_codes else ", ".join(got_codes))
+        if got_codes:
+            differ(field + ".transient", want.get("transient"), _transient_of(got_codes))
+
+    differ("outcome", vector["expected"], "pass" if ok else "fail")
+    want_attestations = expected.get("attestations", [])
+    got_attestations = report["attestations"]
+    if len(want_attestations) != len(got_attestations):
+        differ("attestations.length", len(want_attestations), len(got_attestations))
+    for place, (want, got) in enumerate(zip(want_attestations, got_attestations)):
+        for name in ("recognized", "checked", "verified"):
+            differ("attestations[{}].{}".format(place, name), want.get(name), got.get(name))
+        differ_codes("attestations[{}]".format(place), want, got.get("codes"))
+    if "requiredAttestations" in expected:
+        want_all, got_all = expected["requiredAttestations"], report.get("requiredAttestations", [])
+        if len(want_all) != len(got_all):
+            differ("requiredAttestations.length", len(want_all), len(got_all))
+        for place, (want, got) in enumerate(zip(want_all, got_all)):
+            field = "requiredAttestations[{}]".format(place)
+            differ(field + ".met", want.get("met"), got.get("met"))
+            if got.get("met"):
+                differ(field + ".forCaller", want.get("forCaller"), got.get("forCaller"))
+            else:
+                differ_codes(field, want, got.get("codes"))
+    differ_codes("Card", expected, report.get("codes"))
+    if "verifiedCapabilities" in expected:
+        differ("verifiedCapabilities", expected["verifiedCapabilities"], report["verifiedCapabilities"])
+    if "didResolutions" in expected:
+        found.append("{}: didResolutions stated, which only the reference suite states".format(vid))
+    return found
+
+
 def _show(value):
     if value is None:
         return "(none)"
@@ -1836,7 +2339,9 @@ def _show(value):
 
 def mismatches(vector_file, verbose=False):
     """One line per field of each vector's `expected` and outcome that this checker derives
-    otherwise, `<vector id>: <field> expected X, computed Y`; empty when every vector matches."""
+    otherwise, `<vector id>: <field> expected X, computed Y`; empty when every vector matches. Each
+    code is held exactly to the reference's, as the reference suite holds it: to the vector's
+    `referenceReport` where the reference suite gives one, else to its `expectedReport`."""
     found = []
     for vector in vector_file["vectors"]:
         try:
@@ -1846,14 +2351,73 @@ def mismatches(vector_file, verbose=False):
             continue
         if verbose:
             print("{} {} {}".format(vector["id"], "ok" if ok else "refused", report))
-        found.extend(compare(vector, ok, report))
+        found.extend(compare(vector, ok, report, vector.get("referenceReport")))
     return found
+
+
+def normative_mismatches(vector_file, verbose=False):
+    """As mismatches, for a file of the normative suite: each vector held by compare_normative to
+    the codes every_card_code derives from the rules."""
+    found = []
+    for vector in vector_file["vectors"]:
+        try:
+            ok, report = every_card_code(vector["input"])
+        except (TypeError, ValueError) as error:
+            found.append("{}: {}".format(vector["id"], error))
+            continue
+        if verbose:
+            print("{} {} {}".format(vector["id"], "ok" if ok else "refused", report))
+        found.extend(compare_normative(vector, ok, report))
+    return found
+
+
+def _holds_a_choice(report):
+    """Whether every_card_code's report leaves the Verifier more than one code anywhere."""
+    lists = [a.get("codes", []) for a in report["attestations"]]
+    lists += [r.get("codes", []) for r in report.get("requiredAttestations", []) if not r.get("met")]
+    lists.append(report.get("codes", []))
+    return any(len(codes) > 1 for codes in lists)
+
+
+def reference_only_mismatches(reference_file):
+    """Each vector the reference suite holds whole that holds no choice the specification leaves
+    the Verifier: every_card_code allows each attestation, requirement and the Card one code, so the
+    normative suite could hold it. A Card whose own revocation entry the checker cannot read leaves
+    one (every_card_code)."""
+    found = []
+    for vector in reference_file["vectors"]:
+        try:
+            _, report = every_card_code(vector["input"])
+        except ValueError:
+            continue
+        if not _holds_a_choice(report):
+            found.append("{}: the rules allow one code everywhere, so the normative suite holds it".format(vector["id"]))
+    return found
+
+
+def with_reference(vector_file, reference_file):
+    """The vectors of `vector_file`, a file of the normative suite, each that `reference_file`
+    reports on given that report as its `referenceReport`, then the vectors `reference_file` holds
+    whole: the reference suite, as the runner's loadReferenceVectors gives it."""
+    reports = {entry["id"]: entry["referenceReport"] for entry in reference_file["reports"]}
+    ids = {vector["id"] for vector in vector_file["vectors"]}
+    unknown = sorted(set(reports) - ids)
+    if unknown:
+        raise ValueError("the reference file reports on vectors the vector file does not hold: " + ", ".join(unknown))
+    vectors = [dict(vector, referenceReport=reports[vector["id"]]) if vector["id"] in reports else vector
+               for vector in vector_file["vectors"]]
+    return dict(vector_file, vectors=vectors + list(reference_file["vectors"]))
+
+
+REFERENCE_FILE = HERE / "reference" / "entity-card-attestation.json"
 
 
 def main(argv=None):
     global CLOCK_TOLERANCE_SECONDS
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
-    parser.add_argument("--vectors", default=str(HERE / "vectors" / "entity-card-attestation.json"))
+    parser.add_argument("--vectors", help="the vector file, by default the normative suite's entity-card-attestation.json")
+    parser.add_argument("--reference", action="store_true",
+                        help="hold each code to the reference's (the reference suite), not to the codes the normative suite allows")
     parser.add_argument("--tolerance", type=int, default=CLOCK_TOLERANCE_SECONDS,
                         help="clock tolerance in seconds, 0 to 600 (rule 6, SPEC.md 6.6)")
     parser.add_argument("--verbose", action="store_true", help="print each vector's computed report")
@@ -1862,15 +2426,27 @@ def main(argv=None):
         parser.error("the tolerance is no more than 600 seconds")
     CLOCK_TOLERANCE_SECONDS = args.tolerance
     started = time.perf_counter()
-    vector_file = read_json(Path(args.vectors).read_text(encoding="utf-8"))
+    path = Path(args.vectors) if args.vectors else HERE / "vectors" / "entity-card-attestation.json"
+    vector_file = read_json(path.read_text(encoding="utf-8"))
+    # The reference suite's file overlays the bundled vector file only; another file is read alone.
+    reference_file = read_json(REFERENCE_FILE.read_text(encoding="utf-8")) if not args.vectors else None
+    if args.reference:
+        if reference_file is not None:
+            vector_file = with_reference(vector_file, reference_file)
+        found = mismatches(vector_file, args.verbose)
+        suite = "reference suite"
+    else:
+        found = normative_mismatches(vector_file, args.verbose)
+        if reference_file is not None:
+            found.extend(reference_only_mismatches(reference_file))
+        suite = "normative suite"
     vectors = vector_file["vectors"]
-    found = mismatches(vector_file, args.verbose)
     for line in found:
         print(line)
     differing = {line.split(":", 1)[0] for line in found}
     elapsed = time.perf_counter() - started
-    print("{} of {} vectors match ({:.2f} s, tolerance {} s)".format(
-        len(vectors) - len(differing), len(vectors), elapsed, CLOCK_TOLERANCE_SECONDS))
+    print("{} of {} vectors match ({}, {:.2f} s, tolerance {} s)".format(
+        len(vectors) - len(differing & {vector["id"] for vector in vectors}), len(vectors), suite, elapsed, CLOCK_TOLERANCE_SECONDS))
     if found:
         print("RESULT: FAIL ({} mismatches)".format(len(found)))
         return 1

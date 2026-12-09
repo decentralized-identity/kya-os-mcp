@@ -1,0 +1,16 @@
+kind: Added
+body: |-
+    **Conformance suite 1.17.0 holds an Entity Card's attestations only to
+    what SPEC-ENTITY-CARD §4.1.2 requires of the report, and a reference
+    suite, `conformance/reference/`, which is not normative, holds them to
+    what the reference implementation reports.** Where a credential breaks
+    more than one rule, or a Card is refused for more than one reason, a
+    vector of `entity-card-attestation.json` lists the codes a Verifier may
+    give, and no vector counts the DIDs a Verifier resolves. Twenty vectors
+    that test only the order of the reference's checks, which of several
+    codes it gives or which failed candidate a requirement reports are in
+    the reference suite alone, so suite 1.17.0 has 541 vectors.
+    `loadReferenceVectors` and `pnpm run conformance --reference` run the
+    reference suite, and an adapter written for suite 1.16.0 still
+    type-checks. See UPGRADING.md, "Conformance suite 1.17.0".
+time: 2026-12-09T01:00:00.000000-06:00

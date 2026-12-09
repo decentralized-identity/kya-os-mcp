@@ -120,6 +120,8 @@ sys.path.insert(0, str(HERE))
 sys.dont_write_bytecode = True
 
 from attestation_codes import mismatches as attestation_code_mismatches
+from attestation_codes import normative_mismatches as attestation_normative_mismatches
+from attestation_codes import reference_only_mismatches, with_reference
 from attestation_proofs import mismatches as attestation_proof_mismatches
 from audit_merkle import audit_root, audit_verify_consistency, audit_verify_inclusion
 from base64url import b64url_nopad, padded_base64url_bytes
@@ -689,16 +691,25 @@ def main() -> int:
                     and not kid_names_proof_did("did-webvh-kid-of-parallel-did-web")))
 
     attestation_vectors = read_vector_file(HERE / "vectors" / "entity-card-attestation.json")
-    attestation_mismatches = attestation_proof_mismatches(attestation_vectors)
+    # The reference suite (conformance/reference/, not normative): the reference's report of the
+    # normative suite's vectors, and the vectors it alone holds.
+    attestation_reference = read_vector_file(HERE / "reference" / "entity-card-attestation.json")
+    reference_suite = with_reference(attestation_vectors, attestation_reference)
+    attestation_mismatches = attestation_proof_mismatches(reference_suite)
     for mismatch in attestation_mismatches:
         print(f"  entity-card-attestation: {mismatch}", file=sys.stderr)
     results.append(("entity-card attestation credentials: every eddsa-jcs-2022 proof and JWT signature verifies, but those made not to",
                     not attestation_mismatches))
-    code_mismatches = attestation_code_mismatches(attestation_vectors)
+    code_mismatches = attestation_normative_mismatches(attestation_vectors) + reference_only_mismatches(attestation_reference)
     for mismatch in code_mismatches:
         print(f"  entity-card-attestation: {mismatch}", file=sys.stderr)
-    results.append(("entity-card attestation codes: each vector's verdicts, codes and requirements, by a second reading of the specification",
+    results.append(("entity-card attestation codes: each vector's verdicts, requirements and the codes the normative suite allows, by a second reading of the specification",
                     not code_mismatches))
+    reference_mismatches = attestation_code_mismatches(reference_suite)
+    for mismatch in reference_mismatches:
+        print(f"  entity-card-attestation (reference suite): {mismatch}", file=sys.stderr)
+    results.append(("entity-card attestation codes, reference suite: each code the reference gives, by the same reading",
+                    not reference_mismatches))
 
     print(f"KYA-OS cross-language verifier (Python {sys.version.split()[0]}, stdlib-only)")
     print(f"  proof: {proof['prf']}  did: {proof['did']}")

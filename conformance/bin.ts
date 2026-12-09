@@ -10,13 +10,18 @@
  *   tsx conformance/bin.ts                 # run all vectors (reference adapter)
  *   tsx conformance/bin.ts --category signed-proof
  *   tsx conformance/bin.ts --json          # machine-readable report
+ *   tsx conformance/bin.ts --reference     # also the reference suite (conformance/reference/)
+ *
+ * The vectors of conformance/vectors/ are the normative suite, and an implementation conforms
+ * when it passes them. With --reference it is also held to the reference suite, which is not
+ * normative: what the reference implementation does where the specification leaves a choice.
  *
  * Third parties: import { runConformance } from './runner.js' and pass your own
  * ConformanceAdapter. See CONFORMANCE.md.
  */
 
 import { Command } from 'commander';
-import { loadVectors } from './loader.js';
+import { loadReferenceVectors, loadVectors } from './loader.js';
 import { runConformance, formatReport } from './runner.js';
 import { ReferenceConformanceAdapter } from './reference-adapter.js';
 import type { VectorCategory } from './types.js';
@@ -28,8 +33,9 @@ program
   .description('Run the KYA-OS protocol conformance vectors against the reference implementation')
   .option('-c, --category <category>', 'only run vectors in this category')
   .option('--json', 'emit a machine-readable JSON report')
-  .action(async (opts: { category?: string; json?: boolean }) => {
-    let vectors = loadVectors();
+  .option('--reference', 'also hold the implementation to the reference suite, which is not normative')
+  .action(async (opts: { category?: string; json?: boolean; reference?: boolean }) => {
+    let vectors = opts.reference === true ? loadReferenceVectors() : loadVectors();
     if (opts.category) {
       vectors = vectors.filter((v) => v.category === (opts.category as VectorCategory));
       if (vectors.length === 0) {

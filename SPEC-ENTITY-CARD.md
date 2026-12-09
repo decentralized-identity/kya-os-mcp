@@ -43,6 +43,9 @@ axis** (§3) and the per-request holder-of-key **binding** `client_id → did:we
 as part of KYA-OS v1; every other normative requirement in this document is shipped
 as the reference implementation (§15.6).
 
+[REFERENCE-IMPLEMENTATION.md](./REFERENCE-IMPLEMENTATION.md) and the reference conformance suite, `conformance/reference/`, are informative: they describe what the reference implementation does where this specification leaves the choice to an implementation.
+Where they differ from this specification, this specification governs.
+
 ---
 
 ## Status of This Document

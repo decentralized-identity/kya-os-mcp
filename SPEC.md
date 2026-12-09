@@ -19,6 +19,9 @@ KYA-OS (Know Your Agent Operating System) is a protocol extension for the Model 
 
 The key words "MUST", "MUST NOT", "REQUIRED", "SHALL", "SHALL NOT", "SHOULD", "SHOULD NOT", "RECOMMENDED", "MAY", and "OPTIONAL" in this document are to be interpreted as described in [RFC 2119].
 
+[REFERENCE-IMPLEMENTATION.md](./REFERENCE-IMPLEMENTATION.md) and the reference conformance suite, `conformance/reference/`, are informative: they describe what the reference implementation does where this specification leaves the choice to an implementation.
+Where they differ from this specification, this specification governs.
+
 ---
 
 ## Status

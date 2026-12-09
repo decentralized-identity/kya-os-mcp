@@ -38,6 +38,13 @@ export default tseslint.config(
     },
   },
   {
+    // Plain Node ESM that reads the network with Node's own fetch.
+    files: ['scripts/fetch-x509-limbo.mjs'],
+    languageOptions: {
+      globals: { fetch: 'readonly' },
+    },
+  },
+  {
     ignores: ['dist/**', 'examples/**', 'adopters/fixtures/**', '**/__tests__/**', '**/*.test.ts', '*.config.js'],
   }
 );

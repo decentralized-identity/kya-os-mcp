@@ -12,7 +12,7 @@
 import { base64urlEncodeFromBytes } from '../../utils/base64.js';
 import { parseSpiffeId } from '../../utils/spiffe-id.js';
 import { sameBytes } from './der.js';
-import { EXTENSION_OID, isSelfIssued, type ParsedCertificate, type UriNameConstraints } from './x509-certificate.js';
+import { EXTENSION_OID, allowsClientAuth, isSelfIssued, type ParsedCertificate, type UriNameConstraints } from './x509-certificate.js';
 import { MAX_X509_CHAIN_LENGTH } from './x509-peer.js';
 import { verifyCertificateSignature } from './x509-signature.js';
 
@@ -89,8 +89,17 @@ export function isSigning(certificate: ParsedCertificate, anchor: boolean): bool
  * may name another, as the bundle's owner chose to hold it. A URI of the `spiffe` scheme that is
  * no SPIFFE ID in its one spelling names no trust domain, and is refused. A certificate with no
  * SPIFFE ID, as an upstream CA's, is held to none of this.
+ *
+ * And one that states extended key usages, a trust anchor too, states client authentication, or
+ * any usage, among them. RFC 5280 gives the extension no meaning on a CA; a CA is limited by it in
+ * practice, to email or to servers alone, OpenSSL holds what a CA issues to the usages it states,
+ * and the BetterTLS path building suite expects a verifier to. X509-SVID §4.4 lets a signing
+ * certificate state the extension and notes that validators differ on whether it binds what is
+ * issued below: this one holds that it does. An X.509-SVID authenticates a TLS client, so a CA
+ * limited to anything else issues none.
  */
 function mayIssueFor(certificate: ParsedCertificate, trustDomain: string, anchor: boolean): boolean {
+  if (!allowsClientAuth(certificate)) return false;
   const ids = certificate.uris.filter((uri) => SPIFFE_SCHEME.test(uri));
   if (ids.length === 0) return true;
   if (!isCritical(certificate, EXTENSION_OID.keyUsage)) return false;

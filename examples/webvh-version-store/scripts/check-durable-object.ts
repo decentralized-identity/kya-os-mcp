@@ -1,5 +1,6 @@
 /**
- * Checks the Durable Object records against the did:webvh version store contract, with the object
+ * Checks the Durable Object records against the did:webvh version store contract, and then what
+ * their compare-and-set answers for a record that is the version to keep already, with the object
  * run locally in workerd, the Workers runtime, through Miniflare.
  */
 
@@ -10,6 +11,7 @@ import { createWebvhVersionStore } from '@kya-os/mcp';
 import { assertWebvhVersionStoreContract, evaluateWebvhVersionStoreContract } from '@kya-os/mcp/delegation/testing';
 import { durableObjectWebvhVersionRecords } from '../src/durable-object-records.js';
 import { printReport } from './report.js';
+import { checkUnchangedRecord } from './unchanged-record.js';
 
 const bundle = await build({
   entryPoints: [fileURLToPath(new URL('../src/durable-object.ts', import.meta.url))],
@@ -40,6 +42,7 @@ try {
   });
   printReport(report);
   assertWebvhVersionStoreContract(report);
+  await checkUnchangedRecord(durableObjectWebvhVersionRecords(namespace));
 } finally {
   await running.dispose();
 }

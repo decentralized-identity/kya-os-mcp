@@ -114,8 +114,10 @@ export interface DidWebvhResolverOptions extends DidWebvhPolicy {
   /**
    * The DIDs the verifier pins as roots, as its `trustedRootIssuers` names them: their logs are read
    * wherever they are, a private or local host included, as `DidWebResolverOptions.trustedRootIssuers`
-   * says, and the store of the versions seen is told they are pinned, so a bounded store never
-   * forgets them. Anything but an array of DIDs throws a `TypeError`.
+   * says, the store of the versions seen is told they are pinned, so a bounded store never forgets
+   * them, and their logs are checked in slots kept back for pinned roots, so no number of other
+   * DIDs has them wait for a slot or refused (SPEC.md §4.4.2). Anything but an array of DIDs throws
+   * a `TypeError`.
    */
   trustedRootIssuers?: readonly string[];
 }

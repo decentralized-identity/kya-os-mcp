@@ -70,6 +70,12 @@ export const EXTENSION_OID = {
   extKeyUsage: '2.5.29.37',
 } as const;
 
+/** Object identifiers of the extended key usages a verifier of TLS clients reads (RFC 5280 §4.2.1.12). */
+export const EXTENDED_KEY_USAGE_OID = {
+  clientAuth: '1.3.6.1.5.5.7.3.2',
+  any: '2.5.29.37.0',
+} as const;
+
 /** An AlgorithmIdentifier: its OID, and the DER of its parameters when it has any. */
 export interface AlgorithmIdentifier {
   readonly oid: string;
@@ -194,6 +200,15 @@ export function parseCertificate(der: Uint8Array): ParsedCertificate {
     extensions,
     ...decoded,
   };
+}
+
+/**
+ * Whether a certificate's extended key usages leave it to the authentication of a TLS client
+ * (RFC 5280 §4.2.1.12): it states none, or client authentication, or any usage, is among them.
+ */
+export function allowsClientAuth(certificate: Pick<ParsedCertificate, 'extKeyUsage'>): boolean {
+  const stated = certificate.extKeyUsage;
+  return stated === undefined || stated.includes(EXTENDED_KEY_USAGE_OID.clientAuth) || stated.includes(EXTENDED_KEY_USAGE_OID.any);
 }
 
 /** Whether a certificate is self-issued: its subject and issuer are one name (RFC 5280 §6.1). */

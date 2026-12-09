@@ -53,7 +53,10 @@ import { admitWithin, keepVersion, storeUnansweredReason, warnStoreFailed } from
 export interface WebvhLogOptions extends DidWebvhResolveOptions, WebvhSessionBounds {
   readonly requireWitnesses?: boolean;
   readonly versionsSeen: WebvhVersionStore;
-  /** `did` is a root the verifier's operator pins, which the store is told as it keeps its version. */
+  /**
+   * `did` is a root the verifier's operator pins: the store is told so as it keeps its version, and
+   * its log is checked in a slot kept back for pinned roots (`./did-webvh-slots`).
+   */
   readonly pinned?: boolean;
   /**
    * `did`'s log as an earlier resolution verified it, which the caller has held to the last version

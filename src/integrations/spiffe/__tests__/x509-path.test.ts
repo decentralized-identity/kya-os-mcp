@@ -30,6 +30,8 @@ const T0 = Date.parse('2026-11-17T09:00:00Z');
 const now = (): number => T0;
 const DAY = 86_400_000;
 const SIGNING: TestExtension[] = [testExtension.basicConstraints(true), testExtension.keyUsage(['keyCertSign', 'cRLSign'])];
+/** id-kp-emailProtection (RFC 5280 §4.2.1.12): a usage that is not a TLS client's. */
+const EMAIL_PROTECTION = '1.3.6.1.5.5.7.3.4';
 
 interface Ca {
   key: TestKey;
@@ -183,6 +185,30 @@ describe('an intermediate', () => {
     expect((await verifyChain([await leafUnder(rollover), rollover.der], { bundles: bundleOf(root), now })).ok).toBe(true);
   });
 
+  it.each<[string, string[], boolean]>([
+    ['client authentication beside another', [TEST_OID.serverAuth, TEST_OID.clientAuth], true],
+    ['any usage', [TEST_OID.anyExtendedKeyUsage], true],
+    ['server authentication alone', [TEST_OID.serverAuth], false],
+    ['email protection alone', [EMAIL_PROTECTION], false],
+  ])('that states extended key usages issues for a TLS client only when they allow one: %s', async (_name, usages, issues) => {
+    const root = await ca('root');
+    const issuing = await ca('issuing', root, [...SIGNING, testExtension.extKeyUsage(usages)]);
+    const result = await verifyChain([await leafUnder(issuing), issuing.der], { bundles: bundleOf(root), now });
+    if (issues) {
+      expect(result.ok).toBe(true);
+      return;
+    }
+    expect(result).toEqual(UNVOUCHED);
+    expect(lastToldCause()).toBe('a signing certificate its chain names may not issue for it');
+  });
+
+  it('limited to another usage does not hide one of its name and key that is not', async () => {
+    const root = await ca('root');
+    const open = await ca('issuing', root);
+    const limited = await ca('issuing', root, [...SIGNING, testExtension.extKeyUsage([EMAIL_PROTECTION])], {}, open.key);
+    expect((await verifyChain([await leafUnder(open), limited.der, open.der], { bundles: bundleOf(root), now })).ok).toBe(true);
+  });
+
   it('is refused with a critical extension no verifier knows, or out of its validity', async () => {
     const root = await ca('root');
     const unknown = await ca('issuing', root, [...SIGNING, { oid: '1.3.6.1.4.1.55555.1.2', critical: true, value: testDer.null() }]);
@@ -200,6 +226,14 @@ describe('a trust anchor', () => {
       const root = await ca('root', undefined, extensions);
       expect(await verifyChain([await leafUnder(root)], { bundles: bundleOf(root), now })).toEqual(refused('trust-domain', 'key_not_authorized'));
     }
+  });
+
+  it('that states extended key usages without client authentication issues no X.509-SVID', async () => {
+    const limited = await ca('root', undefined, [...SIGNING, testExtension.extKeyUsage([TEST_OID.serverAuth])]);
+    expect(await verifyChain([await leafUnder(limited)], { bundles: bundleOf(limited), now })).toEqual(UNVOUCHED);
+    expect(lastToldCause()).toBe('a signing certificate its chain names may not issue for it');
+    const open = await ca('root', undefined, [...SIGNING, testExtension.extKeyUsage([TEST_OID.serverAuth, TEST_OID.clientAuth])]);
+    expect((await verifyChain([await leafUnder(open)], { bundles: bundleOf(open), now })).ok).toBe(true);
   });
 
   it('with name constraints of a type the verifier does not apply refuses every path through it', async () => {

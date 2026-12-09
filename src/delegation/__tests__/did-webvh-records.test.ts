@@ -9,7 +9,7 @@ import type { FetchProvider } from '../../providers/base.js';
 import { createWebvhVersionStore, WEBVH_RECORD_ATTEMPTS, type WebvhVersionRecords } from '../did-webvh-records.js';
 import { DidWebvhResolver } from '../did-webvh-resolver.js';
 import { evaluateWebvhVersionStoreContract } from '../testing/index.js';
-import { MemoryWebvhRecords } from './helpers/webvh-records.js';
+import { MemoryWebvhRecords, SparingWebvhRecords } from './helpers/webvh-records.js';
 import {
   createWebvhLog,
   deactivateWebvhLog,
@@ -60,6 +60,34 @@ describe('createWebvhVersionStore', () => {
     const read = vi.spyOn(records, 'read').mockResolvedValue(behind);
     await expect(createWebvhVersionStore(records).admit(DID, log(['1-a']))).rejects.toThrow(/read answers from a replica or a cache behind the record/);
     expect(read).toHaveBeenCalledTimes(WEBVH_RECORD_ATTEMPTS);
+    expect(records.kept.get(DID)).toEqual({ number: 2, versionId: '2-a', deactivated: false });
+  });
+
+  it('passes the version store contract over records that write nothing when the record kept is the version to keep', async () => {
+    const records = new SparingWebvhRecords();
+    const report = await evaluateWebvhVersionStoreContract(() => createWebvhVersionStore(records));
+    expect(report.checks.filter((item) => !item.passed)).toEqual([]);
+  });
+
+  it('has such records compare each log that ends at the record kept, and write the record once', async () => {
+    const records = new SparingWebvhRecords();
+    const compareAndSet = vi.spyOn(records, 'compareAndSet');
+    const store = createWebvhVersionStore(records);
+    for (let admitted = 0; admitted < 3; admitted++) expect(await store.admit(DID, log(['1-a', '2-a']))).toBeUndefined();
+    expect(compareAndSet).toHaveBeenCalledTimes(3);
+    expect(records.writes).toBe(1);
+    // A deactivation of that version differs from the record kept, and is written.
+    expect(await store.admit(DID, log(['1-a', '2-a'], true))).toBeUndefined();
+    expect(records.writes).toBe(2);
+    expect(records.kept.get(DID)).toEqual({ number: 2, versionId: '2-a', deactivated: true });
+  });
+
+  it('fails over such records too, rather than take the older log a read behind the record would take', async () => {
+    const records = new SparingWebvhRecords();
+    records.kept.set(DID, { number: 2, versionId: '2-a', deactivated: false });
+    vi.spyOn(records, 'read').mockResolvedValue({ number: 1, versionId: '1-a', deactivated: false });
+    await expect(createWebvhVersionStore(records).admit(DID, log(['1-a']))).rejects.toThrow(/read answers from a replica or a cache behind the record/);
+    expect(records.writes).toBe(0);
     expect(records.kept.get(DID)).toEqual({ number: 2, versionId: '2-a', deactivated: false });
   });
 

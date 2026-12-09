@@ -599,7 +599,6 @@ A `kid`, or a proof's `verificationMethod`, names a key only when it is a non-em
 A verifier MUST reject a VC-JWT whose `kid` is present and is empty or not a string, and a credential or §6.6 status list whose proof's `verificationMethod` is present and is empty or not a string, and MUST NOT read such a name as naming no key.
 A verifier MUST check a VC-JWT that carries no `kid` only with a method the issuer's DID document lists under `assertionMethod`, and never with one it lists only elsewhere.
 It MAY try only the method that the first entry of `assertionMethod` names, under the rules for the proof's key above, and reject the VC-JWT when that entry names no method that meets them, without trying later entries.
-The reference implementation does so, and checks a §6.6 status list whose proof names no key the same way, so an issuer that omits the name is verified there only when its signing key is that first entry.
 
 **The issuer.** A credential's `issuer`, or the `id` of an issuer object, MUST be a URL, as [VC-DATA-MODEL-2.0] §4.7 requires and as every DID is, and so MUST a VC-JWT's `iss`.
 A verifier MUST reject one that the [URL] parser does not parse as it is written: one with white space at either end, or one holding a control character (Unicode general category Cc), a format character (Cf), U+2028, U+2029, a code point that renders as nothing by default (Default_Ignorable_Code_Point) or a lone surrogate anywhere.
@@ -612,7 +611,7 @@ A line break there would end a log line and start one the party wrote, and a for
 
 **The start.** A credential's `issuanceDate` is "the date and time the credential becomes valid" ([VC-DATA-MODEL] 1.1 §4.6), in either form, VC-JWT or object, and MUST be a date as §6.6 defines one.
 A verifier MUST reject a credential whose `issuanceDate` is ahead of its clock, or cannot be read as such a date, since it names no start, as `delegation_not_yet_valid`.
-It MAY hold the start with the clock tolerance §6.6 permits for a status list, of no more than 600 seconds, since an issuer stamps it with the moment it signs; the reference implementation holds it with 120 seconds.
+It MAY hold the start with the clock tolerance §6.6 permits for a status list, of no more than 600 seconds, since an issuer stamps it with the moment it signs.
 
 **The parent commitment.** A re-delegation names its parent by `parentId` (§6.4), and an id is a name the parent's issuer chose.
 A parent issued again under the id of another would therefore carry every re-delegation signed under the first.
@@ -622,7 +621,7 @@ The digest is of the parent in the form the chain carries it, a credential objec
 A verifier MUST check the digest of every credential that states one against its parent, as the chain resolves it, and MUST refuse the chain, as `chain_invalid`, when the two differ, when that parent has no signed form, or when a credential with no `parentId` states one, since it has no parent credential.
 A credential states the member when its `delegation` object holds it, whatever its value, so one that states it as `null` states a digest that is not its parent's.
 A re-delegation that states none, leaving the member out, is accepted as before, its parent named by its `parentId` alone; version 2.0.0 requires it of every re-delegation.
-An issuer that holds the parent credential when it signs a re-delegation SHOULD state it, and the reference implementation's `createAndIssueDelegation` writes it when given the parent as `options.parent`.
+An issuer that holds the parent credential when it signs a re-delegation SHOULD state it.
 The digest of a credential covers what the credential states, so a chain each of whose re-delegations states the member is fixed by the digest of its last credential alone, which is what a holder's request proof names (§7.8).
 The `delegation-chain/parent-digest-*` conformance vectors carry the member.
 
@@ -740,15 +739,9 @@ Delegations form a directed acyclic graph (DAG):
 - The root delegation's `issuerDid` MUST equal the `issuer` of its `DelegationCredential`, the DID whose key signs it (§6.2), and a verifier MUST reject a chain whose root names any other DID, so the Responsible Party is always a DID that signed
 - Every chain MUST terminate at a Responsible Party. The Responsible Party's DID is the `issuerDid` of the root `DelegationCredential` and is the entity ultimately accountable for actions taken under any descendant delegation. In personal use the Responsible Party equals the Principal; in organizational use the Responsible Party is the parent organization while the Principal is the immediate human delegator (see §2).
 
-**Chain length (non-normative).** The §6.2 profile does not limit how many times authority may be
-re-delegated. Separately, a verifier may cap how many credentials it will verify for one request, as
-a local resource limit: each credential costs a signature check and possibly a DID resolution. The
-reference implementation exposes this as `maxChainLength`, unset by default. Such a cap is the
-verifier's policy, not a protocol rule, and a chain it refuses is not thereby invalid elsewhere.
-What the reference implementation bounds by default is the time of one check, since a chain of any
-length is then held by its time: 30 seconds for the chain's resolution, every credential's
-verification and every revocation answer together, unless the host sets another as
-`totalTimeoutMs` (§4.4.2).
+**Chain length (non-normative).** The §6.2 profile does not limit how many times authority may be re-delegated.
+Separately, a verifier may cap how many credentials it will verify for one request, as a local resource limit: each credential costs a signature check and possibly a DID resolution.
+Such a cap is the verifier's policy, not a protocol rule, and a chain it refuses is not thereby invalid elsewhere.
 
 ### 6.4.1 Designation Invariant
 
@@ -770,11 +763,6 @@ who acquires a multi-resource delegation can use it against resources the
 original delegator did not anticipate. Together with the audience-on-
 re-delegation requirement (§11.6), this closes the confused-deputy class
 on the invocation path.
-
-Reference implementation: each tool wrapped via `wrapWithDelegation` is
-registered with a fixed `scopeId`; invocations carry the wrapped tool's
-name and the verifier requires the delegation's scopes to contain that
-exact scopeId before the handler runs.
 
 ### 6.5 Cascading Revocation
 
@@ -885,10 +873,8 @@ A publisher SHOULD publish a `BitstringStatusListCredential`, and MUST write one
 A publisher MAY publish a `StatusList2021Credential` instead, and a verifier MUST read a list of either format.
 An entry is of its list's format: a `BitstringStatusListEntry` names a `BitstringStatusListCredential`, whose `type` its §2.1 requires to include that value, and a `StatusList2021Entry` names a `StatusList2021Credential`.
 A publisher SHOULD NOT name a list of one format from an entry of the other: Bitstring Status List v1.0 §2.1 requires the list a `BitstringStatusListEntry` names to be a `BitstringStatusListCredential`.
-This specification does not require a verifier to refuse a credential for that alone, and the reference readers read the list an entry names as the format the list is typed as.
+This specification does not require a verifier to refuse a credential for that alone.
 An entry states one string as its `statusPurpose`, and an `id` it states MUST NOT be the URL of its list (§2.1).
-The reference implementation's `StatusList2021Manager` writes a `StatusList2021Credential` and `StatusList2021Entry` entries through the 1.x line, and a `BitstringStatusListCredential` and `BitstringStatusListEntry` entries when its `format` option is `BitstringStatusList`, which 2.0.0 makes its default.
-It keeps a stored list in the format the list was created in, and allocates no entry on a list of the other format.
 The same list as a `StatusList2021Credential` states its window as `issuanceDate` and `expirationDate`, and has no `ttl`:
 
 ```json
@@ -913,13 +899,12 @@ The same list as a `StatusList2021Credential` states its window as `issuanceDate
 
 **Encoding.** Under both StatusList2021 and Bitstring Status List v1.0, a list's `encodedList` is the multibase prefix `u` followed by the base64url encoding (RFC 4648 §5), without padding, of the GZIP (RFC 1952) compression of the list's bitstring, in which the entry at index 0 is the most significant bit of the first byte, as Bitstring Status List v1.0 §2.2 and §3.3 write it.
 A publisher MUST write `encodedList` in that form.
-For the 1.x line, a reader MUST also accept an `encodedList` in the legacy forms the reference implementation reads, alone or together: with no `u`; with any of its characters in the base64 alphabet (RFC 4648 §4), `+` standing for `-` and `/` for `_`; and with `=` after its last character, no more of them than complete its last group of four characters.
+For the 1.x line, a reader MUST also accept an `encodedList` in these legacy forms, alone or together: with no `u`; with any of its characters in the base64 alphabet (RFC 4648 §4), `+` standing for `-` and `/` for `_`; and with `=` after its last character, no more of them than complete its last group of four characters.
 They are the forms a publisher that follows [STATUS-LIST-2021] may write: it names no multibase prefix, its example has none, and it calls the encoding base-64 (RFC 4648), which admits the base64 alphabet and padding.
 A reader MAY refuse an `encodedList` in any other form, such as one with white space, another multibase prefix, a last group of one character, or `=` before a character.
 2.0.0 removes the legacy forms.
 
 **Length.** A publisher MUST write a list of at least 131,072 entries, 16 KiB uncompressed, as Bitstring Status List v1.0 §2.2 requires, so that each credential's entry is one among many.
-The reference implementation's `StatusList2021Manager` writes 131,072 entries unless its `defaultListSize` option sets another size; a size below 131,072 writes a `StatusList2021Credential` this rule forbids, and is refused, where the manager is built, for a `BitstringStatusListCredential`.
 For the 1.x line, for compatibility, a reader MUST NOT refuse a list for holding fewer entries.
 Bitstring Status List v1.0 §3.2 refuses such a list (step 9) unless a specification sets another lower bound (step 2), and this one sets none for 1.x; 2.0.0 refuses a list of fewer than 131,072 entries.
 Whatever its length, a list holds no entry at or past its end, so an index there is rejected (§6.7).
@@ -929,7 +914,7 @@ A verifier that reads a status list, of either format, MUST verify its proof, as
 unresolvable: the credential it covers is rejected, never read as active.
 
 A list's proof shows only who signed it, so a verifier MUST also hold the list to the one issuer that keeps the URL the credential's status entry names.
-These checks decide by the list's `issuer`, so they mean something only when the list's proof verifies under a key that `issuer` lists under `assertionMethod` (§6.2), and a proof check plugged into a verifier, such as the reference implementation's `verifyStatusList` seam, resolves `true` only then.
+These checks decide by the list's `issuer`, so they mean something only when the list's proof verifies under a key that `issuer` lists under `assertionMethod` (§6.2), and a proof check plugged into a verifier resolves `true` only then.
 W3C Bitstring Status List v1.0 lets a list's issuer differ from the credential's (§2.2), and an informative note in its §3.2 says a verifier will ensure that it trusts the issuer of a verifiable credential as well as the issuer of the associated `BitstringStatusListCredential`.
 Trusting an issuer is not enough.
 A list's `id` binds the list to a URL, but nothing in a list binds a URL to one signer, so a verifier that read a list from any issuer it trusts for a credential would let each of them speak at every URL an entry names.
@@ -965,7 +950,6 @@ A credential that states no `parentCredentialDigest` (§6.2, §6.10) commits to 
 One that states it commits to the one parent credential it was signed under, and a chain each of whose hops but the root states it is fixed from the root to the credential.
 An issuer between them still revokes what it delegated, as §6.5.1 allows, by revoking its own credential on its own list, which the cascading chain walk (§6.10) carries to every credential below it.
 The credential's own `issuer` is the one the credential names, so that issuer is trusted only once the credential's proof verifies.
-The reference implementation's `DelegationCredentialVerifier` reads the credential's status only once that proof verifies (§4.4.2), and accepts the credential only when both checks pass.
 A deployment whose lists one status service signs binds that service's origin, or each list URL, to the service.
 Rule 4 gives a URL to the issuer whose credential names it, whoever serves a list there.
 So where a credential names, as its own, a URL at which another party in fact keeps a list, and neither the configuration nor a pinned root's credential says so, that party's list is rejected there, which fails closed, and a list the credential's issuer signs there is read as that issuer's own.
@@ -988,7 +972,7 @@ The credential is likewise rejected when the list states an `id` that is not, by
 Only the `id` binds a list to the URL it is served at, and Bitstring Status List v1.0 §2.2 makes it optional.
 A list the credential's own `issuer` signed MAY be read when it states no `id`, but only when that issuer keeps the URL as the credential's issuer, by rule 4 or as the pinned root whose own credential it is (rule 3), and nobody else keeps any URL: the verifier pins no other root, and its configuration names no other issuer.
 So a pinned root's list without an `id` MAY be read for the root's own credential, and MUST NOT be read for a credential below it.
-A reader may refuse it, as the reference implementation's `CheqdStatusListResolver` does: it reads only a list that states its URL as its `id`.
+A reader may refuse it.
 Any other list MUST state that URL as its `id`, or the credential is rejected.
 A keeper signs lists for other URLs as well, and one of them, with the credential's bit clear, could otherwise be served at this one.
 Where the credential's own `issuer` may leave the `id` out, a list that states none can still be served in place of another list its own issuer signed, so an issuer SHOULD state the `id` of each list.
@@ -1010,7 +994,6 @@ This holds for `issuanceDate` and `expirationDate` too, though [VC-DATA-MODEL] l
 A verifier MAY hold each bound with a tolerance for the difference between its clock and the issuer's, of no more than 600 seconds, the largest skew of §10.1: it then reads a list from its `validFrom` less the tolerance until its `validUntil` plus the tolerance.
 A verifier that holds instants to a coarser precision than a bound is written to, such as the millisecond, reads a start as the first instant of that precision at or after it and an end as the last at or before it, so it never reads a list outside its window.
 Without one, a list whose issuer stamps its `validFrom` with the moment it publishes the list is refused, for as long as the difference, by every verifier whose clock runs behind the issuer's.
-The reference implementation holds both bounds with a tolerance of 120 seconds, the default skew of §11.3, which each status-list reader's `maxClockSkewMs` option sets, from 0 to 600,000 milliseconds.
 A list that states no end is read until its issuer replaces it, so an earlier version of it can be served for as long as it verifies.
 An issuer SHOULD therefore state an end on every version of a list it signs, as the list's `validUntil` or, on a `StatusList2021Credential`, its `expirationDate`, and republish the list before that end passes.
 How long a version is valid, its validity period, is the issuer's to choose: it is the longest an earlier version can be served after a revocation, and Bitstring Status List v1.0 §7.2 suggests "no minimum or maximum validity period" for all status lists.
@@ -1019,24 +1002,8 @@ A `ttl` is no part of the window, since "the value does not override or replace 
 A verifier MUST NOT read a list past its `validUntil` because its `ttl` has not run out.
 A `ttl` counts from when a reader fetched the list, never from the list's `validFrom`, so a verifier MUST NOT refuse, because of its `ttl`, a list it has just fetched inside its window.
 A `StatusList2021Credential` has no such member, since its context defines none, so a publisher SHOULD NOT state a `ttl` on one, and a verifier gives it no meaning there.
-The reference implementation's `StatusList2021Manager` states the end `validityPeriodMs` after it signs each version, when that option is set, and its `renewStatusList` signs a list again with a new end and the same bits.
-Without the option its lists state no end, through the 1.x line.
-Its `ttl` option is the `ttl` each `BitstringStatusListCredential` it signs states.
-It refuses, where it is built, a `ttl` for a `StatusList2021Credential`, and a `ttl` longer than its validity period, which no reader could keep to.
-The reference readers do not read `ttl`: each keeps a list or a verdict no longer than its own configuration says.
-In the reference implementation every status-list reader refuses a list outside its window with the transient code `status_unavailable`, since the issuer republishing the list ends it, and with a reason that names the bound and quotes the time the list states.
-That reason reaches the presenter only once the list's proof verifies (§6.10), so a reader that checks no proof, as the reference checker without its `verifyStatusList` seam, gives it to the operator's log, and the reason says only that the list could not be read or checked.
 An Entity Card's Entity keeps the URL its own Card names unless the verifier's configuration binds that URL to another issuer, so whoever holds the Entity's key and controls what the Card's `statusListCredential` URL returns can serve a list the Entity signed, with the Card's bit clear.
 Against a compromised Entity key, the responsible party revokes the root delegation credential, which the Card's accountability check reads (SPEC-ENTITY-CARD.md §12.5).
-
-In the reference implementation, the delegation middleware tells a `StatusListResolver` only the credential's own issuer, even when the verifier pins the chain's root.
-On that path a list the root signed for a re-delegated credential is refused, which fails closed, unless the resolver's own configuration, a `statusListIssuers` map it passes to `statusListExpectationFor`, binds the list's URL or its origin to the root.
-Even then the root's list is read only when it states its URL as its `id`.
-`CheqdStatusListResolver` is an explicit global-pin exception to per-credential authority: its configured DID is the keeper of every URL it reads, for any hop, regardless of the chain root.
-That comes from resolver configuration, not from the middleware discovering or authenticating a root.
-`withStatusCache` separates entries by URL, index, purpose, size, credential issuer, root and the root's list URL; an omitted purpose and an explicit `null` have distinct keys.
-Cached verdicts still obey the configured staleness window, and a cache keeps them when the trust configuration changes, so that change requires a new cache.
-A cache keeps only a verdict read inside its list's window, and may serve it past the window's end for no longer than its staleness window.
 
 L1 implementations do not require revocation support; revocation checking is available at L3 only.
 
@@ -1153,15 +1120,13 @@ marks a credential of this profile.
 ```
 
 Per-hop signature verification (the `DataIntegrityProof`, `eddsa-jcs-2022`) is a separate injected concern; this profile specifies the attenuation + continuity recompute.
-The reference implementation accepts that verifier as `verifyHopProof` in the context of `evaluateDelegationChain`: it runs the local chain checks first, then verifies every hop root to leaf, stopping at the first failure, before it reads any status list (SPEC-ENTITY-CARD.md §11).
-The option remains optional for compatibility until the next major version; omitting it keeps the legacy status walk and logs one warning per process.
 Whichever verifier is injected, it MUST accept an `eddsa-jcs-2022` proof, on a hop or on a status list credential, only from a key that the signer's DID document lists under the verification relationship the proof's `proofPurpose` names: `assertionMethod` in this profile, by reference or embedded (W3C Controlled Identifiers v1.0 [CID] §3.3).
 The cryptosuite retrieves that key as CID §3.3 does, so its verification method MUST also be a conforming one (step 8) whose `controller` is the signer's DID (step 10).
 The method is looked for only among those in `verificationMethod` and those `assertionMethod` embeds, never among those another relationship embeds.
 A `did:webvh` signer's DID document is the one its verified log gives (SPEC-ENTITY-CARD.md §5.5), never the `did:web` document of the same location.
 If more than one of them has the method's id, written as an absolute DID URL of the signer or a `#fragment`, the id names no method, whether or not each of them conforms or names the signer as its `controller`, and a verifier MUST NOT verify the proof with any of them.
 An issuer MUST create the proof as [VC-DI-EDDSA] §3.3.1 does, setting `proof.@context` to the credential's `@context`, since a verifier MUST verify it as §3.3.2 does, rebuilding the signed configuration from the proof alone.
-During 1.x a verifier MUST also accept a proof without `proof.@context` whose configuration, as signed, includes the credential's `@context`, a shape issuers wrote before this rule, the reference implementation from 1.22.0 to 1.25.0 among them.
+During 1.x a verifier MUST also accept a proof without `proof.@context` whose configuration, as signed, includes the credential's `@context`, a shape issuers wrote before this rule.
 That allowance is for a hop and a status list credential alone: a credential an Entity Card carries is verified as [VC-DI-EDDSA] §3.3.2 verifies it, and a proof on one that states no `@context` is checked with none (SPEC-ENTITY-CARD.md §4.1.2 rule 5(m)).
 
 **The delegate.** The delegate is `credentialSubject.invoker`, falling back to `credentialSubject.controller`; a
@@ -1197,10 +1162,9 @@ A `proofValue` of this profile is multibase base58btc, each character of which i
 An `eddsa-jcs-2022` signature also covers the proof's configuration, so the digest fixes the parent and its whole proof, while a copy of the parent stored or serialized another way keeps its digest.
 It is the digest §7.8 gives each credential of a chain, so a party that holds those digests matches a hop's commitment against them.
 A verifier MUST check the digest of every hop that states one against the hop before it in the chain, as received, and MUST refuse the chain, as `chain_invalid`, when the two differ, when that hop has no signed form, or when the root states one, since the root has no parent credential.
-The reference implementation checks it after the local chain rules and before any hop proof, since it reads nothing from the network.
 A hop states the member when its `credentialSubject` holds it, whatever its value, so a hop that states it as `null` states a digest that is not its parent's, and a root that does states one.
 A hop that states none, leaving the member out, is accepted as before, its parent named by its `id` alone; version 2.0.0 requires it of every hop but the root.
-An issuer that holds the parent when it signs a hop SHOULD state it, and the reference implementation's `signDelegationCredential` writes it when given the parent as `options.parent`.
+An issuer that holds the parent when it signs a hop SHOULD state it.
 
 **Caveats (fail-closed).** Every caveat of every hop applies to every call the chain authorizes.
 A `MaxAmount` states `limit`, one or more decimal digits optionally followed by `.` and one or more digits, and MAY state `currency`, a string.
@@ -1209,7 +1173,6 @@ So a hop that adds a caveat, or names a currency its parent left open, only narr
 A `ValidUntil` states `date`, a date as below.
 A `MaxAmount` whose `limit` is missing or not of that form, or whose `currency` is not a string, and a `ValidUntil` whose `date` is missing or not a date, are malformed and invalidate the chain; a member either type does not define makes neither malformed.
 A verifier that accepts a chain MUST hold each call to every caveat of every hop, or refuse the call; a caveat it does not interpret it MUST enforce by a rule of its own or refuse the call.
-The reference implementation returns the chain's caveats on its verdict, at their tightest, and its `caveatRefusal` helper holds a call to them.
 
 **Validity window (fail-closed).** A chain is valid only while every hop is inside the window it states: no hop past its `validUntil` or a `ValidUntil` caveat's `date`, and none before its `validFrom`.
 A hop may also state its end as its `expirationDate`, the member [VC-DATA-MODEL] names for it, or as its proof's `expires`, after which [VC-DATA-INTEGRITY] has the proof expire, and its proof covers both, so a hop is past its end once any end it states has passed, whatever its `validUntil` says.
@@ -1217,38 +1180,25 @@ Likewise a hop may state its start as its `issuanceDate`, the member [VC-DATA-MO
 Each of these, and each date the narrowing invariants compare, MUST be a date as §6.6 defines one, an [RFC3339] date-time with its offset from UTC.
 A hop that states one in any other form, a date-time with no offset included, is malformed and invalidates the chain.
 A verifier MAY hold each bound with the clock tolerance §6.6 permits for a status list, of no more than 600 seconds, and reads a bound finer than the instants it holds as §6.6 reads a list's.
-The reference implementation reads a hop's window and a status list's by one rule, with 120 seconds unless the `maxClockSkewMs` option of `validateDelegationChain`, `evaluateDelegationChain`, `verifyRequestDelegation` or `requireDelegation` sets it.
-It refuses a hop past its end as `delegation_expired`, one before its start as `delegation_not_yet_valid`, and one whose date is malformed as `delegation_malformed`.
 
-**Chain length (non-normative).** As in §6.4, this profile does not limit how many times a
-capability may be re-delegated. Earlier drafts listed a 10-hop cap among the invariants above,
-but a longer chain broadens nothing, so it was never an attenuation rule. A verifier may cap how
-many credentials it evaluates for one chain as a local resource limit: each hop may cost a
-signature check and a status-list fetch. The reference implementation takes the same
-`maxChainLength` option here, unset by default for a chain a request carries as for one it
-resolves, and exports `MAX_DELEGATION_DEPTH` (10) as a suggested value. Such a cap is the
-verifier's policy, not a protocol rule, and a chain it refuses is not thereby invalid elsewhere.
-What holds a chain of any length is the order a verifier checks it in and the time it gives the
-check (SPEC-ENTITY-CARD.md §10.5 rule 2), 30 seconds in the reference implementation unless the
-host sets another as `totalTimeoutMs`.
+**Chain length (non-normative).** As in §6.4, this profile does not limit how many times a capability may be re-delegated.
+Earlier drafts listed a 10-hop cap among the invariants above, but a longer chain broadens nothing, so it was never an attenuation rule.
+A verifier may cap how many credentials it evaluates for one chain as a local resource limit: each hop may cost a signature check and a status-list fetch.
+Such a cap is the verifier's policy, not a protocol rule, and a chain it refuses is not thereby invalid elsewhere.
+What holds a chain of any length is the order a verifier checks it in and the time it gives the check (SPEC-ENTITY-CARD.md §10.5 rule 2).
 
-A verifying resource SHOULD assert its own identity as the expected resource when it evaluates a
-chain (the `resource` context of `evaluateDelegationChain`), so that a chain minted for a
-different resource fails at the root check instead of being accepted by an unrelated Verifier.
+A verifying resource SHOULD assert its own identity as the expected resource when it evaluates a chain, so that a chain minted for a different resource fails at the root check instead of being accepted by an unrelated Verifier.
 
-**Revocation.** Revocation uses **W3C Bitstring Status List v1.0** [BITSTRING-STATUS-LIST] (`BitstringStatusListEntry`) - the **successor to** the deprecated StatusList2021 - behind a pluggable `RevocationChecker` seam so status-list churn never reaches callers.
-The default checker resolves `statusListCredential` via SafeFetch (SPEC-ENTITY-CARD.md §6.6), inflates the multibase (`u` = base64url) + GZIP `encodedList`, or a 1.x legacy form of it (§6.6), and reads the bit at `statusListIndex` MSB-first within each byte.
+**Revocation.** Revocation uses **W3C Bitstring Status List v1.0** [BITSTRING-STATUS-LIST] (`BitstringStatusListEntry`) - the **successor to** the deprecated StatusList2021.
+A checker resolves `statusListCredential` via SafeFetch (SPEC-ENTITY-CARD.md §6.6), inflates the multibase (`u` = base64url) + GZIP `encodedList`, or a 1.x legacy form of it (§6.6), and reads the bit at `statusListIndex` MSB-first within each byte.
 A verifier MUST verify the status list credential's proof before it reads a bit, as Bitstring Status List v1.0 requires.
-The reference checker does so when given its `verifyStatusList` seam (optional until 2.0) and ships a verifier for `eddsa-jcs-2022` lists.
-With that seam it also holds each hop's list to the keeper §6.6 names for the URL of the hop's entry: the issuer its `statusListIssuers` option binds the URL or its origin to, else the chain's root issuer when the verifier pins it with its trusted root issuers or the resource owner it asserts and the root hop's own entry names the same URL, else the hop's own issuer.
-A list is read without an `id` only when the hop's own issuer signed it and keeps the URL as that issuer, not by a binding, no other root is pinned and `statusListIssuers` names no other issuer; any other list is read only when it states its URL as its `id`.
 The hop's own issuer is the one the hop names, so a verifier checks every hop's proof before it reads their status (SPEC-ENTITY-CARD.md §11.4).
 It is **fail-closed**: an unreachable list, malformed credential, rejected list proof, a list outside the validity window it states (§6.6), list `issuer` that is not the keeper of the entry's URL, list `id` other than the `statusListCredential` URL, no list `id` where §6.6 requires one, a list `statusPurpose` that does not include the checker's, a `statusPurpose` array on a list §6.6 holds to one string, an entry whose `statusPurpose`, when present, is not the checker's (`null` included), an entry whose `statusSize`, when present, is not 1, or out-of-range index all resolve to `{ revoked: true }`, with a `reason` that says which once the list's proof verifies, as below.
 Whoever presents an entry chooses the URL it names, so the document read there may be any JSON the verifier can reach.
 A verdict about a list reaches the presenter only once the list's proof verifies, since only then is what the list says its issuer's word; before that, the reason and the remedy go to the operator's log, and the `reason` says only that the list at the URL could not be read or checked, as for a list that could not be read.
-So a list refused for its `issuer`, its `id` or its `statusPurpose`, which the reference checker asks before the proof, or for its window where no proof is checked, has that `reason`, and the operator's log says which, with the `statusListIssuers` configuration that would accept a list another DID signed.
+So a list refused for its `issuer`, its `id` or its `statusPurpose` before its proof verifies, or for its window where no proof is checked, has that `reason`, and the operator's log says which.
 This refines the rule that a refusal tells the presenter only what the DID or the URL alone decides, or a deadline: a verdict about a list that was read keeps its reason once the list's proof verifies, and not before.
-Each verdict also reports `fresh` - `true` only when read live from a status list inside its validity window (`validFrom`/`validUntil`, or `issuanceDate`/`expirationDate`), as every list the reference checker reads is, since it refuses one outside its window; a checker that answers from a cache reports `false` for a verdict it did not read live.
+Each verdict also reports `fresh` - `true` only when read live from a status list inside its validity window (`validFrom`/`validUntil`, or `issuanceDate`/`expirationDate`); a checker that answers from a cache reports `false` for a verdict it did not read live.
 The chain walk is **cascading**: root→leaf, short-circuiting on the first revoked/unresolvable hop (a revoked ancestor invalidates the subtree), with `fresh` the AND of every checked hop.
 L2 accepts a non-revoked chain (cached / offline acceptable); L3 additionally requires `fresh` (a live check).
 
@@ -1370,7 +1320,6 @@ Appendix C.1 gives vectors.
 The legacy shape is `{"method": <params.name>, "params": <params.arguments as received>}`, canonicalized with JCS as above.
 An absent `params.arguments` is `{}`, and `params._meta` is never in it.
 Producers SHOULD sign the covered request.
-The 1.x releases of the reference implementation (`@kya-os/mcp`) sign one of the legacy shapes for every proof over a tool call: response and outcome proofs (§7.4), the approval `requestHash` of a step-up challenge, and holder-of-key request proofs.
 2.0.0 removes the legacy shapes.
 The legacy shape is deprecated: it hashes a tool named after a JSON-RPC method like that method's request, and it has no room for `params` members other than the arguments.
 
@@ -1383,7 +1332,7 @@ Response canonicalization is selected by the proof's response-proof profile, nam
 
 A verifier derives the profile from the received proof's own `prf` claim, never from configuration, and MUST reject an unrecognized `prf` outright.
 Because `prf` is covered by the signature, stripping it from an envelope-profile proof breaks verification — a downgrade to body-only semantics is a hard failure, not a silent fallback.
-Producers default to the body profile (wire compatibility with existing verifiers); the envelope profile is an explicit opt-in (`responseProofProfile` in the middleware configuration).
+Producers default to the body profile (wire compatibility with existing verifiers); the envelope profile is an explicit opt-in.
 
 ### 7.4 JWS Compact Serialization
 
@@ -1822,8 +1771,6 @@ A verifier that reports whether a call's delegation is fixed by the holder repor
 
 The proof of the Entity Card profile (`org.kya-os/proof.v1`, SPEC-ENTITY-CARD.md §8) carries the same parameter in the protected header of its detached JWS, where the credential presented is the last of the chain the request carries, and is held by the same rules.
 
-The reference implementation's `generateRequestProof` makes the statement from the `delegation` it is given, which a call that carries its credential in `params._meta` (§14) passes, or else from the `_kyaos_delegation` argument a 1.x call sends, and its `verifyDelegatedCallProof` holds a proof to the credential a call presented, which it takes as a required input.
-Its server accepts a proof that names no credential by default, with a warning, through 1.x (`delegation.requestBinding: 'prefer'`), refuses one under `'require'`, and refuses one by default from 2.0.0.
 Appendix C.5 gives a vector, and the `signed-proof/request-binding-*` conformance vectors hold a verifier to each rule.
 
 **`requestProofDigest`** names the call.
@@ -1879,19 +1826,14 @@ A proof that names the request proof it answers needs no session, and MAY leave 
 That is how a server of the Entity Card profile, which has no session, signs its response proof for a call (SPEC-ENTITY-CARD.md §8.9).
 That response proof's `audience` is the server's own DID, the one the Entity Card request proof names as its audience.
 
-The reference implementation's `requestProofDigest` computes the digest of either form, its `ProofVerifier.verifyProof` holds a proof to the request proof a caller passes as `requestProof`, refusing it with `REQUEST_PROOF_BINDING_MISMATCH`, and its `createResponseProofSigner` signs an Entity Card response proof.
 The `signed-proof/response-proof-*` conformance vectors hold a verifier to each rule.
 
 **Compatibility.**
 `delegationChainDigest` and `requestProofDigest` are new signed claims.
 A verifier that predates one of them rebuilds the payload of §7.4 without it and rejects the proof, so a producer SHOULD make each claim an explicit opt-in until the verifiers of its proofs know it.
 A verifier that predates `requestProofDigest` also rejects a proof that names no session.
-The reference implementation's verifier checks all three members, against the chain and the request proof it is given.
-Its server signs `requestProofDigest`, `delegationRef` and `delegationChainDigest` only when `bindResponseProofs` is `true`, on the session middleware and on the Entity Card response proof signer alike, and through 1.x the option is `false` by default: such a server sets none of the three, as earlier releases did, and its Entity Card response proof names the call's session.
-From 2.0.0 the option is `true` by default.
 `delegationRef` has been a payload member since the first version of this chapter and needs no opt-in.
 The statement of a holder's request proof is a protected header parameter, and not a payload claim, for this reason: a verifier that predates it ignores the parameter (RFC 7515 §4) and verifies the proof as it did before, and one that knows it holds the proof to it.
-Releases 1.11.0 to 1.25.0 of the reference implementation accept a request proof that carries the parameter, and refuse one whose header was changed after signing (UPGRADING.md).
 
 ---
 
@@ -1923,12 +1865,11 @@ the credential.
 
 **The session anchor.** A server that resolves anything by its session ID alone, as a durable grant bound to a session is resolved, makes that ID a bearer of the session.
 A forwarding server MUST NOT send its session ID downstream, since every service it calls, and whatever logs or proxies their headers, would then hold it.
-It sends instead an anchor of the session for the target: the reference implementation sends `SHA-256(UTF8("org.kya-os.outbound.session-anchor.v1") || 0x00 || JCS([sessionId, host]))`, in the hash format of §7.3, where `host` is the target's host, the `aud` of §8.2.
+It sends instead an anchor of the session for the target.
 The anchor is one value for every call of one session to one host, so the target can tell which of its calls one session made, and it names nothing the target could present to the forwarding server.
 
 **A delegation in force.** A forwarding server MUST NOT forward a delegation that is not in force for it: one that is not active, is before its `notBefore` or past its `notAfter`, or names an `audience` that does not admit the forwarding server's DID.
 A delegation the forwarding server may not act under is not its to hand on, and forwarding it would send the credential and a fresh proof for it to every service it calls.
-The reference implementation's `buildOutboundDelegationHeaders` throws for such a record and builds no header.
 
 **Corollary (covered components).** Because authority is derived only from signed
 artifacts — the VC and the proof JWT, each with independent integrity — the
@@ -2230,13 +2171,10 @@ Two normative invariants close the confused-deputy class on the invocation path:
 
 1. **Designation invariant (§6.4.1).** Invocations MUST designate the specific
    resource being exercised; verifiers MUST reject invocations that rely on a
-   multi-resource delegation without designation. The reference implementation
-   enforces this by requiring each tool's registered `scopeId` to be present
-   in the delegation's authorized scopes before the handler runs.
+   multi-resource delegation without designation.
 2. **Audience-on-redelegation default (§this section).** Non-root credentials
    in a delegation chain MUST carry an `audience` constraint binding them to a
-   specific verifying server. This default is `true` as of v1.3.x; opt-out is
-   available with a one-time per-process warning for legacy integrations.
+   specific verifying server.
 
 ### 11.7 Downgrade Attacks
 

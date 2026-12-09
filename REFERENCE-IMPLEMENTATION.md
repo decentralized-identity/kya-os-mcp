@@ -139,3 +139,114 @@ A promise deadline cannot interrupt synchronous JavaScript, or cancel a callback
 A hosting application must also bound incoming MCP request bodies and how many resolutions run at once.
 These limits bound exposure; they do not make `JSON.parse` linear-time or bound the heap to 8 MiB in total.
 Selecting a key from a document takes work linear in the document's size, within these limits or not.
+
+## SPEC.md §6.2 Delegation credentials
+
+Annotates [SPEC.md §6.2](./SPEC.md#62-delegationcredential-as-w3c-vc).
+
+`@kya-os/mcp` checks a VC-JWT that carries no `kid` only with the method the first entry of `assertionMethod` names, and checks a SPEC.md §6.6 status list whose proof names no key the same way, so an issuer that omits the name is verified there only when its signing key is that first entry.
+It holds a credential's `issuanceDate` with a clock tolerance of 120 seconds.
+`createAndIssueDelegation` writes `parentCredentialDigest` when given the parent as `options.parent`.
+
+## SPEC.md §6.4 Delegation graph
+
+Annotates [SPEC.md §6.4](./SPEC.md#64-delegation-graph) and [§6.4.1](./SPEC.md#641-designation-invariant).
+
+`@kya-os/mcp` takes a cap on how many credentials it verifies for one request as `maxChainLength`, unset by default.
+What it bounds by default is the time of one check, since a chain of any length is then held by its time: 30 seconds for the chain's resolution, every credential's verification and every revocation answer together, unless the host sets another as `totalTimeoutMs` ([SPEC.md §4.4.2 Resource limits](#specmd-442-resource-limits)).
+
+Each tool wrapped with `wrapWithDelegation` is registered with a fixed `scopeId`; invocations carry the wrapped tool's name, and the verifier requires the delegation's scopes to contain that exact `scopeId` before the handler runs.
+
+## SPEC.md §6.6 Status lists
+
+Annotates [SPEC.md §6.6](./SPEC.md#66-status-list-revocation).
+
+The readers of `@kya-os/mcp` read the list an entry names as the format the list is typed as, whatever the format of the entry.
+Through 1.x they read each legacy form of `encodedList` SPEC.md §6.6 lists.
+
+`StatusList2021Manager` writes a `StatusList2021Credential` and `StatusList2021Entry` entries through the 1.x line, and a `BitstringStatusListCredential` and `BitstringStatusListEntry` entries when its `format` option is `BitstringStatusList`, which 2.0.0 makes its default.
+It keeps a stored list in the format the list was created in, and allocates no entry on a list of the other format.
+It writes 131,072 entries unless its `defaultListSize` option sets another size; a size below 131,072 writes a `StatusList2021Credential` SPEC.md §6.6 forbids, and is refused, where the manager is built, for a `BitstringStatusListCredential`.
+It states the end `validityPeriodMs` after it signs each version, when that option is set, and its `renewStatusList` signs a list again with a new end and the same bits.
+Without the option its lists state no end, through the 1.x line.
+Its `ttl` option is the `ttl` each `BitstringStatusListCredential` it signs states.
+It refuses, where it is built, a `ttl` for a `StatusList2021Credential`, and a `ttl` longer than its validity period, which no reader could keep to.
+
+The `verifyStatusList` seam is the proof check `@kya-os/mcp` plugs into its readers: it resolves `true` only when the list's proof verifies under a key the list's `issuer` lists under `assertionMethod`.
+`DelegationCredentialVerifier` reads a credential's status only once the credential's proof verifies ([SPEC.md §4.4.2 Resource limits](#specmd-442-resource-limits)), and accepts the credential only when both checks pass.
+`CheqdStatusListResolver` reads only a list that states its URL as its `id`.
+
+`@kya-os/mcp` holds both bounds of a list's window with a tolerance of 120 seconds, the default skew of SPEC.md §11.3, which each status-list reader's `maxClockSkewMs` option sets, from 0 to 600,000 milliseconds.
+Its readers do not read `ttl`: each keeps a list or a verdict no longer than its own configuration says.
+Every status-list reader refuses a list outside its window with the transient code `status_unavailable`, since the issuer republishing the list ends it, and with a reason that names the bound and quotes the time the list states.
+That reason reaches the presenter only once the list's proof verifies (SPEC.md §6.10), so a reader that checks no proof, as the checker without its `verifyStatusList` seam, gives it to the operator's log, and the reason says only that the list could not be read or checked.
+
+The delegation middleware tells a `StatusListResolver` only the credential's own issuer, even when the verifier pins the chain's root.
+On that path a list the root signed for a re-delegated credential is refused, which fails closed, unless the resolver's own configuration, a `statusListIssuers` map it passes to `statusListExpectationFor`, binds the list's URL or its origin to the root.
+Even then the root's list is read only when it states its URL as its `id`.
+`CheqdStatusListResolver` is an explicit global-pin exception to per-credential authority: its configured DID is the keeper of every URL it reads, for any hop, regardless of the chain root.
+That comes from resolver configuration, not from the middleware discovering or authenticating a root.
+`withStatusCache` separates entries by URL, index, purpose, size, credential issuer, root and the root's list URL; an omitted purpose and an explicit `null` have distinct keys.
+Cached verdicts still obey the configured staleness window, and a cache keeps them when the trust configuration changes, so that change requires a new cache.
+A cache keeps only a verdict read inside its list's window, and may serve it past the window's end for no longer than its staleness window.
+
+## SPEC.md §6.10 Card-era delegation
+
+Annotates [SPEC.md §6.10](./SPEC.md#610-card-era-profile-vc-20--zcap-ld-delegation).
+
+`@kya-os/mcp` accepts the verifier of a hop's proof as `verifyHopProof` in the context of `evaluateDelegationChain`: it runs the local chain checks first, then verifies every hop root to leaf, stopping at the first failure, before it reads any status list (SPEC-ENTITY-CARD.md §11).
+The option remains optional for compatibility until the next major version; omitting it keeps the legacy status walk and logs one warning per process.
+Releases 1.22.0 to 1.25.0 wrote hop and status-list proofs without `proof.@context`, the shape SPEC.md §6.10 has a verifier accept during 1.x.
+
+It checks `parentCredentialDigest` after the local chain rules and before any hop proof, since that check reads nothing from the network.
+`signDelegationCredential` writes the member when given the parent as `options.parent`.
+It returns the chain's caveats on its verdict, at their tightest, and its `caveatRefusal` helper holds a call to them.
+
+It reads a hop's window and a status list's by one rule, with 120 seconds unless the `maxClockSkewMs` option of `validateDelegationChain`, `evaluateDelegationChain`, `verifyRequestDelegation` or `requireDelegation` sets it.
+It refuses a hop past its end as `delegation_expired`, one before its start as `delegation_not_yet_valid`, and one whose date is malformed as `delegation_malformed`.
+
+It takes the same `maxChainLength` option here, unset by default for a chain a request carries as for one it resolves, and exports `MAX_DELEGATION_DEPTH` (10) as a suggested value.
+It gives one check of a chain 30 seconds unless the host sets another as `totalTimeoutMs`.
+A verifying resource asserts its own identity as the expected resource through the `resource` context of `evaluateDelegationChain`.
+
+It reads revocation behind a pluggable `RevocationChecker` seam, so status-list churn never reaches callers.
+Its default checker, `createRevocationChecker`, verifies a list's proof when given its `verifyStatusList` seam (optional until 2.0), and `@kya-os/mcp` ships a verifier for `eddsa-jcs-2022` lists.
+With that seam the checker also holds each hop's list to the keeper SPEC.md §6.6 names for the URL of the hop's entry: the issuer its `statusListIssuers` option binds the URL or its origin to, else the chain's root issuer when the verifier pins it with its trusted root issuers or the resource owner it asserts and the root hop's own entry names the same URL, else the hop's own issuer.
+It reads a list without an `id` only when the hop's own issuer signed it and keeps the URL as that issuer, not by a binding, no other root is pinned and `statusListIssuers` names no other issuer; any other list it reads only when it states its URL as its `id`.
+It asks a list's `issuer`, `id` and `statusPurpose` before its proof, so a list refused for one of them has the `reason` that says only that the list could not be read or checked, and the operator's log names the `statusListIssuers` configuration that would accept a list another DID signed.
+It refuses a list outside its window, so every verdict it reads live reports `fresh` as `true`.
+
+## SPEC.md §7.3 Hash generation
+
+Annotates [SPEC.md §7.3](./SPEC.md#73-hash-generation).
+
+The 1.x releases of `@kya-os/mcp` sign one of the legacy shapes for every proof over a tool call: response and outcome proofs (SPEC.md §7.4), the approval `requestHash` of a step-up challenge, and holder-of-key request proofs.
+The envelope response-proof profile is the middleware configuration's `responseProofProfile`.
+
+## SPEC.md §7.8 Delegation binding
+
+Annotates [SPEC.md §7.8](./SPEC.md#78-delegation-binding).
+
+`generateRequestProof` makes the delegation statement from the `delegation` it is given, which a call that carries its credential in `params._meta` (SPEC.md §14) passes, or else from the `_kyaos_delegation` argument a 1.x call sends, and `verifyDelegatedCallProof` holds a proof to the credential a call presented, which it takes as a required input.
+The server accepts a proof that names no credential by default, with a warning, through 1.x (`delegation.requestBinding: 'prefer'`), refuses one under `'require'`, and refuses one by default from 2.0.0.
+
+`requestProofDigest` computes the digest of either form, `ProofVerifier.verifyProof` holds a proof to the request proof a caller passes as `requestProof`, refusing it with `REQUEST_PROOF_BINDING_MISMATCH`, and `createResponseProofSigner` signs an Entity Card response proof.
+
+The verifier checks all three members, `requestProofDigest`, `delegationRef` and `delegationChainDigest`, against the chain and the request proof it is given.
+The server signs the three only when `bindResponseProofs` is `true`, on the session middleware and on the Entity Card response proof signer alike, and through 1.x the option is `false` by default: such a server sets none of the three, as earlier releases did, and its Entity Card response proof names the call's session.
+From 2.0.0 the option is `true` by default.
+Releases 1.11.0 to 1.25.0 accept a request proof that carries the delegation statement parameter, and refuse one whose header was changed after signing (UPGRADING.md).
+
+## SPEC.md §8.1 Outbound headers
+
+Annotates [SPEC.md §8.1](./SPEC.md#81-http-headers).
+
+`@kya-os/mcp` sends as the session anchor `SHA-256(UTF8("org.kya-os.outbound.session-anchor.v1") || 0x00 || JCS([sessionId, host]))`, in the hash format of SPEC.md §7.3, where `host` is the target's host, the `aud` of SPEC.md §8.2.
+`buildOutboundDelegationHeaders` throws for a delegation that is not in force for the forwarding server, and builds no header.
+
+## SPEC.md §11.6 Confused deputy attacks
+
+Annotates [SPEC.md §11.6](./SPEC.md#116-confused-deputy-attacks).
+
+`@kya-os/mcp` enforces the designation invariant by requiring each tool's registered `scopeId` to be present in the delegation's authorized scopes before the handler runs.
+Its audience-on-redelegation default is `true` as of v1.3.x; opt-out is available with a one-time per-process warning for legacy integrations.

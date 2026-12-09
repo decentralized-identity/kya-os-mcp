@@ -40,6 +40,7 @@ import { NetworkRefusalError, thrownReason, unreadStatusList } from '../utils/th
 import { carriedContext } from '../utils/status-check-carrier.js';
 import { operatorNamedHops } from '../utils/verified-root.js';
 import { codedVariantOf } from './coded-proof-verifier.js';
+import { trimJsonWhitespace } from '../utils/json-whitespace.js';
 import { withStatusListIssuersRemedy } from '../utils/statuslist-remedy.js';
 import { sayBindingsNoRedirectReaches } from '../utils/statuslist-binding-reach.js';
 import {
@@ -63,6 +64,8 @@ import { acceptStatusListValidity } from '../utils/statuslist-validity.js';
 import { clockSkewOption } from '../utils/validity-window.js';
 import type { SafeFetch } from '../utils/safe-fetch.js';
 import type { BitstringStatusListEntry } from './schema.js';
+import { markStatusPurpose, markUnauthenticated } from './status-checker-mark.js';
+import { statusEntryReadingRefusal } from '../utils/status-entry-reading.js';
 import type { StatusListProofVerifier } from './status-list-proof.js';
 import type { RefusalCoding } from '../delegation/vc-verifier.types.js';
 
@@ -169,7 +172,11 @@ export type RevocationChecker = BitstringRevocationChecker;
 
 /** Dependencies for the default Bitstring Status List v1.0 checker. */
 export interface RevocationCheckerDeps {
-  /** SSRF-hardened fetch seam used to resolve the `statusListCredential`. */
+  /**
+   * SSRF-hardened fetch seam used to resolve the `statusListCredential`. With `verifyStatusList`,
+   * one whose responses answer `text()`, as `createSafeFetch`'s do: without it, a body that is not
+   * JSON is refused as `configuration_error`, since it could be a list secured as a compact JWT.
+   */
   fetch: SafeFetch;
   /** Injectable clock returning epoch MILLISECONDS, which a list's validity window is read against. */
   now?: () => number;
@@ -266,7 +273,8 @@ function failedClosed(code: RefusalCode, reason?: string): RevocationStatus & Co
  * accept it, as a condition the operator judges, or say where to name that DID when the
  * configuration cannot be printed whole within {@link CHECKER_REASON_LENGTH}.
  * Without `verifyStatusList` nothing about the list is authenticated, so only its `statusPurpose`
- * is checked and the bits are read as before.
+ * is checked and the bits are read as before, and `createAttestationVerifier` and
+ * `createCapabilityVerifier` refuse the checker with a `TypeError`.
  *
  * Whoever presents an entry chooses the URL it names, and so the document read there, which may be
  * any JSON the verifier can reach. A verdict about the list reaches the presenter only once the
@@ -303,16 +311,22 @@ export function createRevocationChecker(
       if (!entryPurpose.valid) throw new RefusalError('delegation_malformed', `revocation: ${entryPurpose.reason}`);
       const entrySize = acceptEntrySize(entry.statusSize);
       if (!entrySize.valid) throw new RefusalError('delegation_malformed', `revocation: ${entrySize.reason}`);
-      const { statusListCredential } = entry;
       const { statusListIssuers } = deps;
       const heldTo = deps.verifyStatusList ? boundContext(context ?? carriedContext(entry)) : undefined;
+      // The entry is read whole before its list is fetched, so one that no list could answer is
+      // refused as malformed, which asking again does not change, and never as a list that could
+      // not be read (SPEC-ENTITY-CARD.md §4.1.2 rule 7(c), SPEC.md §6.6).
+      const index = parseStatusListIndex(entry.statusListIndex);
+      const unreadable = statusEntryReadingRefusal(entry);
+      if (unreadable !== undefined) throw new RefusalError('delegation_malformed', `revocation: ${unreadable}`);
+      const { statusListCredential } = entry;
       const expectation = heldTo
         ? statusListExpectationFor({ statusListCredential, statusPurpose: wantedPurpose }, heldTo, statusListIssuers)
         : undefined;
       // A hop the operator named, bound by statusListIssuers or a verified pinned root's own list on
       // that root's own did:web origin, is read on any host.
       const operatorNamed = operatorNamedHops(statusListCredential, context ?? carriedContext(entry), statusListIssuers);
-      const credential = await fetchStatusList(statusListCredential, deps.fetch, operatorNamed);
+      const credential = await fetchStatusList(statusListCredential, deps.fetch, operatorNamed, deps.verifyStatusList !== undefined);
       const verdict =
         expectation === undefined
           ? acceptStatusPurpose(credential, wantedPurpose)
@@ -333,7 +347,7 @@ export function createRevocationChecker(
       const window = acceptStatusListValidity(credential, clock(), skewMs);
       if (!window.valid) throw new (deps.verifyStatusList ? RefusalError : NetworkRefusalError)('status_unavailable', window.reason);
       const bits = await decodeStatusList(credential, decompress);
-      const revoked = readStatusBit(bits, parseStatusListIndex(entry.statusListIndex));
+      const revoked = readStatusBit(bits, index);
       return revoked ? { revoked, fresh: true, ...coded('delegation_revoked') } : { revoked, fresh: true };
     } catch (error) {
       // A step that refuses throws its code, an entry that is not an object included; a read or a
@@ -342,10 +356,13 @@ export function createRevocationChecker(
     }
   };
   // The list read and its proof check share one deadline, and a miss fails closed as a throw does.
-  return (entry, context) =>
+  const checker: BitstringRevocationChecker = (entry, context) =>
     answerWithinDeadline('the status list read', () => read(entry, context), timeoutMs).catch(() =>
       failedClosed('deadline_exceeded'),
     );
+  if (deps.verifyStatusList === undefined) markUnauthenticated(checker);
+  markStatusPurpose(checker, wantedPurpose);
+  return checker;
 }
 
 /**
@@ -379,18 +396,58 @@ function boundContext(context: StatusCheckContext | undefined): StatusCheckConte
   return { ...context, credentialIssuer };
 }
 
+/** A compact JWS: three base64url parts, the last two of which may be empty. */
+const COMPACT_JWS = /^[A-Za-z0-9_-]+\.[A-Za-z0-9_-]*\.[A-Za-z0-9_-]*$/;
+
+/** Why a verified list read through a fetch that answers no `text()` could not decide on a body that is not JSON. */
+const JSON_ONLY_FETCH =
+  'revocation: the fetch answers no text(), so a status list that is not JSON could not be told from one secured as a compact JWT; give the checker a fetch that answers text(), as createSafeFetch does';
+
 /**
  * GET the status-list credential through SafeFetch (throws on non-2xx / non-object body), each hop
- * `operatorNamed` names read as one the operator named (`SafeFetchInit.operatorNamed`).
+ * `operatorNamed` names read as one the operator named (`SafeFetchInit.operatorNamed`). A list is
+ * read as a credential as an object, its proof embedded (SPEC.md §6.6), so a checker that verifies
+ * lists (`verifying`) refuses one secured as a compact JWT, as VC-JOSE-COSE secures one, as
+ * `status_signer_untrusted`: a list whose proof it cannot verify, which asking again will not
+ * change. Any other body that is not a JSON object cannot be decoded, and throws as before. A
+ * verified read through a fetch that answers no `text()` cannot tell a body that is not JSON from a
+ * compact JWT, so it refuses one as `configuration_error`, naming the remedy.
  */
 async function fetchStatusList(
   url: string,
   fetch: SafeFetch,
   operatorNamed: ((hop: string) => boolean) | undefined,
+  verifying: boolean,
 ): Promise<Record<string, unknown>> {
   const res = await (operatorNamed === undefined ? fetch(url) : fetch(url, { operatorNamed }));
   if (!res.ok) throw new Error(`revocation: status-list GET ${url} → ${res.status}`);
-  const body = await res.json();
+  // A fetch written without text() is read with json(), as SafeFetchResponse says.
+  // Only JSON's own whitespace (RFC 8259 §2) surrounds what is served, as JSON.parse reads it.
+  const text = res.text === undefined ? undefined : trimJsonWhitespace(await res.text());
+  let body: unknown;
+  if (text === undefined) {
+    try {
+      body = await res.json();
+    } catch (error) {
+      // SPEC-ENTITY-CARD.md Appendix D.6 refuses a list secured as a compact JWT otherwise than a
+      // body that cannot be decoded, and without its text a body that is not JSON could be either.
+      if (verifying && error instanceof SyntaxError) throw new RefusalError('configuration_error', JSON_ONLY_FETCH);
+      throw error;
+    }
+  } else {
+    try {
+      body = JSON.parse(text);
+    } catch {
+      body = undefined;
+    }
+  }
+  const jws = (value: unknown): boolean => typeof value === 'string' && COMPACT_JWS.test(value);
+  if (verifying && (jws(text) || jws(body))) {
+    throw new RefusalError(
+      'status_signer_untrusted',
+      'revocation: the status list is secured as a compact JWT, and a list is read only as a credential as an object with an eddsa-jcs-2022 proof (SPEC.md §6.6)',
+    );
+  }
   if (!isRecord(body)) throw new Error('revocation: status-list credential is not an object');
   return body;
 }

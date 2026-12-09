@@ -3,8 +3,8 @@
  * Entity has revoked the Card: the list at the entry's URL, signed by the Entity, has the Card's bit
  * set. A host that gives `verifyCard` a `statusListChecker` sees the Card revoked. A host that
  * leaves the checker out cannot tell, so `verifyCard` refuses the Card as `configuration_error`,
- * as it refuses an accountability or attestation that no verifier checks, rather than letting the
- * revoked Card through. A Card that declares no revocation entry needs no checker.
+ * as it refuses an accountability that no verifier checks, rather than letting the revoked Card
+ * through. A Card that declares no revocation entry needs no checker.
  */
 import assert from 'node:assert/strict';
 import { createDidWebResolver } from '@kya-os/mcp';

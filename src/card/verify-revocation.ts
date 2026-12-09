@@ -3,8 +3,9 @@
  * a revoked Card demotes its level. Every status that is not proven clear reads as revoked, with
  * the code of why: the code the checker gave, `delegation_revoked` when it gave none,
  * `deadline_exceeded` or `status_unavailable` for a checker that did not answer in time, gave an
- * answer that is not a status, or threw, and `configuration_error` when no checker was supplied for
- * a Card that declares a revocation entry.
+ * answer that is not a status, or threw, `configuration_error` when no checker was supplied for
+ * a Card that declares a revocation entry, and `delegation_malformed`, before the checker is asked,
+ * for an entry no list could answer.
  */
 
 import type { BitstringRevocationChecker } from './revocation.js';
@@ -18,6 +19,7 @@ import type { StatusCheckContext } from '../utils/statuslist-keeper.js';
 import type { RefusalCode } from '../refusal-codes.js';
 import { checkWithinDeadline } from './revocation-deadline.js';
 import { pinnedRootOf, verifiedRootContext } from '../utils/verified-root.js';
+import { statusEntryReadingRefusal } from '../utils/status-entry-reading.js';
 
 /**
  * The Card's revocation as `verifyCard` reports it: whether it is revoked and fresh, why when its
@@ -74,7 +76,9 @@ function unproven(code: RefusalCode, reason?: string): CardRevocationVerdict {
  * `id` is named as the issuer its status list is held to, and `root` names a verified
  * `responsibleParty` as the root of the Card's delegation chain ({@link verifiedRoot}). A Card that
  * declares a revocation entry, with no checker to read it, is refused as `configuration_error`, as an
- * accountability or attestation with no verifier is; one that declares none is not checked.
+ * accountability or attestation with no verifier is; one that declares none is not checked. An entry
+ * no list could answer (SPEC-ENTITY-CARD.md §11.1 step 4, as §4.1.2 rule 7(c) says of a credential's)
+ * is `delegation_malformed` without the checker being asked, whichever checker the host supplied.
  */
 export async function checkCardRevocation(
   card: EntityCard,
@@ -84,6 +88,8 @@ export async function checkCardRevocation(
 ): Promise<CardRevocationVerdict> {
   if (!card.revocation) return { checked: false, revoked: false, fresh: true };
   if (!checker) return unproven('configuration_error', NO_CHECKER);
+  const unreadable = statusEntryReadingRefusal(card.revocation);
+  if (unreadable !== undefined) return unproven('delegation_malformed', unreadable);
   try {
     const asked = await checkWithinDeadline(checker, card.revocation, { credentialIssuer: card.id, ...root }, timeoutMs);
     if ('expired' in asked) return unproven('deadline_exceeded', asked.expired);

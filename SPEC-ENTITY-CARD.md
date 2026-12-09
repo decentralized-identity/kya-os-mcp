@@ -142,7 +142,7 @@ model. See also the per-delegation-keys note (§13).
 |------|------------|
 | **Holder** | An entity that controls a DID key and MINTS an Entity Card and per-request proofs under it. |
 | **Verifier** | An entity that RESOLVES another entity's Card and RECOMPUTES its claims and per-request proofs (§9, §11). A Verifier is itself a typed entity (`entityType: "verifier"`). |
-| **Issuer** | An entity that signs a Verifiable Credential (a delegation, capability attestation, or identity-verification credential) about a subject (§10). The default trusted issuer is `did:web:example.com` (§9.5). |
+| **Issuer** | An entity that signs a Verifiable Credential (a delegation, a capability credential, or a KYC or KYB credential) about a subject (§4.1.2, §10). The default trusted issuer is `did:web:example.com` (§9.5). |
 
 ### 2.2 Terms
 
@@ -232,7 +232,7 @@ top-level properties.
 | `responsibleParty` | DID | MAY | Root-accountable Entity (§2.2, §10.2). SHOULD be `did:web` or `did:webvh`. |
 | `principal` | DID | MAY | Immediate human delegator, when distinct. |
 | `delegationRef` | string | MAY | Locator for the signed delegation chain backing `responsibleParty`/`principal` (e.g. `vc_root>del_123`, hops joined by `>`); resolved, not inlined on the Card. A request may carry the chain itself instead (§10.5). |
-| `attestations` | array of `{type: "IdentityVerification"\|"CapabilityAttestation", vc, subject?, issuer?}` | MAY | Resolvable, signed credentials about the Entity or its `responsibleParty` (e.g. KYC/KYB). |
+| `attestations` | array of `{type, vc}` | MAY | Signed credentials about the Entity or its verified `responsibleParty`, such as KYC or KYB. `type` is the type the credential states for itself (§4.1.2). An attestation's `subject` and `issuer` are deprecated and not read. |
 | `didDocument` | string | MAY | URL of the DID document (for `did:web`, otherwise derivable, §5.3), or of a `did:webvh`'s log (§5.4). |
 | `proofProfile` | literal `"org.kya-os/proof.v1"` | MAY | Names the per-request proof profile the Entity's requests carry (§8). The proof itself is NEVER on the Card. |
 | `cimd` | `{clientId, jwksUri}` | MAY | CIMD on-ramp coordinates (§7). |
@@ -240,9 +240,176 @@ top-level properties.
 
 ### 4.1.1 DID members
 
-Each DID member of a Card, `id`, `responsibleParty`, `principal`, and an attestation's `subject` and `issuer`, MUST be a DID as [DID-CORE] §3.1 writes one, of a method §5.1 lists.
+Each DID member of a Card, `id`, `responsibleParty`, `principal`, and an attestation's deprecated `subject` and `issuer`, MUST be a DID as [DID-CORE] §3.1 writes one, of a method §5.1 lists.
 A DID URL, which adds a path, a query or a fragment to a DID, is not one: a key id such as `did:web:example.com#key-1` names a verification method, not an Entity.
 The schema checks DID syntax alone; whether a DID is a usable one of its method, such as a `did:web` DID that names a host, or a `did:webvh` DID whose SCID its log's first entry hashes to, is for the method's resolver to check.
+
+### 4.1.2 Attestations
+
+An attestation is `{ type, vc }`: a signed credential, `vc`, and its kind, `type`.
+`type` MUST be one of the types the credential states for itself in its own `type` member, so the label on the Card is checked against what the issuer signed.
+The credential is an object secured by an embedded proof, or a compact JWT, and names its own issuer and exactly one subject, whose `id` is a DID.
+A Verifier reads the issuer and the subject from the credential, never from the Card.
+Schema `identity/card/v1.2.0` had an attestation also state `subject` and `issuer` as labels; they are deprecated, a Verifier does not read them, and they are removed at 2.0.0.
+
+This version defines two kinds:
+
+| `type` | About | `credentialSubject` |
+|--------|-------|---------------------|
+| `KYCCredential` | a person | `{ id, verificationLevel, provider? }`, where `verificationLevel` is the identity assurance level of the check, one of `IAL1`, `IAL2` and `IAL3` [NIST-SP-800-63A] |
+| `KYBCredential` | an organisation | `{ id, provider? }` |
+
+In either kind `provider`, when stated, is a non-empty string naming who ran the check, and the subject MAY state other members, which a Verifier does not read.
+
+**Context.** A credential of either kind MUST list in its `@context` a base context first, `https://www.w3.org/ns/credentials/v2` or `https://www.w3.org/2018/credentials/v1` (rule 1), and `https://kya-os.org/ns/attestation/v1` second, right after it; that context defines each kind and each member of the table as a full IRI (§14.3). A VC Data Model 1.1 credential as an object, whose base context maps neither the terms of its `DataIntegrityProof` nor those of a status entry, SHOULD list after the attestation context, in either order, `https://www.w3.org/ns/credentials/status/v1` [BITSTRING-STATUS-LIST] §5.2 when it states a `BitstringStatusListEntry`, and `https://w3id.org/security/data-integrity/v2`, as VC Data Integrity [VC-DATA-INTEGRITY] §2.4.2 asks of a document whose contexts do not map the proof's terms; a VC Data Model 2.0 base context maps both. The only terms both define, `id` and `type`, they define alike, as `@id` and `@type`, so their order changes no term's meaning; `signCardCredential` writes the status context first.
+The names the issuer signed then mean what this section says to any processor that reads the credential as JSON-LD: no context listed after it can give one of them another meaning, since its terms are protected, and none is listed between the two, where one could.
+A credential's own `type` MUST list one kind this version defines, not two: one credential states one check, and a credential that listed both could meet a requirement of each.
+
+**About.** A `KYCCredential` is about a person and a `KYBCredential` about an organisation, so a credential about the Entity counts only where its kind can be about an Entity of the Card's `entityType`: a `KYCCredential` only where the `entityType` is `human`, and a `KYBCredential` only where it is not.
+The Card does not state what its `responsibleParty` is, so a credential of either kind may be about it, unless the Card names its own `id` as its `responsibleParty`: a credential about that DID is held to the rule of its kind for the Entity, whichever party it is counted for.
+
+A later version or a profile may define more, and the schema admits any non-empty `type` so that a Card carrying a new kind is not refused whole by a Verifier that predates it.
+
+**Subject.** A credential counts for the Card only when it is about a party the Card is bound to: the Entity, the Card's `id`, or the Card's `responsibleParty` once the accountability check (§11.1 step 3) has verified it and while the Card's own credential is not revoked (§11.1 step 4).
+The `principal` is never such a party, since nothing on the Card verifies it.
+A credential about any other party, such as one copied from another Card, MUST NOT count.
+A check that refused with a code that is not transient, `configuration_error` or `host_refused` decided that the Card does not bind its `responsibleParty`, as an accountability verifier that answered no (`claim_unverified`) and a revocation check that found the Card's bit set (`delegation_revoked`) do, and settles it: a credential about the party is `attestation_subject_mismatch`.
+A Card whose status list could not be read is read as revoked for `ok` and for its level (§10.3), but whether its check decided the binding is by its code alone, so one refused with `status_unavailable` decided nothing of it.
+When no check decided so and one could not decide, its code transient, `configuration_error` or `host_refused`, a credential about the `responsibleParty` is refused with that check's code, since asking again may bind the party. When both could not decide, it is refused with the first of their codes, the accountability check's then the revocation check's, that is not transient, else the accountability check's, as §11.1 step 6 chooses a Card's code: the party is bound only once both checks decide, and asking again does not decide a check that could not for want of configuration or by the Verifier's own policy.
+
+**Not checked.** A Verifier checks an attestation only where its relying party asks for it.
+It MUST NOT check, and MUST report as not checked, with no code and nothing resolved for it, an attestation of a kind it does not recognise, one of a kind no requirement names (**Required kinds**), and one whose credential, once it keeps rules 1 and 2 below, is about the Card's `id` or its `responsibleParty` where no requirement of its kind names that party.
+A relying party that wants an attestation checked where a Card carries one, without refusing a Card that carries none, states a requirement that the Card need not meet.
+
+**Checks.** A Verifier checks any other attestation in this order, and the first rule its credential breaks is its verdict, reported with the code the rule, or the lettered check of it the credential breaks, names.
+A credential, its proof, each status entry it states, a JWT's header and payload, and each verification method of its issuer's DID document state a member when they hold its name, whatever its value, `null` included, so each check holds a member stated as `null` to what it asks of a member stated, and never reads it as one left out.
+A Verifier reads the JSON text of a Card, and of each DID document and status list it reads for it, as SPEC.md §7.8 reads a JSON text: of the members of one object that share a name once their escapes are decoded, the lexically last, and a Verifier whose parser keeps another of them, or refuses the text, MUST still read it so.
+Two Verifiers that kept different members could otherwise read one credential as two, about two parties, or refuse a Card another accepts.
+Rules 1 to 4 need no DID document of the credential's issuer, so a credential that breaks one of them never has its issuer resolved:
+
+1. It is well formed (`attestation_malformed`), which a Verifier checks before its issuer is resolved:
+   - (a) It is a credential of one of the two forms that names one issuer DID and one subject DID: its `credentialSubject` is one object, or an array that holds one object.
+     A credential as an object is one that states a `proof`, whatever its value, which rule 5(a) holds to one proof: an object that states none is of neither form, while one whose `proof` is `null`, a string or an array is of the object form, and rule 5(a) refuses it (`invalid_proof`).
+   - (b) It is a Verifiable Credential of one data model: its `type` lists `VerifiableCredential`, and its `@context` lists the model's base context first, `https://www.w3.org/ns/credentials/v2` for VC Data Model 2.0 [VC-DATA-MODEL-2] or `https://www.w3.org/2018/credentials/v1` for 1.1 [VC-DATA-MODEL-1.1].
+   - (c) As a JWT, it is a 1.1 credential in a VC-JWT's `vc` claim, or a 2.0 credential that is the payload, secured with JOSE [VC-JOSE-COSE].
+     The JWT's `iss`, when it states one, is the same string as the credential's `issuer`, when that states one, and its `sub` is so the same as the credential's `credentialSubject.id`.
+     Either alone names the subject, and either alone the issuer of a 1.1 credential, while a 2.0 credential states its `issuer`, which [VC-DATA-MODEL-2] §4.7 requires of every credential, so a JWT's `iss` alone does not name it.
+     Its header's `kid`, when it states one, is a string, as RFC 7515 [RFC7515] §4.1.4 requires, so a `kid` of another type is malformed here and never a key id rule 5(h) reads.
+     Its header and payload are read as SPEC.md §7.8 reads a VC-JWT's: of the members of one object that share a name once their escapes are decoded, the lexically last, as RFC 7515 §4 and RFC 7519 [RFC7519] §4 let a JWS or JWT parser read them, and a Verifier whose parser keeps another of them, or refuses the text, MUST still read it so, since two Verifiers that kept different members could read one JWT as two credentials.
+   - (d) Each of a JWT's three parts is base64url as RFC 7515 [RFC7515] §2 writes it, with no set bits past its last byte, as RFC 4648 [RFC4648] §3.5 has an encoder write them, so each JWT has one spelling.
+   - (e) It states its window with its model's members only, `validFrom` and `validUntil` in 2.0, and in 1.1 `expirationDate` and `issuanceDate`, which 1.1 requires and a VC-JWT may state as its `nbf`.
+   - (f) Each date of its window, these members and the `expires` of each proof rule 5(a) reads (rule 6), is an RFC 3339 date-time with its offset from UTC (SPEC.md §6.6), in 1.1 as in 2.0, although a 1.1 date, an XML Schema `dateTime`, may leave its offset out, since such a date names no one instant to hold a window to.
+     A JWT's `exp` and `nbf` are each a finite NumericDate.
+     Its proof's `created`, which bounds no window, is held by rule 5.
+   - (g) Its `credentialStatus`, when it states one, is an object or an array of objects, each stating its `type` as a string or a non-empty array of strings, as [VC-DATA-MODEL-2] §4.10 and [VC-DATA-MODEL-1.1] §4.9 require, and each `BitstringStatusListEntry` stating its `statusPurpose` as a string, as Bitstring Status List v1.0 [BITSTRING-STATUS-LIST] §2.1 requires.
+   - (h) A credential as an object has an RFC 8785 [RFC8785] form, the JSON its proof signs, so it holds no number that is not finite and no string that is not well-formed Unicode.
+     RFC 8785 §3.2.2.3 writes every finite number as ECMA-262 does, an integer beyond 2^53 among them, and asks only that an issuer SHOULD avoid such an integer (its Appendix B), so a Verifier MUST NOT refuse a credential for holding one.
+     A credential without that form can carry no proof that verifies, and is refused before its issuer is resolved, so it never reads as a check that could not decide.
+   - (i) Its arrays and objects nest no more than 64 levels deep, the protocol's nesting bound, counted as SPEC.md §7.8 counts a credential's: a credential as an object is level 1, its `proof` included, and a JWT's header and payload are each counted from their outermost array or object.
+     A Verifier MUST accept a credential nested exactly 64 levels deep, and counts the levels before it parses, copies or canonicalizes what it counts, so whether it reads a credential never turns on how deep a value its runtime can walk.
+   - (j) A credential as an object states the same `@context` as each proof rule 5(a) reads that states one.
+     An `eddsa-jcs-2022` proof that states an `@context` is checked with it in place of the credential's own, which need only start with it ([VC-DI-EDDSA] §3.3.2), so a context the credential lists past it is not signed, and anyone could append the attestation context to a credential its issuer signed without it.
+
+   A credential that breaks any of them is `attestation_malformed`, whichever it breaks first.
+2. Its own `type` lists the attestation's `type` and no other kind this version defines, its `@context` is as **Context** says, and its subject's `verificationLevel` and `provider` are as the table above says for its kind (`attestation_malformed`).
+3. It is about a party the Card is bound to, and one its kind can be about (`attestation_subject_mismatch`, or the code of the check that could not decide whether the Card binds its `responsibleParty`).
+   Its subject is that party when the two are one DID, compared as rule 4 compares an issuer with a trusted one, however the credential spells it: a spelling decides no resolution, so no form is asked of it.
+4. Its issuer is one the Verifier trusts for it, and the credential spells it in normal form (`untrusted_issuer`). For an attestation, the issuers trusted are those the relying party's requirements of its kind name for the party its credential is about (**Required kinds**), and for both parties where the Card names its own `id` as its `responsibleParty` and the credential is about that DID, whether or not the Card binds the `responsibleParty`, since the credential is about the Entity either way; for a capability credential, they are the Verifier's trusted issuers (§9.5). The credential's issuer is compared with each as one DID, a `did:web` DID's host with its ASCII letters in either case and each segment in one percent-encoding, and a `did:webvh` DID's location after its SCID as a `did:web` DID's, and is trusted only in normal form: a `did:web` DID with its host's ASCII letters in lower case, its other characters as they are, and each segment decoded and written again with ASCII letters, digits, `.`, `-` and `_` as they are and every other character as `%` and two upper-case hexadecimal digits per UTF-8 byte, which is always a DID; a `did:webvh` DID with its SCID as written and its location after it written so; and any other DID as written. A `did:webvh` DID with no location after its SCID, which did:webvh v1.0 does not allow (§5.5), has no normal form, and nor has a `did:web` DID, or a `did:webvh` DID's location, with a segment whose percent-encoding is malformed, or decodes to bytes that are not UTF-8; a DID with no normal form is the same DID as none, its own spelling included. Only ASCII letters are folded, since a DNS name is case-insensitive in those alone (RFC 4343 [RFC4343] §2): a host that Unicode case mapping would fold into another, such as one holding `K` (U+212A KELVIN SIGN), names another DID. A resolver reads each spelling of a DID as a DID of its own, so a Verifier that trusted every spelling could be made to resolve one trusted issuer once per spelling (§12.12). An issuer MUST therefore spell its DID in normal form wherever a credential it issues names it, as its `issuer`, a JWT's `iss`, and the DID of the key that signs it, and its DID document MUST give that key's `id` with its DID in the same form, since rule 5 holds the key to the issuer as the credential spells it; a credential spelled otherwise never verifies.
+5. Its proof verifies under a key its issuer's DID document lists under `assertionMethod`.
+   A Verifier checks the proof before the window, so a credential its issuer did not sign is never reported as that issuer's credential gone out of date.
+   It makes the checks that need no DID document first, (a) to (e) for each proof of a credential as an object it reads and (f) to (i) for a credential as a JWT, in this order, and resolves the issuer, once, only when every proof it reads passes them, so a proof that cannot verify is never refused with the code of a resolution that failed:
+   - (a) A credential as an object carries at least one `DataIntegrityProof` of the `eddsa-jcs-2022` cryptosuite, as its `proof` or as a member of a proof set, a `proof` stated as an array of objects ([VC-DATA-INTEGRITY] §2.1) (`invalid_proof`).
+     A Verifier reads each such proof and no other, as [VC-DATA-INTEGRITY] §4.5 lets a verifier verify a subset of a proof set: a proof of another type or cryptosuite is held to no rule, so an issuer may add one, such as a proof of a post-quantum suite a later version defines, beside its `eddsa-jcs-2022` proof, and a Verifier of this version still reads the credential.
+     Each proof it reads is held to (b) to (e) and (k) to (m), and the credential's proof verifies only when each does; a `proof` that is neither an object nor an array of objects, an empty array and an array that holds no `eddsa-jcs-2022` proof are `invalid_proof`.
+     A proof it reads that states `previousProof` is a member of a proof chain, not one proof, whose verification [VC-DATA-INTEGRITY] raises an error for when the proof it names is not there (`invalid_proof`).
+     Where more than one proof it reads fails a check, the check this list names first decides, so the code never turns on the order of a proof set, which [VC-DATA-INTEGRITY] §2.1 reads as unordered.
+   - (b) The proof is made for `assertionMethod` (`key_not_authorized` for a proof made for another or no purpose).
+   - (c) Its `verificationMethod` is the credential's issuer as the same string, then `#` and a fragment of at least one character, written as RFC 3986 [RFC3986] §3.5 writes a `fragment`, as [DID-CORE] §3.2 writes a DID URL's, so a DID URL with no path and no query (`key_not_authorized`): a space, a second `#`, a character outside ASCII or a `%` that opens no two hexadecimal digits makes it none.
+   - (d) Its `proofValue` is a base58btc multibase Ed25519 signature (`invalid_proof`).
+   - (e) Its `created`, when it states one, is a date as SPEC.md §6.6 defines one, an RFC 3339 date-time with its offset from UTC, written with its `T` and any `Z` in upper case as an `xsd:dateTimeStamp` writes them, as [VC-DATA-INTEGRITY] §2.1 requires and as verifying an `eddsa-jcs-2022` proof checks ([VC-DI-EDDSA] §3.3.2 step 6, §3.3.5 step 3) (`invalid_proof`).
+   - (f) A credential as a JWT is signed with the `alg` `EdDSA`, or `Ed25519`, the name [RFC9864] registers for the same signature (`invalid_proof`).
+   - (g) Its header states neither `crit` nor `b64`, since RFC 7797 [RFC7797] §7 forbids a JWT `b64` and this version defines no extension `crit` could name (`invalid_proof`).
+   - (h) Its header's `kid`, when it states one, is written as an object's `verificationMethod` is, or as `#` and such a fragment alone (`key_not_authorized`).
+   - (i) Its signature is 64 bytes, the length of the Ed25519 signature both `alg`s name (`invalid_proof`).
+
+   It then resolves the issuer, once for every proof it reads:
+   - (j) Its issuer's DID document is read (the code Appendix D.6 gives for why it could not be read).
+   - (k) The key is one that document lists under `assertionMethod`: the key a credential as an object's `verificationMethod` names; the key a JWT's `kid` names, or, when its header states no `kid`, the first key the document lists under `assertionMethod` (`key_not_authorized`).
+     The document lists it there by reference or embedded ([CID] §3.3), and it is looked for only among the methods in `verificationMethod` and those `assertionMethod` embeds, never among those another relationship embeds.
+     It is a conforming verification method, whose `id`, `type` and `controller` are non-empty strings ([CID] §3.3 step 8), and its `controller` is the issuer's DID (step 10), so a document cannot list as the issuer's a key another DID controls.
+     An id that more than one of those methods has, written as an absolute DID URL of the issuer or a `#fragment`, names no method, whether or not each of them conforms or names the issuer as its `controller`, so it names no key; these are the rules SPEC.md §6.2 holds a delegation's key to.
+   - (l) That key is a usable Ed25519 key (`did_invalid`): a 32-byte Ed25519 public key (RFC 8032 [RFC8032] §5.1.5) that is no encoding of a point of small order, of order 1, 2, 4 or 8, its sign bit set or clear and its encoding canonical or not.
+     The key is the one the first of `publicKeyJwk`, `publicKeyMultibase` and `publicKeyBase58` the verification method states gives, taken in that order and not in the order the document writes them: a `publicKeyJwk` whose `kty` is `OKP` and `crv` is `Ed25519` gives it as its `x`; a `publicKeyMultibase` is a Multikey ([CID] §2.2.2), the multibase prefix `z` and then, in base58btc, the header `0xed 0x01` and the 32 bytes of the key; and a `publicKeyBase58` is the 32 bytes of the key alone in base58btc.
+     A JWK's `x` is the key's 32 bytes in base64url as RFC 7515 §2 writes it, 43 characters with no padding and no white space, the bits of its last character past the last byte zero as RFC 4648 §3.5 has an encoder write them, as rule 1(d) holds a JWT's segments, so an `x` written any other way gives no key.
+     No member of the JWK but `kty`, `crv` and `x` is read, so one that also states `use` or `key_ops` gives the same key, whichever form the credential takes.
+     A method that states more than one of them, which [CID] §2.2.1 asks a method not to do, gives the key the first of them in that order gives, whatever the others state, so every Verifier reads one key from it.
+     Under a key of small order the signature whose R is the identity point and whose S is 0 verifies for every message, since RFC 8032 §5.1.7 checks no order, so anyone could sign as the issuer.
+     Thirty-two bytes that encode no point of the curve pass this check, and no signature verifies under them (m), since RFC 8032 §5.1.7 decodes the key before it checks anything.
+   - (m) The signature verifies under that key (`invalid_proof`), as [VC-DI-EDDSA] §3.3.2 verifies an `eddsa-jcs-2022` proof: one that states no `@context` is checked with none in the configuration it signed.
+     The allowance SPEC.md §6.10 makes during 1.x, for a proof on a delegation or a status list whose configuration signed the credential's `@context` without stating it, is for the shape issuers wrote for those, and does not apply to a credential a Card carries.
+     RFC 8032 §5.1.7 lets a verifier check the cofactored equation or the cofactorless one, and asks no check of the order of a signature's R, so two Verifiers may differ on a signature only the holder of the issuer's key can make, such as one whose R is the identity point; this version does not settle it, and no conformance vector holds one, since such a signature binds the issuer to nothing it did not sign.
+6. The Verifier's clock is inside its window: at or after the latest start it states, of `validFrom`, `issuanceDate` and a JWT's `nbf`, and at or before the earliest end, of `validUntil`, `expirationDate`, the `expires` of each proof rule 5(a) reads and a JWT's `exp` (`attestation_not_yet_valid`, `attestation_expired`). A clock both past the end and before the start, as it may be for a window that ends before it starts, gives `attestation_expired`. A Verifier that holds instants to a coarser precision than a bound is written to, such as the millisecond, reads a start as the first instant of that precision at or after it and an end as the last at or before it, so it never admits a clock outside the window. A Verifier MAY hold each bound with a clock tolerance of no more than 600 seconds.
+7. Its status holds: each status entry it states [BITSTRING-STATUS-LIST], but those (a) leaves unread, is read, once its proof has verified, and its bit is clear.
+   - (a) A `BitstringStatusListEntry` of the purpose `refresh` or `message` says nothing of whether the credential holds, so it is not read.
+     An entry of another type is never left unread for the purpose it states, or for stating none, since what a purpose means is for the entry's type to define, so (b) holds each such entry.
+     An entry whose `type` is an array is a `BitstringStatusListEntry` when the array lists that type, wherever it lists it, since an array states each type it lists.
+   - (b) The Verifier has a checker to read each entry it reads (`configuration_error` when it has none for an entry of its type or purpose, since it then cannot show the credential is not revoked or suspended, and the credential is not at fault).
+     An entry of another type than `BitstringStatusListEntry`, such as a `StatusList2021Entry`, or of a purpose other than the four Bitstring Status List v1.0 §2.1 defines, which §2.1 lets an issuer name, is one this version defines no reading of, so the Verifier has no checker for it.
+     Whether the Verifier has a checker for each entry, and whether that checker can read it (c), is decided before any list is read: the entries are taken in the credential's order, each held to (b) and then to (c), and the first check an entry fails gives the code.
+   - (c) The checker can read the entry (`attestation_malformed` for an entry it cannot read): its `statusListIndex` is a string of the ASCII digits 0 to 9, which may open with zeros, naming the bit of its value (Bitstring Status List v1.0 §2.1), a value of at most 2^53 - 1, as SPEC.md §6.6 bounds it; its `statusListCredential` is a string that is an absolute URL, a `URI` as RFC 3986 [RFC3986] §3 defines one, as SPEC.md §6.6 reads it; its `statusSize`, when it states one, is 1; and its `id`, when it states one, is not the URL of its list (SPEC.md §6.6).
+     So an entry no list could answer makes the credential `attestation_malformed` whether or not any list can be read and though a later entry's bit is set, never the code of a list that could not be read: what makes the entry unreadable is in the entry, and no read of a list changes it.
+   - (d) The entry's list is read from a list whose keeper (SPEC.md §6.6) is the credential's issuer or the issuer the Verifier's configuration binds the list's URL to (the code Appendix D.6 gives for why the list, or its signer's DID document, could not be read).
+     A list is read as a credential as an object with its proof embedded, as SPEC.md §6.6 reads one, so a list secured otherwise, such as one served as a compact JWT as [VC-JOSE-COSE] secures it, is one whose proof does not verify (`status_signer_untrusted`, Appendix D.6), which asking again will not change.
+     A list is served as a compact JWT when what is served, with the JSON whitespace around it (RFC 8259 [RFC8259] §2: space, horizontal tab, line feed and carriage return) removed, or the JSON string it is, is base64url characters in three parts joined by `.`, the first part not empty.
+   - (e) The entry's bit is clear (`attestation_revoked` for a revocation entry, `attestation_suspended` for a suspension entry).
+     An index at or past the end of the list names no bit (SPEC.md §6.6), and no later read of the list changes that (`attestation_malformed`).
+
+   The entries are read in the order the credential states them, and the first set bit is the verdict, though an entry before it could not be read: a list that answers for the credential has then shown it revoked or suspended, and asking again cannot change that.
+   When no entry's bit is set, the credential is refused with the code of the first entry that could not be read, and it holds only when every entry was read with its bit clear.
+   A Verifier whose wait is spent before it reads an entry reads no later one, and refuses with the code of the first entry it could not read when there is one, and otherwise with `deadline_exceeded`.
+   A suspension, unlike a revocation, may be lifted: a credential refused as `attestation_suspended` verifies again once its issuer clears the bit.
+
+> **Note (informative).** The reference `verifyCard` applies rules 1 to 4 itself and asks its `attestationVerifier` about the credential's own subject, naming as trusted issuers those the requirements of its kind name for that subject.
+> The reference `createAttestationVerifier` applies all seven, and reads the window at its own clock, so one check reads one clock; it holds each bound of the window with a clock tolerance of 120 seconds.
+
+**Refusing the Card.** An attestation supports a claim about the Entity or its responsible party, and gates the Card only where the relying party requires its kind.
+A Verifier MUST NOT change a Card's level for an attestation, and MUST NOT refuse a Card for one no requirement of its relying party needs: one not checked, or one that does not verify where no requirement it could meet gates the Card.
+It reports each attestation it checked with whether it verified and, when not, the code of why, and each it did not check as not checked, and MAY report one of a kind it does not recognise as unrecognised.
+A system that scores Entities MUST NOT count an attestation not checked, for or against the Entity.
+
+**Required kinds.** A relying party that requires a verified KYC or KYB credential states the requirement to its Verifier.
+A requirement names a kind this version defines, as `type`; whose credential it requires, as `subject`: `entity` for the Entity's, or `responsibleParty` for the Card's responsible party's; the DIDs of the issuers the relying party trusts for it, as `issuers`, at least one; for a `KYCCredential` only, the lowest `verificationLevel` it takes, as `minLevel`, in the order `IAL1`, `IAL2`, `IAL3`; and, as `required`, whether the Card must meet it, `true` when left out.
+An issuer one requirement names is trusted only for its kind and its party, and meets no other requirement, so a relying party that trusts one issuer for the Entity and another for its responsible party states two requirements.
+A Verifier MUST NOT take a requirement it could not hold a Card to: of a kind it does not recognise, with a `subject` that is not one of the two, with no issuer or one that is not a DID, with a level on a kind that states none, with a `required` that is not a boolean, or with another member, which may be a misspelt one.
+It MUST NOT take a requirement without the means to check the attestations it requires.
+
+> **Note (informative).** The reference rejects a requirement it cannot take with a `TypeError` naming the requirement, and asks nothing.
+
+**Deciding a requirement.** Once it has checked the Card's attestations, a Verifier decides each requirement by the first of these steps that applies:
+
+1. **No party.** Its `subject` is `responsibleParty`, and the Card names none, or a check decided that the Card does not bind it (**Subject**): it is not met, with `attestation_required`.
+2. **Binding not decided.** Its `subject` is `responsibleParty`, and the checks of whether the Card binds it could not decide: it is not met, with the code **Subject** gives.
+3. **No possible kind.** The party it names is the Entity, or a `responsibleParty` that is the Card's own `id`, and its kind cannot be about an Entity of the Card's `entityType` (**About**): it is not met, with `attestation_required`.
+4. **Met.** An attestation of its kind on the Card verified, about its party, from one of its issuers spelled in normal form (rule 4), at its `minLevel` or above where it names one: it is met.
+5. **Not met.** Otherwise it is not met. A candidate is an attestation of its kind that was checked, did not verify, and could have met it: as far as its credential could be read, it is about the requirement's party, from one of its issuers spelled in normal form (rule 4), so that an issuer refused for its spelling is no candidate, and, where the requirement names a `minLevel`, at that level or above, a credential that could not be read to state its subject, its issuer or such a level being one that could have. A credential that breaks rule 1 could not be read to state any of them; one that keeps rule 1 was read to state its subject and its issuer, and its level where its subject's `verificationLevel` is a level the table names, whichever later rule it broke. The requirement's code is that of the first candidate in the Card's order whose code is transient, since asking again may meet the requirement; else of the first candidate whose credential was read to be about the party, from one of its issuers, and, where the requirement names a `minLevel`, at that level or above; else of the first candidate; and `attestation_required` when there is none.
+
+Steps 1 and 2 hold a requirement of the `responsibleParty` to the binding even where the Card names its own `id` as its `responsibleParty`, and an attestation about that DID counts for the Entity whether or not the Card binds it.
+A Verifier MUST refuse a Card that does not meet a requirement whose `required` is not `false`, with the code step 1, 2, 3 or 5 gives it (§11.1 step 6).
+A requirement whose `required` is `false` is decided and reported as any other, and refuses nothing.
+
+A relying party decides a requirement from the Verifier's answer to that requirement, never from an entry of the report alone: an entry reported verified is from an issuer some requirement of its kind names for the party it is about, which need not be an issuer this requirement names, nor at its level.
+A met requirement says that the Card's Entity, or its responsible party, passed the check its issuer made.
+A Card is public, and any caller can present one, so a met requirement speaks for the caller only when the caller's per-request proof (§8) verified and its DID is the Card's `id`, compared as §11.1 step 2 compares them.
+A Verifier MUST report with each met requirement whether it speaks for the caller so.
+A relying party that grants a caller anything for a met requirement MUST hold the caller to that proof.
+A display MUST show as verified only an attestation reported verified, and MUST NOT show one of a kind it does not recognise as verified.
+A code that says the Verifier could not decide, one that is transient, that its own configuration is incomplete, `configuration_error`, or that its own policy refused a host, `host_refused`, says nothing about the Entity, and a system that scores Entities MUST NOT count it against the Entity.
+The transient codes are `did_unavailable`, `status_unavailable`, `deadline_exceeded` and `runtime_error`, the code of a check that throws (§11.3), since each says something the Verifier depends on failed and asking again may decide otherwise; no other code is transient (Appendix D.6).
+
+> **Note (informative).** The reference reports whether a met requirement speaks for the caller as `forCaller`.
+
+Ignoring a kind loses nothing, because an attestation only supports a claim: one a Verifier cannot check supports nothing at that Verifier, which then treats the claim as unproven.
+A kind whose absence a Verifier must notice, such as a restriction or a suspension, MUST NOT be defined as an attestation; it belongs in revocation status (§10.3), which a Verifier reads whatever kinds it knows.
 
 ### 4.2 Claim-minimalism
 
@@ -265,8 +432,9 @@ Verifier should expect; a stripped `proofProfile` MUST NOT be treated as a failu
 
 ### 5.1 DID methods
 
-- **`did:web` or `did:webvh` is REQUIRED** for any Entity that is accountable or KYC/KYB-bearing. A `did:web`
-  Entity is domain-anchored: its DID document is served from its own origin, and the Card gains
+- **`did:web` or `did:webvh` is REQUIRED** for any Entity that is accountable or KYC/KYB-bearing.
+  This binds the Entity, in the DID it takes for the Card it presents: a Verifier does not refuse a Card, or leave an attestation on it unchecked or uncounted, for its Entity's DID method.
+  A `did:web` Entity is domain-anchored: its DID document is served from its own origin, and the Card gains
   the holder-of-key + Verifiable-Credential layer **on top of** DNS+TLS namespace trust.
 - **`did:webvh`** (did:webvh v1.0 [DID-WEBVH]) is domain-anchored as `did:web` is, its log served from its own location, and adds a verifiable history.
   Its DID names the hash of its log's first entry, each later entry is signed by a key the log holds in force, and its DID document is the `state` of an entry of a log a Verifier checks whole (§5.5).
@@ -820,11 +988,16 @@ self-asserted Card. Capabilities are bare strings.
 
 ### 9.2 L2 - DID + VC, offline-verifiable
 
-Evidence: a `did:web` or `did:webvh` anchor with a `KyaOsEntityCard` service on the DID document; every declared
-capability backed by a trusted-issuer `CapabilityAttestationCredential`
-(`credentialSubject.id === card.id`, capability name matches, `validUntil` in the future, not
-revoked per a cached Bitstring Status List, §10.3); OPTIONALLY a KYC/KYB
-`IdentityVerificationCredential` on the `responsibleParty` (§10.4).
+Evidence: a `did:web` or `did:webvh` anchor with a `KyaOsEntityCard` service on the DID document, and every declared
+capability backed by a trusted-issuer `CapabilityAttestationCredential`: its `type` lists that type,
+its `@context` lists the capability context `https://kya-os.org/ns/capability/v1` (§14.3) right after its
+base context, so no context between them can give the type or `capability` another meaning, and a
+VC Data Model 1.1 one SHOULD list after it the contexts **Context** in §4.1.2 names,
+`credentialSubject.id` is the same DID as `card.id`, compared in the normal form of §4.1.2 rule 4,
+`credentialSubject.capability` is the capability's name, its proof verifies under a key its
+issuer lists under `assertionMethod`, the Verifier's clock is inside its window, and it is neither revoked nor suspended per a cached Bitstring Status List (§10.3), each as §4.1.2
+rules 1 and 4 to 7 read them. The reference `createCapabilityVerifier` checks each so.
+A KYC or KYB attestation (§4.1.2, §10.4) MAY accompany the Card and is not level evidence.
 
 Delegation-chain resolution (the attenuation invariants, `responsibleParty === issuer(rootVC)`, §10.2) is
 NOT level evidence. When the Card carries a `responsibleParty`, chain resolution is a fail-closed
@@ -869,8 +1042,10 @@ A capability `fresh: false` demotes L3 to L2, and so does an accountability `fre
 ### 9.5 Trusted issuers
 
 The default trusted-issuer allowlist is `["did:web:example.com"]` (`DEFAULT_TRUSTED_ISSUERS`) and is
-caller-overridable. A capability/attestation whose issuer is not on the allowlist is treated as
-unverified.
+caller-overridable. A capability credential whose issuer is not on the allowlist, or is spelled
+other than in the normal form of §4.1.2 rule 4, is treated as unverified (`untrusted_issuer`).
+The allowlist does not govern attestations.
+An attestation's issuer is trusted only when a requirement of its kind names it for the party the attestation is about (§4.1.2), and a Verifier MUST NOT fall back to the allowlist, or to any default, for an attestation.
 
 ---
 
@@ -920,7 +1095,7 @@ Each bound of the list's window MUST be a date as SPEC.md §6.6 defines one, an 
 A bound with no offset names no single instant, so a list that states one reads as revoked, with the code `status_unavailable`, on every Verifier alike, whatever time zone it runs in.
 A Verifier MAY hold each bound with a clock tolerance of no more than 600 seconds (SPEC.md §6.6), so that a list issued a moment ago by an issuer whose clock runs ahead of the Verifier's is read.
 The reference checker, `createRevocationChecker`, holds both bounds with 120 seconds unless its `maxClockSkewMs` option sets another, and reads the window of each delegation hop by the same rule (SPEC.md §6.10).
-A Card that declares `revocation` is verified only with a checker to read it: a Verifier with none cannot show the Card is not revoked, so it MUST refuse the Card, and the reference implementation reports it revoked and not fresh with the code `configuration_error`, as it reports an accountability or attestation that no verifier checks.
+A Card that declares `revocation` is verified only with a checker to read it: a Verifier with none cannot show the Card is not revoked, so it MUST refuse the Card, and the reference implementation reports it revoked and not fresh with the code `configuration_error`, as it reports an accountability that no verifier checks.
 A Card that declares no `revocation` is not checked.
 A checker that verifies the list's proof reads the Card's list only when the list's `issuer` is the one keeper of the URL the Card's `revocation` entry names (SPEC.md §6.6), which is the first of these that applies:
 
@@ -942,7 +1117,7 @@ A literal `true` (or `{ verified: true }`) has the Card's `responsibleParty` nam
 Before granting this authority the accountability verifier MUST verify every delegation hop's proof, check the chain's continuity, attenuation, expiry and required revocation status, bind the resolved chain to `delegationRef` and the Card's Entity, confirm the root equals `responsibleParty`, and perform the live leaf/proof join when `proofDid` is supplied.
 It MUST also authorize that root for this Card under the Verifier's own policy; the Card's claim and a structurally valid chain alone do not establish this authority.
 A root allowlist, a resource-owner pin or an authenticated Card-to-root registry can supply that decision inside the seam.
-`trustedIssuers` governs attestations and does not automatically pin accountability roots.
+`trustedIssuers` governs capability credentials and does not automatically pin accountability roots.
 Returning a root DID in place of a boolean would still require all these checks.
 A bare boolean cannot communicate freshness; implementations SHOULD return `{ verified, fresh }`, and MUST NOT claim `fresh: true` unless every required chain status was read live under the Verifier's freshness policy.
 A Verifier reads a `fresh` that is present and not a boolean as `false`, which demotes L3 to L2 as a stale chain does, and an omitted `fresh` as unknown, which demotes nothing.
@@ -950,9 +1125,12 @@ The checker holds each hop's list to the keeper of the URL the hop's entry names
 
 ### 10.4 KYC/KYB
 
-KYC/KYB rides the same rail as an `IdentityVerificationCredential` on the `responsibleParty`,
-asserting the verification fact and level, never raw PII, surfaced through the Card's
-`attestations[]`. Shape: SPEC.md §6.10.
+KYC and KYB ride the Card's `attestations[]` (§4.1.2): a `KYCCredential` about a person, stating
+the identity assurance level of the check, and a `KYBCredential` about an organisation, each about
+the Entity or its verified `responsibleParty` and asserting the fact of the check, never raw PII.
+Each lists the attestation context (§14.3), and a relying party trusts it only from an issuer its
+requirement of that kind and party names (§4.1.2).
+Shape: SPEC.md §6.10.
 
 ### 10.5 Carrying the chain with the request
 
@@ -994,7 +1172,9 @@ Carrying a chain discloses each hop's issuer and delegate to the Verifier; the c
 
 ## 11. Verification Algorithm (NORMATIVE, fail-closed)
 
-A Verifier MUST recompute in the exact order below and reject on the first broken binding. Fail-closed
+A Verifier MUST recompute every binding below, never trusting one a Card or a request states, in the
+order and with the answer each subsection gives: §11.2 and §11.4 reject on the first failure, and
+§11.1 decides `ok` and its code from every step (step 6). Fail-closed
 is the invariant throughout: a rejected/throwing seam DEMOTES the level (or fails the check) rather
 than erroring open.
 
@@ -1007,22 +1187,39 @@ than erroring open.
    escape). Let `proofDid = proof.ok ? proof.did : undefined`.
    The proof floor of step 7 holds only when `proofDid` is the Card's own `id`, compared as Card
    resolution compares a fetched Card's `id` with the DID it was resolved for: a `did:web` DID's host
-   in any case and each segment in one percent-encoding, any other DID as written.
+   with its ASCII letters in either case and each segment in one percent-encoding, any other DID as written.
    A `did:webvh` DID's location after its SCID is compared as a `did:web` DID's is, and its SCID as written; it never equals a `did:web` DID, the one of its own location included (§5.5).
    A valid proof by
    another DID proves possession of that DID's key, not the Card's, so it leaves the level at L2;
    step 3 still receives its `proofDid`.
 3. **Accountability** - if `card.responsibleParty` is present, run the accountability verifier with
    `{ trustedIssuers, proofDid }` (threading `proofDid` for the §10.2 leaf-invoker join).
-4. **Attestations** - recompute each `card.attestations[]` via the attestation verifier.
-5. **Card revocation** - if the Card declares `revocation`, live-check it with the status-list
+   A party that does not verify is refused with `configuration_error` when the Verifier has no accountability verifier, `deadline_exceeded` when the verifier does not answer within the deadline, `claim_unverified` when it answers that the party does not verify, and `runtime_error` when its answer is neither a boolean nor an object whose `verified` is a boolean, or cannot be read.
+4. **Card revocation** - if the Card declares `revocation`, live-check it with the status-list
    checker; unreachable, or outside the validity window the list states ⇒ `{ revoked: true, fresh: false }`
    (fail-closed), and no checker supplied ⇒ `{ revoked: true, fresh: false }` with code
    `configuration_error` (§10.3).
-6. **`ok`** = `accountabilityOk AND attestationsOk AND NOT revocation.revoked`, where
-   `accountabilityOk = (no responsibleParty) OR accountability.verified` and `attestationsOk` is the
-   conjunction over present attestations. A per-request proof affects the LEVEL, not `ok`; a revoked
-   Card credential fails closed (`ok: false`).
+   A Card whose bit is set is revoked with `delegation_revoked`; one whose list could not be read, with the code Appendix D.6 **Read failures** gives the list, `deadline_exceeded` when the checker does not answer within the deadline, and `status_unavailable` when its answer cannot be read; and one whose index is at or past the end of its list once the list is read, with `delegation_malformed`, as §4.1.2 rule 7(e) says of a credential's entry.
+   A Card whose entry the checker cannot read, as §4.1.2 rule 7(c) says of a credential's entry, such as one whose `statusListCredential` is not an absolute URL, whose `statusSize` is not 1 or whose index is past 2^53 - 1, is `delegation_malformed` too, and that is decided from the entry before its list is read, so whether or not its list can be read.
+5. **Attestations** - check each `card.attestations[]` of a kind the Verifier recognises as §4.1.2
+   says, the `responsibleParty` counting as a party the Card is bound to only when step 3 verified
+   it and step 4 did not find the Card revoked; a credential about
+   the `responsibleParty` takes the code §4.1.2 **Subject** gives when step 3 or 4 could not decide
+   and neither decided that the Card does not bind the party. Each kind is
+   trusted only from the issuers the relying party's requirements of that kind name for the party
+   the attestation is about. Report each with its code. One the relying party does not ask for,
+   of a kind the Verifier does not recognise, of a kind no requirement names, or about a party no
+   requirement of its kind names, is not checked, and is reported as not checked, with no code.
+   No attestation affects the level, and one affects `ok` only through a requirement of the
+   relying party (step 6, §4.1.2).
+6. **`ok`** = `accountabilityOk AND NOT revocation.revoked AND requirementsMet`, where
+   `accountabilityOk = (no responsibleParty) OR accountability.verified`, and `requirementsMet` is
+   true when each requirement the relying party states whose `required` is not `false` is met
+   (§4.1.2). An attestation no such requirement needs does not affect `ok`. A per-request proof affects the LEVEL,
+   not `ok`; a revoked Card credential fails closed (`ok: false`).
+   A Card that is not `ok` carries the code of the first refusal that is not transient, else of the
+   first, in the order step 3, step 4, then each requirement not met whose `required` is not
+   `false`, in the relying party's order.
 7. **Level** = `deriveConformanceLevel(demoteOnRevocation(check, revoked), proofFloor, (!revocation.checked OR revocation.fresh) AND accountabilityFresh AND capabilityFresh)` (§9.4).
    `accountabilityFresh` is `true` when the Card has no `responsibleParty`, or the accountability verdict (step 3) is not an object or omits `fresh`; otherwise it is `true` only when that `fresh` is the literal `true`.
    `capabilityFresh` is the capability verifier's `fresh` (step 1), `true` when omitted.
@@ -1077,6 +1274,9 @@ credential digest, `none`, or nothing.
 | Card declares `revocation`, no status-list checker supplied | `{ revoked: true, fresh: false }`, code `configuration_error` (fail-closed) ⇒ collapse to L1, `ok: false` |
 | Revoked Card / delegation credential | collapse to L1, `ok: false` |
 | Proof verifier throws | proof floor `{ ok: false }` (demotion) |
+| Attestation that does not verify, or whose check throws | reported with its code (`runtime_error` for a check that throws); `ok` and level unaffected unless a requirement needs it (§4.1.2) |
+| Attestation the relying party does not ask for: of a kind no requirement names, about a party no requirement of its kind names, or of a kind the Verifier does not recognise | not checked, and reported as not checked, with no code, or as unrecognised; nothing resolved, `ok` and level unaffected (§4.1.2) |
+| A requirement of the relying party not met (§4.1.2) | `ok: false`, with the code of an attestation that would have met it had it verified, a transient one first, or `attestation_required`, unless its `required` is `false`; level unaffected |
 
 ### 11.4 Request delegation verification (`verifyRequestDelegation`), exact order
 
@@ -1240,6 +1440,7 @@ redirects, size/time caps. Residual: standard transport-layer DoS is out of scop
 | SSRF | mandatory SafeFetch (§12.9) | transport-layer DoS |
 | did:key revocation via unauthenticated discovery | `did:web` REQUIRED for revocable Entities (§12.6) | `did:key` is self-asserted, non-revocable through unauthenticated discovery |
 | Carried-chain substitution | the proof's delegation statement (§8.4) + leaf join + a distinct key per delegation (§12.11) | a proof that names no credential, where a Verifier still accepts one: attribution swap where one key leads several chains |
+| Credential fan-out | issuer trust, in one spelling, before the proof + one resolution per issuer for the credentials checked at once and one check per distinct credential per Card (§12.12) | one signature check per distinct credential and one status read per status entry it states, bounded by the Card's size |
 
 ### 12.11 Carried-chain substitution
 
@@ -1252,14 +1453,54 @@ Where one key is the leaf of more than one chain, for example delegations from t
 Callers SHOULD hold a distinct key per delegation (SPEC.md §6.9), which leaves one chain per key and nothing to substitute.
 By-reference resolution has the same ambiguity, with the Verifier rather than an intermediary choosing among the chains.
 
+### 12.12 Credential fan-out
+
+A Card may carry any number of capability and attestation credentials, and a credential names its issuer before anything has verified it.
+A Card filled with forged credentials that name a trusted issuer would cost the Verifier a resolution of that issuer's DID document for each.
+A credential from an issuer the Verifier does not trust is refused before its proof is read (§4.1.2 rule 4), so only a trusted issuer is ever resolved.
+One `did:web` DID has many spellings, its host's ASCII letters in either case and its segments in more than one percent-encoding, and a resolver reads each as a DID of its own.
+A Verifier that trusted each spelling of a trusted issuer could therefore be made to resolve it once per spelling, so a Verifier MUST trust a credential's issuer only in the normal form of §4.1.2 rule 4.
+A Verifier SHOULD share one resolution of an issuer among the credentials of a Card it checks at once, so that those credentials cost at most one resolution of each issuer it trusts.
+A Card can also carry many copies of one genuine credential, and each copy would cost a signature check and a read of its status, so a Verifier SHOULD check a credential once however many times one Card carries it, copies being the same JSON value, member order aside, as RFC 8785 [RFC8785] writes it. A JWT is a string, and rule 1 gives each JWT one spelling, so copies of a JWT are the same string.
+A proof set can likewise hold one proof many times, so a Verifier SHOULD check each proof of a credential once, proofs being copies on the same terms; a proof's every member but its `proofValue` is signed, so no one but the holder of the key can make two proofs that differ and verify.
+The reference verifiers do each, whatever resolver and status checker the host gives them, each for the credentials it checks: `verifyCard` asks its attestation verifier once about each attestation, the capability verifier checks a credential once for each capability it is listed for in one call, and each verifier checks each distinct proof of a credential once. `verifyCard` checks a Card's capability credentials before its attestations, so an issuer trusted for both is resolved once by each verifier, unless the resolver caches, as the reference `did:web` resolver does.
+What remains is one signature check per distinct proof rule 5(a) reads of each distinct credential that a trusted issuer is named on, and one for the first proof whose signature does not verify, and one status read per revocation or suspension entry that credential states, read one after another within the one deadline the reference gives the check of a credential, which the Card's size bounds: a Card fetched through SafeFetch is at most its response-size cap (§6.6), 1 MiB in the reference.
+An attestation no requirement asks for costs nothing past parsing the Card, since a Verifier does not check it (§4.1.2).
+
+This version sets no maximum count of credentials.
+
+> **Note (informative).** A deadline bounds the time a check waits on reads, and not the CPU its signature checks spend, since those run without waiting.
+> A Verifier may therefore bound how many credentials it checks for one Card as a local resource limit, as SPEC.md §6.4 lets a verifier bound the credentials of a delegation chain.
+> Such a bound is the Verifier's policy, not a protocol rule: a requirement it leaves unmet is unmet for that Verifier alone, and a Verifier that checks every credential meets it.
+> The reference verifier passes at most 16 distinct attestation credentials of one kind on one Card to the checks of §4.1.2 rules 5 to 7, the first the Card carries that reach them, and reports each later one of that kind as not checked, with no code.
+> A copy of a credential passed already does not count again, and neither does a credential refused before rule 5.
+> An honest Card carries one credential of a kind for each party and issuer a relying party may ask about, so the limit costs only a Card its holder has padded, and no conformance vector carries more than 16 credentials of one kind (CONFORMANCE.md).
+>
+> On one core of an Apple M4 Max under Node.js 22, the reference `verifyCard` spends about 190 ms of CPU on a 1 MiB Card of 1,139 distinct forged KYC credentials that name a trusted issuer when it checks every one, about 0.16 ms each, most of it the signature checks; about 30 ms under the limit above, most of it reading the credentials; about 50 ms on a Card of as many copies of one; and about 0.1 ms on a Card that carries none.
+
 ---
 
 ## 13. Privacy Considerations
 
 - **Claim-minimalism (§4.2).** The Card asserts only identity + type + declared capabilities +
-  accountability locators. Trust-bearing claims are referenced credentials, resolved on demand.
-- **PII off-card.** KYC/KYB is asserted as a fact + level (`basic | enhanced | loa3`), never raw PII;
+  accountability locators. Trust-bearing claims are referenced credentials, resolved on demand,
+  except the attestations a Card carries by value (§4.1.2), below.
+- **PII off-card.** KYC is asserted as a fact + identity assurance level (`IAL1 | IAL2 | IAL3`), and KYB as a fact, never raw PII;
   DUNS/legal-name/etc. stay in the registry, off the Card and off every projection (§10.4).
+- **Attestations are public.** A Card is public, and an attestation on it is a signed statement,
+  readable by anyone, that a DID passed a check of an issuer, at a level, until a date, often with
+  a status-list index. It can link the Entity, or its responsible party, across every relying
+  party that reads the Card, and tells each which issuer checked it. An Entity SHOULD carry only
+  the attestations the relying parties it deals with require, an issuer SHOULD state no member
+  beyond those of §4.1.2's table, and a person who is an Entity, or a responsible party, SHOULD be
+  told before a credential about them is put on a public Card.
+- **Status reads.** A Verifier that reads an attestation's status list fetches it from the
+  issuer's host, or the host its configuration binds the list to (§4.1.2 rule 7), which learns
+  that some Verifier is checking a credential on that list. A Bitstring Status List holds many
+  credentials' entries in one list, so a read does not name the credential, as long as an issuer
+  fills each list with the entries of many credentials, as the Privacy Considerations of
+  [BITSTRING-STATUS-LIST] describe. A Verifier MAY keep a list it read, within the staleness its
+  revocation policy allows, rather than read it for each request, which also tells the host less.
 - **Selective disclosure (forward seam).** The delegation/attestation rail is VC 2.0, so
   selective-disclosure / BBS unlinkable proofs are a forward-compatible upgrade path; a Verifier
   that receives an SD credential MUST NOT require full disclosure where a predicate proof suffices.
@@ -1308,6 +1549,38 @@ use-time (§15.7).
 - AgentFacts axes: `https://kya-os.org/ns/agentfacts/v1#` (prefix `kya:`, §6.3).
 - Delegation namespace: `https://kya-os.org/ns/delegation/v1` (§10.1), alongside
   `https://www.w3.org/ns/credentials/v2` and `https://w3id.org/security/zcap/v1`.
+- Attestation namespace: `https://kya-os.org/ns/attestation/v1` (§4.1.2), listed second, right
+  after a base context, `https://www.w3.org/ns/credentials/v2` or `https://www.w3.org/2018/credentials/v1`.
+  Its document is the one below; the reference exports it as `ATTESTATION_CONTEXT_DOCUMENT`, so a
+  host that processes JSON-LD can load it without a fetch.
+
+```json
+{
+  "@context": {
+    "@version": 1.1,
+    "@protected": true,
+    "KYCCredential": "https://kya-os.org/ns/attestation/v1#KYCCredential",
+    "KYBCredential": "https://kya-os.org/ns/attestation/v1#KYBCredential",
+    "verificationLevel": "https://kya-os.org/ns/attestation/v1#verificationLevel",
+    "provider": "https://kya-os.org/ns/attestation/v1#provider"
+  }
+}
+```
+
+- Capability namespace: `https://kya-os.org/ns/capability/v1` (§9.2), listed second by a
+  `CapabilityAttestationCredential`, right after a base context, as the attestation namespace is.
+  Its document is the one below; the reference exports it as `CAPABILITY_CONTEXT_DOCUMENT`.
+
+```json
+{
+  "@context": {
+    "@version": 1.1,
+    "@protected": true,
+    "CapabilityAttestationCredential": "https://kya-os.org/ns/capability/v1#CapabilityAttestationCredential",
+    "capability": "https://kya-os.org/ns/capability/v1#capability"
+  }
+}
+```
 
 ### 14.4 DID service type
 
@@ -1478,9 +1751,11 @@ reuse them.
 | `conformance/vectors/entity-card.json` | Golden `parseCard`-valid Cards, one per `entityType`, plus the multi-hop VC 2.0 + ZCAP-LD delegation chain (attenuation invariants; leaf invoker === proof `did`) carried by the agent accountability vector. |
 | `conformance/vectors/card-proof-webvh.json`, `conformance/vectors/entity-card-webvh.json` | A proof whose `kid` is a `did:webvh` key, and a `did:webvh` agent Card, each with a negative: the `kid` of the `did:web` of the same location, and a `did:webvh` DID URL as `id`. |
 | `conformance/vectors/did-webvh-resolution.json`, `conformance/vectors/delegation-chain-webvh.json` | `did:webvh` logs held to each check of §5.5, one at a time, and a delegation chain whose issuer is a `did:webvh` (CONFORMANCE.md). |
+| `conformance/vectors/entity-card-attestation.json` | Cards whose attestations each break one rule of §4.1.2, or meet it, under requirements, with the codes a Verifier reports for each attestation and requirement; each step of deciding a requirement; a capability credential with and without the capability context of §9.2; and issuers whose DID documents a vector serves, for the checks of rule 5 that read one, and issuers whose DID documents no vector serves, with no resolution at all where §4.1.2 refuses a credential before its issuer is resolved, so that a Verifier that resolved first would report `did_unavailable` (CONFORMANCE.md). |
 | `conformance/card-vectors.ts` | Deterministic regenerator (TypeScript). |
+| `conformance/card-attestation-vectors.ts` | Deterministic regenerator of the attestation vectors (`npm run conformance:generate:card-attestation`). |
 | `conformance/webvh-vectors.ts` | Deterministic regenerator of the `did:webvh` vectors (`npm run conformance:generate:webvh`). |
-| `conformance/verify.py` | The INDEPENDENT cross-language verifier (pure Python stdlib). |
+| `conformance/verify.py` | The INDEPENDENT cross-language verifier (pure Python stdlib). It also checks the signature of every credential `entity-card-attestation.json` carries, under its issuer's key, through `conformance/attestation_proofs.py`, and derives what a Verifier reports for each of that file's vectors from this specification and SPEC.md alone, through `conformance/attestation_codes.py`. |
 
 **Two independent verifications:**
 
@@ -1575,6 +1850,55 @@ Retained for the legacy session-bound path (§15.5): `handshake_failed`, `sessio
 
 `delegation_invalid` and `delegation_revoked` keep the meaning they have in the legacy profile (D.4).
 
+### D.6 Attestation codes (`verifyCard`, §4.1.2)
+
+A Verifier reports each attestation it checks, and each requirement it decides, with one of these codes, under the rule of §4.1.2 the table names; a code marked `any` is given at whichever rule a check the Verifier depends on did not decide.
+A transient code says the Verifier could not decide, and asking again may decide otherwise; no other code is transient.
+
+| Code | Transient | Rule | Meaning |
+|------|-----------|------|---------|
+| `attestation_malformed` | no | 1, 2, 7 | The credential is not one of the kind its `type` names, or the status checker cannot read an entry it states, or an entry's index is at or past its list's end. |
+| `attestation_subject_mismatch` | no | 3 | The credential is about a party the Card is not bound to, or one its kind cannot be about. |
+| `untrusted_issuer` | no | 4 | The Verifier does not trust the credential's issuer for it, or the credential does not spell that issuer in normal form. |
+| `invalid_proof` | no | 5 | The proof is not one the Verifier checks, its `created` is not a date, or its signature does not verify. |
+| `key_not_authorized` | no | 5 | The proof names a key the issuer does not list under `assertionMethod`, or a key of another DID, or was made for another or no purpose. |
+| `did_invalid` | no | 5, 7 | The DID document of the issuer, or of a status list's signer, is not one of the DID, or the key it lists is not a usable Ed25519 key. |
+| `did_unavailable` | yes | 5, 7 | That DID document could not be read. |
+| `host_refused` | no | 5, 7 | The Verifier's own policy refused the host of that DID document, or of a status list. Like `configuration_error`, it says the Verifier could not decide, so it never decides that a Card does not bind its `responsibleParty`, and a system that scores Entities does not count it against one. |
+| `attestation_not_yet_valid` | no | 6 | The Verifier's clock is before the start of the credential's window. |
+| `attestation_expired` | no | 6 | The Verifier's clock is past the end of the credential's window. |
+| `attestation_revoked` | no | 7 | The bit of a `revocation` entry is set. |
+| `attestation_suspended` | no | 7 | The bit of a `suspension` entry is set; its issuer may clear it. |
+| `status_unavailable` | yes | 7 | A status list could not be read. |
+| `status_signer_untrusted` | no | 7 | A status list was read that may not answer for the credential (SPEC.md §6.6). |
+| `configuration_error` | no | any | The Verifier is not set up to decide: it has no checker for a status entry it must read, or a verifier it depends on is missing or answered no verdict. |
+| `deadline_exceeded` | yes | any | A read, or a check the Verifier depends on, did not answer within its deadline. |
+| `runtime_error` | yes | any | A check threw (§11.3), or its answer could not be read. |
+| `attestation_required` | no | **Required kinds** | No attestation the Card carries could meet a requirement, verified or not. |
+
+Rule 3 may also carry the code of the check that could not decide whether the Card binds its `responsibleParty`, as §4.1.2 says.
+
+**A Card's code.** A Card that is not `ok` carries the code §11.1 step 6 chooses: a code of this table that a requirement gives, or the code of the Card's accountability check (§11.1 step 3) or revocation check (step 4).
+Those two checks add three codes, none transient: `claim_unverified`, when the accountability verifier answered that the `responsibleParty` does not verify; `delegation_revoked`, when the Card's own bit is set; and `delegation_malformed`, when the checker cannot read the Card's own entry (§11.1 step 4), which is decided before its list is read, or the entry names an index at or past its list's end.
+
+**Read failures.** When the DID document of a credential's issuer (rule 5), a status list (rule 7), or the DID document of a status list's signer (rule 7) cannot be read, a Verifier MUST refuse with the code this table gives for why:
+
+| Why | DID document | Status list |
+|-----|--------------|-------------|
+| The read did not finish before the Verifier's deadline. | `deadline_exceeded` | `deadline_exceeded` |
+| The Verifier's own policy refused the URL, or a redirect, for its host, its scheme or the redirect, before it made the request. | `host_refused` | `host_refused` |
+| The DID is a `did:key` that does not decode to an Ed25519 public key, the multibase base58btc value (`z`) of the multicodec header `0xed 0x01` and 32 bytes [DID-KEY]. | `did_invalid` | n/a |
+| What was read is not a document of the DID, as its `id` is not the DID, or its `verificationMethod`, where it states one, is not a list of conforming verification methods, each a map whose `id`, `type` and `controller` are non-empty strings ([CID] §2.2), or a verification relationship it states is not a list, as [CID] §2.3 makes each of `authentication`, `assertionMethod`, `keyAgreement`, `capabilityInvocation` and `capabilityDelegation` a set of one or more verification methods (an empty list, which [CID] does not allow, is read as a list that names no key, since it can make no proof verify), or it is over a limit the Verifier holds DID documents to. | `did_invalid` | n/a |
+| What was read cannot be decoded as a status list, or the list is outside its window (SPEC.md §6.6). | n/a | `status_unavailable` |
+| The list may not answer for the credential: its issuer is not the keeper of its URL, its proof does not verify, it is secured otherwise than with the embedded proof SPEC.md §6.6 reads, such as a compact JWT, or it states another URL as its `id` or a purpose that does not include the entry's (SPEC.md §6.6). | n/a | `status_signer_untrusted` |
+| Any other: the host could not be reached or did not answer with a document or a list, the resolver found no document and says no why, or a reader or resolver the Verifier depends on threw. | `did_unavailable` | `status_unavailable` |
+
+A status list whose signer's DID document cannot be read is refused with the code that document's failure gets in the first column.
+A `did:key` names its key in itself, so one that does not decode to an Ed25519 public key has no document any resolver could find, and asking again cannot change that: a Verifier decides it from the DID alone, before it asks a resolver and whatever one would answer, and never reports it as `did_unavailable`.
+A Verifier holds a document to the first column whatever resolver read it, so a document whose `id` is another DID, or whose `verificationMethod` is not such a list, is `did_invalid` even where it reached the Verifier through a resolver that does not check it; a method that `assertionMethod` embeds and that does not conform is not such a document's fault, and names no key (rule 5(k)).
+A status list whose proof names a key its signer's DID document lists that is not a usable Ed25519 key, as rule 5(l) reads one, is refused as `did_invalid`, as the codes table says, and not as a list whose proof does not verify.
+A Verifier that refuses a host for an address its name resolves to refuses it as a read that failed for any other reason, `did_unavailable` or `status_unavailable`, never as `host_refused`: a code that told the two apart would tell whoever chose the name which names the Verifier's resolver answers with a private address (SPEC.md §4.4.2).
+
 ---
 
 ## References
@@ -1583,22 +1907,34 @@ Retained for the legacy session-bound path (§15.5): `handshake_failed`, `sessio
 
 - **[RFC2119]** IETF. *Key words for use in RFCs to Indicate Requirement Levels*. https://datatracker.ietf.org/doc/html/rfc2119
 - **[RFC8174]** IETF. *Ambiguity of Uppercase vs Lowercase in RFC 2119 Key Words*. https://datatracker.ietf.org/doc/html/rfc8174
+- **[RFC3986]** IETF. *Uniform Resource Identifier (URI): Generic Syntax*. https://datatracker.ietf.org/doc/html/rfc3986
+- **[RFC4343]** IETF. *Domain Name System (DNS) Case Insensitivity Clarification*. https://datatracker.ietf.org/doc/html/rfc4343
+- **[RFC4648]** IETF. *The Base16, Base32, and Base64 Data Encodings*. https://datatracker.ietf.org/doc/html/rfc4648
+- **[RFC7515]** IETF. *JSON Web Signature (JWS)*. https://datatracker.ietf.org/doc/html/rfc7515
 - **[RFC7517]** IETF. *JSON Web Key (JWK)*. https://datatracker.ietf.org/doc/html/rfc7517
+- **[RFC7519]** IETF. *JSON Web Token (JWT)*. https://datatracker.ietf.org/doc/html/rfc7519
 - **[RFC7638]** IETF. *JSON Web Key (JWK) Thumbprint*. https://datatracker.ietf.org/doc/html/rfc7638
+- **[RFC7797]** IETF. *JSON Web Signature (JWS) Unencoded Payload Option*. https://datatracker.ietf.org/doc/html/rfc7797
 - **[RFC8032]** IETF. *Edwards-Curve Digital Signature Algorithm (EdDSA)*. https://datatracker.ietf.org/doc/html/rfc8032
 - **[RFC8037]** IETF. *CFRG Elliptic Curve Signatures in JOSE*. https://datatracker.ietf.org/doc/html/rfc8037
+- **[RFC8259]** IETF. *The JavaScript Object Notation (JSON) Data Interchange Format*. https://datatracker.ietf.org/doc/html/rfc8259
 - **[RFC8785]** IETF. *JSON Canonicalization Scheme (JCS)*. https://datatracker.ietf.org/doc/html/rfc8785
 - **[RFC9421]** IETF. *HTTP Message Signatures*. https://datatracker.ietf.org/doc/html/rfc9421
 - **[RFC9449]** IETF. *OAuth 2.0 Demonstrating Proof of Possession (DPoP)*. https://datatracker.ietf.org/doc/html/rfc9449
+- **[RFC9864]** IETF. *Fully-Specified Algorithms for JSON Object Signing and Encryption (JOSE) and CBOR Object Signing and Encryption (COSE)*. https://datatracker.ietf.org/doc/html/rfc9864
 - **[DID-CORE]** W3C. *Decentralized Identifiers (DIDs) v1.0*. https://www.w3.org/TR/did-core/
 - **[CID]** W3C. *Controlled Identifiers v1.0*. https://www.w3.org/TR/cid-1.0/
 - **[DID-WEB]** W3C CCG. *did:web Method Specification*. https://w3c-ccg.github.io/did-method-web/
 - **[DID-WEBVH]** DIF. *The did:webvh DID Method v1.0*. https://identity.foundation/didwebvh/v1.0/
 - **[DID-KEY]** W3C CCG. *did:key Method Specification*. https://w3c-ccg.github.io/did-method-key/
 - **[VC-DATA-MODEL-2]** W3C. *Verifiable Credentials Data Model v2.0*. https://www.w3.org/TR/vc-data-model-2.0/
+- **[VC-DATA-MODEL-1.1]** W3C. *Verifiable Credentials Data Model v1.1*. https://www.w3.org/TR/vc-data-model-1.1/
+- **[VC-JOSE-COSE]** W3C. *Securing Verifiable Credentials using JOSE and COSE*. https://www.w3.org/TR/vc-jose-cose/
 - **[VC-DI-EDDSA]** W3C. *Data Integrity EdDSA Cryptosuites v1.0*. https://www.w3.org/TR/vc-di-eddsa/
+- **[VC-DATA-INTEGRITY]** W3C. *Verifiable Credential Data Integrity 1.0*. https://www.w3.org/TR/vc-data-integrity/
 - **[ZCAP-LD]** W3C CCG. *Authorization Capabilities for Linked Data (ZCAP-LD)*. https://w3c-ccg.github.io/zcap-spec/
 - **[BITSTRING-STATUS-LIST]** W3C. *Bitstring Status List v1.0*. https://www.w3.org/TR/vc-bitstring-status-list/
+- **[NIST-SP-800-63A]** NIST. *Digital Identity Guidelines: Identity Proofing and Enrollment*, SP 800-63A-4. https://doi.org/10.6028/NIST.SP.800-63A-4
 - **[CIMD]** IETF. *OAuth Client ID Metadata Document* (draft-ietf-oauth-client-id-metadata-document). https://datatracker.ietf.org/doc/draft-ietf-oauth-client-id-metadata-document/
 
 ### Informative References

@@ -1,0 +1,17 @@
+kind: Spec
+body: |-
+    **SPEC-ENTITY-CARD §11.1 step 4 says when each malformed Card entry is
+    refused**: one whose index is at or past the end of its list once the
+    list is read, and one the checker cannot read, such as one whose index
+    is past 2^53 - 1, from the entry before its list is read. **§4.1.2
+    Subject** binds the `responsibleParty` alone to the Card's own
+    revocation check. Conformance suite 1.17.0 adds four vectors, for 531:
+    three that state an index of 2^53 beside another entry and one that
+    holds an integer beyond 2^53 in an embedded `@context`. Its runner
+    compares an attestation's `recognized` only where a report states it, as
+    §4.1.2 lets a verifier report a kind it does not recognise as
+    unrecognised and does not require it, and `pnpm run
+    conformance:differential` holds `attestation_codes.py` to the
+    reference's report on 2,000 Cards drawn from the vectors and from
+    issuer, subject and Card DIDs spelled in ways no vector holds.
+time: 2026-12-08T12:01:00.000000-06:00

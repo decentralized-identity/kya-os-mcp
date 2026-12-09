@@ -1,0 +1,19 @@
+kind: Spec
+body: |-
+    **SPEC-ENTITY-CARD Appendix D.6 refuses a DID document that states a
+    verification relationship as something other than a list
+    (`did_invalid`)**, as W3C Controlled Identifiers v1.0 §2.3 makes each a
+    set. **Rule 5(c) writes a key id's fragment as RFC 3986 §3.5 writes
+    one.** **Rule 6, and SPEC.md §6.6 and §6.10, say how a verifier that
+    holds coarser instants than a bound is written to reads it**: a start as
+    the first such instant at or after it and an end as the last at or
+    before it, so it never reads a window wider than stated. **Rule
+    7(c) and SPEC.md §6.6 bound a `statusListIndex` at 2^53 - 1**, the
+    largest integer I-JSON holds exactly. **§4.1.2 counts `host_refused`
+    among the codes that say a Verifier could not decide**, so it never
+    decides that a Card does not bind its `responsibleParty`, and a system
+    that scores Entities does not count it against one. Conformance suite
+    1.17.0 adds vectors for each, and its runner now counts the DID
+    resolutions an adapter makes, serving the vector's documents through
+    `resolveDid`.
+time: 2026-12-07T23:01:00.000000-06:00

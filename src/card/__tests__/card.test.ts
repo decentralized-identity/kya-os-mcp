@@ -17,7 +17,10 @@ import {
   type CardProofVerifier,
   type AccountabilityVerifier,
   type RevocationChecker,
+  type VerifyCardDeps,
 } from '../index.js';
+import { kybCredential, kycCredential } from './attestation-helpers.js';
+import { identity } from './signed-chain-helpers.js';
 
 describe('buildCard', () => {
   it('builds a card from identity + facts and omits conformanceLevel (it is derived, not asserted)', () => {
@@ -115,44 +118,57 @@ describe('verifyCard', () => {
   });
 
   describe('attestations', () => {
+    const issuer = identity();
+    const PERSON = 'did:web:example.com:people:dana';
     const attested: EntityCard = {
       id: 'did:web:example.com:agents:kyc',
       entityType: 'agent',
       name: 'KYC Agent',
+      responsibleParty: PERSON,
       attestations: [
-        { type: 'IdentityVerification', vc: 'kyc-jwt', issuer: 'did:web:kyc.example' },
-        { type: 'CapabilityAttestation', vc: { proof: {} }, subject: 'did:web:example.com:agents:other' },
+        { type: 'KYCCredential', vc: kycCredential(issuer, PERSON) },
+        { type: 'KYBCredential', vc: kybCredential(issuer, 'did:web:example.com:agents:kyc') },
       ],
     };
+    const accountable = { accountabilityVerifier: async () => true };
+    const requireBoth: VerifyCardDeps['requireAttestations'] = [
+      { type: 'KYCCredential', subject: 'responsibleParty', issuers: [issuer.did] },
+      { type: 'KYBCredential', subject: 'entity', issuers: [issuer.did] },
+    ];
 
-    it('reports every attestation unverified, and the card not ok, without an attestationVerifier', async () => {
-      const res = await verifyCard(attested, {});
+    it('checks no attestation, and leaves the card ok, when the relying party requires none', async () => {
+      const res = await verifyCard(attested, accountable);
       expect(res.attestations).toEqual([
-        { type: 'IdentityVerification', subject: undefined, verified: false },
-        { type: 'CapabilityAttestation', subject: 'did:web:example.com:agents:other', verified: false },
+        { type: 'KYCCredential', verified: false, checked: false },
+        { type: 'KYBCredential', verified: false, checked: false },
       ]);
-      expect(res.ok).toBe(false);
-    });
-
-    it('verifies each attestation against its subject, defaulting to the card DID', async () => {
-      const seen: string[] = [];
-      const res = await verifyCard(attested, {
-        attestationVerifier: async (_attestation, ctx) => {
-          seen.push(ctx.subjectDid);
-          return true;
-        },
-      });
-      expect(seen).toEqual([attested.id, 'did:web:example.com:agents:other']);
-      expect(res.attestations.every((a) => a.verified)).toBe(true);
       expect(res.ok).toBe(true);
     });
 
-    it('is not ok when any one attestation fails', async () => {
+    it('asks about each required attestation with the subject its credential states and the issuers its requirements name, and reports its claims once verified', async () => {
+      const seen: [string, readonly string[]][] = [];
       const res = await verifyCard(attested, {
-        attestationVerifier: async (attestation) => attestation.type === 'IdentityVerification',
+        ...accountable,
+        requireAttestations: requireBoth,
+        attestationVerifier: async (_attestation, ctx) => {
+          seen.push([ctx.subjectDid, ctx.trustedIssuers]);
+          return { verified: true };
+        },
       });
-      expect(res.attestations.map((a) => a.verified)).toEqual([true, false]);
-      expect(res.ok).toBe(false);
+      expect(seen).toEqual([[PERSON, [issuer.did]], [attested.id, [issuer.did]]]);
+      expect(res.attestations.every((a) => a.verified)).toBe(true);
+      expect(res.attestations[0]?.claims).toEqual({ id: PERSON, verificationLevel: 'IAL2', provider: 'kyc.example' });
+      expect(res.ok).toBe(true);
+    });
+
+    it('refuses the card with the code of a required attestation that failed, reporting that one alone unverified', async () => {
+      const res = await verifyCard(attested, {
+        ...accountable,
+        requireAttestations: requireBoth,
+        attestationVerifier: async (attestation) => ({ verified: attestation.type === 'KYCCredential' }),
+      });
+      expect(res.attestations.map((a) => [a.verified, a.code])).toEqual([[true, undefined], [false, 'claim_unverified']]);
+      expect(res).toMatchObject({ ok: false, code: 'claim_unverified' });
     });
   });
 });

@@ -141,6 +141,17 @@ describe("verifyDelegationJwt (VC-JWT / compact JWS wire format)", () => {
     expect(result.reason).toMatch(/signature is not valid/i);
   });
 
+  it("refuses a delegation signed under the alg Ed25519, which a Card credential's JWT may use but a delegation's may not", async () => {
+    const jwt = await new SignJWT({ vc: delegationVcClaim() })
+      .setProtectedHeader({ alg: "Ed25519", typ: "JWT", kid: KID })
+      .setIssuer(ISSUER_DID)
+      .setSubject(ISSUER_DID)
+      .setIssuedAt()
+      .sign(privateKey);
+    const result = await verifier.verifyDelegationJwt(jwt);
+    expect(result).toMatchObject({ valid: false, code: "invalid_proof" });
+  });
+
   it("rejects a tampered payload (signature no longer covers the claims)", async () => {
     const jwt = await mintVcJwt(privateKey);
     const [header, , signature] = jwt.split(".");

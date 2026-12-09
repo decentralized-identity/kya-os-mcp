@@ -1,0 +1,26 @@
+kind: Changed
+body: |-
+    **`verifyCard` checks each attestation against its own credential, and
+    no attestation changes the level, nor `ok` unless a requirement needs
+    it.** It reads the issuer and subject from the credential, holds the
+    subject to a party the Card is bound to, and asks the
+    `attestationVerifier` only about an attestation a requirement asks
+    for, with the issuers that requirement names; `trustedIssuers` is now
+    for capability credentials only. Each entry of `attestations` is a
+    `CardAttestationResult`, reporting `checked: false` with no code for
+    one no requirement asks for and `recognized: false` for a kind this
+    version does not define, and `Attestation['type']` is now a `string`.
+    An `attestationVerifier` that throws costs only its entry, as
+    `runtime_error`. The new refusal codes are `attestation_malformed`,
+    `attestation_subject_mismatch`, `attestation_expired`,
+    `attestation_not_yet_valid`, `attestation_revoked`,
+    `attestation_suspended`, `untrusted_issuer` and `attestation_required`.
+    A checker `createRevocationChecker` builds with `verifyStatusList`
+    refuses a status list served as a compact JWT, which it cannot verify,
+    as `status_signer_untrusted`, for a Card's own list too, where it gave
+    the transient `status_unavailable`. A credential nested more than 64
+    levels deep is `attestation_malformed`, and a credential's proof that
+    states no `@context` is checked with none, without the 1.x allowance
+    delegations and status lists keep. See UPGRADING.md, "Attestations are checked against their own
+    credential, and refuse the Card only where required".
+time: 2026-12-04T00:40:01.000000-06:00

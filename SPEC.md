@@ -1097,6 +1097,9 @@ An entry that states none is one bit wide.
 An entry's status is the value at the position its `statusListIndex` multiplied by its `statusSize` gives (§3.2, step 10), so the bit at the index of a wider entry belongs to another entry.
 Bitstring Status List v1.0 §2.1 describes the `revocation` and `suspension` purposes as one status bit each, and gives entries of several values to the `message` purpose.
 A verifier that checks the `revocation` or `suspension` purpose MUST therefore reject a credential whose entry states a `statusSize` other than 1, before it fetches any list.
+A verifier reads an entry whole before it fetches the entry's list, and MUST reject as malformed (`delegation_malformed`) an entry no list could answer: one whose `statusListIndex` is not a string of the ASCII digits 0 to 9 whose value is at most 2^53 - 1, the largest integer I-JSON holds exactly ([RFC7493] §2.2) and past the end of any list a verifier reads, whose `statusListCredential` is not a string that is an absolute URL, that states a `statusSize` other than 1, or whose `id` is the URL of its list, whether or not its list can be read.
+An absolute URL is a `URI` as RFC 3986 [RFC3986] §3 defines one, with nothing before or after it: a string with white space at either end or within it, a character outside ASCII, or a `%` that does not open two hexadecimal digits is not one, whatever a URL parser makes of it.
+Whether the host it names can be reached is no part of that: an entry whose URL is one, but names a port past 65535 or a host no reader can resolve, is read, and its list is one that could not be read.
 
 The credential is also rejected when the list's `statusPurpose` does not include the purpose of the credential's status entry.
 Only a list typed as a Bitstring Status List v1.0 list in both places its §2.2 names, a `type` array that includes `BitstringStatusListCredential` and a subject whose `type` is `BitstringStatusList`, may state its `statusPurpose` as an array of strings.
@@ -1125,6 +1128,7 @@ One that states no offset, such as `2026-11-17T00:00:00`, names no single instan
 A date alone, such as `2026-11-17`, an HTTP date, and a date-time no calendar has, such as the 30th of February or a 60th second, are not dates either.
 This holds for `issuanceDate` and `expirationDate` too, though [VC-DATA-MODEL] lets an `xsd:dateTime` leave its offset out.
 A verifier MAY hold each bound with a tolerance for the difference between its clock and the issuer's, of no more than 600 seconds, the largest skew of §10.1: it then reads a list from its `validFrom` less the tolerance until its `validUntil` plus the tolerance.
+A verifier that holds instants to a coarser precision than a bound is written to, such as the millisecond, reads a start as the first instant of that precision at or after it and an end as the last at or before it, so it never reads a list outside its window.
 Without one, a list whose issuer stamps its `validFrom` with the moment it publishes the list is refused, for as long as the difference, by every verifier whose clock runs behind the issuer's.
 The reference implementation holds both bounds with a tolerance of 120 seconds, the default skew of §11.3, which each status-list reader's `maxClockSkewMs` option sets, from 0 to 600,000 milliseconds.
 A list that states no end is read until its issuer replaces it, so an earlier version of it can be served for as long as it verifies.
@@ -1278,6 +1282,7 @@ A `did:webvh` signer's DID document is the one its verified log gives (SPEC-ENTI
 If more than one of them has the method's id, written as an absolute DID URL of the signer or a `#fragment`, the id names no method, whether or not each of them conforms or names the signer as its `controller`, and a verifier MUST NOT verify the proof with any of them.
 An issuer MUST create the proof as [VC-DI-EDDSA] §3.3.1 does, setting `proof.@context` to the credential's `@context`, since a verifier MUST verify it as §3.3.2 does, rebuilding the signed configuration from the proof alone.
 During 1.x a verifier MUST also accept a proof without `proof.@context` whose configuration, as signed, includes the credential's `@context`, a shape issuers wrote before this rule, the reference implementation from 1.22.0 to 1.25.0 among them.
+That allowance is for a hop and a status list credential alone: a credential an Entity Card carries is verified as [VC-DI-EDDSA] §3.3.2 verifies it, and a proof on one that states no `@context` is checked with none (SPEC-ENTITY-CARD.md §4.1.2 rule 5(m)).
 
 **The delegate.** The delegate is `credentialSubject.invoker`, falling back to `credentialSubject.controller`; a
 capability MUST name one of them.
@@ -1331,7 +1336,7 @@ A hop may also state its end as its `expirationDate`, the member [VC-DATA-MODEL]
 Likewise a hop may state its start as its `issuanceDate`, the member [VC-DATA-MODEL] 1.1 names for it, which its proof covers, so a hop is before its start until every start it states, its `validFrom` and its `issuanceDate`, has come, whether or not it states a `validFrom`.
 Each of these, and each date the narrowing invariants compare, MUST be a date as §6.6 defines one, an [RFC3339] date-time with its offset from UTC.
 A hop that states one in any other form, a date-time with no offset included, is malformed and invalidates the chain.
-A verifier MAY hold each bound with the clock tolerance §6.6 permits for a status list, of no more than 600 seconds.
+A verifier MAY hold each bound with the clock tolerance §6.6 permits for a status list, of no more than 600 seconds, and reads a bound finer than the instants it holds as §6.6 reads a list's.
 The reference implementation reads a hop's window and a status list's by one rule, with 120 seconds unless the `maxClockSkewMs` option of `validateDelegationChain`, `evaluateDelegationChain`, `verifyRequestDelegation` or `requireDelegation` sets it.
 It refuses a hop past its end as `delegation_expired`, one before its start as `delegation_not_yet_valid`, and one whose date is malformed as `delegation_malformed`.
 
@@ -1367,10 +1372,14 @@ Each verdict also reports `fresh` - `true` only when read live from a status lis
 The chain walk is **cascading**: root→leaf, short-circuiting on the first revoked/unresolvable hop (a revoked ancestor invalidates the subtree), with `fresh` the AND of every checked hop.
 L2 accepts a non-revoked chain (cached / offline acceptable); L3 additionally requires `fresh` (a live check).
 
-**KYC/KYB.** KYC/KYB rides the same rail as an `IdentityVerificationCredential` whose `credentialSubject` is the
-`responsibleParty` and which asserts the verification **fact + level** (`verificationLevel ∈
-{ basic, enhanced, loa3 }`), never raw PII. It is verified via the same trusted-issuer + signature +
-expiry path as an L2 capability attestation and surfaced through the Card's `attestations[]`.
+**KYC/KYB.** KYC and KYB ride the Card's `attestations[]` (SPEC-ENTITY-CARD.md §4.1.2), each labelled with the type its credential states for itself.
+A `KYCCredential` is about a person: its `credentialSubject` is `{ id, verificationLevel, provider? }`, and `verificationLevel` is the identity assurance level of the check, one of `IAL1`, `IAL2` and `IAL3` (NIST SP 800-63A-4).
+A `KYBCredential` is about an organisation: its `credentialSubject` is `{ id, provider? }`.
+Each lists one of these kinds, not both, and lists `https://kya-os.org/ns/attestation/v1` in its `@context` right after a base context, which defines each kind and member as a full IRI (SPEC-ENTITY-CARD.md §14.3).
+Each asserts the **fact** of the check, and for KYC its **level**, never raw PII.
+Its subject is the Entity, where its kind can be about the Card's `entityType` (KYC for a `human`, KYB for any other), or the Card's `responsibleParty` once the accountability check has verified it and while the Card's own credential is not revoked, never the `principal`.
+It is verified on the same signature, validity window and status path as an L2 capability credential, but trusted only from an issuer the relying party's requirement of its kind names for the party it is about, never from the capability trusted issuers.
+It is checked only where a requirement asks for it, and its verdict is reported beside the Card's; it refuses the Card only where a requirement needs it: a requirement names the kind, whose credential it requires (the Entity's or the `responsibleParty`'s), the issuers trusted for it, for KYC the lowest level, and whether the Card must meet it (SPEC-ENTITY-CARD.md §4.1.2).
 
 ---
 
@@ -2654,6 +2663,7 @@ rules, and operational requirements are specified in [`AUDITABILITY.md`](./AUDIT
 - **[RFC8785]** IETF. *JSON Canonicalization Scheme (JCS)*. https://datatracker.ietf.org/doc/html/rfc8785
 - **[RFC7493]** IETF. *The I-JSON Message Format*. https://datatracker.ietf.org/doc/html/rfc7493
 - **[RFC3339]** IETF. *Date and Time on the Internet: Timestamps*. https://datatracker.ietf.org/doc/html/rfc3339
+- **[RFC3986]** IETF. *Uniform Resource Identifier (URI): Generic Syntax*. https://datatracker.ietf.org/doc/html/rfc3986
 
 ### Informative References
 

@@ -88,13 +88,11 @@ describe('card() fluent builder', () => {
     expect(built.principal).toBeUndefined();
   });
 
-  it('.attestation attaches a standalone (e.g. KYC) attestation', () => {
+  it('.attestation attaches a standalone (e.g. KYB) attestation', () => {
     const built = card({ did: DID, entityType: 'agent', name: 'Acme' })
-      .attestation({ type: 'IdentityVerification', vc: VC, subject: ORG })
+      .attestation({ type: 'KYBCredential', vc: VC })
       .build();
-    expect(built.attestations).toEqual([
-      { type: 'IdentityVerification', vc: VC, subject: ORG },
-    ]);
+    expect(built.attestations).toEqual([{ type: 'KYBCredential', vc: VC }]);
   });
 
   it('produces a full, schema-valid accountable card from a single fluent chain', () => {

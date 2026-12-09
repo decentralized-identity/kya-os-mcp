@@ -69,6 +69,16 @@ describe('acceptStatusListValidity', () => {
     expect(acceptStatusListValidity({ validFrom: at(300 * SECOND) }, NOW, 300_000)).toEqual({ valid: true });
   });
 
+  it('reads a start finer than a millisecond at the millisecond after it, and an end at the one before, so a list is never read outside its window', () => {
+    // Half a millisecond past the instant a millisecond date-time names, as RFC 3339 lets a fraction run on.
+    const halfPast = (offsetMs: number): string => at(offsetMs).replace('Z', '5Z');
+    expect(acceptStatusListValidity({ validFrom: halfPast(120 * SECOND) }, NOW).valid).toBe(false);
+    expect(acceptStatusListValidity({ issuanceDate: halfPast(120 * SECOND) }, NOW).valid).toBe(false);
+    expect(acceptStatusListValidity({ validUntil: halfPast(-120 * SECOND - 1) }, NOW).valid).toBe(false);
+    expect(acceptStatusListValidity({ expirationDate: halfPast(-120 * SECOND - 1) }, NOW).valid).toBe(false);
+    expect(acceptStatusListValidity({ validFrom: at(120 * SECOND), validUntil: at(-120 * SECOND) }, NOW).valid).toBe(true);
+  });
+
   it.each([-1, Number.NaN, 600_001])('throws a TypeError for a tolerance of %s', (skew) => {
     expect(() => acceptStatusListValidity({}, NOW, skew)).toThrow(TypeError);
   });

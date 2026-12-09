@@ -1,0 +1,22 @@
+kind: Spec
+body: |-
+    **SPEC-ENTITY-CARD §4.1.2: an attestation is checked against what its
+    own credential states, and refuses the Card only where a requirement of
+    the relying party needs it.** An attestation is `{ type, vc }`, `type`
+    being one of the credential's own types; this version defines
+    `KYCCredential`, at `IAL1`, `IAL2` or `IAL3`, and `KYBCredential`, each
+    listing `https://kya-os.org/ns/attestation/v1` (§14.3) after the base
+    context of VC Data Model 2.0 or 1.1. The issuer and subject are read
+    from the credential, and the subject must be the Entity or its bound
+    `responsibleParty`, never the `principal`. Seven rules, checked in
+    order, give each attestation its code, and Appendix D.6 lists the
+    codes, which are transient and which read failure gets which. A
+    requirement names a kind, a party, the issuers trusted for it and for a
+    `KYCCredential` a lowest level; a Card that does not meet one it must
+    meet is refused, and an attestation no requirement asks for is not
+    checked. §12.12 bounds the cost of a Card of forged or copied
+    credentials without a count cap, and the Card schema moves to
+    `identity/card/v1.3.0`. See UPGRADING.md, "Attestations are checked
+    against their own credential, and refuse the Card only where required".
+    Conformance suite 1.17.0 adds 291 vectors for these rules, for 561.
+time: 2026-12-04T00:40:00.000000-06:00

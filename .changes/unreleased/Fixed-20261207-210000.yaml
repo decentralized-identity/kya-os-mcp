@@ -1,0 +1,24 @@
+kind: Fixed
+body: |-
+    **`createAttestationVerifier`, `createCapabilityVerifier` and
+    `createStatusListProofVerifier` refuse a DID document that is not one
+    of the DID as `did_invalid`, whichever resolver read it**: one whose
+    `id` is another DID, or whose `verificationMethod` is not a list of
+    methods each with an `id`, a `type` and a `controller`, where a
+    credential as an object or a JWT took `key_not_authorized`, or verified
+    when the malformed method was not the one its proof named, as the did:web
+    and did:webvh resolvers already refused it. A method whose `controller`
+    is another DID, whose `id` two methods share, or that is embedded under
+    another relationship alone names no key (`key_not_authorized`).
+    **`createAttestationVerifier` and `createCapabilityVerifier` throw a
+    `TypeError` for a `createRevocationChecker` built for the other
+    `statusPurpose`** than the one it is given for, which would refuse
+    every entry as malformed. **A checker built with `verifyStatusList`
+    whose `fetch` answers only `json()` refuses a list that is not JSON as
+    `configuration_error`**, since it cannot tell one from a compact JWT,
+    where it gave the transient `status_unavailable`. A status checker that
+    throws a coded refusal gives the credential the code it would give had
+    it answered it, so a thrown `delegation_malformed` is
+    `attestation_malformed`, and a thrown revoked or suspended code, which
+    read no bit, is `status_unavailable`.
+time: 2026-12-07T21:00:00.000000-06:00

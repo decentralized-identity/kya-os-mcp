@@ -92,6 +92,11 @@ export interface VerifyDelegationVCOptions {
 }
 
 export interface DIDResolver {
+  /**
+   * The DID document of `did`, or `null` when none is found. The verifiers never ask it for a
+   * did:key that does not decode to an Ed25519 public key: they refuse that DID as `did_invalid`
+   * from the DID alone, whatever a resolver would answer (SPEC-ENTITY-CARD.md Appendix D.6).
+   */
   resolve(did: string): Promise<DIDDocument | null>;
   /**
    * The DID methods this resolver serves, by name, as `['webvh']`. Optional, and read for did:webvh

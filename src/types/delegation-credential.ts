@@ -368,7 +368,7 @@ export function isDelegationCredentialExpired(vc: DelegationCredential): boolean
  * yet valid.
  */
 export function isDelegationCredentialNotYetValid(vc: DelegationCredential): boolean {
-  const issuedAt = parseDateTime(vc.issuanceDate);
+  const issuedAt = parseDateTime(vc.issuanceDate, 'up');
   if (issuedAt === undefined || windowBreach(issuedAt, undefined, Date.now(), DEFAULT_MAX_CLOCK_SKEW_MS) !== undefined) {
     return true;
   }

@@ -14,7 +14,7 @@
 import type { FetchProvider } from '../providers/base.js';
 import type { DIDResolver, DIDDocument, DidResolutionFailure } from './vc-verifier.js';
 import { logger } from '../logging/index.js';
-import { hasIdTypeAndController } from './verification-method-shape.js';
+import { hasWellFormedMethods } from './verification-method-shape.js';
 
 import { admitParsedDidDocument, boundedDid, DidDocumentCache, type LoadedDidDocument } from './did-resource-limits.js';
 import { dependencyTimeout } from '../utils/deadline.js';
@@ -28,19 +28,6 @@ import { DidResolutionFailures, invalidDid, invalidDocument, readFailureOf } fro
 import { assertTrustedRootIssuers } from './root-admission.js';
 
 export { didWebToUrl, isDidWeb, parseDidWeb } from './did-web-url.js';
-
-/**
- * Whether a document the walk admitted, an object whose `id` is a DID, states its
- * `verificationMethod`, when it states one, as an array of methods that each name an `id`, a
- * `type` and a `controller`.
- */
-function hasWellFormedMethods(document: DIDDocument): boolean {
-  const methods: unknown = (document as unknown as Record<string, unknown>)['verificationMethod'];
-  return (
-    methods === undefined ||
-    (Array.isArray(methods) && methods.every((method) => hasIdTypeAndController(method)))
-  );
-}
 
 /** Why the did:web resolver finds no document for a did:web DID whose host and path make no URL. */
 const UNADDRESSABLE_DID_WEB = 'the DID is not a did:web DID whose host and path make a URL';

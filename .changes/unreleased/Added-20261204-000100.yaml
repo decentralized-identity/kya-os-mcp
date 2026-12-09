@@ -11,8 +11,6 @@ body: |-
     as `requestProof`, refusing another with
     `REQUEST_PROOF_BINDING_MISMATCH`. A pass of the Card `requireProof`
     carries the request proof it verified, `requestProof`, and a Card
-    response proof for an allowed call names only that one, from the pass
-    of that call: a pass whose request proof is not the one the call
-    carries in `params._meta` is refused. See UPGRADING.md, "From
-    1.27.0".
+    response proof for an allowed call names only that one. See
+    UPGRADING.md, "From 1.27.0".
 time: 2026-12-04T00:01:00.000000-06:00

@@ -8,6 +8,9 @@ Editors: Dylan Hobbs ([@H0BB5](https://github.com/H0BB5)), KYA-OS Working Group
 Repository: https://github.com/decentralized-identity/kya-os-mcp
 Profiles: the KYA-OS Protocol Specification ([SPEC.md](./SPEC.md)), the Entity Card profile ([SPEC-ENTITY-CARD.md](./SPEC-ENTITY-CARD.md)) and the auditability protocol ([AUDITABILITY.md](./AUDITABILITY.md))
 
+This draft is for implementers who sign or verify KYA-OS proofs, credentials or audit records that must stay trustworthy once Ed25519 signatures can be forged, and for the TAAWG members reviewing it.
+Read [SPEC.md](./SPEC.md) before it, then [SPEC-ENTITY-CARD.md](./SPEC-ENTITY-CARD.md) and [AUDITABILITY.md](./AUDITABILITY.md) for the request proofs and audit records it also covers.
+
 ---
 
 ## Abstract
@@ -192,9 +195,9 @@ For a credential whose `proof` is a proof set, a verifier of this profile reads 
 A companion therefore changes no digest such a verifier computes: the credential keeps its `delegationRef`, its place in a `delegationChainDigest` and the `parentCredentialDigest` its children state, whether or not it carries a companion.
 A verifier that does not implement this profile finds no signed form in a proof set and computes no digest for it.
 
-A verifier that reads only one proof object refuses a proof set, as the reference implementation does in 1.27.0 (`src/card/data-integrity.ts`).
-Pull request #362 has the reference Entity Card verifier read each `eddsa-jcs-2022` proof of a Card credential's proof set and no other (SPEC-ENTITY-CARD.md §4.1.2 rule 5(a)), so a verifier of that version accepts a Card credential that carries a companion, without checking the companion.
-It leaves delegation credentials and status lists at one proof.
+A verifier that reads only one proof object refuses a proof set.
+SPEC-ENTITY-CARD.md §4.1.2 rule 5(a) has a Card verifier read each `eddsa-jcs-2022` proof of a Card credential's proof set and no other, so it accepts a Card credential that carries a companion, without checking the companion.
+The reference implementation, from 1.28.0, does so for Card credentials, and still reads a delegation credential or a status list as one proof object, refusing a proof set.
 An issuer therefore cannot add a companion to a credential until the verifiers that read it accept a proof set (§8, and the proof set question of §10).
 
 ### 3.3 Signatures that have no companion yet
@@ -218,7 +221,7 @@ A `did:webvh` log entry is part of resolving the signer's DID, not a signature �
 A post-quantum signature is 38 to 123 times the size of an Ed25519 signature: 2,420 bytes for ML-DSA-44, 4,627 for ML-DSA-87 and 7,856 for SLH-DSA-SHA2-128s.
 Written as base64url, an ML-DSA-44 companion adds about 3.3 KB to a request or a response, an ML-DSA-87 companion about 6.2 KB and an SLH-DSA-SHA2-128s companion about 10.5 KB.
 An implementation that bounds the length of a JWS MUST allow a companion of at least 16,384 characters.
-That holds an SLH-DSA-SHA2-128s signature, 10,475 characters as base64url, and a protected header whose `kid` is as long as the 4,096-unit key identifier bound of the reference implementation allows (SPEC.md §4.4.2).
+That holds an SLH-DSA-SHA2-128s signature, 10,475 characters as base64url, and a protected header whose `kid` is as long as the 4,096-unit key identifier bound of the reference implementation allows ([REFERENCE-IMPLEMENTATION.md](./REFERENCE-IMPLEMENTATION.md#specmd-442-resource-limits)).
 
 - A companion signature or a post-quantum public key MUST NOT be carried in an HTTP header field.
   Header limits of 8 KB are common in servers and proxies, and a gateway that routes on headers (SPEC.md §8.4) would fail on the request rather than on its signature.
@@ -272,7 +275,7 @@ A verifier reports a refusal under this section with one of two reasons:
 ## 6. Identifiers and keys
 
 A `did:key` identifier is its key, so it can list no second key and can carry no companion.
-A `did:key` over an ML-DSA-44 key would be about 1,800 characters long and would offer no Ed25519 key to a 1.x verifier, and one over an ML-DSA-65 or ML-DSA-87 key exceeds the 2,048-unit bound of the reference resolver (SPEC.md §4.4.2).
+A `did:key` over an ML-DSA-44 key would be about 1,800 characters long and would offer no Ed25519 key to a 1.x verifier, and one over an ML-DSA-65 or ML-DSA-87 key exceeds the 2,048-unit bound of the reference resolver ([REFERENCE-IMPLEMENTATION.md](./REFERENCE-IMPLEMENTATION.md#specmd-442-resource-limits)).
 
 - A Responsible Party, a server, a credential or status list issuer and an audit recorder SHOULD NOT be identified by a `did:key`.
   Each SHOULD be a `did:webvh` or a `did:web`, and `did:webvh` is preferred for the rollback resistance of §5.

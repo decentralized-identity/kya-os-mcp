@@ -1191,9 +1191,9 @@ than erroring open.
    true when each requirement the relying party states whose `required` is not `false` is met
    (§4.1.2). An attestation no such requirement needs does not affect `ok`. A per-request proof affects the LEVEL,
    not `ok`; a revoked Card credential fails closed (`ok: false`).
-   A Card that is not `ok` carries the code of the first refusal that is not transient, else of the
-   first, in the order step 3, step 4, then each requirement not met whose `required` is not
-   `false`, in the relying party's order.
+   A Card that is not `ok` carries the code of one of its refusals, of step 3, step 4 and each
+   requirement not met whose `required` is not `false`, and of one that is not transient where any
+   is not; which one, among several, is the Verifier's choice.
 7. **Level** = `deriveConformanceLevel(demoteOnRevocation(check, revoked), proofFloor, (!revocation.checked OR revocation.fresh) AND accountabilityFresh AND capabilityFresh)` (§9.4).
    `accountabilityFresh` is `true` when the Card has no `responsibleParty`, or the accountability verdict (step 3) is not an object or omits `fresh`; otherwise it is `true` only when that `fresh` is the literal `true`.
    `capabilityFresh` is the capability verifier's `fresh` (step 1), `true` when omitted.

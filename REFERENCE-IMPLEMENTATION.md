@@ -389,6 +389,13 @@ The status-list checker, `createRevocationChecker`, holds both bounds of a list'
 `@kya-os/mcp` gives the whole check of a carried chain 30 seconds, unless the host sets another as `totalTimeoutMs`, and takes a bound on its length as `maxChainLength`, unset by default.
 It takes a proof that names no credential under `requestBinding: 'prefer'`, its default through 1.x, with one warning, and refuses it under `'require'`.
 
+## SPEC-ENTITY-CARD.md §11.1 Card verification
+
+Annotates [SPEC-ENTITY-CARD.md §11.1](./SPEC-ENTITY-CARD.md#111-card-verification-verifycard), step 6.
+
+`verifyCard` gives a Card that is not `ok` the code of the first refusal that is not transient, else of the first, in the order step 3, step 4, then each requirement not met whose `required` is not `false`, in the relying party's order.
+The `card-code-` vectors of the reference suite hold it to that order.
+
 ## SPEC-ENTITY-CARD.md §14.3 JSON-LD contexts
 
 Annotates [SPEC-ENTITY-CARD.md §14.3](./SPEC-ENTITY-CARD.md#143-json-ld-contexts).

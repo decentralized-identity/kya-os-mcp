@@ -19,7 +19,7 @@ Check these, where they apply to you:
 - You issue KYC or KYB credentials, verify Card attestations, gate anything on a Card's attestations, or show them: [Attestations are checked against their own credential, and refuse the Card only where required](#attestations-are-checked-against-their-own-credential-and-refuse-the-card-only-where-required).
 - You load the Card or detached proof schema by its `$id`, implement the conformance adapter, mount a did:webvh Card, run several processes that resolve did:webvh DIDs, or resolve did:webvh on Node 20: [A Card DID may be a did:webvh](#a-card-did-may-be-a-didwebvh).
 - You check a delegation's status with `StatusList2021Manager.checkStatus` or `CheqdStatusListResolver`, and act on why it refuses: [A status entry no list could answer is refused before any list is read](#a-status-entry-no-list-could-answer-is-refused-before-any-list-is-read).
-- You gate tools on a delegation and match the words the gate throws or warns when no setting pins the root, or you want to admit a person's root by its host or keep a list of the grants you deny: [Roots admitted by host, and the operator's list](#roots-admitted-by-host-and-the-operators-list).
+- You gate tools on a delegation and match the words the gate throws or warns when no setting pins the root, accept grants people make in a wallet you trust, keep a list of the grants you deny, or keep grants in a `GrantStore` of your own: [Roots admitted by a wallet's entry note, and the operator's list](#roots-admitted-by-a-wallets-entry-note-and-the-operators-list).
 - You run the conformance suite against an adapter of your own: [Conformance suite 1.17.0](#conformance-suite-1170).
 
 ### A Card request proof covers a call with no params by its method

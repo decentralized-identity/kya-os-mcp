@@ -1430,7 +1430,8 @@ By-reference resolution has the same ambiguity, with the Verifier rather than an
 
 A Card may carry any number of capability and attestation credentials, and a credential names its issuer before anything has verified it.
 A Card filled with forged credentials that name a trusted issuer would cost the Verifier a resolution of that issuer's DID document for each.
-A Verifier that holds a credential to §4.1.2 rule 4 before it resolves the credential's issuer resolves only issuers it trusts, and one that reads a credential's status only once its proof has verified reads no status list that a credential its issuer did not sign names.
+A Verifier SHOULD hold a credential to §4.1.2 rule 4 before it resolves the credential's issuer, so that it resolves only issuers it trusts.
+A Verifier SHOULD read a credential's status only once its proof has verified, so that it reads no status list named by a credential its issuer did not sign.
 One `did:web` DID has many spellings, its host's ASCII letters in either case and its segments in more than one percent-encoding, and a resolver reads each as a DID of its own.
 A Verifier that trusted each spelling of a trusted issuer could therefore be made to resolve it once per spelling, so a Verifier MUST trust a credential's issuer only in the normal form of §4.1.2 rule 4.
 A Verifier that shares one resolution of an issuer among the credentials of a Card it checks at once spends at most one resolution of each issuer it trusts on them.

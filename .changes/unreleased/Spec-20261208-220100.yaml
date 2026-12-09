@@ -8,8 +8,11 @@ body: |-
     never refused with the code of a check that could not decide, an entry
     no list could answer never with the code of a list that could not be
     read, a set bit never as an entry that could not be read, and an unmet
-    requirement is transient where a candidate's code is. §12.12's advice
-    on sharing resolutions and checking copies once is no longer a SHOULD,
+    requirement is transient where a candidate's code is. §12.12 keeps two
+    SHOULDs that stop a forged credential from making a Verifier fetch: hold
+    a credential to rule 4 before resolving its issuer, and read its status
+    only once its proof has verified. Its advice on sharing resolutions and
+    checking copies once is no longer a SHOULD,
     and the rules on how a display shows attestations and how a system that
     scores Entities counts them become advice in a new §12.13. Every
     credential and Card a Verifier accepted it still accepts, and every one

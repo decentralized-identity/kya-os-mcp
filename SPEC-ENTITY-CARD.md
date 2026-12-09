@@ -1186,6 +1186,21 @@ By reference remains valid: when a request carries no chain, a Verifier MAY reso
 Once the chain is obtained, verification is identical whichever way it arrived (§11.4).
 Carrying a chain discloses each hop's issuer and delegate to the Verifier; the chain-disclosure guidance of SPEC-MCP-EXTENSION.md §11 applies.
 
+### 10.6 Resources a call names
+
+A call may name, among its arguments, a resource the invoked Entity is to act on for the caller: a file to read, an account to charge, an endpoint to send to.
+The chain of §10.5 authorizes the call, the action at the invoked Entity, and nothing about a resource the call names.
+An Entity that acts on such a resource with authority of its own, granted to it for other callers or for itself, can be made to act for a caller who holds no authority over that resource.
+That is the confused deputy of §12.3, reached through an argument rather than through the delegation.
+
+1. An Entity that acts on a resource a call names SHOULD do so only under a delegation of authority over that resource from the caller to the Entity: a chain under the rules of SPEC.md §6.10 whose `invocationTarget` is the resource and whose last hop is issued by the caller, the call's verified `proof.did`, to the Entity's DID.
+   It SHOULD refuse the call when the caller presents none.
+2. An Entity MAY act with its own authority on a resource it serves to every caller alike, such as a public one, and on the resource the call's own chain names as its `invocationTarget`.
+3. An Entity that acts on its own authority for a resource a caller names takes the decision to do so on itself: this profile does not check it, and a Verifier of the Entity's own calls to the resource sees the Entity, not the caller, as the party that holds the authority.
+
+How a call carries a delegation for a resource it names, beside the chain of §10.5, is not yet defined (§15.7).
+Until it is, an Entity reads such a delegation by a means it documents, or acts on a resource a call names only as rule 2 allows.
+
 ---
 
 ## 11. Verification Algorithm (NORMATIVE, fail-closed)
@@ -1369,6 +1384,8 @@ itself as the expected `invocationTarget` (SPEC.md §6.10); the `leafInvoker ===
 (§10.2) prevents a delegation to key A being exercised by key B. For re-delegated credentials, the
 core protocol's per-hop `audience` constraint (SPEC.md §11.6) applies unchanged alongside this
 profile.
+These bind the authority a call carries to the Entity it invokes.
+A resource the call names as an argument, on which the Entity then acts, is covered by §10.6.
 
 ### 12.4 Session-carry / stolen bearer token
 
@@ -1691,7 +1708,7 @@ The A2A extension-URI registration venue (§14.2); MCP registry acceptance of un
 key-pin (§12.8); the per-route nonce policy (§12.2, §12.9); and whether the Card should carry a
 field enumerating the access-control mechanisms an Entity supports (raised in review; today the
 mechanisms are implied by `proofProfile`, `cimd`, and the delegation locators rather than named).
-Raised in the same review: an `organization` `entityType`, for a Card of an organization's own, which extends the closed set of §3.1 and so needs the version bump §3.3 requires; and a way to shorten a `did:webvh` log's history, which did:webvh itself would define (§5.5).
+Raised in the same review: an `organization` `entityType`, for a Card of an organization's own, which extends the closed set of §3.1 and so needs the version bump §3.3 requires; and a way to shorten a `did:webvh` log's history, which did:webvh itself would define (§5.5); and how a call carries a delegation for a resource it names as an argument, beside the chain that authorizes the call (§10.6).
 
 ---
 

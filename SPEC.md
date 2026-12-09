@@ -2195,6 +2195,9 @@ Two normative invariants close the confused-deputy class on the invocation path:
    in a delegation chain MUST carry an `audience` constraint binding them to a
    specific verifying server.
 
+Both bind the authority a call carries to the server it invokes.
+A resource the call names as an argument, for the server to act on for the caller, is not covered by them: SPEC-ENTITY-CARD §10.6 asks the server to act on it only with a delegation of authority over it from the caller.
+
 ### 11.7 Downgrade Attacks
 
 An adversary or non-compliant client may omit KYA-OS headers entirely, bypassing identity and delegation checks. Because KYA-OS is an extension to MCP, a server cannot distinguish between a client that does not support KYA-OS and one that is deliberately stripping identity headers.

@@ -53,6 +53,29 @@ So these do not work:
 | A TTL, or an eviction policy that can drop the records | A forgotten DID can be rolled back |
 | A `WebvhVersionsSeen` made for each request | It has seen nothing, so it takes any log |
 
+## What the records cost
+
+The records grow by one for each DID whose log passes the method's checks, and they never shrink.
+The store keeps a DID's record whoever presented the DID and whatever the verifier then decides of it.
+A DID whose delegation the verifier refuses, or that its policy turns away, is kept all the same, since a server that later serves an older log of it is rolling it back.
+A longer log adds nothing: a DID has one record, which is replaced as its log grows.
+
+A record is the DID, its last version's `number` and `versionId`, and whether it is deactivated: about 130 bytes of data for a DID of 75 characters.
+Measured over 100,000 such records, one weighs about 300 bytes in Postgres 14, the row and its place in the primary key index together, and about 290 bytes in Redis 8.
+So a million DIDs take about 300 MB in either.
+In Durable Objects each DID is an object of its own, and this example did not measure what one weighs.
+
+The store in memory, `WebvhVersionsSeen`, is bounded, since a process's memory must be: it keeps the pinned roots, up to 65,536 deactivated DIDs and up to 16,384 others, unless it is given other bounds, and forgets the rest.
+A DID it forgets can be rolled back.
+A store over records has no bound for that reason, and its storage must drop no record.
+
+A DID costs its controller nothing to make, and the verifier's limits bound the work of one resolution, not how many DIDs it resolves over time.
+So whoever can have the verifier resolve a DID of their choosing can add a record with each one.
+An operator therefore does two things:
+
+- Watches the count of records, and how fast it grows: `SELECT count(*) FROM webvh_versions_seen` in Postgres, the keys under the prefix in Redis, and the objects of the class in Durable Objects.
+- Bounds who can have the verifier resolve a DID, by authenticating or rate-limiting a caller before the verifier resolves the DIDs it names.
+
 ## Postgres
 
 `src/postgres.ts` keeps a row for each DID in `webvh_versions_seen`.

@@ -1,7 +1,7 @@
 # KYA-OS reference implementation notes
 
 Status: non-normative.
-Applies to: `@kya-os/mcp`, the TypeScript reference implementation of the KYA-OS MCP binding, from the release after 1.27.0.
+Applies to: `@kya-os/mcp`, the TypeScript reference implementation of the KYA-OS MCP binding, from 1.28.0.
 
 This document describes how `@kya-os/mcp` behaves where the specifications leave a choice to the implementation: the order it runs its checks in, which code it reports when one input breaks more than one rule, the limits and defaults it applies, and the options it offers.
 It changes with the package, not with the specifications.

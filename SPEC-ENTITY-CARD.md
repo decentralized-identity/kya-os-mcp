@@ -367,7 +367,7 @@ Rules 1 to 4 need no DID document of the credential's issuer:
 **Refusing the Card.** An attestation supports a claim about the Entity or its responsible party, and gates the Card only where the relying party requires its kind.
 A Verifier MUST NOT change a Card's level for an attestation, and MUST NOT refuse a Card for one no requirement of its relying party needs: one not checked, or one that does not verify where no requirement it could meet gates the Card.
 It reports each attestation it checked with whether it verified and, when not, the code of why, and each it did not check as not checked, and MAY report one of a kind it does not recognise as unrecognised.
-A system that scores Entities MUST NOT count an attestation not checked, for or against the Entity.
+How a display shows these reports, and how a system that scores Entities counts them, is advice, not a rule of this profile (§12.13).
 
 **Required kinds.** A relying party that requires a verified KYC or KYB credential states the requirement to its Verifier.
 A requirement names a kind this version defines, as `type`; whose credential it requires, as `subject`: `entity` for the Entity's, or `responsibleParty` for the Card's responsible party's; the DIDs of the issuers the relying party trusts for it, as `issuers`, at least one; for a `KYCCredential` only, the lowest `verificationLevel` it takes, as `minLevel`, in the order `IAL1`, `IAL2`, `IAL3`; and, as `required`, whether the Card must meet it, `true` when left out.
@@ -392,8 +392,7 @@ A met requirement says that the Card's Entity, or its responsible party, passed 
 A Card is public, and any caller can present one, so a met requirement speaks for the caller only when the caller's per-request proof (§8) verified and its DID is the Card's `id`, compared as §11.1 step 2 compares them.
 A Verifier MUST report with each met requirement whether it speaks for the caller so.
 A relying party that grants a caller anything for a met requirement MUST hold the caller to that proof.
-A display MUST show as verified only an attestation reported verified, and MUST NOT show one of a kind it does not recognise as verified.
-A code that says the Verifier could not decide, one that is transient, that its own configuration is incomplete, `configuration_error`, or that its own policy refused a host, `host_refused`, says nothing about the Entity, and a system that scores Entities MUST NOT count it against the Entity.
+A code that says the Verifier could not decide, one that is transient, that its own configuration is incomplete, `configuration_error`, or that its own policy refused a host, `host_refused`, says nothing about the Entity.
 The transient codes are `did_unavailable`, `status_unavailable`, `deadline_exceeded` and `runtime_error`, the code of a check that throws (§11.3), since each says something the Verifier depends on failed and asking again may decide otherwise; no other code is transient (Appendix D.6).
 
 Ignoring a kind loses nothing, because an attestation only supports a claim: one a Verifier cannot check supports nothing at that Verifier, which then treats the claim as unproven.
@@ -1444,6 +1443,13 @@ This version sets no maximum count of credentials.
 > A Verifier may therefore bound how many credentials it checks for one Card as a local resource limit, as SPEC.md §6.4 lets a verifier bound the credentials of a delegation chain.
 > Such a bound is the Verifier's policy, not a protocol rule: a requirement it leaves unmet is unmet for that Verifier alone, and a Verifier that checks every credential meets it.
 
+### 12.13 Showing and scoring attestations
+
+A Verifier's report says which attestations it checked, whether each verified, and why not; what a person or a system does with that report is outside this profile, and the advice below changes no verdict.
+A display that shows as verified only an attestation reported verified, and never one of a kind it does not recognise, cannot be made to show as proven a claim no Verifier checked, though anyone can put any claim on a Card.
+An attestation not checked says nothing about the Entity either way, since a Verifier checks only what its relying party asks for (§4.1.2), so a system that scores Entities gains nothing by counting it, for or against the Entity.
+A code that says the Verifier could not decide, one that is transient, `configuration_error` or `host_refused`, describes the Verifier, its dependencies and its own policy, not the Entity, so counting it against the Entity would mark an Entity down for the state of whoever checked it.
+
 ---
 
 ## 13. Privacy Considerations
@@ -1828,7 +1834,7 @@ A transient code says the Verifier could not decide, and asking again may decide
 | `key_not_authorized` | no | 5 | The proof names a key the issuer does not list under `assertionMethod`, or a key of another DID, or was made for another or no purpose. |
 | `did_invalid` | no | 5, 7 | The DID document of the issuer, or of a status list's signer, is not one of the DID, or the key it lists is not a usable Ed25519 key. |
 | `did_unavailable` | yes | 5, 7 | That DID document could not be read. |
-| `host_refused` | no | 5, 7 | The Verifier's own policy refused the host of that DID document, or of a status list. Like `configuration_error`, it says the Verifier could not decide, so it never decides that a Card does not bind its `responsibleParty`, and a system that scores Entities does not count it against one. |
+| `host_refused` | no | 5, 7 | The Verifier's own policy refused the host of that DID document, or of a status list. Like `configuration_error`, it says the Verifier could not decide, so it never decides that a Card does not bind its `responsibleParty`, and says nothing about the Entity (§12.13). |
 | `attestation_not_yet_valid` | no | 6 | The Verifier's clock is before the start of the credential's window. |
 | `attestation_expired` | no | 6 | The Verifier's clock is past the end of the credential's window. |
 | `attestation_revoked` | no | 7 | The bit of a `revocation` entry is set. |

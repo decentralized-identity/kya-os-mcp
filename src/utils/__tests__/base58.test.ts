@@ -146,6 +146,27 @@ describe("Base58 Utilities", () => {
       expect(() => base58Decode("ABC\u001bDEF")).toThrow(new Error('Invalid base58 character "\\u001b"'));
       expect(() => base58Decode("ABC\nDEF")).toThrow(new Error('Invalid base58 character "\\n"'));
     });
+
+    it("escapes a refused character outside printable ASCII, one escape per UTF-16 unit, so every message is printable ASCII", () => {
+      const refusal = (encoded: string): string => {
+        try {
+          base58Decode(encoded);
+          return "decoded";
+        } catch (error) {
+          return (error as Error).message;
+        }
+      };
+      expect(["ABC\u00e9DEF", "ABC\u007fDEF", "ABC\u200bDEF", "ABC\u202eDEF", "ABC\u{1F600}DEF", "ABC\ud800DEF", 'ABC"DEF', "ABC\\DEF"].map(refusal)).toEqual([
+        'Invalid base58 character "\\u00e9"',
+        'Invalid base58 character "\\u007f"',
+        'Invalid base58 character "\\u200b"',
+        'Invalid base58 character "\\u202e"',
+        'Invalid base58 character "\\ud83d\\ude00"',
+        'Invalid base58 character "\\ud800"',
+        'Invalid base58 character "\\""',
+        'Invalid base58 character "\\\\"',
+      ]);
+    });
   });
 
   describe("isValidBase58", () => {

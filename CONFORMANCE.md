@@ -5,6 +5,9 @@
 Version: 1.17.0
 Status: Stable
 
+This document is for anyone implementing KYA-OS or checking an implementation, and nothing needs to be read before it.
+Read it first to choose the level you are building to, then read [SPEC.md](./SPEC.md) and the specifications the [README](./README.md#start-here) lists after it.
+
 ---
 
 ## Overview

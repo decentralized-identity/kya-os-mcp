@@ -54,6 +54,26 @@ npm install @kya-os/mcp
 
 ---
 
+## Start here
+
+To implement KYA-OS, or to check an implementation against it, read the documents in this order:
+
+1. [CONFORMANCE.md](./CONFORMANCE.md): the conformance levels of each ladder (Core, Entity Card and Audit Assurance Profile), what each level requires, and the tests and vectors that check it.
+   Pick the level you are building to, then read the specifications below for what it covers.
+2. [SPEC.md](./SPEC.md): the core protocol, covering agent and server DIDs, delegation credentials, proofs and revocation.
+   The other specifications build on it.
+3. [SPEC-ENTITY-CARD.md](./SPEC-ENTITY-CARD.md): the Entity Card, the typed identity an agent, server or other party publishes, and the proof a caller sends with each request.
+   Read it for the Card levels of CONFORMANCE.md.
+4. [SPEC-MCP-EXTENSION.md](./SPEC-MCP-EXTENSION.md) (draft): how an MCP client and server declare KYA-OS support as an MCP extension.
+5. [AUDITABILITY.md](./AUDITABILITY.md), then [SPEC-AUDIT-READ.md](./SPEC-AUDIT-READ.md) (draft), if you record audit trails: how a recorder turns proofs and other events into a signed, append-only ledger, and how a reader retrieves and re-verifies it.
+
+[SPEC-CHANGES.md](./SPEC-CHANGES.md) lists every edit to the specifications since KYA-OS v1 was ratified, and what each asks of implementations.
+[REFERENCE-IMPLEMENTATION.md](./REFERENCE-IMPLEMENTATION.md) describes what `@kya-os/mcp` does where the specifications leave the choice to an implementation; it is not normative.
+
+To use `@kya-os/mcp` in an MCP server, start with [Migrate any MCP server in 2 lines](#migrate-any-mcp-server-in-2-lines) below, and read [UPGRADING.md](./UPGRADING.md) when you move between releases.
+
+---
+
 ## Upgrading to 1.20: proofs need a KYA-OS transport
 
 > **Breaking for servers without a KYA-OS transport.** From 1.20, every response proof (under the default body profile as under the envelope profile) is made where the KYA-OS transport sends the result, after the MCP SDK has finished it. While no KYA-OS transport is open for the middleware, `wrapWithProof`, `wrapWithDelegation`, `withPolicyGate` and `proveOutcome` throw before they run anything.

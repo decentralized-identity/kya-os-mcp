@@ -15,7 +15,7 @@ Versioning: https://semver.org/spec/v2.0.0.html
   `params._meta["org.kya-os/session"]` is the caller's claim, so a server
   proves the call under it only where it would prove a call that names no
   session, and never under another session. See UPGRADING.md, "From
-  1.26.0".
+  1.27.0".
 - **`ProofMeta.sessionId` is optional.** A proof that names the request
   proof it answers may leave it out, as an Entity Card response proof
   does.

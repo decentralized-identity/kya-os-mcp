@@ -93,6 +93,9 @@ export const DEFAULT_DEPLOYMENT_KEY_WAIT_MS = 5_000;
  * The `_meta` key a deployment credential rides under when a request carries it. A caller need not
  * carry one on every call: the credential is durable, so a gateway that has seen it, or fetched it
  * from the registry, keeps it by agent and workload and verifies the copy it holds.
+ *
+ * The key is experimental, as the credential is: no specification registers it, so it may change in
+ * a minor release until the KYA-OS specification names it.
  */
 export const KYA_OS_DEPLOYMENT_META_KEY = 'org.kya-os/deployment';
 

@@ -189,14 +189,18 @@ Its payload has exactly these members:
 
 The signature is Ed25519, over `header.payload`, by the key of the wallet's `#entry-note` verification method.
 A note carries no audience and no end of its own: it names one credential by the SHA-256 of its exact JWT, and that credential's audience, its window and its status entry are checked as any credential's are.
+So a root a note admits must state both itself: the server it is for, as `constraints.audience`, and an end, as the JWT's `exp`, the credential's `expirationDate` or its `constraints.notAfter`, each of which the gate refuses a grant past and keeps a grant until.
+Without them, a grant by any person of a listed wallet would be one for every server that lists the wallet, for good.
 
 A note admits only the credential the call presents, presented as a VC-JWT, a chain of one.
 A root that `resolveDelegationChain` returns for a re-delegation is admitted only by `trustedRootIssuers`, so a re-delegated chain under a person's root is refused as `untrusted_root`.
 
 For a root that `trustedRootIssuers` does not name, the gate makes these checks in order, before it verifies any credential's signature or reads any status list, and stops at the first that fails:
 
-1. With nothing read: the call carries a note, the credential was presented as a VC-JWT, the note is in the format above, its `iss` is a listed wallet, and it names the credential's `jti`, its issuer, its status entry and its SHA-256, asked in that order.
+1. With nothing read: the call carries a note, the credential was presented as a VC-JWT, the note is in the format above, its `iss` is a listed wallet, and it names the credential's `jti`, its issuer, its status entry and its SHA-256, asked in that order; then the credential states an audience and an end.
    A credential that states no status entry has none for a note to name, and is refused here.
+   An audience that is absent or an empty string is none, and the refusal's reason says which of the two the credential does not state.
+   A stated audience that leaves this server out is refused later, as `chain_invalid`, and a stated end that has passed as `delegation_expired`.
 2. The wallet's DID document resolves, and the note's signature verifies under the key of the `#entry-note` method that the document lists under `assertionMethod`.
    The middleware names the listed wallets to its resolvers with the roots it pins, so a wallet's document is read wherever its host is.
    A key of small order verifies no note.

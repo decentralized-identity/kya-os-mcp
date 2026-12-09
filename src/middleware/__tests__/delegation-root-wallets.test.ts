@@ -4,7 +4,8 @@
  * the format a wallet makes one in (./helpers/entry-notes.ts). The gate checks the note's own
  * members first, then reads the wallet's DID, as a pinned root's, and checks the note's signature by
  * its `#entry-note` key, then reads the person's DID, under the private-network rule, which must name
- * the wallet as its one `#list-signer`. Anything else is `untrusted_root`; a note that cannot be
+ * the wallet as its one `#list-signer`. A root a note admits must itself state an audience and an
+ * end, which is asked with the note's own members. Anything else is `untrusted_root`; a note that cannot be
  * checked because a DID does not resolve is refused as the resolution is, transient. The note rides
  * the call's `params._meta` under `org.kya-os/entry-note`, or the `_kyaos_entry_note` argument, as
  * the delegation does, and a grant the gate binds keeps it and has it checked again on each reuse.
@@ -12,9 +13,9 @@
  */
 
 import { beforeAll, beforeEach, describe, expect, it } from 'vitest';
-import { delegationGate, type Carried, type GateOptions } from './helpers/delegation-gate.js';
+import { delegationGate, gateServer, type Carried, type GateOptions, type GateServer } from './helpers/delegation-gate.js';
 import {
-  entryNoteOf, entryOn, grantBy, listSignerService, personAt, walletAt, type Grant, type Person, type Wallet,
+  entryNoteOf, entryOn, grantBy, listSignerService, personAt, walletAt, type Grant, type GrantPayload, type Person, type Wallet,
 } from './helpers/entry-notes.js';
 import { KYA_OS_ENTRY_NOTE_META_KEY } from '../request-meta.js';
 import type { KyaOsDelegationConfig } from '../with-kya-os.config-types.js';
@@ -32,6 +33,8 @@ const LIST = 'https://lists.wallet.example/1';
 let wallet: Wallet;
 let otherWallet: Wallet;
 let person: Person;
+/** The server every gate here is, which the grants name as their audience. */
+let server: GateServer;
 let grant: Grant;
 /** The DID documents the host's resolver serves, by DID. */
 const documents = new Map<string, DIDDocument>();
@@ -54,8 +57,8 @@ const clear: StatusListResolver = { checkStatus: async () => false };
 const WALLETS: KyaOsDelegationConfig = { trustedRootWallets: [WALLET] };
 
 beforeAll(async () => {
-  [wallet, otherWallet, person] = await Promise.all([walletAt(WALLET), walletAt(OTHER_WALLET), personAt(PERSON)]);
-  grant = await grantBy(person, entryOn(LIST));
+  [wallet, otherWallet, person, server] = await Promise.all([walletAt(WALLET), walletAt(OTHER_WALLET), personAt(PERSON), gateServer()]);
+  grant = await grantBy(person, entryOn(LIST), server.did);
 });
 
 beforeEach(() => {
@@ -75,6 +78,7 @@ const inMeta = (note: unknown): Carried => ({ requestMeta: { [KYA_OS_ENTRY_NOTE_
 async function answer(carried: Carried, delegation: KyaOsDelegationConfig = WALLETS, presented: unknown = grant.jwt, options: Omit<GateOptions, 'config' | 'resolution'> = {}) {
   resolved.length = 0;
   const outcome = await delegationGate({
+    server,
     ...options,
     config: { statusListResolver: clear, fetchProvider: nothingServed, ...delegation },
     resolution: { didResolver: resolver },
@@ -197,7 +201,7 @@ describe('delegation.trustedRootWallets, a note that does not hold', () => {
     const note = await entryNoteOf(wallet, grant);
     const [header, payload] = note.split('.');
     // A grant whose status list URL is long enough that its note, whole and signed, runs past 8,192 characters.
-    const longList = await grantBy(person, entryOn(`${LIST}?page=${'a'.repeat(4_096)}`));
+    const longList = await grantBy(person, entryOn(`${LIST}?page=${'a'.repeat(4_096)}`), server.did);
     const longNote = await entryNoteOf(wallet, longList);
     const outcomes = [
       await answer({}),
@@ -222,6 +226,83 @@ describe('delegation.trustedRootWallets, a note that does not hold', () => {
       outcomes.push((await answer(note, { ...WALLETS, dependencyTimeoutMs: 200 })).outcome);
     }
     expect(outcomes).toEqual(['did_unavailable (transient)', 'deadline_exceeded (transient)', 'did_unavailable (transient)']);
+  });
+});
+
+describe('delegation.trustedRootWallets, what a root a note admits must state', () => {
+  /** What a case takes out of a grant before the person signs it: its audience, or any of the three members that state its end. */
+  type Bound = 'audience' | 'exp' | 'expirationDate' | 'notAfter';
+  const without = (...bounds: Bound[]) => (payload: GrantPayload): void => {
+    const { constraints } = payload.vc.credentialSubject.delegation;
+    if (bounds.includes('audience')) delete constraints.audience;
+    if (bounds.includes('exp')) delete payload.exp;
+    if (bounds.includes('expirationDate')) delete payload.vc.expirationDate;
+    if (bounds.includes('notAfter')) delete constraints.notAfter;
+  };
+  /** A grant of the person's with `change` made before the person signs, and the wallet's note for it, which holds. */
+  const changed = async (change: (payload: GrantPayload) => void) => {
+    const theirs = await grantBy(person, entryOn(LIST), server.did, change);
+    return { jwt: theirs.jwt, note: asArgument(await entryNoteOf(wallet, theirs)) };
+  };
+  /** What the gate did with such a grant, under `delegation`, and the DIDs it read. */
+  const answered = async (change: (payload: GrantPayload) => void, delegation: KyaOsDelegationConfig = WALLETS) => {
+    const { jwt, note } = await changed(change);
+    return answer(note, delegation, jwt);
+  };
+  /** The reason the gate logged for refusing such a grant, after the words every refusal of an unpinned root opens with. */
+  const reasoned = async (change: (payload: GrantPayload) => void) => {
+    const { jwt, note } = await changed(change);
+    const gate = await delegationGate({ server, config: { statusListResolver: clear, fetchProvider: nothingServed, ...WALLETS }, resolution: { didResolver: resolver } });
+    return (await gate.loggedReason(jwt, note))?.split(', which is not a trusted root issuer, and ')[1];
+  };
+  const NO_END = 'end (exp, expirationDate or constraints.notAfter)';
+  const MUST = 'which a root an entry note admits must';
+
+  it('refuses as untrusted_root, before it reads any DID, a root that states no audience, no end, or neither', async () => {
+    const outcomes = [
+      await answered(without('audience')),
+      await answered((payload) => { payload.vc.credentialSubject.delegation.constraints.audience = ''; }),
+      await answered(without('exp', 'expirationDate', 'notAfter')),
+      await answered(without('audience', 'exp', 'expirationDate', 'notAfter')),
+    ];
+    expect(outcomes).toEqual([untrustedUnread, untrustedUnread, untrustedUnread, untrustedUnread]);
+  });
+
+  it('says which the root does not state', async () => {
+    const reasons = [
+      await reasoned(without('audience')),
+      await reasoned(without('exp', 'expirationDate', 'notAfter')),
+      await reasoned(without('audience', 'exp', 'expirationDate', 'notAfter')),
+    ];
+    expect(reasons).toEqual([
+      `it states no constraints.audience, ${MUST}`,
+      `it states no ${NO_END}, ${MUST}`,
+      `it states no constraints.audience and no ${NO_END}, ${MUST}`,
+    ]);
+  });
+
+  it("takes as an end any one of the JWT's exp, the credential's expirationDate and its constraints.notAfter", async () => {
+    const outcomes = [
+      (await answered(without('expirationDate', 'notAfter'))).outcome,
+      (await answered(without('exp', 'notAfter'))).outcome,
+      (await answered(without('exp', 'expirationDate'))).outcome,
+    ];
+    expect(outcomes).toEqual(['ran', 'ran', 'ran']);
+  });
+
+  it('leaves a bound the root states to the check that reads it: an audience without this server, and an end that has passed', async () => {
+    const elsewhere = await answered((payload) => { payload.vc.credentialSubject.delegation.constraints.audience = 'did:web:other-server.example'; });
+    const passed = await answered((payload) => {
+      without('exp', 'expirationDate')(payload);
+      payload.vc.credentialSubject.delegation.constraints.notAfter = 1;
+    });
+    expect([elsewhere.outcome, passed.outcome]).toEqual(['chain_invalid', 'delegation_expired']);
+    expect([elsewhere.resolved.slice(0, 2), passed.resolved.slice(0, 2)]).toEqual([[WALLET, PERSON], [WALLET, PERSON]]);
+  });
+
+  it('asks neither of a root trustedRootIssuers names', async () => {
+    const pinned = { trustedRootIssuers: [PERSON], trustedRootWallets: [WALLET] };
+    expect((await answered(without('audience', 'exp', 'expirationDate', 'notAfter'), pinned)).outcome).toBe('ran');
   });
 });
 
@@ -252,8 +333,8 @@ describe('delegation.trustedRootWallets, where the note is checked', () => {
       fetched.length = 0;
       served.set(urlOf(localWallet.did), localWallet.document);
       served.set(urlOf(somebody.did), somebody.document([listSignerService(localWallet.did)]));
-      const theirs = await grantBy(somebody, entryOn(LIST));
-      const gate = await delegationGate({ config: { statusListResolver: clear, trustedRootWallets: [localWallet.did] }, resolution: { fetchProvider } })
+      const theirs = await grantBy(somebody, entryOn(LIST), server.did);
+      const gate = await delegationGate({ server, config: { statusListResolver: clear, trustedRootWallets: [localWallet.did] }, resolution: { fetchProvider } })
         .catch((error: Error) => `threw ${error.name}: ${error.message}`);
       const outcome = typeof gate === 'string' ? gate : await gate.logged(theirs.jwt, asArgument(await entryNoteOf(localWallet, theirs)));
       return { outcome, fetched: [...fetched] };
@@ -266,6 +347,7 @@ describe('delegation.trustedRootWallets, where the note is checked', () => {
 
   it('keeps the note with the grant it binds, and checks it again, its DIDs read anew, on each call that reuses the grant', async () => {
     const gate = await delegationGate({
+      server,
       config: { statusListResolver: clear, fetchProvider: nothingServed, ...WALLETS },
       resolution: { didResolver: resolver },
     }).catch((error: Error) => error);

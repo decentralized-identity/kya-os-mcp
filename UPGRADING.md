@@ -4,6 +4,32 @@ This file holds the detail behind the Upgrading entries in CHANGELOG.md: the ste
 Each release has one section, newest first, and declares every change of behaviour against the release before it.
 CHANGELOG.md says what changed and names the section here that says what to do about it.
 
+## From 1.28.0
+
+### Do I need to do anything?
+
+Only if you set `delegation.trustedRootWallets`, or pass `trustedRootWallets` to `validateDelegationChain`, or write a wallet whose entry notes such a server takes: [A root a note admits states its audience and its end](#a-root-a-note-admits-states-its-audience-and-its-end).
+
+### A root a note admits states its audience and its end
+
+A wallet list pins no root: a note admits a grant by any person whose DID document names a listed wallet.
+A note carries no audience and no end of its own, so in 1.28.0 a grant that stated neither was one for every server that listed the wallet, for good.
+
+A root that an entry note admits must now state both, and one that states either not at all is refused as `untrusted_root`, before any DID is read.
+The audience is the credential's `constraints.audience`; an absent one, or an empty string, is none.
+The end is any one of the VC-JWT's `exp`, the credential's `expirationDate` and its `constraints.notAfter`, each of which the gate already refuses a grant past, and keeps a grant until.
+The refusal's reason says which is missing: `it states no constraints.audience`, `it states no end (exp, expirationDate or constraints.notAfter)`, or both, joined by `and no`, each followed by `which a root an entry note admits must`.
+
+| You | Do this |
+| --- | --- |
+| Take grants under `delegation.trustedRootWallets` | Nothing, where the wallets you list write an audience and an end into each grant. A grant that states either not at all is refused, and a stored grant made from one is not reused: the gate asks for a delegation anew. |
+| Write a wallet whose notes a server takes | State the server's DID as `constraints.audience`, and an end as `exp`, `expirationDate` or `constraints.notAfter`, in every grant you give a note for. |
+| Pin your roots with `trustedRootIssuers` alone | Nothing: a root that list names is asked for neither, as before. |
+
+What the gate does with a bound a root states is unchanged.
+A stated audience that leaves the server out is still refused as `chain_invalid`, and a stated end that has passed as `delegation_expired`, each after the note has held.
+`validateDelegationChain` applies the same rule under its `trustedRootWallets`.
+
 ## From 1.27.0
 
 ### Do I need to do anything?

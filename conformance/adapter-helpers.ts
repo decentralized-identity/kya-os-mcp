@@ -18,17 +18,25 @@ import {
 import { verificationMethodJwk } from '../src/delegation/index.js';
 import { methodsUnder } from '../src/delegation/verification-relationship.js';
 import type { FetchProvider } from '../src/providers/base.js';
+import { ReadFailureError } from '../src/utils/read-failure.js';
 import {
+  createRevocationChecker,
+  createStatusListProofVerifier,
   evaluateDelegationChain as evaluateCardDelegationChain,
   type Ed25519PublicJwk,
   type AccountabilityVerifier,
   type BitstringRevocationChecker,
   type DelegationChain,
   type DelegationProofVerifier,
+  type SafeFetch,
+  type VerifyCardResult,
 } from '../src/card/index.js';
+import type { DIDResolver } from '../src/delegation/vc-verifier.types.js';
 import type {
   Ed25519PublicJwkLike,
   EntityCardAccountabilityInput,
+  EntityCardReport,
+  EntityCardRequirementReport,
 } from './types.js';
 
 /**
@@ -168,4 +176,66 @@ export function makeAccountabilityVerifier(
 
 export function asMessage(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
+}
+
+/**
+ * The status-list checkers an `entity-card` vector's `statusLists` gives the verifier: one for the
+ * purpose `revocation`, which reads a credential's revocation entries and the Card's own
+ * `revocation` entry, and one for `suspension`. Each reads a list only from the vector's map, a URL
+ * whose scheme is not https refused before any request as `host_refused`, as the reference's
+ * `SafeFetch` refuses it, since SPEC.md §6.6 reads no list over http that the verifier's
+ * configuration does not bind and a vector binds none, a URL it does not hold answering 404, a list given as a string served as that text and any other as its
+ * JSON, and only once the list's proof verifies under a key its issuer lists under
+ * `assertionMethod`, at the vector's clock.
+ */
+export function statusListCheckers(
+  lists: Readonly<Record<string, unknown>>,
+  didResolver: DIDResolver,
+  now: (() => number) | undefined,
+): { revocation: BitstringRevocationChecker; suspension: BitstringRevocationChecker } {
+  const fetch: SafeFetch = async (url) => {
+    const { protocol } = new URL(url);
+    if (protocol !== 'https:') throw new ReadFailureError('host_refused', `only https is allowed (got "${protocol}")`, { beforeRequest: true });
+    const body = Object.prototype.hasOwnProperty.call(lists, url) ? lists[url] : undefined;
+    if (body === undefined) return { ok: false, status: 404, json: async () => null };
+    // A string, such as a list secured as a compact JWT, is the body as sent, which JSON may not decode.
+    if (typeof body === 'string') return { ok: true, status: 200, json: async () => JSON.parse(body) as unknown, text: async () => body };
+    // A copy, so that nothing the verifier does to a list reaches the vector.
+    return { ok: true, status: 200, json: async () => structuredClone(body) };
+  };
+  const shared = { fetch, verifyStatusList: createStatusListProofVerifier({ didResolver }), ...(now ? { now } : {}) };
+  return {
+    revocation: createRevocationChecker(shared),
+    suspension: createRevocationChecker({ ...shared, statusPurpose: 'suspension' }),
+  };
+}
+
+/**
+ * `result`, what `verifyCard` reports of a Card, as the plain report an `entity-card` vector holds
+ * a verifier to: each attestation recognized or not, checked or not, verified or not, and its code
+ * and whether that is transient; each requirement met or not, speaking for the caller or not, or
+ * its code and whether that is transient; the capabilities whose credentials verified; and the
+ * Card's code and whether that is transient.
+ */
+export function entityCardReportOf(result: VerifyCardResult): EntityCardReport {
+  return {
+    attestations: result.attestations.map((entry) => ({
+      recognized: entry.recognized !== false,
+      checked: entry.checked !== false,
+      verified: entry.verified,
+      ...(entry.code !== undefined ? { code: entry.code, transient: entry.transient === true } : {}),
+    })),
+    ...(result.requiredAttestations !== undefined
+      ? {
+          requiredAttestations: result.requiredAttestations.map(
+            (requirement): EntityCardRequirementReport =>
+              requirement.met
+                ? { met: true, forCaller: requirement.forCaller }
+                : { met: false, code: requirement.code, transient: requirement.transient === true },
+          ),
+        }
+      : {}),
+    verifiedCapabilities: [...result.verifiedCapabilities],
+    ...(result.code !== undefined ? { code: result.code, transient: result.transient === true } : {}),
+  };
 }

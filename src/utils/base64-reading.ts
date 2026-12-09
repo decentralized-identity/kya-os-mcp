@@ -111,6 +111,20 @@ export function strictBase64urlBytes(encoded: string): Uint8Array | undefined {
 }
 
 /**
+ * Whether `encoded` is base64url as RFC 7515 §2 writes it, and the one string its bytes encode to:
+ * {@link strictBase64urlBytes} reads it, and the bits of its last character past its last whole
+ * byte are zero, as RFC 4648 §3.5 has an encoder write them. Each byte string has exactly one such
+ * spelling, so two that differ carry different bytes.
+ */
+export function isCanonicalBase64url(encoded: string): boolean {
+  if (strictBase64urlBytes(encoded) === undefined) return false;
+  const spareBits = (encoded.length * 6) % 8;
+  if (spareBits === 0) return true;
+  const last = BASE64URL.get(encoded[encoded.length - 1] as string) as number;
+  return (last & ((1 << spareBits) - 1)) === 0;
+}
+
+/**
  * The bytes a segment of a VC-JWT carries (SPEC §7.8): base64url as RFC 7515
  * §2 has it, read no more loosely than the JWS libraries that verify a VC-JWT
  * read it, so that a credential that verifies has a digest. Its characters

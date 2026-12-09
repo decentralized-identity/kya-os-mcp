@@ -31,6 +31,7 @@ import {
   carried,
   KYA_OS_APPROVALS_META_KEY,
   KYA_OS_DELEGATION_META_KEY,
+  KYA_OS_ENTRY_NOTE_META_KEY,
   KYA_OS_HOLDER_PROOF_META_KEY,
 } from "./request-meta.js";
 import {
@@ -221,7 +222,9 @@ export function createDelegationGate(
       // the wire-form-specific signature checks — the gate never sets
       // skipSignature itself, so a JWT envelope can't be silently skipped. The
       // gate hands the credential's values on, so it refuses those it cannot encode.
-      const check = await verifyEncodableDelegation(delegationArg);
+      // The entry note a listed wallet gave for the credential, in params._meta or the 1.x-style argument.
+      const entryNote = carried(KYA_OS_ENTRY_NOTE_META_KEY, args, requestMeta);
+      const check = await verifyEncodableDelegation(delegationArg, entryNote);
       if (!check.valid) {
         try {
           await audit?.delegation('rejected', {
@@ -417,7 +420,7 @@ export function createDelegationGate(
       // Mint a durable grant from this verified delegation so the next call —
       // on any instance — resolves via resolveExistingGrant with no re-paste.
       await bindGrantOnSuccess(
-        vc, delegationArg, isJwt, sessionId, config.scopeId, responsibleParty, check.expiresAt,
+        vc, delegationArg, isJwt, sessionId, config.scopeId, responsibleParty, check.expiresAt, entryNote,
       );
 
       logger.debug(

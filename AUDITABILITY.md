@@ -4,6 +4,8 @@ This document is the implementation and operations guide for the auditability
 domain exported by `@kya-os/mcp/audit`. The normative wire objects are the JSON
 schemas under [`schemas/`](./schemas/), while this guide explains how the pieces
 compose and what an assurance claim actually means.
+It is for implementers and operators of an audit recorder, and for anyone who verifies what one recorded.
+Read [SPEC.md](./SPEC.md) before it: the detached proofs of SPEC.md §7 are among the events a recorder records.
 
 The protocol provides evidence that supports audit, incident-response, and
 regulatory-control workflows. It does not itself make an application compliant,

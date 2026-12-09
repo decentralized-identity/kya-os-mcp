@@ -2,9 +2,10 @@
  * KYA-OS Middleware: whose authority a server that accepts delegations trusts.
  *
  * `delegation.trustedRootIssuers` names the DIDs allowed to issue the root of a delegation chain,
- * the chain's Responsible Party (SPEC §6). Without it the gate accepts a delegation from any
- * issuer, including one an agent signs for itself, and its check means nothing. So a server that
- * gates a tool on a delegation must name those DIDs, say it runs in local development, or accept
+ * the chain's Responsible Party (SPEC §6), and `delegation.trustedRootWallets` the wallets whose
+ * entry notes may admit it. Without either the gate accepts a delegation from any issuer,
+ * including one an agent signs for itself, and its check means nothing. So a server that gates a
+ * tool on a delegation must name those DIDs or wallets, say it runs in local development, or accept
  * any issuer by name with `delegation.allowAnyRootIssuer: true`.
  *
  * A server that never gates a tool on a delegation depends on none of this, so it is asked where a
@@ -22,7 +23,7 @@ import type { KyaOsDelegationGate } from "./with-kya-os.types.js";
 type WrapWithDelegation = KyaOsDelegationGate["wrapWithDelegation"];
 
 /** The middleware's options of the rule, each under `delegation`. */
-const OPTION_NAMES: RootIssuerOptionNames = { prefix: "delegation.", resourceOwner: false };
+const OPTION_NAMES: RootIssuerOptionNames = { prefix: "delegation.", resourceOwner: false, rootWallets: true };
 
 /**
  * The trust-root requirement of one middleware, built from its options by
@@ -31,7 +32,7 @@ const OPTION_NAMES: RootIssuerOptionNames = { prefix: "delegation.", resourceOwn
 export interface RootIssuerRequirement {
   /**
    * Check, as `wrapWithDelegation` wraps `toolName`, that this server may accept a delegation.
-   * With `trustedRootIssuers` set it may, silently. Without it, with `allowAnyRootIssuer: true`
+   * With `trustedRootIssuers` or `trustedRootWallets` set it may, silently. Without them, with `allowAnyRootIssuer: true`
    * or in development, it may, and the first call that finds so warns once. Otherwise it throws
    * an `Error` naming `toolName` and every setting that would let it, each time it is called.
    */
@@ -44,8 +45,9 @@ export interface RootIssuerRequirement {
  * accepts a delegation chain follows (`../delegation/root-issuer-rule.ts`).
  *
  * Throws a `TypeError`, naming the option, for a `trustedRootIssuers` that is not an array of
- * DIDs, for an `allowAnyRootIssuer` that is not a boolean, and for `allowAnyRootIssuer: true`
- * beside a `trustedRootIssuers` list, an empty one included, since the two contradict each other.
+ * DIDs, for a `trustedRootWallets` that is not an array of DIDs, for an `allowAnyRootIssuer`
+ * that is not a boolean, and for `allowAnyRootIssuer: true` beside either list, an empty one
+ * included, since the two contradict each other.
  */
 export function rootIssuerRequirement(
   delegation: KyaOsDelegationConfig | undefined,
@@ -54,6 +56,7 @@ export function rootIssuerRequirement(
   const policy = rootIssuerPolicy(
     {
       trustedRootIssuers: delegation?.trustedRootIssuers,
+      trustedRootWallets: delegation?.trustedRootWallets,
       allowAnyRootIssuer: delegation?.allowAnyRootIssuer,
       development,
     },

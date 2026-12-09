@@ -1,6 +1,6 @@
 {
   "name": "@kya-os/mcp",
-  "version": "1.27.0",
+  "version": "1.28.0",
   "description": "Reference implementation of the KYA-OS protocol for Model Context Protocol servers: identity, delegation, proofs, sessions, and verifiable audit trails",
   "license": "MIT",
   "type": "module",
@@ -77,6 +77,26 @@
       "types": "./dist/integrations/cheqd/index.d.ts",
       "default": "./dist/integrations/cheqd/index.js"
     },
+    "./spiffe": {
+      "types": "./dist/integrations/spiffe/index.d.ts",
+      "default": "./dist/integrations/spiffe/index.js"
+    },
+    "./spiffe/testing": {
+      "types": "./dist/integrations/spiffe/testing.d.ts",
+      "default": "./dist/integrations/spiffe/testing.js"
+    },
+    "./spiffe/workload-api": {
+      "types": "./dist/integrations/spiffe/workload-api-client.d.ts",
+      "default": "./dist/integrations/spiffe/workload-api-client.js"
+    },
+    "./wimse": {
+      "types": "./dist/integrations/wimse/index.d.ts",
+      "default": "./dist/integrations/wimse/index.js"
+    },
+    "./wimse/testing": {
+      "types": "./dist/integrations/wimse/testing.d.ts",
+      "default": "./dist/integrations/wimse/testing.js"
+    },
     "./schemas/*.json": "./schemas/*.json",
     "./package.json": "./package.json"
   },
@@ -101,8 +121,10 @@
     "test:coverage": "vitest run --coverage",
     "typecheck": "tsc --noEmit",
     "conformance": "tsx conformance/bin.ts",
+    "conformance:differential": "tsx conformance/card-attestation-differential.ts",
     "conformance:generate": "tsx conformance/generate-vectors.ts",
     "conformance:generate:card": "tsx conformance/card-vectors.ts",
+    "conformance:generate:card-attestation": "tsx conformance/card-attestation-vectors.ts",
     "conformance:generate:key-relationship": "tsx conformance/key-relationship-vectors.ts",
     "conformance:generate:request-binding": "tsx conformance/request-binding-vectors.ts",
     "conformance:generate:response-proof": "tsx conformance/response-proof-vectors.ts",

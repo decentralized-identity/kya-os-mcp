@@ -128,6 +128,15 @@ describe('a hop window', () => {
     expect(verdictOf(rootWith({ validFrom: at(300 * SECOND) }), { now, maxClockSkewMs: 300_000 }).ok).toBe(true);
   });
 
+  it('reads a start finer than a millisecond at the millisecond after it, and an end at the one before, so a hop is never read outside its window', () => {
+    // Half a millisecond past the instant a millisecond date-time names, as RFC 3339 lets a fraction run on.
+    const halfPast = (offsetMs: number): string => at(offsetMs).replace('Z', '5Z');
+    expect(verdictOf(rootWith({ validFrom: halfPast(120 * SECOND) })).code).toBe('delegation_not_yet_valid');
+    expect(verdictOf(rootWith({ issuanceDate: halfPast(120 * SECOND) })).code).toBe('delegation_not_yet_valid');
+    expect(verdictOf(rootWith({ validUntil: halfPast(-120 * SECOND - 1) })).code).toBe('delegation_expired');
+    expect(verdictOf(rootWith({ validFrom: at(120 * SECOND), validUntil: at(-120 * SECOND) })).ok).toBe(true);
+  });
+
   it.each([-1, Number.NaN, 600_001])('refuses a chain under a maxClockSkewMs of %s as configuration_error', (maxClockSkewMs) => {
     const verdict = verdictOf(rootWith({}), { now, maxClockSkewMs });
     expect(verdict.code).toBe('configuration_error');

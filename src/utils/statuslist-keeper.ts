@@ -11,13 +11,18 @@
  * 2. the issuer `statusListIssuers` binds to the `https:` origin `U` is at;
  * 3. the pinned root of the credential's chain, when `U` is, byte for byte, the URL the root's own
  *    credential's status entry names;
- * 4. the credential's own issuer.
+ * 4. the wallet whose entry note admitted the chain's root (`trustedRootWallets`), when `U` is, byte
+ *    for byte, the URL the root's own status entry names, which the note states;
+ * 5. the credential's own issuer.
  * So the configuration decides before a root's credential does, and at a URL a configured issuer or
- * the root keeps, a list the credential's own issuer signed is refused as any other is.
+ * the root keeps, a list the credential's own issuer signed is refused as any other is. The one
+ * exception is the URL of rule 4: the note names its wallet as that list's signer, so a binding of
+ * it to another issuer is refused as a `configuration_error`, never decided in silence.
  */
 
 import { describeValue } from './describe-value.js';
 import { isPlainObjectOfThisRealm } from './guards.js';
+import { RefusalError } from './refusal.js';
 import type { VerifiedRootMark } from './verified-root.js';
 
 /**
@@ -73,6 +78,16 @@ export interface StatusCheckContext {
    * it is given; a context without it is read as one whose root list a presenter named.
    */
   trustedRootVerified?: VerifiedRootMark;
+  /**
+   * The wallet whose entry note admitted the chain's root (`delegation.trustedRootWallets`): the
+   * person's list signer, which keeps {@link rootWalletList}. Named only once the note has held.
+   */
+  rootWallet?: string;
+  /**
+   * The `statusListCredential` URL that the status entry of the chain's root names, which the entry
+   * note states. It means something only beside {@link rootWallet}, and is ignored without it.
+   */
+  rootWalletList?: string;
 }
 
 /** The one issuer whose list is read at a status-list URL, and why it is that issuer. */
@@ -81,10 +96,11 @@ export interface StatusListKeeper {
   did: string;
   /**
    * Why it keeps the URL: the configuration binds the exact URL to it, or the URL's origin; it is
-   * the pinned root and its own credential names the URL; it is the credential's own issuer; or it
-   * is the one issuer a resolver is configured to trust for every list it reads.
+   * the pinned root and its own credential names the URL; it is the wallet whose entry note admitted
+   * the chain's root and the root's own entry names the URL; it is the credential's own issuer; or
+   * it is the one issuer a resolver is configured to trust for every list it reads.
    */
-  why: 'configured-url' | 'configured-origin' | 'root-credential' | 'credential-issuer' | 'resolver-issuer';
+  why: 'configured-url' | 'configured-origin' | 'root-credential' | 'root-wallet' | 'credential-issuer' | 'resolver-issuer';
 }
 
 /** A binding that is a whole origin: `https://`, a lower-case host, an optional port, nothing after. */
@@ -243,12 +259,15 @@ function isAtOrigin(url: string, origin: string): boolean {
 
 /**
  * The keeper of `statusListCredential`, the URL a status entry names, for the credential `context`
- * names, by the four rules this module opens with. Only a binding the map owns counts, so an
+ * names, by the five rules this module opens with. Only a binding the map owns counts, so an
  * inherited key such as `constructor` binds nothing. Two origin bindings never both hold one URL,
  * since no origin continues another with `/`, `?` or `#`, so the order of the map decides nothing.
- * `trustedRootStatusList` counts only beside `trustedRootIssuer`.
+ * `trustedRootStatusList` counts only beside `trustedRootIssuer`, and `rootWalletList` only beside
+ * `rootWallet`.
  *
  * @throws TypeError when `statusListIssuers` is malformed, as {@link assertStatusListIssuers} words it.
+ * @throws RefusalError `configuration_error` when `statusListIssuers` binds the URL `rootWalletList`
+ *   names, or its origin, to an issuer other than `rootWallet`.
  */
 export function statusListKeeperFor(
   statusListCredential: string,
@@ -256,11 +275,20 @@ export function statusListKeeperFor(
   statusListIssuers?: StatusListIssuers,
 ): StatusListKeeper {
   const configured = configuredKeeper(statusListCredential, statusListIssuers);
+  const { credentialIssuer, trustedRootIssuer, trustedRootStatusList, rootWallet, rootWalletList } = context;
+  const walletKept = rootWallet !== undefined && rootWalletList === statusListCredential;
+  if (walletKept && configured !== undefined && configured.did !== rootWallet) {
+    throw new RefusalError(
+      'configuration_error',
+      `statusListIssuers binds ${JSON.stringify(statusListCredential)} to ${JSON.stringify(configured.did)}, but the entry note ` +
+        `that admitted the chain's root names ${JSON.stringify(rootWallet)} as that list's signer`,
+    );
+  }
   if (configured !== undefined) return configured;
-  const { credentialIssuer, trustedRootIssuer, trustedRootStatusList } = context;
   if (trustedRootIssuer !== undefined && trustedRootStatusList === statusListCredential) {
     return { did: trustedRootIssuer, why: 'root-credential' };
   }
+  if (walletKept) return { did: rootWallet, why: 'root-wallet' };
   return { did: credentialIssuer, why: 'credential-issuer' };
 }
 

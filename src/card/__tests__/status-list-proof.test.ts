@@ -283,3 +283,114 @@ describe('createRevocationChecker with verifyStatusList', () => {
     expect(result.ok).toBe(false);
   });
 });
+
+// ── The signer's key, read as SPEC-ENTITY-CARD.md §4.1.2 rule 5(l) reads it (Appendix D.6) ──────
+
+describe('a status list signer\'s key, read as rule 5(l) reads a credential\'s', () => {
+  const keyBytes = new Uint8Array(Buffer.from(publicJwk.x, 'base64url'));
+  const multikey = `z${base58Encode(new Uint8Array([0xed, 0x01, ...keyBytes]))}`;
+  const ofIssuer = { credentialIssuer: ISSUER };
+  const entry = { statusListCredential: STATUS_URL, statusListIndex: '6' };
+  const checkUnder = (method: Record<string, unknown>, list: Record<string, unknown> = signEddsaJcs2022(statusList([5]))) =>
+    createRevocationChecker({
+      fetch: jsonFetch(list),
+      now: NOW,
+      verifyStatusList: createStatusListProofVerifier({ didResolver: resolverFor(didDocument({ id: METHOD, ...method })) }),
+    })(entry, ofIssuer);
+
+  it('verifies a list under a Multikey publicKeyMultibase and under a publicKeyBase58', async () => {
+    expect(await verify(signEddsaJcs2022(statusList([5])), didDocument({ id: METHOD, publicKeyMultibase: multikey }))).toBe(true);
+    expect(await verify(signEddsaJcs2022(statusList([5])), didDocument({ id: METHOD, publicKeyBase58: base58Encode(keyBytes) }))).toBe(true);
+  });
+
+  it('refuses as did_invalid a list whose signer states its key as a publicKeyMultibase without the Multikey header, or a null publicKeyJwk first', async () => {
+    const invalid = { revoked: true, fresh: false, reason: expect.any(String), ...codedAs('did_invalid') };
+    expect(await checkUnder({ publicKeyMultibase: `z${base58Encode(keyBytes)}` })).toEqual(invalid);
+    expect(await checkUnder({ publicKeyJwk: null, publicKeyMultibase: multikey })).toEqual(invalid);
+  });
+
+  // SPEC-ENTITY-CARD.md Appendix D.6: a signer's document is held to being one of the DID whatever resolver read it.
+  it('refuses as did_invalid a list whose signer\'s document names another DID, or lists a method that does not conform, from a resolver that checks neither', async () => {
+    const invalid = { revoked: true, fresh: false, reason: expect.any(String), ...codedAs('did_invalid') };
+    const checkWith = (document: DIDDocument) =>
+      createRevocationChecker({
+        fetch: jsonFetch(signEddsaJcs2022(statusList([5]))),
+        now: NOW,
+        verifyStatusList: createStatusListProofVerifier({ didResolver: resolverFor(document) }),
+      })(entry, ofIssuer);
+    expect(await checkWith({ ...didDocument(), id: 'did:web:other.example' })).toEqual(invalid);
+    const untyped = { id: `${ISSUER}#other`, controller: ISSUER, publicKeyJwk: publicJwk };
+    expect(await checkWith({ ...didDocument(), verificationMethod: [...didDocument().verificationMethod!, untyped as never] })).toEqual(invalid);
+    expect(await verify(signEddsaJcs2022(statusList([5])), { ...didDocument(), id: 'did:web:other.example' })).toBe(false);
+    expect(await checkWith(didDocument())).toEqual({ revoked: false, fresh: true });
+  });
+
+  it('reads the first of publicKeyJwk, publicKeyMultibase and publicKeyBase58 a method states, in that order, whatever the others state', async () => {
+    const other = generateKeyPairSync('ed25519').publicKey.export({ format: 'jwk' }) as { kty: string; crv: string; x: string };
+    const otherBytes = new Uint8Array(Buffer.from(other.x, 'base64url'));
+    const list = signEddsaJcs2022(statusList([5]));
+    expect(await verify(list, didDocument({ id: METHOD, publicKeyMultibase: multikey, publicKeyJwk: other }))).toBe(false);
+    expect(await verify(list, didDocument({ id: METHOD, publicKeyBase58: base58Encode(keyBytes), publicKeyMultibase: `z${base58Encode(new Uint8Array([0xed, 0x01, ...otherBytes]))}` }))).toBe(false);
+    expect(await verify(list, didDocument({ id: METHOD, publicKeyBase58: base58Encode(otherBytes), publicKeyJwk: publicJwk }))).toBe(true);
+  });
+
+  it('refuses as did_invalid a list signed under a key of small order, whose forged signature meets the equation, and the function it returns resolves false', async () => {
+    const identity = new Uint8Array([1, ...new Array<number>(31).fill(0)]);
+    const forged = (() => {
+      const list = statusList([]);
+      const proof = { type: 'DataIntegrityProof', cryptosuite: 'eddsa-jcs-2022', created: '2026-01-01T00:00:00Z', verificationMethod: METHOD, proofPurpose: 'assertionMethod', '@context': list['@context'] };
+      return { ...list, proof: { ...proof, proofValue: `z${base58Encode(new Uint8Array([1, ...new Array<number>(63).fill(0)]))}` } };
+    })();
+    const smallOrder = { publicKeyJwk: { kty: 'OKP', crv: 'Ed25519', x: Buffer.from(identity).toString('base64url') } };
+    expect(await verify(forged, didDocument({ id: METHOD, ...smallOrder }))).toBe(false);
+    expect(await checkUnder(smallOrder, forged)).toEqual({ revoked: true, fresh: false, reason: expect.any(String), ...codedAs('did_invalid') });
+  });
+});
+
+// ── A list served as text, read in time linear in its length ─────────────────
+
+describe('createRevocationChecker reading a list served as text', () => {
+  const textFetch = (body: string): SafeFetch => async () => ({ ok: true, status: 200, text: () => Promise.resolve(body), json: () => Promise.resolve(JSON.parse(body)) });
+  const entry = { statusListCredential: STATUS_URL, statusListIndex: '5' };
+  const ofIssuer = { credentialIssuer: ISSUER };
+  const checkServed = (body: string) =>
+    createRevocationChecker({ fetch: textFetch(body), now: NOW, verifyStatusList: createStatusListProofVerifier({ didResolver: resolverFor(didDocument()) }) })(entry, ofIssuer);
+
+  it('reads a list with 512 KiB of JSON whitespace on each side', async () => {
+    const pad = ' \t\n\r'.repeat(128 * 1024);
+    expect(await checkServed(`${pad}${JSON.stringify(signEddsaJcs2022(statusList([5])))}${pad}`)).toEqual({ revoked: true, fresh: true, ...BIT_SET });
+  });
+
+  // SPEC-ENTITY-CARD.md Appendix D.6 refuses a list secured as a compact JWT otherwise than a body that cannot be decoded.
+  it('refuses a body that is not JSON as configuration_error through a fetch that answers no text(), which could not tell a compact JWT from it', async () => {
+    const jsonOnly = (body: string): SafeFetch => async () => ({ ok: true, status: 200, json: () => Promise.resolve().then(() => JSON.parse(body)) });
+    const checkJsonOnly = (body: string) =>
+      createRevocationChecker({ fetch: jsonOnly(body), now: NOW, verifyStatusList: createStatusListProofVerifier({ didResolver: resolverFor(didDocument()) }) })(entry, ofIssuer);
+    const undecided = { revoked: true, fresh: false, reason: expect.stringContaining('give the checker a fetch that answers text()'), ...codedAs('configuration_error') };
+    const jwt = 'eyJhbGciOiJFZERTQSJ9.eyJpc3MiOiJkaWQ6d2ViOmEuZXhhbXBsZSJ9.c2ln';
+    expect(await checkJsonOnly(jwt)).toEqual(undecided);
+    expect(await checkJsonOnly('<html>not found</html>')).toEqual(undecided);
+    // With its text, the one is a list secured otherwise than SPEC.md §6.6 reads, the other one that cannot be decoded.
+    expect(await checkServed(jwt)).toEqual({ revoked: true, fresh: false, reason: expect.any(String), ...codedAs('status_signer_untrusted') });
+    expect(await checkServed('<html>not found</html>')).toEqual({ revoked: true, fresh: false, reason: expect.any(String), ...codedAs('status_unavailable') });
+    // A list that is JSON is read through json() as before.
+    expect(await checkJsonOnly(JSON.stringify(signEddsaJcs2022(statusList([5]))))).toEqual({ revoked: true, fresh: true, ...BIT_SET });
+  });
+
+  // A presenter names the URL of a Card's own list, so its body is counterparty data: a trim that
+  // took time quadratic in a run of whitespace blocked the event loop for about 20 s on this body,
+  // and for minutes on 1 MiB, which no deadline interrupts.
+  it('reads a body whose whitespace sits inside it in time comparable to one of the same length without', async () => {
+    vi.spyOn(logger, 'warn').mockImplementation(() => undefined);
+    const length = 192 * 1024;
+    const timed = async (body: string): Promise<number> => {
+      const start = performance.now();
+      expect(await checkServed(body)).toEqual({ revoked: true, fresh: false, reason: expect.any(String), ...codedAs('status_signer_untrusted') });
+      return performance.now() - start;
+    };
+    await timed(`{"a":"${'x'.repeat(length)}"}`); // warm up
+    const baseline = await timed(`{"a":"${'x'.repeat(length)}"}`);
+    // Generous: the quadratic trim took over a hundred times the baseline here.
+    expect(await timed(`{"a":${' '.repeat(length)}1}`)).toBeLessThan(10 * baseline + 250);
+  });
+});

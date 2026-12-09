@@ -1,6 +1,7 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   extractDelegationFromVC,
+  isDelegationCredentialNotYetValid,
   isSupportedCredentialProofType,
   readCredentialProofValue,
   SUPPORTED_CREDENTIAL_PROOF_TYPES,
@@ -89,5 +90,21 @@ describe('isSupportedCredentialProofType', () => {
     expect(isSupportedCredentialProofType(null)).toBe(false);
     expect(isSupportedCredentialProofType(42)).toBe(false);
     expect(isSupportedCredentialProofType('')).toBe(false);
+  });
+});
+
+describe('isDelegationCredentialNotYetValid', () => {
+  const NOW = Date.parse('2026-06-30T00:00:00Z');
+  const issuedAt = (issuanceDate: string): DelegationCredential =>
+    ({ id: 'urn:vc:1', issuanceDate, credentialSubject: { delegation: { ...baseDelegation } } }) as unknown as DelegationCredential;
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it('reads an issuanceDate finer than a millisecond at the millisecond after it, so it is never read as valid before it', () => {
+    vi.spyOn(Date, 'now').mockReturnValue(NOW);
+    // Half a millisecond past the 120 seconds of tolerance it is held with.
+    expect(isDelegationCredentialNotYetValid(issuedAt('2026-06-30T00:02:00.0005Z'))).toBe(true);
+    expect(isDelegationCredentialNotYetValid(issuedAt('2026-06-30T00:02:00.000Z'))).toBe(false);
   });
 });

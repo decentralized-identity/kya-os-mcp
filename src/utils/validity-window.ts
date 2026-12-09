@@ -11,6 +11,10 @@
  * (SPEC.md §11.3), and is at most the longest that verifier takes, 600 seconds (SPEC.md §10.1). It is
  * checked once, where the reader is built, as `dependencyTimeoutMs` is (`./deadline.ts`): unchecked,
  * a tolerance of `NaN`, such as `Number(process.env.UNSET)` gives, would hold neither bound at all.
+ *
+ * The longest tolerance a verifier of a token takes is stated here too, beside the longest a window
+ * takes and in the same unit, since it is the stricter of the two, for the reason it gives
+ * ({@link LONGEST_TOKEN_CLOCK_SKEW_MS}).
  */
 
 import { describeOptionValue } from './describe-value.js';
@@ -20,6 +24,17 @@ export const DEFAULT_MAX_CLOCK_SKEW_MS = 120_000;
 
 /** The longest tolerance a reader takes: the proof verifier's longest skew, in milliseconds. */
 export const LONGEST_CLOCK_SKEW_MS = 600_000;
+
+/**
+ * The longest tolerance a verifier of a token takes, in milliseconds: five minutes, half
+ * {@link LONGEST_CLOCK_SKEW_MS}. A token, an SVID, a WIT, a Security Event Token or a deployment
+ * credential, proves who presents a call and lives minutes, so each second of tolerance keeps it,
+ * and whoever holds a copy, admitted past its end. The window of a status list or a delegation hop
+ * is an issuer's word on when it holds, hours or days long, whose freshness `maxAgeMs` bounds apart:
+ * its tolerance only absorbs the clocks of issuers the operator does not run, and may be as long as
+ * the proof verifier's. A verifier's option in seconds is read under it (`./clock-tolerance.ts`).
+ */
+export const LONGEST_TOKEN_CLOCK_SKEW_MS = 300_000;
 
 /** How an instant falls outside a window: past its end, or before its start. */
 export type WindowBreach = 'expired' | 'not_yet_valid';

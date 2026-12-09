@@ -20,7 +20,7 @@ import type { SafeFetch } from '../../utils/safe-fetch.js';
 import { bindClientId, cardFromClientMetadata, didFromClientId, verifyCimdBind } from '../cimd.js';
 import { withKyaOsCard } from '../middleware.js';
 import { didWebToCardUrl, parseCard, resolveCard } from '../resolve.js';
-import { normalizeDid, sameDid } from '../same-did.js';
+import { didNormalForm, sameDid } from '../same-did.js';
 
 const updateKey = webvhKey('card-update-1');
 const documentKey = webvhKey('card-document-1');
@@ -195,7 +195,7 @@ describe('a did:webvh Card', () => {
     expect(parseCard({ id: log.did, entityType: 'agent', name: 'Pay', responsibleParty: log.did }).id).toBe(log.did);
     expect(sameDid(log.did, log.did.replace('agent.example.com', 'AGENT.example.com'))).toBe(true);
     expect(sameDid(log.did, DID_WEB)).toBe(false);
-    expect(normalizeDid(log.did).split(':')[2]).toBe(log.did.split(':')[2]);
+    expect(didNormalForm(log.did).split(':')[2]).toBe(log.did.split(':')[2]);
     const scid = log.did.split(':')[2]!;
     expect(sameDid(log.did, log.did.replace(scid, scid.toLowerCase()))).toBe(false);
   });

@@ -60,4 +60,22 @@ describe('updateCheqdAlsoKnownAs', () => {
     expect(result.changed).toBe(false);
     expect(updateDid).not.toHaveBeenCalled();
   });
+
+  it.each([
+    ['has no id', { type: 'Ed25519VerificationKey2020', controller: didCheqd }],
+    ['has an empty id', { id: '', type: 'Ed25519VerificationKey2020', controller: didCheqd }],
+  ])('reads a document one of whose verification methods %s as unresolved, and submits nothing', async (_label, method) => {
+    const updateDid = vi.fn();
+
+    const result = await updateCheqdAlsoKnownAs({
+      didWeb,
+      didCheqd,
+      resolver: { resolve: vi.fn().mockResolvedValue({ id: didCheqd, verificationMethod: [method] }) },
+      registrar: { updateDid } as unknown as CheqdDidRegistrarClient,
+      signer: vi.fn(),
+    });
+
+    expect(result).toEqual({ changed: false, reason: `Could not resolve DID Document for ${didCheqd}` });
+    expect(updateDid).not.toHaveBeenCalled();
+  });
 });

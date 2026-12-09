@@ -165,7 +165,7 @@ export interface KyaOsDelegationConfig {
    * it; creating the middleware with any other value throws a `TypeError`.
    * An empty list trusts no issuer.
    *
-   * With neither this nor `trustedRootHosts` set, any issuer would be
+   * With neither this nor `trustedRootWallets` set, any issuer would be
    * accepted, including an agent that signs a delegation for itself. So a
    * server that gates a tool on a delegation needs one of them: outside
    * development, `wrapWithDelegation` throws an `Error` naming each fix
@@ -176,27 +176,6 @@ export interface KyaOsDelegationConfig {
    * creating the middleware throws a `TypeError`.
    */
   trustedRootIssuers?: readonly string[];
-  /**
-   * The hosts whose did:webvh DIDs may grant authority, beside
-   * `trustedRootIssuers`, such as the hosts of the wallets whose people
-   * this server takes grants from. A chain's root is admitted when its
-   * issuer is a did:webvh DID whose location's host, with any port dropped,
-   * is one of these, compared whole; a did:web DID at such a host is not,
-   * nor is a DID at a host an entry names only a suffix, a parent or a
-   * child of. Each entry is a host name in lower case, with no scheme,
-   * port, path or wildcard, such as `wallet.example.com`; creating the
-   * middleware with any other value throws a `TypeError`. With this list
-   * set, a root that neither list admits is refused before anything is
-   * read, both when presented and when a stored grant is reused, so an
-   * organisation's own DID stays admitted only through
-   * `trustedRootIssuers`. A DID this list admits is not pinned: its log is
-   * read under the private-network rule, as the log of a DID no one named
-   * is, so one on a private or local host is refused outside development.
-   * It pins the root as `trustedRootIssuers` does, so `wrapWithDelegation`
-   * needs neither list but this one, and `allowAnyRootIssuer: true` beside
-   * it throws a `TypeError`.
-   */
-  trustedRootHosts?: readonly string[];
   /**
    * The wallets whose entry notes may admit a chain's root, beside `trustedRootIssuers`: the DIDs of
    * the wallets whose people this server takes grants from, such as kya.id's list signer. A root is
@@ -226,7 +205,7 @@ export interface KyaOsDelegationConfig {
    * is wrapped with `wrapWithDelegation`; absent or `false` changes
    * nothing. Creating the middleware throws a `TypeError` for a value that
    * is not a boolean, and for `true` beside a `trustedRootIssuers` or
-   * `trustedRootHosts` list, an empty one included: set one or the other.
+   * `trustedRootWallets` list, an empty one included: set one or the other.
    */
   allowAnyRootIssuer?: boolean;
   /**

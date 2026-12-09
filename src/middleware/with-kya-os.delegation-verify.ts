@@ -24,7 +24,7 @@ import { RuntimeFetchProvider } from "../providers/runtime-fetch.js";
 import { credentialIssuerDid, credentialIssuerRefusal } from "../delegation/credential-issuer.js";
 import { readsVcJwtClaims } from "../delegation/delegation-ref.js";
 import { assertOperatorList } from "../delegation/operator-list.js";
-import { assertTrustedRootHosts, assertTrustedRootIssuers } from "../delegation/root-admission.js";
+import { assertTrustedRootIssuers, assertTrustedRootWallets } from "../delegation/root-admission.js";
 import { parseVCJWT } from "../delegation/utils.js";
 import { embeddedSignatureVerifier } from "../delegation/embedded-signature.js";
 import { createDelegationDescriber, type DelegationRecords } from "./with-kya-os.delegation-records.js";
@@ -100,15 +100,16 @@ export interface DelegationVerification {
    * chain admits the root by the issuer it names before verifying any
    * signature, and the leaf is always authenticated in its own wire form.
    * Returns a {@link DelegationCheck}, never throws on normal or
-   * structurally-malformed input.
+   * structurally-malformed input. `entryNote` is the entry note the call carries beside the
+   * credential, unread, which may admit its root under `delegation.trustedRootWallets`.
    */
-  verifyDelegation(delegationArg: unknown): Promise<DelegationCheck>;
+  verifyDelegation(delegationArg: unknown, entryNote?: unknown): Promise<DelegationCheck>;
   /**
    * {@link verifyDelegation}, for a caller that hands the credential's values on, as the gate and
    * a session grant do: it also refuses a credential holding one that has no RFC 8785 encoding
    * (./with-kya-os.delegation-encoding.ts), with the records of what was presented.
    */
-  verifyEncodableDelegation(delegationArg: unknown): Promise<DelegationCheck>;
+  verifyEncodableDelegation(delegationArg: unknown, entryNote?: unknown): Promise<DelegationCheck>;
   /** A structured `{ error, reason }` tool response with a sanitized reason. */
   buildDelegationErrorResponse(
     error: string,
@@ -141,13 +142,16 @@ export function createDelegationVerification(
   // Whether a tool may be wrapped without the list is decided as it is wrapped (./with-kya-os.root-issuers.ts).
   const trustedRootIssuers = delegationConfig?.trustedRootIssuers;
   assertTrustedRootIssuers(trustedRootIssuers, "delegation.");
-  const trustedRootHosts = delegationConfig?.trustedRootHosts;
-  assertTrustedRootHosts(trustedRootHosts, "delegation.");
+  const trustedRootWallets = delegationConfig?.trustedRootWallets;
+  assertTrustedRootWallets(trustedRootWallets, "delegation.");
   const operatorList = delegationConfig?.operatorList;
   assertOperatorList(operatorList, "delegation.");
-  // The operator names the roots it pins, so their did:web documents and did:webvh logs are read
-  // wherever they are. A root trustedRootHosts admits is not named, so it is not pinned.
-  const pinnedRoots = trustedRootIssuers !== undefined ? { trustedRootIssuers } : {};
+  // The operator names the roots it pins and the wallets whose notes it takes, so their did:web
+  // documents and did:webvh logs are read wherever they are. A root a wallet's note admits is not
+  // named, so it is not pinned.
+  const pinnedRoots = trustedRootIssuers === undefined && trustedRootWallets === undefined
+    ? {}
+    : { trustedRootIssuers: [...(trustedRootIssuers ?? []), ...(trustedRootWallets ?? [])] };
   // Read once, so the gate's own resolver and the default provider's share one store.
   const didWebvh = readDidWebvhPolicy(delegationConfig?.didWebvh, "delegation.didWebvh.");
   const didKeyResolver = createDidKeyResolver();
@@ -237,6 +241,7 @@ export function createDelegationVerification(
   const validateDelegationChain = async (
     leafCredential: DelegationCredential,
     jwt?: string,
+    entryNote?: unknown,
   ): Promise<{ chain: ChainValidationResult; examined: readonly unknown[]; unreadAncestor?: true }> => {
     let unreadAncestor = false;
     const snapshotAncestor = (ancestor: DelegationCredential): DelegationCredential => {
@@ -261,7 +266,9 @@ export function createDelegationVerification(
             // envelope gives its own reason; a failed status check reads as any
             // credential's does, `Delegation <id> invalid: <reason>`. The
             // envelope is read as the chain digest reads it (see verifyEnvelope).
-            const envelope = await verifyEnvelope(verifier, jwt, {});
+            // A root an entry note admitted is this leaf, and its list is kept by the note's wallet.
+            const statusContext = options?.statusContext;
+            const envelope = await verifyEnvelope(verifier, jwt, statusContext === undefined ? {} : { statusContext });
             if (!envelope.valid && (envelope.stage === "basic" || envelope.stage === "signature")) {
               envelopeFailure = envelope.reason ?? "VC-JWT envelope signature is not valid";
             }
@@ -274,7 +281,9 @@ export function createDelegationVerification(
         revocationChecker: delegationConfig?.revocationChecker,
         ...(operatorList !== undefined ? { operatorList } : {}),
         ...(trustedRootIssuers !== undefined ? { trustedRootIssuers } : {}),
-        ...(trustedRootHosts !== undefined ? { trustedRootHosts } : {}),
+        ...(trustedRootWallets !== undefined
+          ? { trustedRootWallets, entryNote: { note: entryNote, ...(jwt === undefined ? {} : { presentedJwt: jwt }), didResolver } }
+          : {}),
         ...(maxChainLength !== undefined ? { maxChainLength } : {}),
         dependencyTimeoutMs,
         totalTimeoutMs,
@@ -286,11 +295,11 @@ export function createDelegationVerification(
   };
 
   const describer = createDelegationDescriber(deps);
-  const verifyDelegation = (delegationArg: unknown): Promise<DelegationCheck> =>
-    checkPresentation(delegationArg, authenticate, describer);
+  const verifyDelegation = (delegationArg: unknown, entryNote?: unknown): Promise<DelegationCheck> =>
+    checkPresentation(delegationArg, (presented) => authenticate(presented, entryNote), describer);
 
-  /** Authenticate a presentation, and report what the verdict was reached on. */
-  async function authenticate(delegationArg: unknown): Promise<Authenticated> {
+  /** Authenticate a presentation, with the entry note carried beside it, and report what the verdict was reached on. */
+  async function authenticate(delegationArg: unknown, entryNote: unknown): Promise<Authenticated> {
     // Normalize to a DelegationCredential, authenticating by wire form. A VC-JWT
     // string carries its signature in the compact-JWS ENVELOPE; an object carries
     // an embedded Data-Integrity proof (verified inside validateDelegationChain).
@@ -334,7 +343,7 @@ export function createDelegationVerification(
     let examined: readonly unknown[] = [];
     let unreadAncestor: true | undefined;
     try {
-      ({ chain, examined, unreadAncestor } = await validateDelegationChain(vc, isJwt ? delegationArg as string : undefined));
+      ({ chain, examined, unreadAncestor } = await validateDelegationChain(vc, isJwt ? delegationArg as string : undefined, entryNote));
     } catch (error) {
       logger.error("[kya-os] Unexpected error verifying delegation", {
         error: error instanceof Error ? error.message : String(error),
@@ -370,9 +379,10 @@ export function createDelegationVerification(
       ? chain.expiresAt
       : Math.min(jwtExpiresAt, chain.expiresAt ?? jwtExpiresAt);
     // The chain validated, so the walk verified its root's signature under a key of the issuer
-    // the root names, trustedRootIssuers admitted that issuer, and the root's issuerDid is that
-    // same DID (chainLinkageRefusal): the Responsible Party, as SPEC.md §2 defines it. A root
-    // that named no issuer did not validate, so this refusal is never reached and only keeps the type.
+    // the root names, trustedRootIssuers or a listed wallet's entry note admitted that issuer, and
+    // the root's issuerDid is that same DID (chainLinkageRefusal): the Responsible Party, as
+    // SPEC.md §2 defines it. A root that named no issuer did not validate, so this refusal is
+    // never reached and only keeps the type.
     const rootIssuer = credentialIssuerDid(chain.evaluated?.[0] ?? vc);
     if (rootIssuer === undefined) {
       return { verdict: { valid: false, reason: UNVERIFIABLE_DELEGATION, vc, ...coded("runtime_error") }, ancestors };
@@ -383,8 +393,8 @@ export function createDelegationVerification(
     };
   }
 
-  async function verifyEncodableDelegation(delegationArg: unknown): Promise<DelegationCheck> {
-    const check = await verifyDelegation(delegationArg);
+  async function verifyEncodableDelegation(delegationArg: unknown, entryNote?: unknown): Promise<DelegationCheck> {
+    const check = await verifyDelegation(delegationArg, entryNote);
     // Decided INSIDE this trust boundary, so a successful check cannot hand the gate a credential
     // holding a value that later throws while being encoded. Never repair signed credential data.
     if (!check.valid || isEncodableDelegation(check.vc, arrivedAsJwt(check, delegationArg))) return check;

@@ -32,6 +32,7 @@ const LEGACY_ARGUMENTS = {
   [KYA_OS_DELEGATION_META_KEY]: "_kyaos_delegation",
   [KYA_OS_HOLDER_PROOF_META_KEY]: "_kyaos_proof",
   [KYA_OS_APPROVALS_META_KEY]: "_kyaos_approvals",
+  [KYA_OS_ENTRY_NOTE_META_KEY]: "_kyaos_entry_note",
 } as const;
 
 /** A datum a call can carry in its arguments as well as in `params._meta`. */

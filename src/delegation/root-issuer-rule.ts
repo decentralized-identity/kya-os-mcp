@@ -3,8 +3,8 @@
  * pin the chain's root, the issuer accountable for the authority (SPEC §6), or say why it need not.
  *
  * `trustedRootIssuers` names the DIDs allowed to grant authority, and, where an API takes it,
- * `resourceOwner` names the one DID that owns the resource, or `trustedRootHosts` the hosts whose
- * did:webvh DIDs may grant it (no API takes both). With none of them, a delegation from any
+ * `resourceOwner` names the one DID that owns the resource, or `trustedRootWallets` the wallets
+ * whose entry notes may admit a root (no API takes both). With none of them, a delegation from any
  * issuer is accepted, including one an agent signs for itself, so the check means nothing. Outside
  * development such an API refuses to run, naming every fix; `development: true`, or
  * `allowAnyRootIssuer: true` by name, lets it run with one warning. The middleware
@@ -15,7 +15,7 @@
 
 import { describeValue } from '../utils/describe-value.js';
 import { developmentSwitch } from '../utils/development-mode.js';
-import { assertTrustedRootHosts, assertTrustedRootIssuers } from './root-admission.js';
+import { assertTrustedRootIssuers, assertTrustedRootWallets } from './root-admission.js';
 
 /** How an API names the options of the rule in its messages. */
 export interface RootIssuerOptionNames {
@@ -23,8 +23,8 @@ export interface RootIssuerOptionNames {
   readonly prefix: string;
   /** Whether the API takes `resourceOwner`, which pins the root too, so its messages name it beside the list. */
   readonly resourceOwner: boolean;
-  /** Whether the API takes `trustedRootHosts`, which pins the root too, so its messages name it beside the list. */
-  readonly rootHosts?: boolean;
+  /** Whether the API takes `trustedRootWallets`, which pins the root too, so its messages name it beside the list. */
+  readonly rootWallets?: boolean;
 }
 
 /** An API's settings for the rule, as its caller gave them. */
@@ -33,8 +33,8 @@ export interface RootIssuerSettings {
   readonly allowAnyRootIssuer: unknown;
   /** The `resourceOwner` option, for an API that takes one. */
   readonly resourceOwner?: unknown;
-  /** The `trustedRootHosts` option, for an API that takes one. */
-  readonly trustedRootHosts?: unknown;
+  /** The `trustedRootWallets` option, for an API that takes one. */
+  readonly trustedRootWallets?: unknown;
   /** Whether development is on, as the API's own switch has read it. */
   readonly development: boolean;
 }
@@ -56,14 +56,14 @@ export interface RootIssuerPolicy {
  * The policy of an API whose settings are `settings`, named in its messages as `names` says.
  *
  * Throws a `TypeError`, naming the option, for a `trustedRootIssuers` that is not an array of DIDs,
- * for a `trustedRootHosts` that is not an array of host names, where the API takes it, for an
+ * for a `trustedRootWallets` that is not an array of DIDs, where the API takes it, for an
  * `allowAnyRootIssuer` that is not a boolean, and for `allowAnyRootIssuer: true` beside a pin, an
  * empty list included, since the two contradict each other.
  */
 export function rootIssuerPolicy(settings: RootIssuerSettings, names: RootIssuerOptionNames): RootIssuerPolicy {
   const { prefix } = names;
   assertTrustedRootIssuers(settings.trustedRootIssuers, prefix);
-  if (names.rootHosts === true) assertTrustedRootHosts(settings.trustedRootHosts, prefix);
+  if (names.rootWallets === true) assertTrustedRootWallets(settings.trustedRootWallets, prefix);
   const allowAny = readAllowAnyRootIssuer(settings.allowAnyRootIssuer, prefix);
   const pin = pinOf(settings, names);
   if (allowAny && pin !== undefined) {
@@ -80,7 +80,7 @@ export function rootIssuerPolicy(settings: RootIssuerSettings, names: RootIssuer
       `signs for itself. ${pinFix(names)}; in local development, set development: true; to accept any issuer ` +
       `anyway, set ${prefix}allowAnyRootIssuer: true.`,
     warning: (entry) => {
-      const pins = names.resourceOwner || names.rootHosts === true ? 'one of them' : 'it';
+      const pins = names.resourceOwner || names.rootWallets === true ? 'one of them' : 'it';
       const because = allowAny
         ? `${prefix}allowAnyRootIssuer is true`
         : `development is true; outside development, ${entry} throws without ${pins}`;
@@ -118,8 +118,8 @@ function pinOf(
   if (names.resourceOwner && settings.resourceOwner !== undefined) {
     return { option: 'resourceOwner', trusts: 'resourceOwner names the only issuer to trust' };
   }
-  if (names.rootHosts === true && settings.trustedRootHosts !== undefined) {
-    return { option: 'trustedRootHosts', trusts: 'the list names the only hosts whose did:webvh DIDs to trust' };
+  if (names.rootWallets === true && settings.trustedRootWallets !== undefined) {
+    return { option: 'trustedRootWallets', trusts: 'the list names the only wallets whose entry notes admit a root' };
   }
   return undefined;
 }
@@ -131,20 +131,20 @@ function readAllowAnyRootIssuer(value: unknown, prefix: string): boolean {
 }
 
 /**
- * That no option pins the root, in the API's own option names. With `trustedRootHosts` it still
+ * That no option pins the root, in the API's own option names. With `trustedRootWallets` it still
  * opens with "<prefix>trustedRootIssuers is not set", the words an operator may already look for.
  */
-function unpinned({ prefix, resourceOwner, rootHosts }: RootIssuerOptionNames): string {
+function unpinned({ prefix, resourceOwner, rootWallets }: RootIssuerOptionNames): string {
   if (resourceOwner) return `neither ${prefix}trustedRootIssuers nor ${prefix}resourceOwner is set`;
-  if (rootHosts === true) return `${prefix}trustedRootIssuers is not set and neither is ${prefix}trustedRootHosts`;
+  if (rootWallets === true) return `${prefix}trustedRootIssuers is not set and neither is ${prefix}trustedRootWallets`;
   return `${prefix}trustedRootIssuers is not set`;
 }
 
 /** How to pin the root, in the API's own option names. */
-function pinFix({ prefix, resourceOwner, rootHosts }: RootIssuerOptionNames): string {
+function pinFix({ prefix, resourceOwner, rootWallets }: RootIssuerOptionNames): string {
   const byResource = resourceOwner ? `, or ${prefix}resourceOwner to the DID that owns the resource` : '';
-  const hosts = rootHosts === true ? `, or ${prefix}trustedRootHosts to the hosts whose did:webvh DIDs may grant it` : '';
-  return `Set ${prefix}trustedRootIssuers to the DIDs allowed to grant authority${byResource}${hosts}`;
+  const wallets = rootWallets === true ? `, or ${prefix}trustedRootWallets to the wallets whose entry notes may admit a root` : '';
+  return `Set ${prefix}trustedRootIssuers to the DIDs allowed to grant authority${byResource}${wallets}`;
 }
 
 /** `text` with its first letter in lower case, to follow a comma. */

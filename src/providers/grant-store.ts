@@ -52,6 +52,12 @@ export interface Grant {
   /** The delegation credential (VC-JWT), when one was minted. */
   credentialJwt?: string;
   /**
+   * The entry note the call that bound the grant carried beside `credentialJwt`, a listed wallet's
+   * word that admitted the credential's root (`delegation.trustedRootWallets`). Delegation gates
+   * check it again, with `credentialJwt`, on every reuse. Durable providers must preserve it.
+   */
+  entryNote?: string;
+  /**
    * Original signed object credential. Delegation gates reverify this evidence
    * (or credentialJwt) on every reuse; opaque legacy grants re-challenge.
    * Durable providers must preserve the full credential, including its proof.

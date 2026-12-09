@@ -89,6 +89,12 @@ export interface VerifyDelegationVCOptions {
   skipStatus?: boolean;
   didResolver?: DIDResolver;
   statusListResolver?: StatusListResolver;
+  /**
+   * What the credential's status check is told beside its issuer: the wallet whose entry note
+   * admitted the chain's root, and the list the root's own entry names, which that wallet keeps
+   * (`StatusCheckContext`). The delegation chain walk passes it for the root a note admitted.
+   */
+  statusContext?: Pick<StatusCheckContext, 'rootWallet' | 'rootWalletList'>;
 }
 
 export interface DIDResolver {

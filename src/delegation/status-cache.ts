@@ -65,7 +65,8 @@ export function withStatusCache(
       // The entry's statusSize is part of the key: entries of different sizes at one index keep
       // their status in different bits, so a verdict for one is no answer for the other.
       // The context is part of the key: it decides who keeps the entry's URL (the credential's
-      // issuer, or the pinned root when its own credential names that URL), so a verdict is never
+      // issuer, the pinned root when its own credential names that URL, or the wallet whose entry
+      // note admitted the root when the root's own entry names it), so a verdict is never
       // served to an entry whose keeper may differ.
       // JSON arrays turn undefined into null. Those are not equivalent: a
       // checker may default an omitted purpose but must refuse explicit null.
@@ -78,6 +79,8 @@ export function withStatusCache(
         issuer: context?.credentialIssuer,
         root: context?.trustedRootIssuer,
         rootList: context?.trustedRootStatusList,
+        rootWallet: context?.rootWallet,
+        rootWalletList: context?.rootWalletList,
       });
       const hit = cache.get(key);
       if (hit !== undefined) return hit;

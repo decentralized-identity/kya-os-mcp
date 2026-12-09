@@ -186,12 +186,15 @@ export interface KyaOsDelegationConfig {
    * `#list-signer`. The note rides the call's `params._meta` under `org.kya-os/entry-note`, or the
    * `_kyaos_entry_note` argument, as the delegation does, and a grant the gate binds keeps it and has it
    * checked again on each reuse. Only the presented VC-JWT can be admitted so: a root the chain
-   * resolver returns needs `trustedRootIssuers`. A wallet's DID is read as a pinned root's is, wherever
-   * it is; a root a note admits is not pinned, so the person's DID is read under the private-network
-   * rule. The list the root's own status entry names is kept by the note's wallet, and a status list
-   * resolver's `statusListIssuers` binding of it to another signer is a `configuration_error`. Each
-   * entry is a DID, as `trustedRootIssuers` takes one; creating the middleware with any other value
-   * throws a `TypeError`. It pins no root: it admits any person whose DID document names a listed
+   * resolver returns needs `trustedRootIssuers`. A root a note admits must state the server it is
+   * for, as `constraints.audience`, and an end, as the JWT's `exp`, `expirationDate` or
+   * `constraints.notAfter`: one that states either not at all is `untrusted_root`, with nothing
+   * read. A wallet's DID is read as a pinned root's is, wherever it is; a root a note admits is not
+   * pinned, so the person's DID is read under the private-network rule. The list the root's own
+   * status entry names is kept by the note's wallet, and a status list resolver's
+   * `statusListIssuers` binding of it to another signer is a `configuration_error`. Each entry is a
+   * DID, as `trustedRootIssuers` takes one; creating the middleware with any other value throws a
+   * `TypeError`. It pins no root: it admits any person whose DID document names a listed
    * wallet as its list signer. It does meet the gate's rule that a server names whose roots it takes,
    * so `wrapWithDelegation` needs no `trustedRootIssuers` beside it, and `allowAnyRootIssuer: true`
    * beside it throws a `TypeError`. A note says that the grant is that person's own, made in that

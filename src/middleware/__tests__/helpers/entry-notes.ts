@@ -73,10 +73,36 @@ export interface Grant {
   readonly payload: { readonly jti: string; readonly iss: string; readonly vc: { readonly credentialStatus: CredentialStatus } };
 }
 
-/** A grant `person` signs to `did:web:agent.example` for `orders:place`, as a VC-JWT whose status entry is `credentialStatus`. */
-export async function grantBy(person: Person, credentialStatus: CredentialStatus): Promise<Grant> {
-  const record = delegationRecord(person.did, { vcId: `urn:uuid:${randomUUID()}` });
-  const jwt = await signedJwt(person.key, { record, credentialStatus, kid: person.key.kid });
+/** A grant's payload as a case changes it before the person signs: the JWT's `exp`, and what the credential states of its audience and its end. */
+export interface GrantPayload {
+  exp?: unknown;
+  readonly vc: {
+    expirationDate?: unknown;
+    readonly credentialSubject: { readonly delegation: { readonly constraints: { audience?: unknown; notAfter?: unknown } } };
+  };
+}
+
+/**
+ * A grant `person` signs to `did:web:agent.example` for `orders:place` on the server `audience`, for
+ * an hour, as a VC-JWT whose status entry is `credentialStatus`. It states its audience as
+ * `constraints.audience`, and its end three times, as a wallet writes one: the JWT's `exp`, the
+ * credential's `expirationDate` and `constraints.notAfter`. A case may have `change` take any of them
+ * out, or state another, before the person signs.
+ */
+export async function grantBy(
+  person: Person,
+  credentialStatus: CredentialStatus,
+  audience: string,
+  change: (payload: GrantPayload) => void = () => undefined,
+): Promise<Grant> {
+  const constraints = { scopes: ['orders:place'], notAfter: Math.floor(Date.now() / 1000) + 3600, audience };
+  const record = delegationRecord(person.did, { vcId: `urn:uuid:${randomUUID()}`, constraints });
+  const edit = (json: string): string => {
+    const payload = JSON.parse(json) as GrantPayload;
+    change(payload);
+    return JSON.stringify(payload);
+  };
+  const jwt = await signedJwt(person.key, { record, credentialStatus, kid: person.key.kid, edit });
   return { jwt, payload: JSON.parse(Buffer.from(jwt.split('.')[1]!, 'base64url').toString('utf8')) as Grant['payload'] };
 }
 

@@ -1122,6 +1122,10 @@ Returning a root DID in place of a boolean would still require all these checks.
 A bare boolean cannot communicate freshness; implementations SHOULD return `{ verified, fresh }`, and MUST NOT claim `fresh: true` unless every required chain status was read live under the Verifier's freshness policy.
 A Verifier reads a `fresh` that is present and not a boolean as `false`, which demotes L3 to L2 as a stale chain does, and an omitted `fresh` as unknown, which demotes nothing.
 
+A Verifier MAY also keep its own list of the delegations it refuses, and ask it about every credential of a chain, as SPEC.md §6.5.3 sets out.
+A credential that list denies is revoked for that Verifier, with the code `delegation_revoked` (§11.4 step 7, Appendix D.5).
+A Verifier that is itself the resource whose owner signs a chain's root needs only such a list to withdraw what it granted; the status lists of this section are for delegators it does not run, who cannot write to its state.
+
 The checker holds each hop's list to the keeper of the URL the hop's entry names (SPEC.md §6.6): the issuer its configuration binds the URL or its origin to, else the chain's root issuer when the Verifier pins it (the resource owner, or a trusted root issuer as in §11.4) and the root hop's own entry names the same URL, else the hop's issuer; and every list MUST state its `id` unless the hop's own issuer signed it and keeps the URL as that issuer, not by a binding, no other root is pinned and the configuration names no other issuer.
 
 ### 10.4 KYC/KYB
@@ -1299,8 +1303,9 @@ A Verifier that authorizes a call by delegation runs these steps after §11.2 su
 5. **Hop signatures.** Root to leaf, each hop's proof verifies (§10.5 rule 3); a failing or throwing check ⇒ `delegation_invalid`.
 6. **Action.** The invoked action is in the leaf's `allowedAction`, else `action_not_delegated`.
 7. **Revocation.** Root to leaf, cascading and fail-closed (§10.3), else `delegation_revoked`.
+   A Verifier that keeps its own list of the delegations it refuses (SPEC.md §6.5.3) asks it here too, after the issuers' lists, and a denial, or a list that does not answer, is `delegation_revoked`.
 
-Steps 2-4 are local; step 5 may resolve DIDs; step 7 fetches status lists.
+Steps 2-4 are local; step 5 may resolve DIDs; step 7 reads the issuers' status lists, and the Verifier's own list where it keeps one, which may be in its own state.
 The order keeps a Verifier from spending network work on a chain a local check already rejects.
 It is also what holds a chain of any length (§10.5 rule 2): step 5 resolves a hop's issuer only once the hops above it have verified, step 7 reads a status list only once every hop has, and the first failure ends each.
 A Verifier out of the time it gives one chain rejects it as it rejects a check that did not answer: `delegation_unresolvable` at step 1, `delegation_invalid` at step 5, `delegation_revoked` at step 7.
@@ -1855,7 +1860,7 @@ Retained for the legacy session-bound path (§15.5): `handshake_failed`, `sessio
 | `delegation_unresolvable` | 403 | By-reference resolution failed: the registry was unreachable or refused. |
 | `delegation_invalid` | 403 | The chain is malformed or over the length bound, breaks the SPEC.md §6.10 rules, names another leaf delegate, is not the one the request proof states (§8.4), has an untrusted root, or a hop's proof does not verify. |
 | `action_not_delegated` | 403 | The leaf does not grant the invoked action. |
-| `delegation_revoked` | 403 | A hop is revoked, or its status could not be proven (fail-closed). |
+| `delegation_revoked` | 403 | A hop is revoked, by its issuer's status list or by the Verifier's own list (SPEC.md §6.5.3), or its status could not be proven (fail-closed). |
 
 `delegation_invalid` and `delegation_revoked` keep the meaning they have in the legacy profile (D.4).
 

@@ -837,6 +837,18 @@ primary mechanism) and polling status lists frequently. The unavoidable
 race is the same trade-off familiar from PKI: short certificate lifetimes
 reduce the window during which a compromised credential can be used.
 
+#### 6.5.3 The Verifier's Own Denials
+
+A verifier MAY keep a list of its own of the delegations it refuses, beside the status lists their issuers keep.
+It names each by the id §7.8 reads from the credential in the form it was presented, the id a call that the credential authorized is recorded by, or by the DID the credential was granted to.
+
+A verifier that keeps one asks it about every credential of a chain that has verified, root first, once the issuers' lists have answered, and refuses the chain as revoked for a denial of any of them.
+The list fails closed as a status list does: a verifier that cannot read it refuses the chain as `status_unavailable`, one that gets no answer within the time it gives the chain refuses it as out of time, and neither reads the chain as standing.
+A denial is the verifier's own decision: it ends what the chain authorizes at that verifier alone, revokes nothing at any other, and needs no signature, since no one but the verifier relies on it.
+
+A verifier that is the resource a chain's root delegated, or acts for it, needs nothing else to withdraw what it granted: the list is its own state, keyed by the credential's id.
+Status lists exist for the delegators a verifier does not run, in other organizations, who cannot write to its state and must still be able to revoke what they granted (§6.5.1), and for every other verifier that relies on the same credential.
+
 ### 6.6 Status List Revocation
 
 KYA-OS publishes revocation as a status list, in the terms of W3C Bitstring Status List v1.0 [BITSTRING-STATUS-LIST], a W3C Recommendation:

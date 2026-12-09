@@ -157,6 +157,15 @@ What it bounds by default is the time of one check, since a chain of any length 
 
 Each tool wrapped with `wrapWithDelegation` is registered with a fixed `scopeId`; invocations carry the wrapped tool's name, and the verifier requires the delegation's scopes to contain that exact `scopeId` before the handler runs.
 
+## SPEC.md §6.5.3 The verifier's own denials
+
+Annotates [SPEC.md §6.5.3](./SPEC.md#653-the-verifiers-own-denials).
+
+The delegation middleware takes the list as `delegation.operatorList`, and `validateDelegationChain` as `operatorList`: an object whose `isDenied({ grantId, agentDid })` answers `true` or `false`, and throws when it cannot answer.
+It asks about every credential of a verified chain, root first, after `revocationChecker`, for a presented delegation and a reused grant alike.
+Only `false` lets the call through: `true` refuses it as `delegation_revoked`, a throw or any other answer as `status_unavailable`, and no answer within `dependencyTimeoutMs` as `deadline_exceeded`.
+`verifyRequestDelegation`, the Entity Card path of SPEC-ENTITY-CARD.md §11.4, asks no such list.
+
 ## SPEC.md §6.6 Status lists
 
 Annotates [SPEC.md §6.6](./SPEC.md#66-status-list-revocation).

@@ -7,6 +7,10 @@ Status: Stable
 Editors: Dylan Hobbs ([@H0BB5](https://github.com/H0BB5)), KYA-OS Working Group
 Repository: https://github.com/decentralized-identity/kya-os-mcp
 
+This is the core KYA-OS specification, for anyone implementing KYA-OS or reviewing an implementation.
+Read [CONFORMANCE.md](./CONFORMANCE.md) before it, to see what each conformance level requires and which parts of this document it covers.
+The other specifications in this repository build on this one.
+
 ---
 
 ## Abstract

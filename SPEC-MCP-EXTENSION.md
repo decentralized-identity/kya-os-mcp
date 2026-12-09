@@ -8,6 +8,9 @@ Editors: Dylan Hobbs ([@H0BB5](https://github.com/H0BB5)), KYA-OS Working Group
 Repository: https://github.com/decentralized-identity/kya-os-mcp
 Binds: the KYA-OS Protocol Specification ([SPEC.md](./SPEC.md)) and the Entity Card profile ([SPEC-ENTITY-CARD.md](./SPEC-ENTITY-CARD.md)) to the Model Context Protocol Extensions framework (SEP-2133)
 
+This binding is for implementers of MCP clients and servers that declare KYA-OS support through the MCP extensions framework.
+Read [SPEC.md](./SPEC.md) and [SPEC-ENTITY-CARD.md](./SPEC-ENTITY-CARD.md) before it, since it binds what they define to MCP.
+
 > **Condensed edition.** A venue-shaped condensation of this binding is maintained at [submission/decentralized-authority.md](./submission/decentralized-authority.md) for MCP Extensions Track review. This document is authoritative on any conflict until an MCP extension repository adopts the binding, and changes to either document are mirrored in the same change set.
 
 ---

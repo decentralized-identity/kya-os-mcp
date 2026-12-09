@@ -9,6 +9,9 @@ Editors: Dylan Hobbs ([@H0BB5](https://github.com/H0BB5)), KYA-OS Working Group
 Repository: https://github.com/decentralized-identity/kya-os-mcp
 Profiles: the KYA-OS Protocol Specification ([SPEC.md](./SPEC.md))
 
+This profile is for implementers who publish or verify Entity Cards and the per-request proofs that go with them.
+Read [SPEC.md](./SPEC.md) before it, and the [Entity Card Conformance](./CONFORMANCE.md#entity-card-conformance) section of CONFORMANCE.md for the Card levels.
+
 ---
 
 ## Abstract

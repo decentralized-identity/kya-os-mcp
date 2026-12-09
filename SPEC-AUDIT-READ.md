@@ -9,6 +9,9 @@ Editors: Dylan Hobbs ([@H0BB5](https://github.com/H0BB5)), KYA-OS Working Group
 Repository: https://github.com/decentralized-identity/kya-os-mcp
 Profiles: the KYA-OS Auditability Protocol (the `@kya-os/mcp/audit` recorder, checkpoint, and verifier types)
 
+This profile is for implementers of an audit read service, and of the command-line tools and dashboards that read from one.
+Read [AUDITABILITY.md](./AUDITABILITY.md) before it, which describes the recorder, ledger and checkpoints this profile reads.
+
 ---
 
 ## Abstract

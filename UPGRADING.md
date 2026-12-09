@@ -19,7 +19,7 @@ Check these, where they apply to you:
 - You issue KYC or KYB credentials, verify Card attestations, gate anything on a Card's attestations, or show them: [Attestations are checked against their own credential, and refuse the Card only where required](#attestations-are-checked-against-their-own-credential-and-refuse-the-card-only-where-required).
 - You load the Card or detached proof schema by its `$id`, implement the conformance adapter, mount a did:webvh Card, run several processes that resolve did:webvh DIDs, or resolve did:webvh on Node 20: [A Card DID may be a did:webvh](#a-card-did-may-be-a-didwebvh).
 - You check a delegation's status with `StatusList2021Manager.checkStatus` or `CheqdStatusListResolver`, and act on why it refuses: [A status entry no list could answer is refused before any list is read](#a-status-entry-no-list-could-answer-is-refused-before-any-list-is-read).
-- You gate tools on a delegation and match the words the gate throws or warns when no setting pins the root, accept grants people make in a wallet you trust, keep a list of the grants you deny, or keep grants in a `GrantStore` of your own: [Roots admitted by a wallet's entry note, and the operator's list](#roots-admitted-by-a-wallets-entry-note-and-the-operators-list).
+- You gate tools on a delegation and match the words the gate throws or warns when no setting names whose roots it takes, accept grants people make in a wallet you trust, keep a list of the grants you deny, or keep grants in a `GrantStore` of your own: [Roots admitted by a wallet's entry note, and the operator's list](#roots-admitted-by-a-wallets-entry-note-and-the-operators-list).
 - You run the conformance suite against an adapter of your own: [Conformance suite 1.17.0](#conformance-suite-1170).
 
 ### A Card request proof covers a call with no params by its method
@@ -376,7 +376,7 @@ Where the package cannot be loaded, every did:webvh DID fails closed: it is refu
 | --- | --- |
 | Accept grants people make in a wallet you trust | Set `delegation.trustedRootWallets` to the wallets' DIDs, beside `delegation.trustedRootIssuers` or in its place, and have the client carry each grant's entry note. |
 | Keep a list of grants or agents your server refuses, beside the status lists their issuers keep | Pass it as `delegation.operatorList`, whose `isDenied({ grantId, agentDid })` answers `true` or `false`, and throws when it cannot answer. |
-| Match the words `wrapWithDelegation` throws or warns when no setting pins the root | Expect them to name `delegation.trustedRootWallets` too, after the same opening, `delegation.trustedRootIssuers is not set`. |
+| Match the words `wrapWithDelegation` throws or warns when no setting names whose roots it takes | Expect them to name `delegation.trustedRootWallets` too, after the same opening, `delegation.trustedRootIssuers is not set`. |
 | Keep grants in a `GrantStore` of your own | Keep the new `entryNote` member of each `Grant` as you keep `credentialJwt`. |
 
 `delegation.trustedRootWallets` admits a chain's root, beside the DIDs `trustedRootIssuers` names, when the call carries an entry note for it that holds for a listed wallet.
@@ -389,7 +389,9 @@ It then reads the wallet's DID document, as a pinned root's is read, and verifie
 It then reads the person's DID document, the root issuer's, which must hold exactly one service with the id `#list-signer`, relative or under the person's DID, of type `KyaOsStatusListSigner`, whose `serviceEndpoint` is the wallet's DID.
 A note that fails any of these is refused as `untrusted_root`; one that cannot be checked because either document does not resolve is refused as the resolution is, `did_unavailable`, or `deadline_exceeded` for one that does not answer within `dependencyTimeoutMs`, both transient.
 Each entry of the list is a DID, as `trustedRootIssuers` takes one; creating the middleware with any other value throws a `TypeError`.
-The list pins the root as `trustedRootIssuers` does: `wrapWithDelegation` needs neither list but this one, and `allowAnyRootIssuer: true` beside it throws a `TypeError`.
+The list meets the gate's rule that a server names whose roots it takes, so `wrapWithDelegation` needs no `trustedRootIssuers` beside it, and `allowAnyRootIssuer: true` beside it throws a `TypeError`.
+It pins no root: it admits any person whose DID document names a listed wallet as its list signer.
+A note says that the grant is that person's own, made in that wallet, and nothing of what the person may do on your server: decide that yourself from the person's DID, which a tool handler is given as `context.principal.responsibleParty`, and as the `did` of `context.responsibleParty`.
 A root a note admits is not pinned: the person's DID document is read under the private-network rule, so one on a private or local host is refused outside development, and nothing that trusts a pinned root, such as the status list a pinned root's credential names, trusts it.
 A grant the gate binds from a VC-JWT keeps the note as `Grant.entryNote`, and each reuse checks it again, reading both DID documents anew, so a wallet that stops naming itself the person's list signer ends the grant's reuse.
 The status list the root's own `credentialStatus` names, byte for byte, is kept by the note's wallet: a list there that the wallet signed is read with no `statusListIssuers` entry, and must state that URL as its `id`, and one any other issuer signed is refused.
@@ -397,6 +399,7 @@ A `statusListIssuers` binding of that URL or its origin to the same wallet chang
 **A limit:** a note admits only the credential the call presents, as a VC-JWT, a chain of one.
 A root that `resolveDelegationChain` returns for a re-delegation is admitted only by `trustedRootIssuers`, so a re-delegated chain under a person's root is refused as `untrusted_root` for now.
 `validateDelegationChain` takes `trustedRootWallets`, and the note as `entryNote`, of the type `@kya-os/mcp/delegation` exports as `EntryNoteCheck`, beside `trustedRootIssuers`, and the package root and `@kya-os/mcp/middleware` export `KYA_OS_ENTRY_NOTE_META_KEY`.
+The note's format is the library's own, stated in [REFERENCE-IMPLEMENTATION.md](./REFERENCE-IMPLEMENTATION.md#a-root-admitted-by-a-wallets-entry-note): no specification requires a verifier to take a note, or a wallet to give one.
 
 `delegation.operatorList` is asked about every credential of a chain that has verified, root first, after `revocationChecker`, for a presented delegation and a reused grant alike, each answer within `dependencyTimeoutMs`.
 It is asked by `grantId`, the credential's id as SPEC.md §7.8 reads it from the form it came in, which is the id the call is recorded by, and by `agentDid`, the DID the credential was granted to.

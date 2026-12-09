@@ -1,7 +1,7 @@
 /**
  * Test helper: entry notes, and the wallets, persons and grants they speak of, for the cases of
- * `delegation.trustedRootWallets`. A note is made by the steps of the wallet's own maker (kya.id's
- * `signEntryNote`, src/server/hosted/entry-note-signer.ts, in the format of src/grants/entry-note.ts):
+ * `delegation.trustedRootWallets`. A note is made by the steps a wallet makes one by, in the format
+ * `src/delegation/entry-note.ts` reads:
  * - its header `{ alg: "EdDSA", typ: "kya-entry-note+jwt", kid: <wallet>#entry-note }`;
  * - its payload read from the grant exactly as it travels: `iss` the wallet, `sub` the grant's `jti`,
  *   `iat` in whole seconds, `grantIssuer` the grant's `iss`, `grantSha256` the SHA-256 of the grant's
@@ -62,7 +62,7 @@ export async function personAt(did: string): Promise<Person> {
   };
 }
 
-/** The status entry of a grant, on a list at `list`, at index 7, as kya.id writes one. */
+/** The status entry of a grant, on a list at `list`, at index 7, as a wallet writes one. */
 export function entryOn(list: string): CredentialStatus {
   return { id: `${list}#7`, type: 'BitstringStatusListEntry', statusPurpose: 'revocation', statusListIndex: '7', statusListCredential: list };
 }

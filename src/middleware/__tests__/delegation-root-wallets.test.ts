@@ -1,7 +1,7 @@
 /**
  * The delegation gate with `delegation.trustedRootWallets`: a root is admitted, beside the roots
  * `trustedRootIssuers` pins, when the call carries an entry note that holds for a listed wallet, in
- * the format of the wallet's own maker (./helpers/entry-notes.ts). The gate checks the note's own
+ * the format a wallet makes one in (./helpers/entry-notes.ts). The gate checks the note's own
  * members first, then reads the wallet's DID, as a pinned root's, and checks the note's signature by
  * its `#entry-note` key, then reads the person's DID, under the private-network rule, which must name
  * the wallet as its one `#list-signer`. Anything else is `untrusted_root`; a note that cannot be
@@ -283,7 +283,7 @@ describe('delegation.trustedRootWallets, where the note is checked', () => {
 });
 
 describe('delegation.trustedRootWallets, as an option', () => {
-  it('pins the root alone, so the gate wraps a tool with no trustedRootIssuers, and a list that is not one is refused as the middleware is built', async () => {
+  it('meets the root rule alone, so the gate wraps a tool with no trustedRootIssuers, and a list that is not one is refused as the middleware is built', async () => {
     const note = asArgument(await entryNoteOf(wallet, grant));
     const refusals = [
       (await answer(note, { trustedRootWallets: WALLET as unknown as string[] })).outcome,

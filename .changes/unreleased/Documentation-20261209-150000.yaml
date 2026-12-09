@@ -1,0 +1,14 @@
+kind: Documentation
+body: |-
+    **REFERENCE-IMPLEMENTATION.md states the entry note
+    `delegation.trustedRootWallets` reads**, under SPEC.md §6.4, as the
+    library's own: its format, where a call carries it, the order of its
+    checks, the code of each refusal, and that it admits only a chain of
+    one. No specification requires a verifier to take a note. The README,
+    UPGRADING.md and the option's own text no longer say the wallet list
+    pins the root: it meets the gate's rule that a server names whose roots
+    it takes, and admits any person whose DID document names a listed
+    wallet as its list signer. A note says nothing of what that person may
+    do on the server, which the host decides from the person's DID, given to
+    a tool handler as `context.principal.responsibleParty`.
+time: 2026-12-09T15:00:00.000000-06:00

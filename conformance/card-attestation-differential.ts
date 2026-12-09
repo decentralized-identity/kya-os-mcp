@@ -18,10 +18,10 @@
  *
  * The reference verifier reports each Card, through the runner's `resolveDid` as the conformance
  * runner serves it, and `attestation_codes.py`, the second implementation written from the spec
- * text alone, must give the same report for each, field for field, as it does for the vectors: the
- * outcome, each attestation's `recognized`, `checked`, `verified`, `code` and `transient`, each
- * requirement, the verified capabilities, the Card's code, and, where the reference resolved no
- * DID, that it resolved none. A Card on which they differ is one where the spec text and the
+ * text alone, must give the same report for each, field for field, as it does for the reference
+ * suite (`--reference`): the outcome, each attestation's `recognized`, `checked`, `verified`, `code`
+ * and `transient`, each requirement, the verified capabilities, the Card's code, and, where the
+ * reference resolved no DID, that it resolved none. The draws take from the vectors of both suites. A Card on which they differ is one where the spec text and the
  * reference read two ways, so the check fails and names it, with the vectors it was drawn from.
  *
  *   run:  tsx conformance/card-attestation-differential.ts [--seed N] [--count N] [--keep PATH]
@@ -37,10 +37,10 @@ import { parseArgs } from 'node:util';
 import { base58Decode, base58Encode } from '../src/utils/base58.js';
 import { isDid } from '../src/utils/did-syntax.js';
 import { CARD_ATTESTATION_VECTOR_FILE, kybAttestationNaming, kybAttestationWithStatus } from './card-attestation-vectors.js';
-import { VECTORS_DIR } from './loader.js';
+import { REFERENCE_DIR, VECTORS_DIR } from './loader.js';
 import { ReferenceConformanceAdapter } from './reference-adapter.js';
 import { servedEntityCardInput } from './runner.js';
-import type { ConformanceVector, EntityCardExpectation, EntityCardInput, EntityCardRequirement, VectorFile } from './types.js';
+import type { ConformanceVector, EntityCardExpectation, EntityCardInput, EntityCardRequirement, ReferenceFile, VectorFile } from './types.js';
 import { SUITE_VERSION } from './vector-files.js';
 
 /** The seed and number of Cards CI checks; any other seed draws other Cards. */
@@ -217,7 +217,7 @@ function statusEntriesOf(entry: unknown): Record<string, unknown>[] {
 const withParsedCard = (input: EntityCardInput): EntityCardInput =>
   typeof input.card === 'string' ? { ...input, card: JSON.parse(input.card) as unknown } : input;
 
-/** What the committed vectors hold, for the draws to take from. */
+/** What the committed vectors hold, of the normative suite and of the reference suite, for the draws to take from. */
 function pools(vectors: readonly ConformanceVector[]) {
   const sources: Source[] = vectors.map(({ id, input }) => ({ id, input: withParsedCard(input as EntityCardInput) }));
   const attestations: DrawnAttestation[] = [];
@@ -253,8 +253,9 @@ async function reported(id: string, input: EntityCardInput): Promise<Pick<Confor
 
 /** The Cards seed `seed` draws, `count` of them, each with what the reference reports of it. */
 export async function differentialVectorFile(seed = DEFAULT_SEED, count = DEFAULT_COUNT): Promise<VectorFile> {
-  const committed = JSON.parse(readFileSync(join(VECTORS_DIR, CARD_ATTESTATION_VECTOR_FILE), 'utf8')) as VectorFile;
-  const pool = pools(committed.vectors);
+  const normative = JSON.parse(readFileSync(join(VECTORS_DIR, CARD_ATTESTATION_VECTOR_FILE), 'utf8')) as VectorFile;
+  const reference = JSON.parse(readFileSync(join(REFERENCE_DIR, CARD_ATTESTATION_VECTOR_FILE), 'utf8')) as ReferenceFile;
+  const pool = pools([...normative.vectors, ...reference.vectors]);
   const statusBase = pool.sources.find(({ id }) => id === STATUS_BASE_ID);
   if (statusBase === undefined) throw new Error(`the vector file holds no ${STATUS_BASE_ID}`);
   const next = random(seed);
@@ -334,7 +335,7 @@ export function runAttestationCodes(file: VectorFile, python: readonly [string, 
     const path = join(dir, 'differential.json');
     writeFileSync(path, JSON.stringify(file));
     const [command, ...args] = python;
-    const run = spawnSync(command, [...args, '-B', ATTESTATION_CODES, '--vectors', path], { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 });
+    const run = spawnSync(command, [...args, '-B', ATTESTATION_CODES, '--reference', '--vectors', path], { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 });
     return { status: run.status, output: `${run.stdout}${run.stderr}` };
   } finally {
     rmSync(dir, { recursive: true, force: true });

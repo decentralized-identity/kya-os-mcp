@@ -10,7 +10,10 @@
  * `expectedReport` (suite 1.17.0 or later) also needs the adapter's `report` of
  * the Card, on either outcome, to match it: the runner holds the report, and
  * gives the adapter only the vector's `input`, so an adapter cannot pass such a
- * vector by its outcome alone, nor by giving back what it was given.
+ * vector by its outcome alone, nor by giving back what it was given. A vector
+ * the loader's `loadReferenceVectors` gives a `referenceReport`, the reference
+ * suite's, needs the report to match that as well (CONFORMANCE.md, "The
+ * normative suite and the reference suite").
  *
  * The runner is implementation-agnostic: it never imports `@kya-os/mcp`. To run
  * the reference implementation, pass {@link ./reference-adapter}; a third party
@@ -29,6 +32,7 @@ import type {
   EntityCardExpectation,
   EntityCardInput,
   EntityCardReport,
+  ExpectedCode,
   ExpectedOutcome,
   NegotiationInput,
   SignedProofInput,
@@ -115,6 +119,13 @@ async function dispatch(
 }
 
 /**
+ * The transient codes SPEC-ENTITY-CARD.md §4.1.2 lists, each saying something the verifier depends
+ * on failed, so asking again may decide otherwise: a report gives `transient` for each, and for no
+ * other code.
+ */
+export const TRANSIENT_CODES: ReadonlySet<string> = new Set(['did_unavailable', 'status_unavailable', 'deadline_exceeded', 'runtime_error']);
+
+/**
  * Where `report`, what an adapter says its implementation reports of an
  * `entity-card` vector's Card, differs from `expected`, what the vector says
  * it reports, or `undefined` when it does not. `attestations` and `code` are
@@ -127,7 +138,9 @@ async function dispatch(
  * not require it, whether it was checked, whether it verified and its code, and in whether
  * that code is transient where `expected` says; each requirement in whether
  * it was met and, when met, whether it speaks for the caller, or, when not,
- * its code and, where `expected` says, whether that code is transient.
+ * its code and, where `expected` says, whether that code is transient. A code `expected` gives as
+ * a list is met by any code the list holds, and where `expected` gives no `transient` beside such a
+ * list, the report's `transient` must say whether the code it gives is one of {@link TRANSIENT_CODES}.
  */
 export function entityCardReportMismatch(
   report: EntityCardReport,
@@ -138,6 +151,19 @@ export function entityCardReportMismatch(
   const differ = (what: string, wanted: unknown, got: unknown): void => {
     if (wanted !== (got ?? undefined)) differences.push(`${what}: expected ${String(wanted)}, got ${String(got)}`);
   };
+  // A code and whether it is transient: one of the codes a list gives, and, where no `transient` is
+  // given beside a list, `transient` as the code it gave is.
+  const differInCode = (what: string, wanted: ExpectedCode | undefined, wantedTransient: boolean | undefined, got: Partial<Record<string, unknown>> | null | undefined): void => {
+    const code = got?.['code'] ?? undefined;
+    if (typeof wanted === 'string' || wanted === undefined) {
+      differ(`${what} code`, wanted, code);
+    } else if (typeof code !== 'string' || !wanted.includes(code)) {
+      differences.push(`${what} code: expected one of ${wanted.join(', ')}, got ${String(code)}`);
+      return;
+    }
+    if (wantedTransient !== undefined) differ(`${what} transient`, wantedTransient, got?.['transient']);
+    else if (typeof wanted !== 'string' && wanted !== undefined) differ(`${what} transient`, TRANSIENT_CODES.has(code as string), got?.['transient']);
+  };
   // A report an adapter builds may hold anything, so each member is read as it may be.
   const attestations: unknown[] = Array.isArray(report.attestations) ? report.attestations : [];
   differ('attestations reported', expected.attestations.length, attestations.length);
@@ -147,8 +173,7 @@ export function entityCardReportMismatch(
     if (got?.['recognized'] != null) differ(`attestation ${index} recognized`, wanted.recognized, got['recognized']);
     differ(`attestation ${index} checked`, wanted.checked, got?.['checked']);
     differ(`attestation ${index} verified`, wanted.verified, got?.['verified']);
-    differ(`attestation ${index} code`, wanted.code, got?.['code']);
-    if (wanted.transient !== undefined) differ(`attestation ${index} transient`, wanted.transient, got?.['transient']);
+    differInCode(`attestation ${index}`, wanted.code, wanted.transient, got);
   });
   // A vector that states no requirements gave the verifier none, so a report of any is another report.
   const requirements: unknown[] = Array.isArray(report.requiredAttestations) ? report.requiredAttestations : [];
@@ -159,10 +184,7 @@ export function entityCardReportMismatch(
     const got = requirements[index] as Partial<Record<string, unknown>> | null;
     differ(`requirement ${index} met`, wanted.met, got?.['met']);
     if (wanted.met && got?.['met'] === true) differ(`requirement ${index} forCaller`, wanted.forCaller, got['forCaller']);
-    if (!wanted.met && got?.['met'] === false) {
-      differ(`requirement ${index} code`, wanted.code, got['code']);
-      if (wanted.transient !== undefined) differ(`requirement ${index} transient`, wanted.transient, got['transient']);
-    }
+    if (!wanted.met && got?.['met'] === false) differInCode(`requirement ${index}`, wanted.code, wanted.transient, got);
   });
   if (expected.verifiedCapabilities !== undefined) {
     const capabilities: unknown[] = Array.isArray(report.verifiedCapabilities) ? report.verifiedCapabilities : [];
@@ -171,8 +193,7 @@ export function entityCardReportMismatch(
       if (index < capabilities.length) differ(`verified capability ${index}`, wanted, capabilities[index]);
     });
   }
-  differ('Card code', expected.code, report.code);
-  if (expected.transient !== undefined) differ('Card transient', expected.transient, report.transient);
+  differInCode('Card', expected.code, expected.transient, report as unknown as Partial<Record<string, unknown>>);
   if (expected.didResolutions !== undefined) differ('DID resolutions', expected.didResolutions, resolutions);
   return differences.length === 0 ? undefined : differences.join('; ');
 }
@@ -180,18 +201,21 @@ export function entityCardReportMismatch(
 /**
  * Why `result` fails `vector` although its outcome is the vector's `expected`,
  * or `undefined` when it does not: an `entity-card` vector that states
- * `expectedReport` needs a `report` that matches it.
+ * `expectedReport` needs a `report` that matches it, and one the reference suite gives a
+ * `referenceReport` needs one that matches that too.
  */
 function reportMismatch(vector: ConformanceVector, result: AdapterResult, resolutions: number): string | undefined {
   if (vector.category !== 'entity-card') return undefined;
   const expected = vector.expectedReport;
-  if (expected === undefined) return undefined;
+  if (expected === undefined && vector.referenceReport === undefined) return undefined;
   const report: unknown = result.report;
   if (typeof report !== 'object' || report === null) {
     return 'no report of the Card: this vector states what a verifier reports of it, so the adapter must return its report (AdapterResult.report) on either outcome';
   }
-  const mismatch = entityCardReportMismatch(report as EntityCardReport, expected, resolutions);
-  return mismatch === undefined ? undefined : `another report of the Card: ${mismatch}`;
+  const mismatch = expected === undefined ? undefined : entityCardReportMismatch(report as EntityCardReport, expected, resolutions);
+  if (mismatch !== undefined) return `another report of the Card: ${mismatch}`;
+  const reference = vector.referenceReport === undefined ? undefined : entityCardReportMismatch(report as EntityCardReport, vector.referenceReport, resolutions);
+  return reference === undefined ? undefined : `another report of the Card than the reference suite's: ${reference}`;
 }
 
 /**

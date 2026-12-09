@@ -65,9 +65,41 @@ export interface ConformanceVector {
    * refuses. The runner holds the adapter's `report` to it and never gives it to the adapter, which
    * is given `input` alone. Present, the vector passes only when the adapter's outcome is
    * `expected` and its `report` is given and matches this in every member given, a refused Card's
-   * included; an adapter that gives no `report` fails it.
+   * included; an adapter that gives no `report` fails it. Where a credential or the Card breaks more
+   * than one rule, a code here may be a list, of which the report may give any one
+   * ({@link ExpectedCode}).
    */
   expectedReport?: EntityCardExpectation;
+  /**
+   * Never stated in a file under `conformance/vectors/`: what the reference implementation reports
+   * of the Card, which the loader's `loadReferenceVectors` reads from `conformance/reference/`, the
+   * reference suite, which is not normative. Each code is the one REFERENCE-IMPLEMENTATION.md's
+   * verifier gives, and `didResolutions` how many DIDs it resolves. Present, the runner holds the
+   * adapter's `report` to it as well as to `expectedReport`.
+   */
+  referenceReport?: EntityCardExpectation;
+}
+
+/**
+ * A file of the reference suite, under `conformance/reference/`, which is not normative: for
+ * vectors of the file under `conformance/vectors/` it names, the report the reference
+ * implementation gives of each ({@link ConformanceVector.referenceReport}), and whole vectors that
+ * hold only what the reference does where the specification leaves the Verifier a choice.
+ */
+export interface ReferenceFile {
+  /**
+   * The suite version of the file it overlays. The file itself changes with the reference
+   * implementation, in any release of `@kya-os/mcp`, and `SUITE-MANIFEST.json` does not pin it.
+   */
+  version: string;
+  /** Category of every vector `reports` names and every vector of `vectors`. */
+  category: VectorCategory;
+  /** The name of the file under `conformance/vectors/` whose vectors `reports` names. */
+  overlays: string;
+  /** For each vector named, the reference's report of it. */
+  reports: { id: string; referenceReport: EntityCardExpectation }[];
+  /** Vectors the normative suite does not hold, each `expectedReport` the reference's report. */
+  vectors: ConformanceVector[];
 }
 
 /** A versioned file of vectors as stored on disk under `conformance/vectors/`. */
@@ -468,32 +500,50 @@ export interface EntityCardReport {
  * attestation's `checked`, `verified` and `code` always, its `recognized` where the report states
  * it and its `transient` when it is given, and `verifiedCapabilities`, each name in its place, and `transient` when they are
  * given; and `didResolutions`, when it is given, with how many times the adapter called the
- * runner's `resolveDid`, which the runner counts itself.
+ * runner's `resolveDid`, which the runner counts itself. A code given as a list is met by any code
+ * it lists. Beside a list that holds both transient codes and codes that are not, the vector gives
+ * no `transient`, and the report's `transient` must say whether the code it gives is transient.
  */
 export interface EntityCardExpectation {
   /** One entry per attestation on the Card, in the Card's order. */
-  attestations: EntityCardAttestationReport[];
+  attestations: EntityCardAttestationExpectation[];
   /**
    * One entry per requirement of `requireAttestations`, in its order; given when it is, and where
    * it is not, the report lists no requirement.
    */
-  requiredAttestations?: EntityCardRequirementReport[];
+  requiredAttestations?: EntityCardRequirementExpectation[];
   /**
    * The names of the capabilities whose credentials verified (§9.2), in the Card's order; given
    * where the vector checks them.
    */
   verifiedCapabilities?: string[];
-  /** The code a refused Card carries (§11.1); absent for a Card the verifier accepts. */
-  code?: string;
-  /** For a refused Card, whether its code is transient; given where `code` is. */
+  /** The code a refused Card carries (§11.1), or the codes it may carry; absent for a Card the verifier accepts. */
+  code?: ExpectedCode;
+  /** For a refused Card, whether its code is transient; given where `code` is, but beside a list of both kinds. */
   transient?: boolean;
   /**
    * How many times the verifier may call the runner's `resolveDid` while it verifies the Card, which
-   * the runner counts, never the adapter; given only as `0`, where SPEC-ENTITY-CARD.md §4.1.2
-   * refuses or skips every credential before its issuer is resolved.
+   * the runner counts, never the adapter; given only as `0`, and only in the reference suite
+   * (`conformance/reference/`), where the reference refuses or skips every credential before its
+   * issuer is resolved. When a Verifier resolves an issuer is not normative.
    */
   didResolutions?: number;
 }
+
+/**
+ * A code a vector expects: the one code a report must give, or, where a credential or the Card
+ * breaks more than one rule and SPEC-ENTITY-CARD.md leaves to the Verifier which of their codes it
+ * reports, the codes it may give, in code-point order, of which a report gives any one.
+ */
+export type ExpectedCode = string | readonly string[];
+
+/** What a vector says a verifier reports of one attestation: {@link EntityCardAttestationReport}, its code an {@link ExpectedCode}. */
+export type EntityCardAttestationExpectation = Omit<EntityCardAttestationReport, 'code'> & { code?: ExpectedCode };
+
+/** What a vector says a verifier reports of one requirement: {@link EntityCardRequirementReport}, its code an {@link ExpectedCode}. */
+export type EntityCardRequirementExpectation =
+  | { met: true; forCaller: boolean }
+  | { met: false; code: ExpectedCode; transient?: boolean };
 
 /** What a verifier reports of one attestation on the Card. */
 export interface EntityCardAttestationReport {
@@ -508,7 +558,7 @@ export interface EntityCardAttestationReport {
   checked: boolean;
   /** Whether it verified. */
   verified: boolean;
-  /** For one checked that did not verify, the code of the first rule of §4.1.2 its credential broke. */
+  /** For one checked that did not verify, the code of a rule of §4.1.2 its credential broke. */
   code?: string;
   /** For one with a code, whether that code is transient, so the verifier could not decide. */
   transient?: boolean;

@@ -378,14 +378,20 @@ CONFORMANCE.md has the input of each vector and what each negative breaks.
 
 ### Conformance suite 1.17.0
 
-The suite adds 291 `entity-card` vectors in `entity-card-attestation.json`, for 561 vectors: each rule of SPEC-ENTITY-CARD.md §4.1.2 a credential can break, each step of deciding a requirement, and the capability context of §9.2.
+The suite adds 271 `entity-card` vectors in `entity-card-attestation.json`, for 541 vectors: each rule of SPEC-ENTITY-CARD.md §4.1.2 a credential can break, each step of deciding a requirement, and the capability context of §9.2.
 It adds no adapter method, so an adapter written for suite 1.16.0 still type-checks against `conformance/types.ts`.
 The `entity-card` input may now carry `requireAttestations`, `statusLists`, `didDocuments`, `nowMs`, `callerProof` and `accountabilityUnanswered`, a vector may carry `expectedReport` beside its `expected` outcome, never given to your adapter, and `AdapterResult` may carry `report`, a plain `EntityCardReport` of the Card: each attestation `checked` and `verified`, and `recognized` where your implementation reports it, with its `code` and whether it is `transient`, each requirement, the verified capabilities, and a refused Card's `code` and `transient`.
 The runner hands your adapter `resolveDid` in place of `didDocuments`, and counts each call.
 A vector may give `card` as the Card's JSON text: parse it keeping, of the members of one object that share a name, the lexically last, as `JSON.parse` does, before you verify it.
 Every vector of the file states `expectedReport`, and the runner passes it only when your outcome is the vector's `expected` and your `report` matches `expectedReport`, a refused Card's `code` included, so an adapter that returns no `report` fails every vector of the file.
+Where a credential breaks more than one rule, or a Card is refused for more than one reason, `expectedReport` gives the code as a list of the codes your verifier may give, in code-point order, and the runner passes any of them.
+Beside a list whose codes differ in whether they are transient, it gives no `transient`, and your `report` must say whether the code you give is transient.
+`expectedReport` never gives `didResolutions`, so the suite does not count how many DIDs your verifier resolves, or when.
+If your own code reads `expectedReport`, read each code as a string or a list of strings (`ExpectedCode` in `conformance/types.ts`); `AdapterResult` and `EntityCardReport` are unchanged.
+The reference suite holds twenty more, in `conformance/reference/`, and the reference's own report of many of the file's vectors: the order in which it makes its checks, the code it gives where several apply, which failed candidate a requirement reports, and how many DIDs it resolves.
+It is not normative, and a verifier that fails only its vectors still conforms; run it with `pnpm run conformance --reference`, or with `loadReferenceVectors()` in place of `loadVectors()`, to see where yours differs from the reference.
 Wire your attestation and capability verifiers, and the signer of each status list, to a resolver that reads a did:key from the DID itself and any other DID through `resolveDid`, whose calls the runner counts, your status-list checkers to the vector's `statusLists`, a list given as a string served as that text, your accountability check to no answer where `accountabilityUnanswered` is `true`, and your clock to `nowMs`, and return what your verifier reports of the Card as `report` on either outcome, as the `entity-card` section of CONFORMANCE.md says.
-`pnpm run conformance:generate:card-attestation` writes the file, the same bytes on every run.
+`pnpm run conformance:generate:card-attestation` writes the file and the reference suite's, the same bytes on every run.
 
 ## From 1.25.0
 

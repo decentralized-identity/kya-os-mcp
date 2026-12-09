@@ -4,7 +4,8 @@
  * Reads every `*.json` under `conformance/vectors/`, validates each file's shape
  * (version + category + vectors), and returns a flat, deduplicated list of
  * {@link ConformanceVector}. Fails loudly on a malformed vector file so a typo in
- * a vector never silently weakens the suite.
+ * a vector never silently weakens the suite. `loadReferenceVectors` adds the
+ * reference suite of `conformance/reference/`, which is not normative.
  *
  * This file, `types.ts` and `runner.ts` are what an implementer of another library copies beside
  * the vectors, so the three import only Node.js built-ins and each other, never the package's
@@ -15,7 +16,7 @@
 import { readdirSync, readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
-import type { ConformanceVector, VectorCategory, VectorFile } from './types.js';
+import type { ConformanceVector, ReferenceFile, VectorCategory, VectorFile } from './types.js';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 
@@ -161,6 +162,12 @@ function assertVector(
     if (category !== 'entity-card' || typeof report !== 'object' || report === null || Array.isArray(report)) {
       throw new Error(`Vector ${String(v['id'])} in ${source} has an "expectedReport" that is not an entity-card vector's object`);
     }
+    const why = whyNotCodes(report as Record<string, unknown>);
+    if (why !== undefined) throw new Error(`Vector ${String(v['id'])} in ${source}: ${why}`);
+  }
+  if ('referenceReport' in v) {
+    // The reference suite gives it beside the vector, in conformance/reference/, never in the vector.
+    throw new Error(`Vector ${String(v['id'])} in ${source} states "referenceReport", which only a reference suite file gives`);
   }
   const input = v['input'];
   if (category === 'entity-card' && typeof input === 'object' && input !== null && 'expected' in input) {
@@ -181,6 +188,29 @@ function assertVector(
       );
     }
   }
+}
+
+/**
+ * Why a code an entity-card expectation gives as a list is not one, or `undefined` when each is:
+ * a list holds two or more codes, each a non-empty string, in code-point order with none twice, so
+ * a code that is the only one allowed is always written as a string, and one list has one spelling.
+ */
+function whyNotCodes(report: Record<string, unknown>): string | undefined {
+  const entries = (member: string): unknown[] => (Array.isArray(report[member]) ? (report[member] as unknown[]) : []);
+  const coded: [string, unknown][] = [
+    ...entries('attestations').map((entry, index): [string, unknown] => [`attestation ${index}`, isPlainObject(entry) ? entry['code'] : undefined]),
+    ...entries('requiredAttestations').map((entry, index): [string, unknown] => [`requirement ${index}`, isPlainObject(entry) ? entry['code'] : undefined]),
+    ['the Card', report['code']],
+  ];
+  for (const [what, code] of coded) {
+    if (!Array.isArray(code)) continue;
+    const listed = code as unknown[];
+    const inOrder = listed.every((each, place) => typeof each === 'string' && each.length > 0 && (place === 0 || (listed[place - 1] as string) < each));
+    if (listed.length < 2 || !inOrder) {
+      return `the codes ${what} may give are two or more non-empty strings in code-point order, none twice`;
+    }
+  }
+  return undefined;
 }
 
 /**
@@ -249,4 +279,91 @@ export function loadVectors(dir: string = VECTORS_DIR): ConformanceVector[] {
   }
 
   return vectors;
+}
+
+/** The JSON text of `source`, parsed, or an error that names it. */
+function readJsonFile(source: string, what: string): unknown {
+  try {
+    return JSON.parse(readFileSync(source, 'utf8'));
+  } catch (error) {
+    throw new Error(`${what} ${source} is not valid JSON: ${error instanceof Error ? error.message : String(error)}`, { cause: error });
+  }
+}
+
+/**
+ * Assert that `file`, read from `source`, is a reference suite file: of the version and category of
+ * the vector file of `vectorsDir` it names as `overlays`, each report an id and a `referenceReport`
+ * whose code lists are well formed, and each vector one {@link loadVectors} would load.
+ */
+function assertReferenceFile(file: unknown, source: string, vectorsDir: string): asserts file is ReferenceFile {
+  if (!isPlainObject(file)) throw new Error(`Reference file ${source} is not an object`);
+  if (typeof file['version'] !== 'string') throw new Error(`Reference file ${source} is missing a string "version"`);
+  if (!VALID_CATEGORIES.includes(file['category'] as VectorCategory)) {
+    throw new Error(`Reference file ${source} has invalid "category": ${String(file['category'])}`);
+  }
+  const overlays = file['overlays'];
+  if (typeof overlays !== 'string' || !readdirSync(vectorsDir).includes(overlays)) {
+    throw new Error(`Reference file ${source} does not name a vector file of ${vectorsDir} as "overlays"`);
+  }
+  const overlaid = readJsonFile(join(vectorsDir, overlays), 'Vector file');
+  assertVectorFile(overlaid, join(vectorsDir, overlays));
+  if (file['version'] !== overlaid.version || file['category'] !== overlaid.category) {
+    throw new Error(`Reference file ${source} is of version ${String(file['version'])} and category ${String(file['category'])}, and ${overlays} of ${overlaid.version} and ${overlaid.category}`);
+  }
+  if (!Array.isArray(file['reports']) || !Array.isArray(file['vectors'])) {
+    throw new Error(`Reference file ${source} is missing a "reports" array or a "vectors" array`);
+  }
+  for (const entry of file['reports'] as unknown[]) {
+    if (!isPlainObject(entry) || typeof entry['id'] !== 'string' || !isPlainObject(entry['referenceReport'])) {
+      throw new Error(`Reference file ${source} has a report that is not an id and a "referenceReport" object`);
+    }
+    const why = whyNotCodes(entry['referenceReport']);
+    if (why !== undefined) throw new Error(`Reference report of ${entry['id']} in ${source}: ${why}`);
+  }
+  for (const v of file['vectors'] as unknown[]) {
+    assertVector(v, file['category'] as VectorCategory, source);
+  }
+}
+
+/** Absolute path to the bundled `conformance/reference/` directory, the reference suite, which is not normative. */
+export const REFERENCE_DIR = join(HERE, 'reference');
+
+/**
+ * Load the vectors of {@link loadVectors}, with the reference suite of `referenceDir` (CONFORMANCE.md,
+ * "The normative suite and the reference suite"): each vector a reference file reports on given that
+ * report as its `referenceReport`, and each vector a reference file holds whole added after them. The
+ * suite this gives holds an implementation to what the reference implementation does where
+ * SPEC-ENTITY-CARD.md leaves the Verifier a choice, so a library that differs there still conforms.
+ *
+ * @throws as {@link loadVectors} does, and if a reference file is malformed, is of another version
+ *   or category than the vector file it overlays, reports on a vector that file does not hold or on
+ *   one twice, or holds a vector whose id another vector has.
+ */
+export function loadReferenceVectors(vectorsDir: string = VECTORS_DIR, referenceDir: string = REFERENCE_DIR): ConformanceVector[] {
+  const vectors = loadVectors(vectorsDir);
+  const byId = new Map(vectors.map((vector) => [vector.id, vector]));
+  const reported = new Set<string>();
+  const added: ConformanceVector[] = [];
+  for (const fileName of readdirSync(referenceDir).filter((f) => f.endsWith('.json')).sort()) {
+    const source = join(referenceDir, fileName);
+    const file = readJsonFile(source, 'Reference file');
+    assertReferenceFile(file, source, vectorsDir);
+    const overlaid = new Set((readJsonFile(join(vectorsDir, file.overlays), 'Vector file') as VectorFile).vectors.map(({ id }) => id));
+    for (const { id, referenceReport } of file.reports) {
+      const vector = byId.get(id);
+      if (vector === undefined || !overlaid.has(id)) {
+        throw new Error(`Reference file ${source} reports on ${id}, which ${file.overlays} does not hold`);
+      }
+      if (reported.has(id)) throw new Error(`Reference file ${source} reports on ${id} twice`);
+      reported.add(id);
+      byId.set(id, { ...vector, referenceReport });
+    }
+    for (const vector of file.vectors) {
+      if (byId.has(vector.id)) throw new Error(`Duplicate vector id "${vector.id}" (in ${source})`);
+      const normalized: ConformanceVector = { ...vector, category: vector.category ?? file.category };
+      byId.set(vector.id, normalized);
+      added.push(normalized);
+    }
+  }
+  return [...vectors.map((vector) => byId.get(vector.id) as ConformanceVector), ...added];
 }

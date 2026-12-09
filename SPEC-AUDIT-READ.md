@@ -113,4 +113,4 @@ Verification MUST succeed after transport serialization; a JSON round trip MUST 
 ## 5. Reference Implementation
 
 `@kya-os/mcp/audit` implements this profile; [REFERENCE-IMPLEMENTATION.md](./REFERENCE-IMPLEMENTATION.md#spec-audit-readmd-5-reference-implementation) lists what it provides.
-The reference recorder and read service are the executable definition of this profile; where prose and code disagree, the conformance tests in `@kya-os/mcp` are authoritative for this draft.
+Where this profile and the reference recorder, the read service or the conformance tests in `@kya-os/mcp` disagree, this profile governs, and the difference is a bug in the implementation.

@@ -264,6 +264,81 @@ Annotates [SPEC-ENTITY-CARD.md §4](./SPEC-ENTITY-CARD.md#4-card-object-normativ
 `@kya-os/mcp/card` checks a Card at run time with the Zod schema `EntityCardSchema` (`src/card/schema.ts`), which mirrors the published JSON Schema `schemas/kya-os-card.schema.json`.
 `buildCard` and the fluent `card()` builder omit `conformanceLevel` deliberately.
 
+## SPEC-ENTITY-CARD.md §4.1.2 Attestations
+
+Annotates [SPEC-ENTITY-CARD.md §4.1.2](./SPEC-ENTITY-CARD.md#412-attestations) and [§12.12](./SPEC-ENTITY-CARD.md#1212-credential-fan-out).
+The specification lets a Verifier choose the order of its checks, and which code it reports where a credential breaks more than one rule, except where a rule says which.
+This section gives the choices `@kya-os/mcp` makes, as `src/card/verify-claims.ts`, `src/card/credential-verifier.ts`, `src/card/data-integrity.ts`, `src/card/attestation-credential.ts`, `src/card/attestation-requirements.ts` and `src/card/once-per-copy.ts` implement them.
+The reference suite, [`conformance/reference/`](./conformance/reference/), holds the library to them.
+
+### Who checks what
+
+`verifyCard` applies rules 1 to 4 itself, and asks its `attestationVerifier` about the credential's own subject, naming as trusted issuers those the requirements of its kind name for that subject.
+`createAttestationVerifier` applies all seven, holding the credential to the subject `verifyCard` names in place of rule 3, and reads the window at its own clock, so one check reads one clock; it holds each bound of the window with a clock tolerance of 120 seconds.
+`verifyCard` rejects a requirement it cannot take with a `TypeError` naming the requirement, and asks nothing.
+It reports whether a met requirement speaks for the caller as `forCaller`.
+`signCardCredential` writes the status context before the Data Integrity context on a VC Data Model 1.1 credential.
+
+### Order of the checks
+
+`verifyCard` checks the Card's capability credentials, its accountability (SPEC-ENTITY-CARD.md §11.1 step 3) and its own revocation (§11.1 step 4) before its attestations, and decides from the last two whether the Card binds its `responsibleParty`.
+It then takes each attestation, in the Card's order, through these steps, and the first step that refuses it, or reports it not checked, gives its verdict:
+
+1. An attestation of a kind it does not recognise, or of a kind no requirement names, is not checked, and its credential is not read.
+2. Rule 1: the credential is read, and the first check of rule 1 it is found to break refuses it as `attestation_malformed`.
+3. Rule 2: its own `type` lists the attestation's kind, then lists no other kind this version defines, then its `@context` lists the attestation context right after its base context, then its subject keeps the rule of its kind (`attestation_malformed`).
+4. A credential about the Card's `id` or its `responsibleParty` that no requirement of its kind names for that party is not checked.
+5. Rule 3: the credential is about a party the Card is bound to, and one its kind can be about (`attestation_subject_mismatch`, or the code the binding of the `responsibleParty` was left undecided with).
+6. Rule 4: its issuer, spelled in normal form, is one a requirement of its kind names for its party (`untrusted_issuer`).
+7. The limit of [Credential fan-out](#credential-fan-out): a credential past it is not checked.
+8. The attestation verifier, which, as `createAttestationVerifier` builds it, holds the credential to rule 1, to rule 2, to the subject it is given (`attestation_subject_mismatch`) and to rule 4 against the issuers it is given, then to rule 5, rule 6 and rule 7, in that order.
+
+So no credential that breaks rule 1, 2, 3 or 4 has its issuer resolved, and a credential is held to its window only once its proof has verified, so a credential its issuer did not sign is never reported as that issuer's credential gone out of date.
+
+Rule 5, for a credential as a JWT, checks (f) its `alg`, (g) that its header states neither `crit` nor `b64`, (h) its `kid` and (i) the length of its signature, in that order, and only then resolves the issuer (j), and checks the key (k) and (l) and the signature (m).
+
+Rule 5, for a credential as an object:
+
+- It collects the `eddsa-jcs-2022` proofs rule 5(a) reads, leaving out each that is the same JSON as an earlier one, member order aside; `proof` that is neither an object nor an array of objects, and a set with no such proof, are `invalid_proof`.
+- It holds every proof to the checks that need no DID document, and where more than one proof fails one, reports the check that comes first in this order, whatever the order of the set: a `previousProof` (`invalid_proof`), the `proofPurpose` (b), the `verificationMethod` (c), the `proofValue` (d), and the `created` (e).
+- Only when every proof passes them does it resolve the issuer, once, by the DID the first proof's `verificationMethod` names, which rule 5(c) makes the issuer's (j).
+- It holds every proof to (k) and then (l), and where more than one proof fails, a key not listed under `assertionMethod` (`key_not_authorized`) decides before an unusable key (`did_invalid`).
+- Only then does it check the signatures, in the order of the set, and the first that does not verify refuses the credential (`invalid_proof`).
+
+Rule 6 refuses a clock both past the end of the window and before its start as `attestation_expired`.
+A clock that throws, or gives no time, is `configuration_error`.
+
+Rule 7:
+
+- It takes the entries in the credential's order, leaving out those (a) leaves unread, and holds each to (b) and then to (c) before it reads any list; the first check an entry fails gives the code.
+- It then reads the entries one after another, in the credential's order, within what is left of the credential's wait.
+  The first entry read with its bit set refuses the credential, `attestation_revoked` or `attestation_suspended` by its purpose, even where an entry before it could not be read.
+  When no entry's bit is set, the first entry that could not be read gives the code.
+- When the wait is spent before it reads an entry, it reads no later one, and refuses with the code of the first entry it could not read, or `deadline_exceeded` where there is none.
+- A checker's refusal of an entry it does not read (`delegation_malformed`) is `attestation_malformed`, and every other code a checker gives, but a set bit, is kept.
+
+So where a credential breaks more than one rule, or more than one check of a rule, `@kya-os/mcp` reports the code of the one the order above reaches first.
+
+### The binding of the responsible party
+
+Where both the accountability check and the revocation check could not decide whether the Card binds its `responsibleParty`, `@kya-os/mcp` reports the first of their codes, the accountability check's then the revocation check's, that is not transient, else the accountability check's, as SPEC-ENTITY-CARD.md §11.1 step 6 chooses a Card's code.
+
+### The code of a requirement not met
+
+Of the candidates for a requirement not met, `@kya-os/mcp` reports the code of the first in the Card's order whose code is transient; else of the first whose credential was read to be about the requirement's party, from one of its issuers, and, where the requirement names a `minLevel`, at that level or above; else of the first candidate.
+
+### Credential fan-out
+
+`@kya-os/mcp` does each thing SPEC-ENTITY-CARD.md §12.12 describes, whatever resolver and status checker the host gives it, each for the credentials it checks: it resolves only trusted issuers, reads a credential's status only once its proof has verified, `verifyCard` asks its attestation verifier once about each attestation however many times the Card carries it, the capability verifier checks a credential once for each capability it is listed for in one call, and each verifier checks each distinct proof of a credential once.
+`verifyCard` checks a Card's capability credentials before its attestations, so an issuer trusted for both is resolved once by each verifier, unless the resolver caches, as the built-in `did:web` resolver does.
+What remains is one signature check per distinct proof rule 5(a) reads of each distinct credential that a trusted issuer is named on, and one for the first proof whose signature does not verify, and one status read per revocation or suspension entry that credential states, read one after another within the one deadline it gives the check of a credential, which the Card's size bounds: a Card fetched through SafeFetch is at most its response-size cap, 1 MiB.
+
+It passes at most 16 distinct attestation credentials of one kind on one Card (`MAX_ATTESTATIONS_CHECKED_PER_KIND`) to the checks of rules 5 to 7, the first the Card carries that reach them, and reports each later one of that kind as not checked, with no code.
+A copy of a credential passed already does not count again, and neither does a credential refused before rule 5.
+An honest Card carries one credential of a kind for each party and issuer a relying party may ask about, so the limit costs only a Card its holder has padded, and no conformance vector carries more than 16 credentials of one kind (CONFORMANCE.md).
+
+On one core of an Apple M4 Max under Node.js 22, `verifyCard` spends about 190 ms of CPU on a 1 MiB Card of 1,139 distinct forged KYC credentials that name a trusted issuer when it checks every one, about 0.16 ms each, most of it the signature checks; about 30 ms under the limit above, most of it reading the credentials; about 50 ms on a Card of as many copies of one; and about 0.1 ms on a Card that carries none.
+
 ## SPEC-ENTITY-CARD.md §5.5 did:webvh resolution
 
 Annotates [SPEC-ENTITY-CARD.md §5.5](./SPEC-ENTITY-CARD.md#55-didwebvh-resolution).

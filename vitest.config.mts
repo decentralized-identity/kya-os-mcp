@@ -26,6 +26,8 @@ export default defineConfig({
   test: {
     environment: 'node',
     globals: true,
+    // Each test meets the operator's log at the pace a process starts with.
+    setupFiles: ['./src/__tests__/setup/fresh-log-pace.ts'],
     // Run only the main working tree: skip any nested git worktrees a
     // contributor may have checked out under these dirs (each holds a full repo
     // copy whose tests would otherwise be collected twice). No-op on a clean

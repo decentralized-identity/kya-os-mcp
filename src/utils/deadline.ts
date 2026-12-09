@@ -56,12 +56,13 @@ export function dependencyTimeoutRefusal(value: unknown): string | undefined {
 
 /**
  * The deadline, in milliseconds, a verifier built with the option `value` gives each dependency:
- * {@link OUTBOUND_READ_TIMEOUT_MS} when the option is left out, else `value`. Throws a `TypeError`
- * naming the option, as `[kya-os] <path>dependencyTimeoutMs ...`, for a value
- * {@link dependencyTimeoutRefusal} refuses.
+ * `fallback` ({@link OUTBOUND_READ_TIMEOUT_MS} unless another is given) when the option is left
+ * out, else `value`. Throws a `TypeError` naming the option, as
+ * `[kya-os] <path>dependencyTimeoutMs ...`, for a value {@link dependencyTimeoutRefusal} refuses,
+ * so a mistyped option fails where the verifier is built.
  */
-export function dependencyTimeout(value: unknown, path = ''): number {
-  return timeoutOption('dependencyTimeoutMs', value, OUTBOUND_READ_TIMEOUT_MS, path);
+export function dependencyTimeout(value: unknown, path = '', fallback = OUTBOUND_READ_TIMEOUT_MS): number {
+  return timeoutOption('dependencyTimeoutMs', value, fallback, path);
 }
 
 /** Why `value` cannot be a `totalTimeoutMs`, or `undefined` when it can ({@link timeoutRefusal}). */

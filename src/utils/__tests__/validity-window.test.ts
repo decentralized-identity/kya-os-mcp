@@ -5,7 +5,8 @@
 
 import { describe, expect, it } from 'vitest';
 import { DEFAULT_CLOCK_SKEW_SECONDS, MAX_CLOCK_SKEW_SECONDS } from '../../proof/verifier.js';
-import { DEFAULT_MAX_CLOCK_SKEW_MS, LONGEST_CLOCK_SKEW_MS, clockSkewOption, windowBreach } from '../validity-window.js';
+import { MAX_CLOCK_TOLERANCE_SEC } from '../clock-tolerance.js';
+import { DEFAULT_MAX_CLOCK_SKEW_MS, LONGEST_CLOCK_SKEW_MS, LONGEST_TOKEN_CLOCK_SKEW_MS, clockSkewOption, windowBreach } from '../validity-window.js';
 
 const NOW = Date.UTC(2026, 10, 17);
 const SKEW = 120_000;
@@ -39,6 +40,17 @@ describe('windowBreach', () => {
 
   it('finds a window that ended before it started expired', () => {
     expect(windowBreach(NOW + 10 * SKEW, NOW - 10 * SKEW, NOW, SKEW)).toBe('expired');
+  });
+});
+
+describe('the longest tolerances, stated in one place and in one unit', () => {
+  it('holds a token verifier to 300 seconds, half what the window of a list or a hop takes', () => {
+    expect(LONGEST_TOKEN_CLOCK_SKEW_MS).toBe(300_000);
+    expect(LONGEST_TOKEN_CLOCK_SKEW_MS).toBeLessThan(LONGEST_CLOCK_SKEW_MS);
+  });
+
+  it('is the bound a verifier option in seconds is read under', () => {
+    expect(MAX_CLOCK_TOLERANCE_SEC * 1000).toBe(LONGEST_TOKEN_CLOCK_SKEW_MS);
   });
 });
 

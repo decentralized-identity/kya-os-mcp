@@ -71,6 +71,14 @@ const NOT_CODED: Record<string, { literals: number; why: string }> = {
   'src/authz/oidc/oidc-adapter.ts': { literals: 7, why: 'an OAuth authorization code exchange, not a verdict on a credential' },
   'src/extension/gate.ts': { literals: 2, why: 'an extension declaration, refused with an error of its own' },
   'src/audit/checkpoint-coordinator.ts': { literals: 2, why: 'a checkpoint provider failure, not a verdict on a credential' },
+  'src/utils/key-lookup.ts': {
+    literals: 3,
+    why: "a key lookup's answer, that it found no key or was not answered, which the verifier that asked turns into a rejection of its own, coded by keyLookupCode",
+  },
+  'src/integrations/spiffe/signed-document.ts': {
+    literals: 5,
+    why: 'the reading of a signed document before any check of it, which each verifier of the module turns into a rejection of its own',
+  },
 };
 
 interface RefusalLiteral {

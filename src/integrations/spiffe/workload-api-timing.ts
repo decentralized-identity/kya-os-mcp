@@ -1,7 +1,8 @@
 /**
  * How long the Workload API client waits, in one place: a call's deadline where its connection
- * names none, the connection's one backoff, which its streams and calls share, a call's last try
- * before its deadline, and how long a call goes unanswered before its line names it.
+ * names none, the steps of the connection's one backoff, which its streams and calls share, and of a
+ * refused unary call's own, a call's last try before its deadline, and how long a call goes
+ * unanswered before its line names it.
  */
 
 /**
@@ -13,7 +14,7 @@ export const DEFAULT_ANSWER_WITHIN_MS = 10_000;
 /**
  * The connection's backoff, each wait in turn after a try that did not get through: from 250 ms,
  * each twice the one before, to 8 seconds, which it then keeps. Anything that gets through sets it
- * back to its first.
+ * back to its first. A unary call the agent refuses steps through the same waits on its own.
  */
 export const BACKOFF_STEPS_MS: readonly number[] = [250, 500, 1_000, 2_000, 4_000, 8_000];
 

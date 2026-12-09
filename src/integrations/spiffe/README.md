@@ -87,6 +87,8 @@ A call the agent answers `UNIMPLEMENTED` fails at once, as SPIRE answers a WIT w
 
 What does not get through is tried again at the connection's one backoff: from 250 ms, each wait twice the one before, up to 8 seconds.
 Its streams and its calls share it, and anything that gets through sets it back to its first step and wakes every call waiting on it at once.
+A `fetchJwtSvid` the agent refuses, or answers without the JWT-SVID it asked for, is about the identity it names, so it waits on a backoff of its own instead, of the same steps.
+No other call's answer wakes it or sets it back, and its tries move nothing of the connection's.
 A unary call is sent at once, while the connection is down too, and a call that waits makes a last try 250 ms before its deadline.
 
 A verifier given `workloadApiBundles(connection)` waits for it no longer than its own `dependencyTimeoutMs`, 5 seconds by default, and then refuses as `unavailable`.

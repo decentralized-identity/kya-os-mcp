@@ -6,11 +6,18 @@
  * missing, so a call that failed at the refusal would leave its caller to write a retry of its own.
  * Any other status fails a call at once.
  *
- * Whatever does not get through, a stream or a unary call, tries again at the connection's one
- * backoff's next round. Anything that gets through sets the backoff back to its first step and wakes
- * everything waiting on it at once; a refusal wakes nothing. A unary call is sent at once, while the
- * connection is down too, and a call that waits makes a last try {@link LAST_TRY_BEFORE_MS} before
- * its deadline, where the round falls after it. Nothing watches the agent's socket: a call that has
+ * Whatever does not get through tries again at the connection's one backoff's next round: a stream,
+ * whatever ended it, and a unary call that could not reach the agent, was cut off, or was answered
+ * UNAVAILABLE or an HTTP status. Anything that gets through sets that backoff back to its first step
+ * and wakes everything waiting on it at once; a refusal wakes nothing. A held stream refused with
+ * PERMISSION_DENIED waits on it too: its refusal says the process holds no identity yet, which an
+ * answer to anything else the process asks may show has changed. The unary call asks for the
+ * identity it names, so a refusal of it, PERMISSION_DENIED or an answer without what it asked for,
+ * says nothing of any other call: it waits on a backoff of the call's own, of the same steps, which
+ * no other call's answer wakes or sets back, and which moves the connection's not at all. A unary
+ * call is sent at once, while the connection is down too, and a call that waits makes a last try
+ * {@link LAST_TRY_BEFORE_MS} before its deadline, where the round falls after it. Nothing watches the
+ * agent's socket: a call that has
  * seen nothing, no answer and no refusal, for {@link SILENT_AFTER_MS} is named in the connection's
  * line as one the agent has not answered, and so is a call whose try reached the agent and then saw
  * nothing for as long, whatever the call saw before it.
@@ -21,7 +28,7 @@
 import { constants, type ClientHttp2Stream } from 'node:http2';
 import { failedAtOnce, sightOf, SILENT, type Notices, type Sight, type Waiter } from './workload-api-notices.js';
 import { backoffMs, LAST_TRY_BEFORE_MS, SILENT_AFTER_MS } from './workload-api-timing.js';
-import { callOnce, CANCELLED, readCall, UNIMPLEMENTED, WorkloadApiError, type CallFailure, type Try } from './workload-api-wire.js';
+import { callOnce, CANCELLED, PERMISSION_DENIED, readCall, UNIMPLEMENTED, WorkloadApiError, type CallFailure, type Try } from './workload-api-wire.js';
 
 /** What every call of a connection shares. */
 export interface Shared {
@@ -35,7 +42,11 @@ export interface Shared {
   readonly cancels: Set<() => void>;
 }
 
-/** The connection's one backoff: what did not get through waits for its next round, or for anything to get through. */
+/**
+ * A backoff: what did not get through waits for its next round, or for anything to get through. The
+ * connection has one, which its streams and its calls share; a unary call has one of its own for the
+ * answers that refuse it.
+ */
 export interface Backoff {
   /** Something did not get through: the next round is set a step from now, where none is set yet. */
   failed(): void;
@@ -46,6 +57,7 @@ export interface Backoff {
   close(): void;
 }
 
+/** A backoff at its first step, with nothing waiting on it: the connection's one, or a unary call's own. */
 export function connectionBackoff(): Backoff {
   // The rounds in a row that nothing got through.
   let round = 0;
@@ -343,17 +355,25 @@ export interface UnaryAsk<T> {
   refused(said: string): string;
 }
 
+/** Whether `failure` is the agent refusing a call, PERMISSION_DENIED, rather than one it did not take. */
+const refusal = (failure: CallFailure): boolean => failure.kind === 'status' && failure.code === PERMISSION_DENIED;
+
 /**
  * A unary call: sent at once, and where it does not get through, or does not serve, sent again at
- * the backoff's next round, or at its last try. An answer that does not serve got through, and so
- * sets the backoff back to its first step, and the call then waits for the round it set. A try its
- * deadline cuts off is let go, and what the call saw before it stands. A try that reaches the agent
- * and then gives nothing for {@link SILENT_AFTER_MS} is a call that sees an agent that has not answered.
+ * a backoff's next round, or at its last try. Where the agent could not be reached, or did not serve
+ * the call now, that is the connection's backoff. Where the agent refused it, PERMISSION_DENIED, or
+ * answered without what it asked for, that is about the identity the call names, and it is the
+ * call's own: nothing another call does wakes it or sets it back, and it moves nothing of the
+ * connection's. An answer that does not serve got through, and so sets the connection's backoff back
+ * to its first step and wakes what waits on it. A try its deadline cuts off is let go, and what the
+ * call saw before it stands. A try that reaches the agent and then gives nothing for
+ * {@link SILENT_AFTER_MS} is a call that sees an agent that has not answered.
  */
 export function unaryCall<T>(shared: Shared, open: () => ClientHttp2Stream, decode: (bytes: Uint8Array) => T, ask: UnaryAsk<T>): Promise<T> {
   let trying: Try<T> | null = null;
   let wake: (() => void) | null = null;
   let unquiet = (): void => undefined;
+  const own = connectionBackoff();
   const waiting = waitingCall<T>(
     shared,
     ask.call,
@@ -362,6 +382,7 @@ export function unaryCall<T>(shared: Shared, open: () => ClientHttp2Stream, deco
       unquiet();
       trying?.cancel();
       wake?.();
+      own.close();
     },
   );
   /** The way to ask, with the silence of each try timed once it reaches the agent. */
@@ -370,14 +391,15 @@ export function unaryCall<T>(shared: Shared, open: () => ClientHttp2Stream, deco
     unquiet = quietTry(stream, () => !waiting.done(), () => waiting.see(SILENT));
     return stream;
   };
-  const nextTurn = (): Promise<void> =>
+  /** Wait for `backoff`'s next round, or for the call's last try or its end. */
+  const nextTurn = (backoff: Backoff): Promise<void> =>
     new Promise<void>((resolve) => {
       const woken = (): void => {
         stop();
         wake = null;
         resolve();
       };
-      const stop = shared.backoff.wait(woken);
+      const stop = backoff.wait(woken);
       wake = woken;
     });
   const tries = async (): Promise<void> => {
@@ -387,18 +409,21 @@ export function unaryCall<T>(shared: Shared, open: () => ClientHttp2Stream, deco
       unquiet();
       trying = null;
       if (waiting.done()) return;
+      let backoff: Backoff;
       if ('value' in tried) {
         shared.backoff.through();
         shared.notices.answered();
         if (ask.serves(tried.value)) return waiting.resolve(tried.value);
         waiting.see(ask.unserved(tried.value));
+        backoff = own;
       } else {
         const sight = sightOf(tried.failure, ask.refused);
         if (sight === null) return waiting.reject(failedAtOnce(tried.failure, shared.where, ask.call));
         waiting.see(sight);
+        backoff = refusal(tried.failure) ? own : shared.backoff;
       }
-      shared.backoff.failed();
-      await nextTurn();
+      backoff.failed();
+      await nextTurn(backoff);
     }
   };
   void tries();

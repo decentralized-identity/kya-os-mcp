@@ -8,16 +8,7 @@
  */
 import { build } from 'esbuild';
 import { describe, expect, it } from 'vitest';
-import { BUILT, PACKAGE, useConsumerDir } from './bundling.js';
-
-/** The package's own modules a bundle holds, by their path under `dist/`: those that put any bytes into the output. */
-function packageModules(inputs: Record<string, { bytesInOutput: number }>): string[] {
-  return Object.entries(inputs)
-    .filter(([, input]) => input.bytesInOutput > 0)
-    .map(([path]) => /(?:^|\/)dist\/(.+)$/.exec(path.replaceAll('\\', '/'))?.[1])
-    .filter((path): path is string => path !== undefined)
-    .sort();
-}
+import { BUILT, PACKAGE, packageModules, useConsumerDir } from './bundling.js';
 
 describe.skipIf(!BUILT)("a bundle of base58's exports", () => {
   const consumerDir = useConsumerDir('kya-os-bundle-base58-');

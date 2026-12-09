@@ -43,6 +43,7 @@ export * from './scope-matcher.js';
 export * from './holder-binding.js';
 export * from './chain-enforcement.js';
 export type { OperatorList, OperatorListEntry } from './operator-list.js';
+export type { EntryNoteCheck } from './wallet-admission.js';
 export {
   delegationCredentialDigest,
   delegationChainDigest,

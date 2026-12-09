@@ -208,21 +208,33 @@ On Node 20, which has been past its end of life since April 2026, each of them i
 A project on Node 20 that needs did:webvh adds `didwebvh-ts@3.2.1` to its own dependencies: npm installs it with an `EBADENGINE` warning and pnpm without a word, and its own tests and this library's did:webvh tests pass there, while yarn 1 needs `--ignore-engines`.
 Where the package cannot be loaded, every did:webvh DID fails closed: it is refused as unavailable before anything is read, with a reason that names `didwebvh-ts` and the Node it declares, and no other DID method is affected.
 
-### Roots admitted by host, and the operator's list
+### Roots admitted by a wallet's entry note, and the operator's list
 
 | If you | Do this |
 | --- | --- |
-| Accept grants from people whose did:webvh DIDs a wallet host keeps | Set `delegation.trustedRootHosts` to those hosts, beside `delegation.trustedRootIssuers` or in its place. |
+| Accept grants people make in a wallet you trust | Set `delegation.trustedRootWallets` to the wallets' DIDs, beside `delegation.trustedRootIssuers` or in its place, and have the client carry each grant's entry note. |
 | Keep a list of grants or agents your server refuses, beside the status lists their issuers keep | Pass it as `delegation.operatorList`, whose `isDenied({ grantId, agentDid })` answers `true` or `false`, and throws when it cannot answer. |
-| Match the words `wrapWithDelegation` throws or warns when no setting pins the root | Expect them to name `delegation.trustedRootHosts` too, after the same opening, `delegation.trustedRootIssuers is not set`. |
+| Match the words `wrapWithDelegation` throws or warns when no setting pins the root | Expect them to name `delegation.trustedRootWallets` too, after the same opening, `delegation.trustedRootIssuers is not set`. |
+| Keep grants in a `GrantStore` of your own | Keep the new `entryNote` member of each `Grant` as you keep `credentialJwt`. |
 
-`delegation.trustedRootHosts` admits a chain's root when its `issuer` is a did:webvh DID whose location's host, with any port dropped, is listed.
-A did:web DID at a listed host is not admitted, nor is a DID at a host the list names only a suffix, a parent or a child of.
-Each entry is a host name in lower case with no scheme, port, path or wildcard, as the URL parser writes it, such as `wallet.example.com`; creating the middleware with any other value throws a `TypeError`.
-The list pins the root as `trustedRootIssuers` does: with either set, a root neither admits is refused as `untrusted_root` before anything is read, and `allowAnyRootIssuer: true` beside it throws a `TypeError`.
-An organisation's own DID stays admitted only through `trustedRootIssuers`.
-A DID the hosts admit is not pinned: its log is read under the private-network rule, so one on a private or local host is refused outside development, and nothing that trusts a pinned root, such as the status list a pinned root's credential names, trusts it.
-`validateDelegationChain` takes `trustedRootHosts` beside `trustedRootIssuers`.
+`delegation.trustedRootWallets` admits a chain's root, beside the DIDs `trustedRootIssuers` names, when the call carries an entry note for it that holds for a listed wallet.
+The note rides `params._meta` under `org.kya-os/entry-note`, or the `_kyaos_entry_note` argument; where a call carries both, `params._meta` is read, as for the delegation.
+A note is a compact JWS of at most 8,192 characters, each segment base64url as RFC 7515 writes it, with a 64-byte signature.
+Its header is exactly `{ "alg": "EdDSA", "typ": "kya-entry-note+jwt", "kid": "<wallet>#entry-note" }`.
+Its payload is exactly `{ iss, sub, iat, grantIssuer, grantSha256, credentialStatus }`: the wallet's DID, which the list must name; the `jti` of the presented VC-JWT; a whole number of seconds since the epoch, at least 0, which nothing else reads; the JWT's `iss`, which is its credential's issuer; the SHA-256 of the JWT exactly as presented, in base64url; and the credential's status entry, member for member.
+The gate checks the note's form and members first, with nothing read.
+It then reads the wallet's DID document, as a pinned root's is read, and verifies the note's signature with the key of the `#entry-note` method it lists under `assertionMethod`.
+It then reads the person's DID document, the root issuer's, which must hold exactly one service with the id `#list-signer`, relative or under the person's DID, of type `KyaOsStatusListSigner`, whose `serviceEndpoint` is the wallet's DID.
+A note that fails any of these is refused as `untrusted_root`; one that cannot be checked because either document does not resolve is refused as the resolution is, `did_unavailable`, or `deadline_exceeded` for one that does not answer within `dependencyTimeoutMs`, both transient.
+Each entry of the list is a DID, as `trustedRootIssuers` takes one; creating the middleware with any other value throws a `TypeError`.
+The list pins the root as `trustedRootIssuers` does: `wrapWithDelegation` needs neither list but this one, and `allowAnyRootIssuer: true` beside it throws a `TypeError`.
+A root a note admits is not pinned: the person's DID document is read under the private-network rule, so one on a private or local host is refused outside development, and nothing that trusts a pinned root, such as the status list a pinned root's credential names, trusts it.
+A grant the gate binds from a VC-JWT keeps the note as `Grant.entryNote`, and each reuse checks it again, reading both DID documents anew, so a wallet that stops naming itself the person's list signer ends the grant's reuse.
+The status list the root's own `credentialStatus` names, byte for byte, is kept by the note's wallet: a list there that the wallet signed is read with no `statusListIssuers` entry, and must state that URL as its `id`, and one any other issuer signed is refused.
+A `statusListIssuers` binding of that URL or its origin to the same wallet changes nothing, and one to another issuer refuses the call as `configuration_error`.
+**A limit:** a note admits only the credential the call presents, as a VC-JWT, a chain of one.
+A root that `resolveDelegationChain` returns for a re-delegation is admitted only by `trustedRootIssuers`, so a re-delegated chain under a person's root is refused as `untrusted_root` for now.
+`validateDelegationChain` takes `trustedRootWallets`, and the note as `entryNote`, of the type `@kya-os/mcp/delegation` exports as `EntryNoteCheck`, beside `trustedRootIssuers`, and the package root and `@kya-os/mcp/middleware` export `KYA_OS_ENTRY_NOTE_META_KEY`.
 
 `delegation.operatorList` is asked about every credential of a chain that has verified, root first, after `revocationChecker`, for a presented delegation and a reused grant alike, each answer within `dependencyTimeoutMs`.
 It is asked by `grantId`, the credential's id as SPEC.md §7.8 reads it from the form it came in, which is the id the call is recorded by, and by `agentDid`, the DID the credential was granted to.

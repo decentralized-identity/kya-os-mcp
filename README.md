@@ -411,11 +411,14 @@ The `issuerDid` inside a credential is only a claim, so the chain walk also chec
 Set `delegation.trustedRootIssuers` to the DIDs allowed to issue root delegations, the Responsible Party for the whole chain.
 With it set, a chain whose root is signed by any other DID is rejected, including when a stored grant is reused.
 The list must be an array of DIDs, each a string that starts with `did:` and has no white space around it, compared whole with the root's `issuer`; creating the middleware with any other value throws a `TypeError`.
-To accept grants from people whose did:webvh DIDs a wallet host keeps, set `delegation.trustedRootHosts` to those hosts, such as `['wallet.example.com']`.
-A root whose `issuer` is a did:webvh DID at a listed host, with any port dropped, is admitted beside the DIDs `trustedRootIssuers` names; a did:web DID at a listed host is not.
-Each entry is a host name in lower case with no scheme, port, path or wildcard, and either list pins the root, so an organisation's own DID stays admitted only through `trustedRootIssuers`.
-A DID the hosts admit is not pinned: its log is read under the private-network rule, as the log of any DID you did not name is.
-Before it resolves any DID, reads any status list or checks any signature, the gate checks every link of the chain and then that the root's `issuer` is on the list, for object credentials and VC-JWTs alike.
+To accept grants people make in a wallet you trust, set `delegation.trustedRootWallets` to the wallets' DIDs.
+A root that `trustedRootIssuers` does not name is then admitted when the call carries an entry note for it from a listed wallet, in `params._meta` under `org.kya-os/entry-note` or as the `_kyaos_entry_note` argument.
+The note is a compact JWS, typed `kya-entry-note+jwt`, that the wallet signs with the `#entry-note` key its DID document lists under `assertionMethod`; it names the presented VC-JWT by its `jti`, its issuer, its status entry and the SHA-256 of the JWT as presented, and the person's DID document must name the wallet as its one `#list-signer` service.
+Either list pins the root, and a grant the gate binds keeps its note, which each reuse checks again.
+A wallet's DID is read as a pinned root's is; the person's, whose root a note admits, is not pinned and is read under the private-network rule.
+Only the credential the call presents can be admitted so: a root that `resolveDelegationChain` returns needs `trustedRootIssuers`.
+The status list the root's own entry names is kept by the wallet, so a list the wallet signed is read with no `statusListIssuers` entry.
+Before it reads any status list or checks any credential's signature, the gate checks every link of the chain and then that the root is admitted, for object credentials and VC-JWTs alike; only an entry note's check reads a DID before then, the wallet's and the person's.
 It then verifies each credential root first, with a key from its issuer's DID document, and reads a credential's status list only after that signature verifies, so a listed issuer still needs a valid signature.
 For a re-delegation, the chain comes from `resolveDelegationChain`, which runs before these checks and must bound its own I/O.
 Without it, any issuer would be accepted, including an agent signing a delegation for itself, so outside development `wrapWithDelegation` throws when it wraps a tool, with an error that names every fix.

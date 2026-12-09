@@ -63,7 +63,10 @@ export interface WebvhVersionRecords {
    * when `expected` is `undefined`, and otherwise if the record kept has `expected.versionId`. Answer
    * `true` when `next` is kept, and `false`, keeping nothing, when the record is not `expected`. The
    * comparison and the write are one step, as a conditional insert or update, a transaction or a
-   * script the storage runs whole makes them.
+   * script the storage runs whole makes them. When the record kept is `next` already, as it is for
+   * every log that has not changed since a verifier last saw it, it may answer `true` and write
+   * nothing, so long as it compared the record where a write would go, and not on a replica or a
+   * cache that can be behind.
    */
   compareAndSet(
     did: string,

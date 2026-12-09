@@ -68,7 +68,7 @@ import { DerError, sameBytes } from './der.js';
 import { DEFAULT_SVID_DEPENDENCY_TIMEOUT_MS } from './jwt-svid.js';
 import { DEFAULT_CLOCK_TOLERANCE_SEC } from './signed-document.js';
 import { derRuleBroken, tellPassedOver, x509Authorities } from './x509-anchors.js';
-import { EXTENSION_OID, type ParsedCertificate } from './x509-certificate.js';
+import { EXTENSION_OID, allowsClientAuth, type ParsedCertificate } from './x509-certificate.js';
 import { parsedCertificate } from './x509-parses.js';
 import { findPath, isCritical, type PathFailure, type Unreached } from './x509-path.js';
 import { UNAUTHENTICATED_CHAIN_DETAIL, firstAskOf, presentedChain, resumedSession, type TlsPeer } from './x509-peer.js';
@@ -78,9 +78,6 @@ import { keepVerdict, keptVerdict, verdictKey, type VerdictGrounds } from './x50
 
 /** The tag the operator's log names this verifier by. */
 const LOG_TAG = '[x509-svid]';
-/** Extended key usages a client's leaf may state (RFC 5280 §4.2.1.12). */
-const CLIENT_AUTH = '1.3.6.1.5.5.7.3.2';
-const ANY_EXTENDED_KEY_USAGE = '2.5.29.37.0';
 /** What the operator's log says of a leaf refused as `resumed`, and how the server ends it. */
 const RESUMED_CAUSE =
   'its TLS session was resumed, and a resumed session carries the leaf alone, with no intermediate to reach a trust anchor by. ' +
@@ -166,8 +163,9 @@ export interface VerifiedX509Svid {
  *   path length or URI name constraint, carries a critical extension this verifier does not know,
  *   or crosses name constraints of a type it does not apply. A path through a signing certificate
  *   whose SPIFFE ID has a path, or whose key usage is absent or not critical though it has a SPIFFE
- *   ID, or through an intermediate whose SPIFFE ID names another trust domain than the leaf's,
- *   reaches no trust anchor, and is `trust-domain`.
+ *   ID, or that states extended key usages without client authentication, or through an
+ *   intermediate whose SPIFFE ID names another trust domain than the leaf's, reaches no trust
+ *   anchor, and is `trust-domain`.
  * - `algorithm` / `signature`: no longer given; a chain whose signatures do not verify, or are by an
  *   algorithm or a key this verifier does not take, reaches no trust anchor, and is `trust-domain`.
  *   Kept so that code that names them still compiles (DEPRECATIONS.md).
@@ -349,6 +347,5 @@ function isClientLeaf(leaf: ParsedCertificate): boolean {
   const usage = leaf.keyUsage;
   if (leaf.basicConstraints === undefined || leaf.basicConstraints.ca || usage === undefined || !isCritical(leaf, EXTENSION_OID.keyUsage)) return false;
   if (!usage.has('digitalSignature') || usage.has('keyCertSign') || usage.has('cRLSign')) return false;
-  const extended = leaf.extKeyUsage;
-  return extended === undefined || extended.includes(CLIENT_AUTH) || extended.includes(ANY_EXTENDED_KEY_USAGE);
+  return allowsClientAuth(leaf);
 }

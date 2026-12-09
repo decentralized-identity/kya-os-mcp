@@ -225,6 +225,7 @@ export class DelegationCredentialVerifier {
             options.statusListResolver || this.statusListResolver,
             credentialIssuerDid(vc),
             this.timeoutMs,
+            options.statusContext,
           )
         : Promise.resolve<StatusCheck>({
             valid: true,

@@ -37,10 +37,12 @@ import {
 } from "./chain-reasons.js";
 import { chainCommitmentRefusal, chainLinkageRefusal } from "./chain-linkage.js";
 import { checkConstraintAttenuation } from "./constraint-attenuation.js";
-import { rootAdmissionRefusal } from "./root-admission.js";
+import { operatorListRefusal, type OperatorList } from "./operator-list.js";
+import { chainRootAdmission, type RootAdmission } from "./root-admission.js";
 import { hasDelegationShape, resolvedAncestors } from "./resolved-chain.js";
 import type { AncestorReading, EvaluatedCredentials } from "./resolved-chain.js";
-import type { RefusalCoding } from "./vc-verifier.types.js";
+import type { RefusalCoding, VerifyDelegationVCOptions } from "./vc-verifier.types.js";
+import type { NotedRoot } from "./wallet-admission.js";
 
 export { attenuationWarnings, getDelegationScopes, validateScopeAttenuation } from "./chain-attenuation.js";
 
@@ -54,9 +56,10 @@ export { attenuationWarnings, getDelegationScopes, validateScopeAttenuation } fr
  * `runtime_error`, or with the code of a `RefusalError` it throws.
  */
 export interface DelegationCredentialVerifierPort {
+  /** `statusContext` names the wallet whose entry note admitted the root, for the root it admitted (`trustedRootWallets`). */
   verifyDelegationCredential(
     credential: DelegationCredential,
-    options?: { skipSignature?: boolean },
+    options?: Pick<VerifyDelegationVCOptions, "skipSignature" | "statusContext">,
   ): Promise<{ valid: boolean; reason?: string; code?: RefusalCode }>;
 }
 
@@ -93,7 +96,8 @@ export interface RevocationChecker {
   }>;
 }
 
-export interface ChainEnforcementDeps extends AncestorReading {
+/** What the walk takes. The root is admitted by the {@link RootAdmission} members (`./root-admission.ts`). */
+export interface ChainEnforcementDeps extends AncestorReading, RootAdmission {
   /** The verifying server's DID — every chain credential's audience must include it. */
   serverDid: string;
   /** Per-credential verifier (signature / schema / expiry / own status). */
@@ -116,14 +120,11 @@ export interface ChainEnforcementDeps extends AncestorReading {
   /** Optional graph-backed ancestor-revocation check (see {@link RevocationChecker}). */
   revocationChecker?: RevocationChecker;
   /**
-   * DIDs allowed to sign the chain's root credential (its Responsible Party).
-   * When set, a root naming any other issuer is rejected before any credential
-   * is verified. A list that is not an array of DIDs, each a string that starts
-   * with `did:` and has no white space around it, rejects every chain with a
-   * reason that says so; this function does not throw for it. Omit to accept
-   * any root issuer.
+   * The operator's list, asked about every credential of a verified chain after the revocation
+   * checker, root first, by the id the credential shows in the form it came in and the DID it was
+   * granted to: only a literal `false` lets the chain pass ({@link operatorListRefusal}).
    */
-  trustedRootIssuers?: readonly string[];
+  operatorList?: OperatorList;
   /**
    * Local cost limit: the most credentials this verifier will verify in one
    * chain, root to leaf inclusive. Each credential costs a signature check and
@@ -143,7 +144,7 @@ export interface ChainEnforcementDeps extends AncestorReading {
    */
   maxChainLength?: number;
   /**
-   * How long, in milliseconds, `resolveDelegationChain`, each `verifier` call and each `revocationChecker` call may take to answer: a number greater than 0 and at most
+   * How long, in milliseconds, `resolveDelegationChain`, each `verifier` call, each `revocationChecker` call and each `operatorList` call may take to answer: a number greater than 0 and at most
    * 2,147,483,647. Default 5,000. Any other value rejects every chain.
    */
   dependencyTimeoutMs?: number;
@@ -181,8 +182,9 @@ export interface ChainValidationResult extends EvaluatedCredentials, RefusalCodi
  * Each child must also be signed by its parent's subject: the claimed
  * `issuerDid` alone is not signed evidence of who issued it. The root must be
  * signed by the `issuerDid` it names, so that DID is the chain's Responsible
- * Party, and by one of `trustedRootIssuers` when that is set.
- * With `trustedRootIssuers` unset it admits a root from any issuer, one an
+ * Party, and by one of `trustedRootIssuers` when that is set, or as the presented VC-JWT for which
+ * `entryNote` holds a note of a wallet `trustedRootWallets` lists.
+ * With neither list set it admits a root from any issuer, one an
  * agent signs for itself included, and neither throws nor warns: unlike the
  * `withKyaOs` gate, which refuses to run with no root pinned, it leaves
  * pinning the root to its caller.
@@ -279,8 +281,9 @@ async function enforceChain(
 
   // Structure, then trust, then proofs. The linkage of every credential, and then the root by the
   // issuer it names, are checked before any credential is verified, so a broken chain or an
-  // untrusted root costs no DID, signature or status resolution; verifying each credential below
-  // authenticates the issuer it names. Only the root is admitted: a delegated leaf need not be a
+  // untrusted root costs no signature or status resolution, and none but an entry note's two DID
+  // resolutions (`./wallet-admission.ts`); verifying each credential below authenticates the
+  // issuer it names. Only the root is admitted: a delegated leaf need not be a
   // trusted root issuer. The application's `resolveDelegationChain` above runs first and bounds its
   // own I/O. What the resolver answered is the operator's to read: a refusal of it tells the
   // presenter only what the presented credential states (`chainLinkageRefusal`).
@@ -294,31 +297,15 @@ async function enforceChain(
   if (linkage !== undefined) {
     return refusal("chain_invalid", linkage.logged === undefined ? linkage.reason : presentedReason(linkage.reason, linkage.logged));
   }
-  const rootRefusal = admissionRefusal(chain, deps.trustedRootIssuers);
-  if (rootRefusal !== undefined) return rootRefusal;
+  const admitted = await chainRootAdmission(chain, deps, ask, timeoutMs);
+  if ("valid" in admitted) return admitted;
 
   // Every result of the walk carries the credentials it reached, root first.
   const reached: Reached = { ancestors: 0 };
-  const verdict = await walkChain(chain, reached, leafDelegation, deps, ask, options);
+  const verdict = await walkChain(chain, reached, leafDelegation, deps, ask, { ...options, noted: admitted.noted });
   // The walk examines the presented credential first, so every verdict covers it.
   const evaluated = [...chain.slice(0, reached.ancestors), leafCredential];
   return { ...verdict, evaluated };
-}
-
-/**
- * Why the root of `chain` is not admitted under `trustedRootIssuers` ({@link rootAdmissionRefusal}),
- * or `undefined`. A root the chain resolver returned, which its presenter did not write, is named
- * only in the operator's log: the presenter is told, under the same code, that the presented
- * credential descends from a root that is not admitted.
- */
-function admissionRefusal(chain: readonly DelegationCredential[], trustedRootIssuers: readonly string[] | undefined): Refusal | undefined {
-  const refused = rootAdmissionRefusal(chain[0]!, trustedRootIssuers);
-  if (refused === undefined || chain.length === 1 || refused.code === "configuration_error") return refused;
-  const leafId = extractDelegationFromVC(chain[chain.length - 1]!).id;
-  const said = refused.code === "untrusted_root"
-    ? `Delegation ${describeValue(leafId)} descends from a root whose issuer is not a trusted root issuer`
-    : `Delegation ${describeValue(leafId)} descends from a root whose credential names no issuer`;
-  return refusal(refused.code, presentedReason(said, refused.reason));
 }
 
 /** How far the walk of a chain reached: how many of its ancestors, root first, past the presented credential. */
@@ -341,13 +328,16 @@ async function walkChain(
   leafDelegation: DelegationRecord,
   deps: ChainEnforcementDeps,
   ask: Ask,
-  options?: { skipSignature?: boolean },
+  options: { skipSignature?: boolean; noted?: NotedRoot },
 ): Promise<ChainVerdict> {
   const leafCredential = chain[chain.length - 1]!;
   const expiry: { at?: number } = {};
   const warnings: string[] = [];
 
-  const presentedRefusal = await credentialRefusal(leafCredential, expiry, deps, ask, options?.skipSignature === true);
+  // A noted root is the presented credential, a chain of one: its list is the note's wallet's to keep.
+  const { noted } = options;
+  const statusContext = noted === undefined ? undefined : { rootWallet: noted.wallet, ...(noted.list === undefined ? {} : { rootWalletList: noted.list }) };
+  const presentedRefusal = await credentialRefusal(leafCredential, expiry, deps, ask, options.skipSignature === true, statusContext);
   if (presentedRefusal !== undefined) return presentedRefusal;
 
   let previousCredential: DelegationCredential | undefined;
@@ -398,6 +388,10 @@ async function walkChain(
       if (revoked !== undefined) return revoked;
     }
   }
+  if (deps.operatorList) {
+    const denied = await operatorListRefusal(chain, deps.operatorList, ask);
+    if (denied !== undefined) return denied;
+  }
 
   return {
     valid: true,
@@ -408,7 +402,8 @@ async function walkChain(
 
 /**
  * Why `credential` is refused on its own: a status entry with no status list resolver configured,
- * the verifier's answer (with `skipSignature` when the caller authenticated its envelope), an
+ * the verifier's answer (with `skipSignature` when the caller authenticated its envelope, and the
+ * `statusContext` of a root an entry note admitted), an
  * audience that does not admit the server, or a re-delegation that states no audience. A
  * credential that passes lowers `expiry.at` to the earliest expiry it states.
  */
@@ -418,6 +413,7 @@ async function credentialRefusal(
   deps: ChainEnforcementDeps,
   ask: Ask,
   skipSignature: boolean,
+  statusContext?: VerifyDelegationVCOptions["statusContext"],
 ): Promise<Refusal | undefined> {
   const delegation = extractDelegationFromVC(credential);
 
@@ -434,8 +430,8 @@ async function credentialRefusal(
   let verdict: unknown;
   try {
     const { verifier } = deps;
-    const skip = skipSignature ? { skipSignature: true } : {};
-    verdict = await ask("the credential verifier", () => verifier.verifyDelegationCredential(credential, skip));
+    const told = { ...(skipSignature ? { skipSignature: true } : {}), ...(statusContext === undefined ? {} : { statusContext }) };
+    verdict = await ask("the credential verifier", () => verifier.verifyDelegationCredential(credential, told));
   } catch (error) {
     return refusal(refusalCodeOf(error, "runtime_error"), credentialVerificationFailure(delegation.id, error));
   }

@@ -64,7 +64,9 @@ export interface GrantResolution {
    * Mint a durable grant from a freshly-verified delegation so the NEXT call —
    * on any instance — resolves via {@link resolveExistingGrant} without
    * re-pasting the VC. Best-effort: a store failure must not break the
-   * already-authorized response.
+   * already-authorized response. A grant of a VC-JWT keeps `entryNote`, the
+   * entry note the call carried beside it, when it is a string, so its root
+   * is admitted again as it was.
    */
   bindGrantOnSuccess(
     vc: DelegationCredential,
@@ -74,6 +76,7 @@ export interface GrantResolution {
     scopeId: string,
     responsibleParty: string,
     expiresAt?: number,
+    entryNote?: unknown,
   ): Promise<void>;
 }
 
@@ -139,7 +142,8 @@ export function createGrantResolution(
     const evidence = grant.credentialJwt ?? grant.delegationCredential;
     if (evidence === undefined) return undefined;
     try {
-      const check = await verifyEncodableDelegation(evidence);
+      // The note the grant kept is checked again with it, its DIDs read anew.
+      const check = await verifyEncodableDelegation(evidence, grant.credentialJwt === undefined ? undefined : grant.entryNote);
       if (!check.valid) return undefined;
       const subject = check.vc.credentialSubject;
       if (
@@ -319,6 +323,7 @@ export function createGrantResolution(
     scopeId: string,
     responsibleParty: string,
     expiresAt?: number,
+    entryNote?: unknown,
   ): Promise<void> {
     try {
       const agentDid = vc.credentialSubject?.id;
@@ -357,7 +362,7 @@ export function createGrantResolution(
         ...(sessionId !== undefined ? { sessionId } : {}),
         authorization: { type: "delegation" },
         ...(isVCJWT && typeof delegationArg === "string"
-          ? { credentialJwt: delegationArg }
+          ? { credentialJwt: delegationArg, ...(typeof entryNote === "string" ? { entryNote } : {}) }
           : { delegationCredential: structuredClone(vc) }),
         issuedAt: Date.now(),
         ...(expiresAt !== undefined ? { expiresAt } : {}),

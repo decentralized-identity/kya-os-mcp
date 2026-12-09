@@ -4,6 +4,17 @@ This file holds the detail behind the Upgrading entries in CHANGELOG.md: the ste
 Each release has one section, newest first, and declares every change of behaviour against the release before it.
 CHANGELOG.md says what changed and names the section here that says what to do about it.
 
+## From 1.28.0
+
+### verifyCard warns when its attestation verifier is given no requirement
+
+Nothing changes in what `verifyCard` answers.
+A verifier is asked only about an attestation a requirement of `requireAttestations` names, as since 1.28.0: see [Attestations are checked against their own credential, and refuse the Card only where required](#attestations-are-checked-against-their-own-credential-and-refuse-the-card-only-where-required).
+Given an `attestationVerifier` and no requirement, `verifyCard` now warns once for the process through `logger.warn`, the first time that leaves an attestation of a kind this version defines unchecked.
+
+If you see the warning, state in `requireAttestations` the kinds, parties and issuers you require, or pass no verifier on the calls where you require none.
+To have a Card's KYC or KYB credential checked without refusing a Card that carries none, state the requirement with `required: false`.
+
 ## From 1.27.0
 
 ### Do I need to do anything?

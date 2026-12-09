@@ -278,6 +278,7 @@ The reference suite, [`conformance/reference/`](./conformance/reference/), holds
 `verifyCard` applies rules 1 to 4 itself, and asks its `attestationVerifier` about the credential's own subject, naming as trusted issuers those the requirements of its kind name for that subject.
 `createAttestationVerifier` applies all seven, holding the credential to the subject `verifyCard` names in place of rule 3, and reads the window at its own clock, so one check reads one clock; it holds each bound of the window with a clock tolerance of 120 seconds.
 `verifyCard` rejects a requirement it cannot take with a `TypeError` naming the requirement, and asks nothing.
+Given an `attestationVerifier` and no requirement, it never asks the verifier, and warns once for the process, the first time that leaves an attestation of a kind this version defines unchecked.
 It reports whether a met requirement speaks for the caller as `forCaller`.
 `signCardCredential` writes the status context before the Data Integrity context on a VC Data Model 1.1 credential.
 

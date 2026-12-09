@@ -27,7 +27,9 @@ NODE_IMAGE=node:22.23.5-slim@sha256:e9f565d32859f0cbfb52125eafe8be39390f24dac302
 # The user up.sh registers the workload under: the agent attests the client by it.
 WORKLOAD_UID=1001
 CLIENT="$SPIRE_LAB_NAME-client"
-TMP=$(mktemp -d)
+# The script runs without -e, so a folder that could not be made stops it here: an empty TMP would
+# put the app at /app and give npm pack no folder to pack into.
+TMP=$(mktemp -d) || exit 1
 trap 'docker rm -f "$CLIENT" >/dev/null 2>&1; bash "$DIR/up.sh" --down >/dev/null; rm -rf "$TMP"' EXIT
 # A folder up.sh makes itself, so the check below reads the modes up.sh gives, not mktemp's.
 OUT="$TMP/lab"

@@ -7,8 +7,6 @@
  * The Bitcoin alphabet excludes ambiguous characters (0, O, I, l).
  */
 
-import { describeValue } from './describe-value.js';
-
 const ALPHABET = '123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz';
 const ALPHABET_MAP = new Map<string, number>();
 
@@ -91,8 +89,7 @@ export function base58Decode(encoded: string, maxLength?: number): Uint8Array {
   for (const char of encoded) {
     const value = ALPHABET_MAP.get(char);
     if (value === undefined) {
-      // Quoted: whoever wrote the string chose the character, and a caller may log the message.
-      throw new Error(`Invalid base58 character ${describeValue(char)}`);
+      throw new Error(`Invalid base58 character ${quoteRefused(char)}`);
     }
     num = num * BigInt(58) + BigInt(value);
   }
@@ -119,6 +116,18 @@ export function base58Decode(encoded: string, maxLength?: number): Uint8Array {
   }
 
   return result;
+}
+
+/**
+ * `character`, one the decoder refused, quoted as a JSON string whose every character outside
+ * printable ASCII is escaped as `\uXXXX`, one escape for each UTF-16 code unit: whoever wrote the
+ * string chose the character, and a caller may log the message, so the quote can neither break the
+ * line, reorder it nor hide a character. It is written here, not with `describeValue`, so a page that
+ * reads multibase keys carries no table of unseen code points for it; the escapes it shares with
+ * `describeValue` are written alike, so a control character reads as it did.
+ */
+function quoteRefused(character: string): string {
+  return JSON.stringify(character).replace(/[^\x20-\x7e]/g, (unit) => `\\u${unit.charCodeAt(0).toString(16).padStart(4, '0')}`);
 }
 
 /**

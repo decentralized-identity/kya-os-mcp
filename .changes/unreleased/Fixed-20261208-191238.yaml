@@ -1,0 +1,11 @@
+kind: Fixed
+body: |-
+    **A page that decodes multibase keys no longer carries `describeValue`.**
+    1.26.0 had `base58Decode` quote a character it refuses as
+    `describeValue` quotes a value, which put `describe-value.js` and its
+    table of unseen code points into every bundle that imports
+    `base58Decode` or `base58Encode`. The decoder now quotes the character
+    itself, as a JSON string with every character outside printable ASCII
+    escaped, so a control character reads as before and any other
+    character outside ASCII reads as its escapes, such as `"\u00e9"`.
+time: 2026-12-08T19:12:38.000000-06:00

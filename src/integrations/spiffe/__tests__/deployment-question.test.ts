@@ -40,6 +40,34 @@ describe('the question a directory is asked', () => {
     expect(directory.byWorkload).not.toHaveBeenCalled();
   });
 
+  it.each<[string, unknown]>([
+    ['empty', ''],
+    ['not text', ['did:web:acme.example']],
+    ['longer than any name', `did:web:${'a'.repeat(MAX_NAME_LENGTH)}`],
+    ['null', null],
+  ])('is refused when the Responsible Party it gives is %s, before the directory is asked', async (_name, responsibleParty) => {
+    const w = await world();
+    const directory = directoryOf([await w.deploy()]);
+    for (const query of [{ agent: w.agent.did, responsibleParty }, { workload: WORKLOAD, responsibleParty }]) {
+      await expect(resolveAgentDeployments(query as never, directory, w.options)).rejects.toThrow(
+        new TypeError('query.responsibleParty must be a name: text of 1 to 2048 characters'),
+      );
+    }
+    expect(directory.byAgent).not.toHaveBeenCalled();
+    expect(directory.byWorkload).not.toHaveBeenCalled();
+  });
+
+  it('holds every answer to the Responsible Party it gives, from either side', async () => {
+    const w = await world();
+    const directory = directoryOf([await w.deploy()]);
+    for (const side of [{ agent: w.agent.did }, { workload: WORKLOAD }]) {
+      expect(await resolveAgentDeployments({ ...side, responsibleParty: w.acme.did }, directory, w.options)).toEqual([
+        expect.objectContaining({ issuer: w.acme.did, responsibleParty: w.acme.did }),
+      ]);
+      expect(await resolveAgentDeployments({ ...side, responsibleParty: 'did:web:globex.example' }, directory, w.options)).toEqual([]);
+    }
+  });
+
   it('answers the side it names, and nothing it does not', async () => {
     const w = await world();
     const credential = await w.deploy();

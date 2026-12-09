@@ -5,8 +5,8 @@
  * It binds the three identifiers an organization tracks for an agent: the accountable entity (the
  * credential's `issuer`), the agent DID (its subject) and the SPIFFE ID the agent is deployed
  * under. One signature covers all three, so each resolves to the other two from this credential
- * alone, and only the accountable entity can make or change the pairing. A registry stores and
- * indexes it; nothing has to trust the registry to read it.
+ * alone, and nobody but its issuer can change the pairing it states. A registry stores and indexes
+ * it; nothing has to trust the registry to read it.
  *
  * It carries two lifecycles, each in its own status entries:
  *
@@ -15,8 +15,11 @@
  *   credential is revoked and a new one names the new workload.
  * - `credentialSubject.registration.status` is the agent's own: where the party that registered
  *   the agent records it as active, suspended or retired. Every deployment of one agent names the
- *   same entries, so one bit stops the agent everywhere it runs. The accountable entity signs
- *   where that record is kept, so nobody else chooses which list an agent's lifecycle is read from.
+ *   same entries, so one bit stops the agent everywhere it runs. A verifier reports them only from
+ *   a credential whose issuer is the agent's Responsible Party, and only where the relying party
+ *   names that party (`expect.responsibleParty`, or the `responsibleParty` of a lookup), so nobody
+ *   else chooses which list an agent's lifecycle is read from. Of a deployment issuer's credential,
+ *   or of one that nothing held to the agent's Responsible Party, it reports none.
  *
  * Neither touches any delegation the agent holds.
  *
@@ -27,12 +30,20 @@
  * against the agent's key, and this credential against the accountable entity's.
  *
  * A relying party names the accountable entities it accepts for each trust domain
- * ({@link DeploymentTrust}). Anyone can sign a statement that their agent runs as some workload;
- * only an accepted Responsible Party is believed about the workloads of a trust domain, and only
- * about its own agents. Where another party runs the workload, the relying party names it as a
- * deployment issuer of the trust domain (`deploymentIssuers`): its credential is taken for an agent
- * of an accepted Responsible Party, it keeps the lists the credential names, and the chain stays
- * rooted at the Responsible Party.
+ * ({@link DeploymentTrust}). Anyone can sign a statement that an agent runs as some workload; only
+ * an issuer the relying party believes for the workload's trust domain is believed about it. The
+ * credential itself says nothing a verifier can check about whose agent it names, so which agents
+ * an issuer may speak for is held only where the relying party names the agent's Responsible Party
+ * (`expect.responsibleParty`): the credential is then believed from that party, where it is
+ * accepted for the trust domain, or from a deployment issuer believed for the trust domain on that
+ * accepted party's behalf, and the result names the party as its `responsibleParty`. Without one
+ * named, any issuer the relying party believes for the workload's trust domain is believed about
+ * any agent, one tenant of a shared trust domain about another tenant's agents included, and the
+ * result carries no `responsibleParty` and no `registration`. Where another party runs the
+ * workload, the relying party names it as a deployment issuer of the trust domain
+ * (`deploymentIssuers`): its credential is taken for an agent of an accepted Responsible Party, it
+ * keeps the lists the deployment's status entries name, and the chain stays rooted at the
+ * Responsible Party.
  *
  * The credential is experimental. The KYA-OS specification does not define it yet, and its
  * vocabulary ({@link WORKLOAD_CONTEXT}) is not published, so its shape may change in a minor
@@ -219,8 +230,9 @@ export interface VerifiedAgentDeployment {
   /** The credential's `id`. */
   id: string;
   /**
-   * The party that issued it. It is the agent's Responsible Party, unless the relying party
-   * believes another about the workload's trust domain (`deploymentIssuers`).
+   * The party that issued it: one the relying party believes for the workload's trust domain, as an
+   * accepted Responsible Party or as a deployment issuer (`deploymentIssuers`). It is the agent's
+   * Responsible Party only where {@link VerifiedAgentDeployment.responsibleParty} names it.
    */
   issuer: string;
   /** The agent it names. */
@@ -229,9 +241,23 @@ export interface VerifiedAgentDeployment {
   workload: SpiffeId;
   /** Epoch milliseconds the deployment ends, when it states an end. */
   validUntil?: number;
+  /**
+   * The agent's Responsible Party, present only where the relying party named it
+   * (`expect.responsibleParty`) and the credential was held to it: its issuer is that party, or a
+   * deployment issuer believed for the workload's trust domain on behalf of that party, which is
+   * accepted for the trust domain. Absent, nothing checked that the issuer may speak for this agent:
+   * any issuer the relying party believes for the workload's trust domain is believed about any agent.
+   */
+  responsibleParty?: string;
   /** Its status entries: where the deployment's suspension and revocation are read. */
   status: StatusEntry[];
-  /** The status entries of the agent's registration: where the agent's own lifecycle is read. */
+  /**
+   * The status entries of the agent's registration: where the agent's own lifecycle is read. An
+   * agent's lifecycle is read only from a credential its Responsible Party issued, so these are the
+   * credential's own only where {@link VerifiedAgentDeployment.responsibleParty} is its issuer, and
+   * none otherwise, whatever the credential names. A relying party names the Responsible Party in
+   * `expect.responsibleParty`, or in the `responsibleParty` of a lookup, to have them.
+   */
   registration: StatusEntry[];
   /** The digest that names this credential in evidence. */
   digest: Sha256Digest;
@@ -257,6 +283,9 @@ export interface DeploymentExpectation {
   /**
    * The Responsible Party: the root issuer of the agent's delegation chain. The credential is its
    * own, or that of a deployment issuer the relying party believes for the workload's trust domain.
+   * Named, the result carries it as `responsibleParty`, and the agent's registration entries where
+   * the credential is its own. Left out, the issuer may be anyone the relying party believes for
+   * the workload's trust domain, whoever's agent it names, and the result has neither.
    */
   responsibleParty?: string;
 }
@@ -340,8 +369,9 @@ export interface AgentDeploymentVerifyOptions {
   /**
    * The deployment issuers believed for each trust domain: the parties believed when they say an
    * agent runs as one of its workloads though they are not the agent's Responsible Party. Left
-   * out, a credential is believed only from an accepted Responsible Party, about its own agents.
-   * It is read as `accepted` is, and fails as it does.
+   * out, a credential is believed only from an issuer accepted for the workload's trust domain,
+   * which is held to being the agent's own Responsible Party only where `expect.responsibleParty`
+   * names it. It is read as `accepted` is, and fails as it does.
    */
   deploymentIssuers?: DeploymentTrust;
   /**
@@ -410,7 +440,10 @@ const eitherAccepts = (one: boolean | undefined, other: boolean | undefined): bo
 /**
  * Verify a deployment credential as a relying party: its shape, that its issuer is believed for the
  * workload's trust domain, as the Responsible Party or as a deployment issuer, and signed it, its
- * validity window, and that it deploys what the caller expected. Neither status is read here; those
+ * validity window, and that it deploys what the caller expected. Whether its issuer may speak for
+ * this agent is checked only where `expect.responsibleParty` names the agent's Responsible Party,
+ * and the agent's registration entries are reported only from a credential that party issued
+ * ({@link VerifiedAgentDeployment.responsibleParty}). Neither status is read here; those
  * are questions about now, which a reader of its status lists answers, where this is a question about the
  * document. Nothing about the credential makes it throw, and nothing its lookups or its clock do:
  * the DID resolver is waited for no longer than `keyWaitMs`, and a clock that throws, or gives no
@@ -480,6 +513,9 @@ export async function verifyAgentDeployment(
     if (!party) return refused('responsible-party', 'untrusted_root');
   }
 
+  // Every check above that names the Responsible Party passed, so the credential is held to it. The
+  // agent's lifecycle is that party's to say, so it is read only from a credential that party issued.
+  const { responsibleParty } = expect;
   return {
     ok: true,
     deployment: {
@@ -488,8 +524,9 @@ export async function verifyAgentDeployment(
       agent: data.credentialSubject.id,
       workload,
       ...(validUntil !== undefined ? { validUntil } : {}),
+      ...(responsibleParty !== undefined ? { responsibleParty } : {}),
       status: data.credentialStatus ?? [],
-      registration: data.credentialSubject.registration?.status ?? [],
+      registration: responsibleParty !== undefined && responsibleParty === data.issuer ? (data.credentialSubject.registration?.status ?? []) : [],
       digest,
     },
   };

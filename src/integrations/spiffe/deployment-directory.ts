@@ -7,13 +7,12 @@ import type { DIDResolver } from '../../delegation/index.js';
 import { MAX_DEADLINE_MS, deadlineOption, openBudget, within, type Budget } from '../../utils/bounded-wait.js';
 import type { Sha256Digest } from '../../utils/digest.js';
 import { methodsOption } from '../../utils/function-option.js';
-import { MAX_NAME_LENGTH, isName, isRecord } from '../../utils/guards.js';
+import { A_NAME, MAX_NAME_LENGTH, isName, isRecord } from '../../utils/guards.js';
 import type { RefusalCode } from '../../utils/refusal.js';
 import {
   verifierSettings,
   verifyAgentDeployment,
   type AgentDeploymentVerifyOptions,
-  type DeploymentExpectation,
   type VerifiedAgentDeployment,
 } from './deployment.js';
 
@@ -53,19 +52,34 @@ export const MAX_DIRECTORY_ANSWERS = 64;
 export const MAX_DIRECTORY_ISSUER_WAITS = 8;
 
 /**
- * The side of a deployment a question names: exactly one of an agent and a workload, by a name.
- *
- * @throws {TypeError} when it names neither, both, or one by anything but a non-empty name of no
- *   more than {@link MAX_NAME_LENGTH} characters. A side left out would be no side compared, and
- *   every deployment the directory answered would be taken.
+ * What a lookup is asked: one side of a deployment, an agent or a workload, and the agent's
+ * Responsible Party where the caller names it, which every answer is then held to, as
+ * `expect.responsibleParty` holds a credential ({@link verifyAgentDeployment}).
  */
-function questionOption(query: unknown): Required<Pick<DeploymentExpectation, 'agent'>> | Required<Pick<DeploymentExpectation, 'workload'>> {
-  const { agent, workload } = isRecord(query) ? query : {};
-  if (isName(agent) && workload === undefined) return { agent };
-  if (isName(workload) && agent === undefined) return { workload };
-  throw new TypeError(
-    `query must name one side of a deployment, an agent or a workload, by a non-empty name of no more than ${MAX_NAME_LENGTH} characters`,
-  );
+type DeploymentQuery = { agent: string; responsibleParty?: string } | { workload: string; responsibleParty?: string };
+
+/**
+ * The question a lookup is asked: exactly one of an agent and a workload, by a name, and the
+ * agent's Responsible Party, by a name, where it is given.
+ *
+ * @throws {TypeError} when it names neither side, both, or one by anything but a non-empty name of
+ *   no more than {@link MAX_NAME_LENGTH} characters, or gives a `responsibleParty` that is not such
+ *   a name. A side left out would be no side compared, and every deployment the directory answered
+ *   would be taken.
+ */
+function questionOption(query: unknown): DeploymentQuery {
+  const { agent, workload, responsibleParty } = isRecord(query) ? query : {};
+  let side: { agent: string } | { workload: string };
+  if (isName(agent) && workload === undefined) side = { agent };
+  else if (isName(workload) && agent === undefined) side = { workload };
+  else {
+    throw new TypeError(
+      `query must name one side of a deployment, an agent or a workload, by a non-empty name of no more than ${MAX_NAME_LENGTH} characters`,
+    );
+  }
+  if (responsibleParty === undefined) return side;
+  if (!isName(responsibleParty)) throw new TypeError(`query.responsibleParty must be ${A_NAME}`);
+  return { ...side, responsibleParty };
 }
 
 /**
@@ -94,10 +108,18 @@ function resolverForQuestion(given: DIDResolver, keyWaitMs: number, budget: Budg
 /**
  * Resolve the workloads an agent is deployed as, or the agents deployed as a workload: the
  * verified deployment credentials for one side of the pairing. An answer that fails verification,
- * or that answers a question other than the one asked, is dropped, so a directory can withhold a
- * deployment and cannot plant one. A directory that throws, answers with something that is not a
- * list, or has not answered after `directoryWaitMs` (default {@link DEFAULT_DIRECTORY_WAIT_MS}) has
- * answered nothing. So has a DID resolver that cannot be reached, for the answers it was asked
+ * or that answers a question other than the one asked, is dropped. So a directory can withhold a
+ * deployment, and cannot plant one that the relying party's own lookups would not believe: each
+ * answer is held to the issuers believed for its workload's trust domain, and, where the query
+ * names the agent's Responsible Party (`responsibleParty`), to that party, as
+ * `expect.responsibleParty` holds a credential ({@link verifyAgentDeployment}). Without one named,
+ * any issuer the relying party believes for the workload's trust domain is believed about any
+ * agent, so a directory can answer one tenant's statement about another tenant's agent, and such a
+ * result carries no `responsibleParty` and no `registration`. A caller that knows the Responsible
+ * Party, the root issuer of the agent's delegation chain, names it.
+ *
+ * A directory that throws, answers with something that is not a list, or has not answered after
+ * `directoryWaitMs` (default {@link DEFAULT_DIRECTORY_WAIT_MS}) has answered nothing. So has a DID resolver that cannot be reached, for the answers it was asked
  * about. An empty answer is therefore no proof that an agent runs nowhere: it is what this lookup
  * could verify, and it is for finding a pairing, while the enforcement point verifies the
  * credential a call presents.
@@ -118,14 +140,15 @@ function resolverForQuestion(given: DIDResolver, keyWaitMs: number, budget: Budg
  * Whether a deployment still stands is not answered here. Its status is a question about now,
  * which a reader of its status lists answers.
  *
- * @throws {TypeError} when `query` does not name exactly one side by a name, `directory` has no
+ * @throws {TypeError} when `query` does not name exactly one side by a name, or gives a
+ *   `responsibleParty` that is not a name, `directory` has no
  *   `byAgent` and `byWorkload` functions, `didResolver` has no `resolve` function, or `accepted` is
  *   not a function or is an async or generator function. The directory is not asked.
  * @throws {RangeError} when `clockToleranceSec` is not a length of time within its bound, or
  *   `keyWaitMs` or `directoryWaitMs` is not a wait of one millisecond or more a timer can keep.
  */
 export async function resolveAgentDeployments(
-  query: { agent: string } | { workload: string },
+  query: DeploymentQuery,
   directory: AgentDeploymentDirectory,
   options: DeploymentLookupOptions,
 ): Promise<VerifiedAgentDeployment[]> {
@@ -159,7 +182,7 @@ export interface DeploymentLookup {
  * @throws as {@link resolveAgentDeployments} does.
  */
 export async function lookUpAgentDeployments(
-  query: { agent: string } | { workload: string },
+  query: DeploymentQuery,
   directory: AgentDeploymentDirectory,
   options: DeploymentLookupOptions,
 ): Promise<DeploymentLookup> {

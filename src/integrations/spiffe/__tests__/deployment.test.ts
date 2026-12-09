@@ -33,7 +33,7 @@ describe('the agent deployment credential', () => {
       credentialSubject: { id: agent.did, workload: { spiffeId: WORKLOAD } },
       credentialStatus: status,
     });
-    expect(await verifyAgentDeployment(credential, options)).toEqual({
+    expect(await verifyAgentDeployment(credential, { ...options, expect: { responsibleParty: acme.did } })).toEqual({
       ok: true,
       deployment: {
         id: credential.id,
@@ -41,6 +41,7 @@ describe('the agent deployment credential', () => {
         agent: agent.did,
         workload: { id: WORKLOAD, trustDomain: 'prod.example', path: PATH },
         validUntil: T0 + 86_400_000,
+        responsibleParty: acme.did,
         status,
         registration: [],
         digest: await documentDigest(credential),
@@ -49,30 +50,32 @@ describe('the agent deployment credential', () => {
   });
 
   it('says where the agent lifecycle is recorded, beside where the deployment lifecycle is', async () => {
-    const { options, deploy } = await world();
+    const { acme, options, deploy } = await world();
     const status = [entry('suspension', 'deployments-suspended'), entry('revocation', 'deployments-revoked')];
     const registration = [entry('suspension', 'agents-suspended', '41'), entry('revocation', 'agents-retired', '41')];
     const credential = await deploy({ status, registration });
     expect(credential.credentialSubject.registration).toEqual({ status: registration });
     expect(credential.credentialStatus).toEqual(status);
-    // A verifier reads each lifecycle from its own entries, and neither from the other's.
-    expect(await verifyAgentDeployment(credential, options)).toMatchObject({ ok: true, deployment: { status, registration } });
+    // A verifier reads each lifecycle from its own entries, and neither from the other's: the agent's
+    // from what its Responsible Party, named, signed.
+    expect(await verifyAgentDeployment(credential, { ...options, expect: { responsibleParty: acme.did } })).toMatchObject({ ok: true, deployment: { status, registration } });
   });
 
   it('gives every deployment of one agent the same registration entries, whatever workload it names', async () => {
-    const { options, deploy } = await world();
+    const { acme, options, deploy } = await world();
     const registration = [entry('revocation', 'agents-retired', '41')];
-    const planner = await verifyAgentDeployment(await deploy({ registration }), options);
-    const batch = await verifyAgentDeployment(await deploy({ registration, workload: 'spiffe://prod.example/ns/batch/sa/planner' }), options);
+    const named = { ...options, expect: { responsibleParty: acme.did } };
+    const planner = await verifyAgentDeployment(await deploy({ registration }), named);
+    const batch = await verifyAgentDeployment(await deploy({ registration, workload: 'spiffe://prod.example/ns/batch/sa/planner' }), named);
     expect(planner).toMatchObject({ ok: true, deployment: { registration } });
     expect(batch).toMatchObject({ ok: true, deployment: { registration } });
   });
 
   it('names no registration when it is given none, and a verifier reads none', async () => {
-    const { options, deploy } = await world();
+    const { acme, options, deploy } = await world();
     for (const credential of [await deploy(), await deploy({ registration: [] })]) {
       expect(credential.credentialSubject).not.toHaveProperty('registration');
-      expect(await verifyAgentDeployment(credential, options)).toMatchObject({ ok: true, deployment: { registration: [] } });
+      expect(await verifyAgentDeployment(credential, { ...options, expect: { responsibleParty: acme.did } })).toMatchObject({ ok: true, deployment: { registration: [] } });
     }
   });
 
@@ -185,9 +188,9 @@ describe('the agent deployment credential', () => {
   it('carries as many status entries, and as many registration entries, as a credential may, and no more', async () => {
     // One for each purpose an issuer may exercise, with room.
     expect(MAX_STATUS_ENTRIES).toBe(8);
-    const { options, deploy } = await world();
+    const { acme, options, deploy } = await world();
     const most = await deploy({ status: entries(MAX_STATUS_ENTRIES), registration: entries(MAX_STATUS_ENTRIES) });
-    expect(await verifyAgentDeployment(most, options)).toMatchObject({
+    expect(await verifyAgentDeployment(most, { ...options, expect: { responsibleParty: acme.did } })).toMatchObject({
       ok: true,
       deployment: { status: entries(MAX_STATUS_ENTRIES), registration: entries(MAX_STATUS_ENTRIES) },
     });

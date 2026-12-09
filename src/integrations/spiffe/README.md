@@ -4,7 +4,7 @@
 
 `@kya-os/mcp/spiffe` reads which workload is calling, as SPIFFE says it, and joins that to the agent KYA-OS knows.
 Its module documentation lists each part.
-This page is the reference for how the library reads the SPIFFE Workload API, which it does with a client of its own.
+This page is the reference for how the library reads the SPIFFE Workload API, which it does with a client of its own, and for what a verified agent deployment does and does not tell a relying party.
 
 ## The Workload API client
 
@@ -142,3 +142,59 @@ A connection whose agent is down holds nothing once its calls have failed.
 - Compressed messages, and messages over 4 MiB, the most gRPC reads by default: either fails the call with `INTERNAL`.
 - `ValidateJWTSVID`, as above.
 - Runtimes with no `node:http2`: there, an adopter fills `WorkloadApiClient` with a gRPC client of their platform, as before.
+
+## Agent deployments
+
+`verifyAgentDeployment` and `resolveAgentDeployments` say that an agent runs as a workload, and whose word that is.
+They read no status list, so they do not say whether the deployment still stands.
+
+### Whose word it is
+
+A relying party names the issuers it believes for each trust domain: `accepted`, its Responsible Parties, and `deploymentIssuers`, the parties that run its workloads for them.
+Each is believed about any agent, unless the caller names the agent's Responsible Party, the root issuer of its delegation chain, in `expect.responsibleParty` or in the `responsibleParty` of a lookup's query.
+Named, a credential is taken only from that party, or from a deployment issuer on that party's behalf, and the result carries the party as `responsibleParty`.
+Not named, the result carries no `responsibleParty`: one tenant of a shared trust domain may have said it of another tenant's agent.
+
+### Whether it still stands
+
+A verified deployment carries two sets of W3C Bitstring Status List entries:
+
+- `status` is the deployment's own, which its issuer keeps: suspended, the agent stops on this workload, and revoked, the pairing ends.
+- `registration` is the agent's own lifecycle, which its Responsible Party keeps.
+  It is read only from a credential that party issued, and only where the caller named the party: otherwise it is empty.
+
+The library's `createRevocationChecker` reads them.
+A checker answers for one `statusPurpose`, so each entry goes to the checker of its purpose, and each list is held to the deployment's issuer, which keeps both:
+
+```typescript
+import { createRevocationChecker, createSafeFetch, createStatusListProofVerifier } from '@kya-os/mcp/card';
+import { resolveAgentDeployments, type VerifiedAgentDeployment } from '@kya-os/mcp/spiffe';
+
+const fetch = createSafeFetch();
+const verifyStatusList = createStatusListProofVerifier({ didResolver });
+const checkers = {
+  revocation: createRevocationChecker({ fetch, verifyStatusList, statusPurpose: 'revocation' }),
+  suspension: createRevocationChecker({ fetch, verifyStatusList, statusPurpose: 'suspension' }),
+};
+
+// Whether no entry is set: a list that cannot be read, or whose proof does not verify, is not clear either.
+async function stands(deployment: VerifiedAgentDeployment): Promise<boolean> {
+  const verdicts = await Promise.all(
+    [...deployment.status, ...deployment.registration].map((entry) =>
+      checkers[entry.statusPurpose](entry, { credentialIssuer: deployment.issuer }),
+    ),
+  );
+  return verdicts.every((verdict) => verdict.revoked === false);
+}
+
+// The agent's Responsible Party is named, so its registration entries are read as well.
+const deployments = await resolveAgentDeployments(
+  { agent: agentDid, responsibleParty: rootIssuerDid },
+  directory,
+  { didResolver, accepted },
+);
+const standing: VerifiedAgentDeployment[] = [];
+for (const deployment of deployments) if (await stands(deployment)) standing.push(deployment);
+```
+
+The checker fails closed: a set bit, or a list it could not read or check, answers `revoked: true`, with the refusal code of why.

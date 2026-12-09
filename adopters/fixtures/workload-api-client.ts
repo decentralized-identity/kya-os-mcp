@@ -6,7 +6,8 @@
  * what the client gives back. Like SPIRE, the agent refuses a call without the security header.
  *
  * The workload asks for its JWT-SVID by name, and the service verifies it against the bundles it
- * reads through `workloadApiBundles`, over a connection of its own. A start whose entry is not yet
+ * reads through `workloadApiBundles`, over a connection of its own. The X.509 bundles the agent
+ * serves are read as the stand-in holds them. A start whose entry is not yet
  * synced waits through PERMISSION_DENIED, and is answered once the agent issues. An agent that is
  * down fails a call at its deadline with UNAVAILABLE, saying so, and a verifier given its bundles
  * refuses as `unavailable`, never as forged. Each connection is closed after its case, and the
@@ -45,9 +46,12 @@ function varint(value: number): number[] {
 /** A length-delimited field: a string, bytes, or a message. */
 const field = (number: number, bytes: Uint8Array): Buffer => Buffer.concat([Buffer.from([...varint(number * 8 + 2), ...varint(bytes.length)]), bytes]);
 const text = (value: string): Buffer => Buffer.from(value, 'utf8');
-/** `map<string, bytes> bundles = 1`, as JWTBundlesResponse and X509BundlesResponse hold it. */
-const bundlesMessage = (bundles: Readonly<Record<string, Uint8Array>>): Buffer =>
-  Buffer.concat(Object.entries(bundles).map(([id, bytes]) => field(1, Buffer.concat([field(1, text(id)), field(2, bytes)]))));
+/**
+ * `map<string, bytes> bundles`, in field `number`: JWTBundlesResponse holds it as field 1, and
+ * X509BundlesResponse as field 2, after its `repeated bytes crl = 1`.
+ */
+const bundlesMessage = (number: number, bundles: Readonly<Record<string, Uint8Array>>): Buffer =>
+  Buffer.concat(Object.entries(bundles).map(([id, bytes]) => field(number, Buffer.concat([field(1, text(id)), field(2, bytes)]))));
 /** JWTSVIDResponse: `repeated JWTSVID svids = 1`, each its `spiffe_id = 1` and `svid = 2`. */
 const jwtSvidMessage = (svids: ReadonlyArray<{ spiffeId: string; svid: string }>): Buffer =>
   Buffer.concat(svids.map((svid) => field(1, Buffer.concat([field(1, text(svid.spiffeId)), field(2, text(svid.svid))]))));
@@ -126,8 +130,8 @@ async function startAgent(): Promise<Agent> {
       }
       return unary(stream, jwtSvidMessage((await standIn.fetchJwtSvid(jwtSvidRequest(request))).svids));
     }
-    if (rpc === 'FetchJWTBundles') return held(stream, bundlesMessage((await standIn.fetchJwtBundles()).bundles));
-    if (rpc === 'FetchX509Bundles') return held(stream, bundlesMessage((await standIn.fetchX509Bundles()).bundles));
+    if (rpc === 'FetchJWTBundles') return held(stream, bundlesMessage(1, (await standIn.fetchJwtBundles()).bundles));
+    if (rpc === 'FetchX509Bundles') return held(stream, bundlesMessage(2, (await standIn.fetchX509Bundles()).bundles));
     return refuse(stream, STATUS.UNIMPLEMENTED, `unknown method ${rpc}`);
   };
 
@@ -158,7 +162,7 @@ async function startAgent(): Promise<Agent> {
 
 const agent = await startAgent();
 
-await runCases('workload-api-client', 'a JWT-SVID asked for through the library\'s own client verifies against the bundles it reads, a start waits through PERMISSION_DENIED, and an agent that is down is UNAVAILABLE', [
+await runCases('workload-api-client', 'a JWT-SVID asked for through the library\'s own client verifies against the bundles it reads, the X.509 bundles are read as the agent holds them, a start waits through PERMISSION_DENIED, and an agent that is down is UNAVAILABLE', [
   {
     name: 'control: the stand-in issues a JWT-SVID that verifies against its trust domain, in process',
     run: async () => {
@@ -184,6 +188,24 @@ await runCases('workload-api-client', 'a JWT-SVID asked for through the library\
       } finally {
         workload.close();
         service.close();
+      }
+    },
+  },
+  {
+    name: "the X.509 bundles the agent serves are read through the library's client as it holds them, each trust domain's CA certificates under its name",
+    run: async () => {
+      const workload = connectWorkloadApi({ address: agent.address });
+      try {
+        const served = await standIn.fetchX509Bundles();
+        assert.ok(Object.keys(served.bundles).length > 0, 'the stand-in serves no X.509 bundle to compare with');
+        const read = await workload.fetchX509Bundles();
+        assert.deepEqual(
+          Object.entries(read.bundles).map(([id, bytes]) => [id, Buffer.from(bytes).toString('base64')]),
+          Object.entries(served.bundles).map(([id, bytes]) => [id, Buffer.from(bytes).toString('base64')]),
+        );
+        assert.deepEqual(read.crl, []);
+      } finally {
+        workload.close();
       }
     },
   },

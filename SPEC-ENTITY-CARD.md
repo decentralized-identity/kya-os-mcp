@@ -508,6 +508,8 @@ Each line of the log is one entry, as JSON Lines writes it, so a log with a blan
 A Verifier SHOULD bound the work a log can ask of it: the entries it holds, the signatures it checks, entry proofs and witness proofs together, and the time the whole resolution takes.
 That work comes before the signature the DID names a key for is checked, and a `did:webvh` DID costs nothing to mint, so whoever can send a Verifier a DID, in a `kid` or a Card `id`, can ask it for that work.
 A deadline bounds that work only where the Verifier's clock advances while it computes; on a runtime whose clock advances only at I/O, such as Cloudflare Workers, a deadline bounds the reads and other waits, and the bound on signatures checked is the bound on the CPU spent.
+A bound refuses a log for what it costs the Verifier, not for a fault in it, so a sound log can outgrow one: a DID whose keys rotate daily writes some 365 entries a year.
+A Verifier that checks only the entries added since it last verified the log (**Caching and rollback**, below) spends on each read the work of those entries, whatever the log's length.
 
 A Verifier SHOULD also bound how many logs it checks at once, so that a flood of new DIDs waits, or is refused as unavailable, rather than spending its CPU without limit.
 
@@ -537,6 +539,10 @@ An approval of an entry approves every entry before it, so a Verifier needs, of 
 It MUST NOT serve a cached document of a version older than the last version of the DID's log it has seen since.
 It MAY cache a log it has verified the same way, by the DID alone, and resolve the DID at another signing time from it without reading or checking the log again, under the same rule: a cached log older than the last version seen is not used.
 Evidence signed at many times then costs one verification of each DID's log, not one for each signing time.
+A Verifier that holds a log it has verified MAY check a later read of the same DID's log from the first entry after the last one it verified, where the later read holds, at that last entry's place, the same `versionId`.
+Check 2 makes that `versionId` fix every entry before it, so checks 1 to 6 still hold of them and need not be run again for the log to be verified whole: the Verifier runs checks 2 to 6 on the new entries alone, taking the last entry it verified as the entry before the first of them, and check 7 on the entry it uses.
+A bound on the work of one read then bounds the entries added since the last, not the log.
+did:webvh v1.0 has no way to shorten a log, replacing entries no Verifier needs to read with a proof that they verified; that is for the method to define (§15.7).
 
 It MUST keep the last version it has seen of each DID's log, its number, its `versionId` and whether it deactivates the DID, once the log passes checks 1 to 6 above, whatever it then decides of the DID, so that a log whose last entry deactivates the DID, whose document check 7 refuses, or that its policy refuses, is still a version seen.
 It MUST refuse a log that ends before that version, holds another entry at it, or does not end in a deactivation it has seen, for a live request and at any signing time alike.
@@ -1685,7 +1691,7 @@ The A2A extension-URI registration venue (§14.2); MCP registry acceptance of un
 key-pin (§12.8); the per-route nonce policy (§12.2, §12.9); and whether the Card should carry a
 field enumerating the access-control mechanisms an Entity supports (raised in review; today the
 mechanisms are implied by `proofProfile`, `cimd`, and the delegation locators rather than named).
-Raised in the same review: an `organization` `entityType`, for a Card of an organization's own, which extends the closed set of §3.1 and so needs the version bump §3.3 requires.
+Raised in the same review: an `organization` `entityType`, for a Card of an organization's own, which extends the closed set of §3.1 and so needs the version bump §3.3 requires; and a way to shorten a `did:webvh` log's history, which did:webvh itself would define (§5.5).
 
 ---
 

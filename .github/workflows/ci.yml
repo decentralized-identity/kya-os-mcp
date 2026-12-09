@@ -86,6 +86,11 @@ jobs:
       - name: Run conformance vectors
         run: pnpm run conformance
 
+      # The reference suite (conformance/reference/) is informative: it holds the
+      # reference adapter to the exact reports and order REFERENCE-IMPLEMENTATION.md gives.
+      - name: Run conformance vectors with the reference suite
+        run: pnpm run conformance --reference
+
       # The committed vector set is immutable at a suiteVersion: recompute the
       # suite hash from the raw vector bytes and fail if it drifts from
       # conformance/SUITE-MANIFEST.json without a suiteVersion bump. The vitest

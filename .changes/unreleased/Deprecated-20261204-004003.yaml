@@ -1,6 +1,0 @@
-kind: Deprecated
-body: |-
-    **An attestation's `subject` and `issuer`.** `verifyCard` reads the
-    subject and the issuer from the credential, so the Card's labels are
-    not read; both are removed at 2.0.0.
-time: 2026-12-04T00:40:03.000000-06:00

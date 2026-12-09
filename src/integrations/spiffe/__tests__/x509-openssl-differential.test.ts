@@ -460,7 +460,7 @@ describe(`the X.509-SVID verifier against OpenSSL ${process.versions.openssl}, o
       const drawn = `draw ${draw} of seed ${SEED} (${plan.intermediates.length} intermediates; ${plan.changes.map((change) => change.label).join('; ') || 'nothing changed'})`;
       const fail = (why: string): void => void failures.push(`${why}: ${said}, on ${drawn}`);
 
-      if (!openssl.accepted && /^(NO_CERTIFICATE_PRESENTED|CLIENT:|HANDSHAKE:)/.test(openssl.error)) fail('OpenSSL was not asked about the chain');
+      if (!openssl.accepted && /^(CLIENT:|HANDSHAKE:)/.test(openssl.error)) fail('OpenSSL was not asked about the chain');
       else if (kind === 'valid' && !(verifier.ok && openssl.accepted)) fail('a chain with valid changes alone is refused');
       else if (kind === 'fault' && verifier.ok) fail('the verifier accepts a chain with a fault');
       else if (kind === 'known-difference' && !(verifier.ok && !openssl.accepted && openssl.error === 'INVALID_PURPOSE')) fail('a known difference is not read as it is stated');

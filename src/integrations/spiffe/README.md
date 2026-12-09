@@ -184,6 +184,7 @@ CI runs the suite as a job of its own.
 `__tests__/x509-openssl-differential.test.ts` draws chains from a seed, each a chain a trust domain could issue with up to three changes made to it, and gives every one to `verifyX509Svid` and to the OpenSSL that Node is built with, through a TLS handshake in the test's process.
 It fails on a chain the verifier accepts and OpenSSL refuses, on a chain with a fault that the verifier accepts, and on a valid chain that either refuses.
 The verifier differs from OpenSSL in one way the test states: it takes `anyExtendedKeyUsage` on a leaf or a CA as allowing client authentication, as RFC 5280 §4.2.1.12 reads, and OpenSSL asks for `id-kp-clientAuth` itself.
+A root rotated under its own name is drawn only with key identifiers: the verifier tries each issuer of a name, and OpenSSL tells two of one name apart by their key identifiers alone.
 The test runs with the others, on each operating system and Node version CI builds on.
 
 ## Agent deployments

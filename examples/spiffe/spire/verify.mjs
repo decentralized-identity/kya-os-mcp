@@ -34,7 +34,7 @@ const read = (name) => JSON.parse(readFileSync(join(out, name), 'utf8'));
 const TRUST_DOMAIN = 'lab.example';
 const AUDIENCE = 'https://records.lab.example';
 const WORKLOAD = `spiffe://${TRUST_DOMAIN}/agents/runbook`;
-/** The bundle `spire-server bundle show -format spiffe` printed, read again on every question: the one trust bundle source of every verifier. */
+/** The bundle `spire-server bundle show -format spiffe` printed, read again for each question once the last read has settled: the one trust bundle source of every verifier. */
 const bundles = bundleDocumentSource({ trustDomain: TRUST_DOMAIN, read: () => read('bundle.json') });
 /** The authorities of WITs the document held when the run began. */
 const firstWitAuthorities = read('bundle.json').keys.filter((key) => key.use === 'wit-svid').map((key) => key.kid);

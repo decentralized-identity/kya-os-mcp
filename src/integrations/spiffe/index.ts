@@ -11,7 +11,8 @@
  * - `workloadApiBundles` is that source over the SPIFFE Workload API, through a seam
  *   (`WorkloadApiClient`) that the library's own client fills, `connectWorkloadApi` of
  *   `@kya-os/mcp/spiffe/workload-api`, or an adopter's, and `bundleDocumentSource` is that source
- *   over one trust domain's SPIFFE bundle document, read again on every question.
+ *   over one trust domain's SPIFFE bundle document, read again for each question, those asked
+ *   while a read is under way sharing it.
  * - `issueAgentDeployment` and `verifyAgentDeployment` are the accountable entity's:
  *   one signed credential that pairs the agent with the workload, and says where the agent's own
  *   lifecycle and the deployment's are recorded.

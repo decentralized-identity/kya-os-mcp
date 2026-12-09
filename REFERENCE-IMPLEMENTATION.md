@@ -8,6 +8,7 @@ It changes with the package, not with the specifications.
 
 The specifications are normative and always take precedence: [SPEC.md](./SPEC.md), [SPEC-ENTITY-CARD.md](./SPEC-ENTITY-CARD.md), [SPEC-MCP-EXTENSION.md](./SPEC-MCP-EXTENSION.md) and [SPEC-AUDIT-READ.md](./SPEC-AUDIT-READ.md).
 Where this document and a specification differ, the specification governs, and the difference is a bug in the library, to be fixed in the library.
+SPEC-AUDIT-READ.md is a draft, and until it is final its §5 makes the conformance tests in `@kya-os/mcp` authoritative where its prose and the code differ.
 Nothing here is required of another implementation: one that behaves otherwise conforms wherever the specifications allow it.
 
 The normative conformance suite, `conformance/vectors/`, checks only what the specifications require.

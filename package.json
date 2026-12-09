@@ -77,6 +77,26 @@
       "types": "./dist/integrations/cheqd/index.d.ts",
       "default": "./dist/integrations/cheqd/index.js"
     },
+    "./spiffe": {
+      "types": "./dist/integrations/spiffe/index.d.ts",
+      "default": "./dist/integrations/spiffe/index.js"
+    },
+    "./spiffe/testing": {
+      "types": "./dist/integrations/spiffe/testing.d.ts",
+      "default": "./dist/integrations/spiffe/testing.js"
+    },
+    "./spiffe/workload-api": {
+      "types": "./dist/integrations/spiffe/workload-api-client.d.ts",
+      "default": "./dist/integrations/spiffe/workload-api-client.js"
+    },
+    "./wimse": {
+      "types": "./dist/integrations/wimse/index.d.ts",
+      "default": "./dist/integrations/wimse/index.js"
+    },
+    "./wimse/testing": {
+      "types": "./dist/integrations/wimse/testing.d.ts",
+      "default": "./dist/integrations/wimse/testing.js"
+    },
     "./schemas/*.json": "./schemas/*.json",
     "./package.json": "./package.json"
   },

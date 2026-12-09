@@ -1,0 +1,17 @@
+kind: Added
+body: |-
+    **`@kya-os/mcp/spiffe` and `@kya-os/mcp/wimse` verify the workload that
+    calls.** `verifyJwtSvid` reads a JWT-SVID and `verifyX509Svid` the
+    X.509-SVID of a mutual TLS peer, each against the authorities of its
+    own kind in one trust bundle source. `createWorkloadIdentityVerifier`
+    takes either, or a WIMSE workload identity token with its proof
+    (draft-ietf-wimse-workload-creds-03, draft-ietf-wimse-wpt-02), and
+    answers one `WorkloadIdentity`. `workloadApiBundles` reads the bundles
+    from the SPIFFE Workload API through `connectWorkloadApi`
+    (`@kya-os/mcp/spiffe/workload-api`), a client over `node:http2` that
+    adds no package, and `bundleDocumentSource` reads one trust domain's
+    bundle document. `@kya-os/mcp/spiffe/testing` and
+    `@kya-os/mcp/wimse/testing` issue test credentials from a trust domain
+    of their own. See src/integrations/spiffe/README.md and
+    examples/spiffe/spire.
+time: 2026-12-08T14:00:00.000000-06:00

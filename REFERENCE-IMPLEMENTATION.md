@@ -318,3 +318,19 @@ It takes a proof that names no credential under `requestBinding: 'prefer'`, its 
 Annotates [SPEC-ENTITY-CARD.md §14.3](./SPEC-ENTITY-CARD.md#143-json-ld-contexts).
 
 `@kya-os/mcp` exports the attestation context document as `ATTESTATION_CONTEXT_DOCUMENT` and the capability context document as `CAPABILITY_CONTEXT_DOCUMENT`, so a host that processes JSON-LD can load them without a fetch.
+
+## SPEC-MCP-EXTENSION.md §5.1 Numeric code policy
+
+Annotates [SPEC-MCP-EXTENSION.md §5.1](./SPEC-MCP-EXTENSION.md#51-numeric-code-policy).
+
+`@kya-os/mcp` allocates `-31000` as the extension's default domain code, outside the JSON-RPC reserved range.
+
+## SPEC-AUDIT-READ.md §5 Reference implementation
+
+Annotates [SPEC-AUDIT-READ.md §5](./SPEC-AUDIT-READ.md#5-reference-implementation).
+
+`@kya-os/mcp/audit` provides:
+
+- `AuditReadService` and `LocalAuditReadService` - the operation contract over an `AuditJournalProvider` and optional checkpoint access.
+- `read-contract` - the schema-tagged request/response types, Zod validators, parsers, and domain-to-envelope serializers.
+- `createInMemoryReferenceRecorder` - a self-contained recorder that produces genuine signed entries and serves this contract, for conformance tests and local development.

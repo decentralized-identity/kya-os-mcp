@@ -250,3 +250,71 @@ Annotates [SPEC.md §11.6](./SPEC.md#116-confused-deputy-attacks).
 
 `@kya-os/mcp` enforces the designation invariant by requiring each tool's registered `scopeId` to be present in the delegation's authorized scopes before the handler runs.
 Its audience-on-redelegation default is `true` as of v1.3.x; opt-out is available with a one-time per-process warning for legacy integrations.
+
+## SPEC-ENTITY-CARD.md §3.3 Field naming
+
+Annotates [SPEC-ENTITY-CARD.md §3.3](./SPEC-ENTITY-CARD.md#33-field-naming).
+
+The Card's type field is named `entityType`, not `type`, so that it does not collide with the deployment-flavour field `AgentIdentity.type` (`development | production`) of `@kya-os/mcp`.
+
+## SPEC-ENTITY-CARD.md §4 Card object
+
+Annotates [SPEC-ENTITY-CARD.md §4](./SPEC-ENTITY-CARD.md#4-card-object-normative), [§4.2](./SPEC-ENTITY-CARD.md#42-claim-minimalism) and [Appendix A](./SPEC-ENTITY-CARD.md#appendix-a-json-schema).
+
+`@kya-os/mcp/card` checks a Card at run time with the Zod schema `EntityCardSchema` (`src/card/schema.ts`), which mirrors the published JSON Schema `schemas/kya-os-card.schema.json`.
+`buildCard` and the fluent `card()` builder omit `conformanceLevel` deliberately.
+
+## SPEC-ENTITY-CARD.md §5.5 did:webvh resolution
+
+Annotates [SPEC-ENTITY-CARD.md §5.5](./SPEC-ENTITY-CARD.md#55-didwebvh-resolution).
+
+Where `resolveCard` reads a Card, `@kya-os/mcp` reads a did:webvh log through SafeFetch; where a DID resolver reads the log, through the private-network rule and the bounded reader every `did:web` read goes through ([SPEC.md §4.4.2 Resource limits](#specmd-442-resource-limits)).
+Its bounds on the work a log can ask of it are in [SPEC.md §4.4.2 Resource limits](#specmd-442-resource-limits); they are defaults, and an operator can lower them, as `maxLogEntries` and `maxSignatureChecks`, where the logs it expects are short.
+It allows a `versionTime` up to five minutes ahead of its clock.
+It checks a witness's proofs from the latest version of the log down, keeps the first that verifies, and counts every proof it checks against the signatures a resolution may check.
+
+It keeps the record of the versions seen in memory, one for each process, which every resolver, provider, delegation gate and `resolveCard` call of the process shares unless it is given another; an operator gives one backed by storage the processes share.
+It asks the record within the resolution's deadline, and refuses the DID as unavailable when the record gives no answer by then.
+That record keeps three kinds of DID apart, so that no kind pushes another out: the roots the operator pins, which it never forgets; up to 65,536 DIDs it has seen deactivated, forgetting the least recently held of them first; and up to 16,384 other DIDs, forgetting first the DIDs it has seen at version 1 alone, whose logs cannot be cut back, then the least recently held.
+The operator can set other bounds.
+So to have a deactivated DID resolve again from its log before the deactivation, an attacker must have the Verifier see more than 65,536 deactivated DIDs, deactivating each of its own (SPEC-ENTITY-CARD.md §12.8).
+A resolver remembers a refusal of a log for a short while, so the same log is not read and checked again at once, and never a failed read, a missed deadline or a record that failed, which may pass at once.
+
+## SPEC-ENTITY-CARD.md §6.6 SafeFetch
+
+Annotates [SPEC-ENTITY-CARD.md §6.6](./SPEC-ENTITY-CARD.md#66-safefetch-ssrf-hardening-mandatory).
+
+SafeFetch of `@kya-os/mcp` (`src/utils/safe-fetch.ts`) defaults to a 1 MiB cap, a 5 s timeout, and at most 3 same-origin redirects.
+
+## SPEC-ENTITY-CARD.md §8 Per-request proof
+
+Annotates [SPEC-ENTITY-CARD.md §8.3](./SPEC-ENTITY-CARD.md#83-request-binding-requesthash-rfc-8785--rfc-9421), [§8.4](./SPEC-ENTITY-CARD.md#84-detached-jws-carrier-canonical) and [§8.9](./SPEC-ENTITY-CARD.md#89-the-servers-response-proof).
+
+For the 1.x line, `@kya-os/mcp` signs the legacy form `{ method, params: {} }` for a call it is given with `params` that hold no member but `_meta`, as it did up to 1.26.0, so that Verifiers of 1.26.0 and earlier, which recompute that form for the call as it travels, keep accepting its proofs.
+`buildCardProof` makes the delegation statement from the request it is given, with no further input.
+
+`createResponseProofSigner` (`@kya-os/mcp/card`) signs the server's response proofs, beside `requireProof`, which checks the request proof on the way in.
+A pass of `requireProof` carries the request proof it verified, and a response proof for an allowed call takes that pass, as `verified`, and no request proof read from the call; a refusal takes the request proof the call carried, as `requestProof`.
+
+## SPEC-ENTITY-CARD.md §9 Conformance ladder
+
+Annotates [SPEC-ENTITY-CARD.md §9.2](./SPEC-ENTITY-CARD.md#92-l2---did--vc-offline-verifiable), [§9.4](./SPEC-ENTITY-CARD.md#94-derivation-algorithm) and [§9.5](./SPEC-ENTITY-CARD.md#95-trusted-issuers).
+
+`createCapabilityVerifier` checks each capability credential as SPEC-ENTITY-CARD.md §9.2 reads it.
+`deriveConformanceLevel` takes `revocationFresh` as an optional third argument, so calls written with two arguments still compile.
+The default trusted-issuer allowlist of `@kya-os/mcp` is `["did:web:example.com"]` (`DEFAULT_TRUSTED_ISSUERS`), which a caller overrides.
+
+## SPEC-ENTITY-CARD.md §10 Delegation and accountability
+
+Annotates [SPEC-ENTITY-CARD.md §10.3](./SPEC-ENTITY-CARD.md#103-revocation), [§10.5](./SPEC-ENTITY-CARD.md#105-carrying-the-chain-with-the-request) and [§11.4](./SPEC-ENTITY-CARD.md#114-request-delegation-verification-verifyrequestdelegation-exact-order).
+
+The status-list checker, `createRevocationChecker`, holds both bounds of a list's window with 120 seconds unless its `maxClockSkewMs` option sets another, and reads the window of each delegation hop by the same rule (SPEC.md §6.10).
+`verifyCard` reports a Card that declares `revocation`, where no checker is given, revoked and not fresh with the code `configuration_error`, as it reports an accountability that no verifier checks.
+`@kya-os/mcp` gives the whole check of a carried chain 30 seconds, unless the host sets another as `totalTimeoutMs`, and takes a bound on its length as `maxChainLength`, unset by default.
+It takes a proof that names no credential under `requestBinding: 'prefer'`, its default through 1.x, with one warning, and refuses it under `'require'`.
+
+## SPEC-ENTITY-CARD.md §14.3 JSON-LD contexts
+
+Annotates [SPEC-ENTITY-CARD.md §14.3](./SPEC-ENTITY-CARD.md#143-json-ld-contexts).
+
+`@kya-os/mcp` exports the attestation context document as `ATTESTATION_CONTEXT_DOCUMENT` and the capability context document as `CAPABILITY_CONTEXT_DOCUMENT`, so a host that processes JSON-LD can load them without a fetch.

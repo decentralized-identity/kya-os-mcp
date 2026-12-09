@@ -3,7 +3,7 @@
 **Typed, DID-anchored, per-request holder-of-key identity for the agent ecosystem**
 
 Version: 1.1 (Entity Card profile)
-Reference implementation: `@kya-os/mcp` v1.10.x (subpath `@kya-os/mcp/card`)
+Reference implementation: `@kya-os/mcp` (subpath `@kya-os/mcp/card`), described in [REFERENCE-IMPLEMENTATION.md](./REFERENCE-IMPLEMENTATION.md)
 Status: **Ratified DIF standard (DIF TAAWG), part of KYA-OS v1 / reference implementation**
 Editors: Dylan Hobbs ([@H0BB5](https://github.com/H0BB5)), KYA-OS Working Group
 Repository: https://github.com/decentralized-identity/kya-os-mcp
@@ -49,7 +49,7 @@ as the reference implementation (§15.6).
 
 This profile is part of **KYA-OS v1, ratified as a DIF standard by the DIF Trusted AI Agents
 Working Group (TAAWG)**, with a conformant **reference implementation** in
-`@kya-os/mcp` (v1.10.x at the time of writing). The Entity Card profile is additive over, and
+`@kya-os/mcp`, whose choices [REFERENCE-IMPLEMENTATION.md](./REFERENCE-IMPLEMENTATION.md) describes. The Entity Card profile is additive over, and
 non-breaking with respect to, the KYA-OS 1.x protocol. The `org.kya-os/proof.v1` profile defined
 here coexists with the legacy session-bound proof, and each rides its own `_meta` key:
 `org.kya-os/request-proof` for this profile, `org.kya-os/response-proof` for the response proof (§8.1, §15.5). The
@@ -201,18 +201,14 @@ card and no standalone `skill` card.
 
 ### 3.3 Field naming
 
-The type field MUST be named **`entityType`**, not `type`, to avoid collision with the
-deployment-flavour field `AgentIdentity.type` (`development | production`) already present in
-`@kya-os/mcp`. The `entityType` value space is closed (§3.1); it MUST NOT be extended without a
-version bump.
+The type field MUST be named **`entityType`**, not `type`. The `entityType` value space is closed
+(§3.1); it MUST NOT be extended without a version bump.
 
 ---
 
 ## 4. Card Object (NORMATIVE)
 
-The runtime source of truth is the Zod schema `EntityCardSchema`
-(`@kya-os/mcp/card`, `src/card/schema.ts`), which mirrors the published JSON Schema
-`schemas/kya-os-card.schema.json` (`$id`
+The Card's JSON Schema is published as `schemas/kya-os-card.schema.json` (`$id`
 `https://schema.kya-os.org/v1/protocol/identity/card/v1.3.0`, Appendix A). The JSON Schema declares
 `additionalProperties: false` on the Card object; a conformant Card MUST NOT carry unknown
 top-level properties.
@@ -417,8 +413,7 @@ A Card ASSERTS only identity + type + declared capabilities + accountability *lo
 trust-bearing - accountability (`responsibleParty` verified via `delegationRef`), attested
 capabilities (L2), KYC/KYB (`attestations`) - MUST be PROVEN by referenced, signed credentials that
 a Verifier resolves and checks, and MUST NOT be treated as true merely because the Card asserts it.
-A Card builder MUST NOT set `conformanceLevel` on emit (`buildCard` / the fluent `card()` builder
-omit it deliberately).
+A Card builder MUST NOT set `conformanceLevel` on emit.
 
 ### 4.3 The proof is never on the Card
 
@@ -501,13 +496,11 @@ Its DID document is not served on its own: it is the `state` of an entry of the 
 This section states what a Verifier of this profile does; the log's formats and hashes are those [DID-WEBVH] defines.
 
 **Reading.** A Verifier reads the log at the URL §5.4 derives, and the witness file beside it when the log names witnesses, as it reads a `did:web` document: through the SSRF-hardened fetch of §6.6, under the limits a DID document read has (SPEC.md §4.4.2).
-In the reference implementation that is SafeFetch where `resolveCard` reads a Card, and, where a DID resolver reads the log, the private-network rule and the bounded reader every `did:web` read goes through (SPEC.md §4.4.2).
 It reads those two URLs and no other, both derived from the DID alone: a URL beside them that the method would have it read, on another host or path or with a query, is refused before it is read.
 A log it cannot read resolves nothing.
 Each line of the log is one entry, as JSON Lines writes it, so a log with a blank line between two entries is refused.
-A Verifier SHOULD bound the work a log can ask of it: the entries it holds, the signatures it checks, entry proofs and witness proofs together, and the time the whole resolution takes; the reference implementation's bounds are in SPEC.md §4.4.2.
+A Verifier SHOULD bound the work a log can ask of it: the entries it holds, the signatures it checks, entry proofs and witness proofs together, and the time the whole resolution takes.
 That work comes before the signature the DID names a key for is checked, and a `did:webvh` DID costs nothing to mint, so whoever can send a Verifier a DID, in a `kid` or a Card `id`, can ask it for that work.
-The bounds of SPEC.md §4.4.2 are the reference implementation's defaults, and an operator can lower them, as `maxLogEntries` and `maxSignatureChecks`, where the logs it expects are short.
 A deadline bounds that work only where the Verifier's clock advances while it computes; on a runtime whose clock advances only at I/O, such as Cloudflare Workers, a deadline bounds the reads and other waits, and the bound on signatures checked is the bound on the CPU spent.
 A Verifier SHOULD also bound how many logs it checks at once, so that a flood of new DIDs waits, or is refused as unavailable, rather than spending its CPU without limit.
 
@@ -516,7 +509,7 @@ A Verifier SHOULD also bound how many logs it checks at once, so that a flood of
 1. the first entry names the method version `did:webvh:1.0`, and hashes to the SCID the DID names;
 2. each entry's `versionId` is its place in the log and the hash of the entry with the `versionId` of the entry before it (for the first entry, the SCID), so that no entry can be changed, dropped or moved without breaking every hash after it;
 3. each entry carries a Data Integrity proof (`eddsa-jcs-2022`) that verifies under an update key in force for it: one the entry before it left in `updateKeys`, or, where that entry committed to `nextKeyHashes` (pre-rotation), one of the keys the entry itself names, each of which hashes to one of those commitments;
-4. each `versionTime` is later than the one before it, and none is later than the Verifier's clock plus its skew (five minutes in the reference implementation);
+4. each `versionTime` is later than the one before it, and none is later than the Verifier's clock plus its skew;
 5. no entry follows one that deactivates the DID;
 6. an entry under a witness threshold, the one in force before it or the one it is first to set, has approvals of it or of a later entry from at least that many of the witnesses named, in the witness file; and
 7. the document of the entry used names the DID as its `id`.
@@ -531,7 +524,7 @@ Evidence signed before the log's first entry resolves nothing, and neither does 
 
 **Witnesses.** Witnesses are OPTIONAL: a Verifier holds a log that names witnesses to the threshold it names, and accepts a log that names none.
 A Verifier MAY require witnesses by policy, and then refuses a DID whose entry in force names none.
-An approval of an entry approves every entry before it, so a Verifier needs, of each witness, one approval that verifies, the latest it can find; the reference implementation checks a witness's proofs from the latest version of the log down, keeps the first that verifies, and counts every proof it checks against the signatures a resolution may check (SPEC.md §4.4.2).
+An approval of an entry approves every entry before it, so a Verifier needs, of each witness, one approval that verifies, the latest it can find.
 
 **Caching and rollback.** A Verifier MAY cache a resolved document as it caches a `did:web` document, by the DID and the signing time it was resolved at, none for a live request, with the version of the log it came from.
 It MUST NOT serve a cached document of a version older than the last version of the DID's log it has seen since.
@@ -542,11 +535,6 @@ It MUST refuse a log that ends before that version, holds another entry at it, o
 A server that serves an older copy of the log, from before a key was rotated out or the DID deactivated, or a rewritten one, then gets the DID refused, never resolved to that older entry, and a DID once seen deactivated never resolves for a live request again.
 A Verifier SHOULD hold every resolution it makes, by any of its parts, to one record of these versions, and a Verifier that runs as several processes, or restarts, SHOULD keep that record where it outlives each process.
 A Verifier that forgets a DID's last version loses rollback protection for it (§12.8).
-The reference implementation keeps the record in memory, one for each process, which every resolver, provider, delegation gate and `resolveCard` call of the process shares unless it is given another; an operator gives one backed by storage the processes share.
-It asks the record within the resolution's deadline, and refuses the DID as unavailable when the record gives no answer by then.
-That record keeps three kinds of DID apart, so that no kind pushes another out (SPEC.md §4.4.2): the roots the operator pins, which it never forgets; up to 65,536 DIDs it has seen deactivated, forgetting the least recently held of them first; and up to 16,384 other DIDs, forgetting first the DIDs it has seen at version 1 alone, whose logs cannot be cut back, then the least recently held.
-The operator can set other bounds.
-A resolver remembers a refusal of a log for a short while, so the same log is not read and checked again at once, and never a failed read, a missed deadline or a record that failed, which may pass at once (SPEC.md §4.4.2).
 
 **The `did:web` of the same location.** A `did:webvh` controller MAY also publish a `did:web` document at the same location.
 They are two DIDs: a Card names one of them, and a Verifier MUST NOT resolve one in place of the other, nor take a key, a service or a Card found under one as the other's.
@@ -642,8 +630,7 @@ link-local (`169.254/16` incl. the `169.254.169.254` cloud-metadata endpoint, `f
 `100.64/10`, IPv6 ULA `fc00::/7` (incl. `fd00::/8`), multicast, and other non-public ranges are
 denied; **resolve-once-and-pin** the connection IP (closing the DNS-rebinding TOCTOU window);
 **no cross-origin redirects** (same-origin only, bounded count); and a **response-size cap** and
-**timeout**. The reference implementation (`src/utils/safe-fetch.ts`) defaults to a 1 MiB cap, a
-5 s timeout, and ≤3 same-origin redirects.
+**timeout**.
 
 A status list the Verifier's own configuration names is the exception, since no attacker chose it, and so is the list a root the Verifier pins names in its own credential once that credential's proof has verified, where that list is at the root's own did:web origin (SPEC.md §4.4.2, §6.6).
 A responsible party is such a root only when the Verifier's configuration pins it, not on an accountability verdict alone, since a Verifier that accepts any root lets the presenter be one.
@@ -821,7 +808,6 @@ A Verifier handed the call with `_meta`, or empty `params`, already taken out re
 
 **Legacy form in 1.x.** For the 1.x line, when the covered request is `{ method }`, a Verifier MUST also accept a `requestHash` computed over `{ method, params: {} }`.
 For the 1.x line a Minter MAY sign that form for a call it is given with `params` that hold no member but `_meta`.
-The reference implementation (`@kya-os/mcp`) does, as it did up to 1.26.0, so that Verifiers of 1.26.0 and earlier, which recompute that form for the call as it travels, keep accepting its proofs.
 Otherwise a Minter signs the covered request.
 2.0.0 removes the legacy form: a Minter signs the covered request alone, and a Verifier accepts only it.
 
@@ -847,7 +833,6 @@ The protected header is part of the JWS signing input, so the signature covers t
 It is no covered claim and no member of the proof object: a Verifier reads it from the protected header, and only once the signature over that header has verified (§11.2 step 9).
 The leaf's digest covers the `parentCredentialDigest` it states (SPEC.md §6.10), so a chain each of whose hops states its parent is fixed by the statement alone.
 The rules for a holder and a Verifier are those of SPEC.md §7.8, and §11.4 step 3 applies them to the chain.
-The reference implementation's `buildCardProof` makes the statement from the request it is given, with no further input.
 
 ### 8.5 RFC 9421 HTTP Message Signature sibling (dual carrier)
 
@@ -970,9 +955,6 @@ There, `requestProofDigest` names the request proof the call carried as evidence
 An ES256 signature has a second valid form that anyone can write without the key, which gives a request proof relayed so another digest.
 The response proof then names the request proof as it arrived, and its caller rejects it: the caller is denied a response proof for its call, and is never given the response proof for another call (SPEC.md §7.8).
 
-The reference implementation's `createResponseProofSigner` (`@kya-os/mcp/card`) signs these response proofs, beside `requireProof`, which checks the request proof on the way in.
-A pass of `requireProof` carries the request proof it verified, and a response proof for an allowed call takes that pass, as `verified`, and no request proof read from the call; a refusal takes the request proof the call carried, as `requestProof`.
-
 ---
 
 ## 9. Capabilities & Conformance Ladder (NORMATIVE)
@@ -996,7 +978,7 @@ VC Data Model 1.1 one SHOULD list after it the contexts **Context** in §4.1.2 n
 `credentialSubject.id` is the same DID as `card.id`, compared in the normal form of §4.1.2 rule 4,
 `credentialSubject.capability` is the capability's name, its proof verifies under a key its
 issuer lists under `assertionMethod`, the Verifier's clock is inside its window, and it is neither revoked nor suspended per a cached Bitstring Status List (§10.3), each as §4.1.2
-rules 1 and 4 to 7 read them. The reference `createCapabilityVerifier` checks each so.
+rules 1 and 4 to 7 read them.
 A KYC or KYB attestation (§4.1.2, §10.4) MAY accompany the Card and is not level evidence.
 
 Delegation-chain resolution (the attenuation invariants, `responsibleParty === issuer(rootVC)`, §10.2) is
@@ -1027,8 +1009,8 @@ if proofFloor.ok AND revocationFresh: return L3
                                      return L2
 ```
 
-`revocationFresh` defaults to `true` (so an unchecked card is not spuriously demoted and legacy
-2-argument calls still compile). Fail-closed demotion is the invariant: a missing/expired/revoked
+`revocationFresh` defaults to `true` (so an unchecked card is not spuriously demoted). Fail-closed
+demotion is the invariant: a missing/expired/revoked
 artifact DEMOTES the level (L3→L2→L1) and never errors open; a status verdict not read live, such
 as a cached one, demotes L3→L2, while an unreachable status list, or one outside the validity window
 it states (SPEC.md §6.6), reads as revoked; a *revoked* Card credential collapses every attested capability to unverified so the
@@ -1041,8 +1023,7 @@ A capability `fresh: false` demotes L3 to L2, and so does an accountability `fre
 
 ### 9.5 Trusted issuers
 
-The default trusted-issuer allowlist is `["did:web:example.com"]` (`DEFAULT_TRUSTED_ISSUERS`) and is
-caller-overridable. A capability credential whose issuer is not on the allowlist, or is spelled
+The trusted-issuer allowlist is the Verifier's configuration. A capability credential whose issuer is not on the allowlist, or is spelled
 other than in the normal form of §4.1.2 rule 4, is treated as unverified (`untrusted_issuer`).
 The allowlist does not govern attestations.
 An attestation's issuer is trusted only when a requirement of its kind names it for the party the attestation is about (§4.1.2), and a Verifier MUST NOT fall back to the allowlist, or to any default, for an attestation.
@@ -1094,8 +1075,7 @@ rules: SPEC.md §6.10.
 Each bound of the list's window MUST be a date as SPEC.md §6.6 defines one, an RFC 3339 date-time with its offset from UTC.
 A bound with no offset names no single instant, so a list that states one reads as revoked, with the code `status_unavailable`, on every Verifier alike, whatever time zone it runs in.
 A Verifier MAY hold each bound with a clock tolerance of no more than 600 seconds (SPEC.md §6.6), so that a list issued a moment ago by an issuer whose clock runs ahead of the Verifier's is read.
-The reference checker, `createRevocationChecker`, holds both bounds with 120 seconds unless its `maxClockSkewMs` option sets another, and reads the window of each delegation hop by the same rule (SPEC.md §6.10).
-A Card that declares `revocation` is verified only with a checker to read it: a Verifier with none cannot show the Card is not revoked, so it MUST refuse the Card, and the reference implementation reports it revoked and not fresh with the code `configuration_error`, as it reports an accountability that no verifier checks.
+A Card that declares `revocation` is verified only with a checker to read it: a Verifier with none cannot show the Card is not revoked, so it MUST refuse the Card (§11.1 step 4).
 A Card that declares no `revocation` is not checked.
 A checker that verifies the list's proof reads the Card's list only when the list's `issuer` is the one keeper of the URL the Card's `revocation` entry names (SPEC.md §6.6), which is the first of these that applies:
 
@@ -1145,8 +1125,8 @@ This is the cross-organizational case: a resource server can verify an agent act
    The caller controls its length, and each hop can cost a DID resolution and a status-list fetch, so a Verifier MUST hold what a chain can make it read, and for how long, by two rules.
    It MUST keep the order of §11.4: it resolves no hop's issuer before the chain's root is admitted and every hop above that hop has verified, reads no status list before every hop has verified, and stops at the first failure.
    Each DID it resolves is then one a verified hop delegated to, and of the hosts of other parties that a chain's hops name, one is read, not each.
-   It MUST bound the time it spends on one chain, since hosts the chain's own signers serve can each answer slowly; the reference implementation gives the whole check 30 seconds, unless the host sets another as `totalTimeoutMs`.
-   A Verifier MAY also bound the length as local policy, as in SPEC.md §6.10, and one that does MUST apply the bound before it parses any entry; the reference implementation takes it as `maxChainLength`, unset by default.
+   It MUST bound the time it spends on one chain, since hosts the chain's own signers serve can each answer slowly.
+   A Verifier MAY also bound the length as local policy, as in SPEC.md §6.10, and one that does MUST apply the bound before it parses any entry.
    Every DID and status-list URL in a carried chain is caller-chosen, so each fetch it triggers goes through SafeFetch (§6.6).
 3. **Hop signatures.** Every hop MUST carry a `DataIntegrityProof` with the `eddsa-jcs-2022` cryptosuite, made for the `assertionMethod` purpose by a verification method of that hop's own `issuer`.
    The issuer's DID document MUST list that method under `assertionMethod`, by reference or embedded (W3C Controlled Identifiers v1.0 [CID] §3.3); a key it lists only under another relationship, such as `authentication`, does not verify a hop.
@@ -1303,7 +1283,6 @@ It is also what holds a chain of any length (§10.5 rule 2): step 5 resolves a h
 A Verifier out of the time it gives one chain rejects it as it rejects a check that did not answer: `delegation_unresolvable` at step 1, `delegation_invalid` at step 5, `delegation_revoked` at step 7.
 On success the Verifier holds the recomputed `responsibleParty`, the leaf invoker, the leaf's granted actions, the chain depth, whether every status read was live, and the caveats every call under the chain must be held to (SPEC.md §6.10).
 It also holds whether the proof named the chain's last credential, and whether every hop but the root states its parent's digest, which together say whether the caller's signature fixes the whole chain.
-The reference implementation takes a proof that names no credential under `requestBinding: 'prefer'`, its default through 1.x, with one warning, and refuses it under `'require'`.
 A rejection with `delegation_missing` is 401-shaped, so a server MAY answer it with a consent step-up (SPEC.md §9); every other code is 403-shaped (Appendix D.5).
 
 ---
@@ -1410,7 +1389,7 @@ Residual: a Verifier that meets a `did:webvh` for the first time, or after it ha
 That protection lasts only as long as the Verifier's record of the versions it has seen (§5.5).
 A Verifier that forgets a DID's last version, at a restart with a record in memory or when a bounded record evicts it, loses rollback protection for that DID until it reads a later log again.
 An attacker who controls many DIDs can push others out of a bounded record by having the Verifier resolve its own; forgetting the DIDs seen at version 1 alone first makes that cost a log of two entries for each DID it adds, but does not prevent it.
-The reference implementation keeps the roots the operator pins, which it never forgets, and the DIDs it has seen deactivated apart from the rest, so that only a deactivation pushes out a deactivation: to have a deactivated DID resolve again from its log before the deactivation, an attacker must have the Verifier see more deactivated DIDs than the record keeps, 65,536 by default, deactivating each of its own.
+A record that keeps the roots the operator pins, and the DIDs it has seen deactivated, apart from the rest makes only a deactivation push out a deactivation: to have a deactivated DID resolve again from its log before the deactivation, an attacker must have the Verifier see more deactivated DIDs than the record keeps, deactivating each of its own.
 Residual: a bounded record still forgets a deactivation under that many deactivations, and any other DID under enough DIDs of its kind; only a record that keeps every DID it has seen closes this.
 A Verifier with no history of a DID cannot tell a log cut back from a log that is short, since the older copy verifies.
 Witnesses are what answer this: a Verifier that requires witnesses (§5.5), and learns the latest version they approved from other than the log's own host, such as from the witnesses themselves or a watcher [DID-WEBVH], learns how current the log is; this profile reads the witness file at the log's location alone, which a takeover serves too.
@@ -1551,8 +1530,7 @@ use-time (§15.7).
   `https://www.w3.org/ns/credentials/v2` and `https://w3id.org/security/zcap/v1`.
 - Attestation namespace: `https://kya-os.org/ns/attestation/v1` (§4.1.2), listed second, right
   after a base context, `https://www.w3.org/ns/credentials/v2` or `https://www.w3.org/2018/credentials/v1`.
-  Its document is the one below; the reference exports it as `ATTESTATION_CONTEXT_DOCUMENT`, so a
-  host that processes JSON-LD can load it without a fetch.
+  Its document is the one below.
 
 ```json
 {
@@ -1569,7 +1547,7 @@ use-time (§15.7).
 
 - Capability namespace: `https://kya-os.org/ns/capability/v1` (§9.2), listed second by a
   `CapabilityAttestationCredential`, right after a base context, as the attestation namespace is.
-  Its document is the one below; the reference exports it as `CAPABILITY_CONTEXT_DOCUMENT`.
+  Its document is the one below.
 
 ```json
 {
@@ -1674,8 +1652,7 @@ mechanisms are implied by `proofProfile`, `cimd`, and the delegation locators ra
 
 The normative Card schema is published at `schemas/kya-os-card.schema.json`
 (`$id: https://schema.kya-os.org/v1/protocol/identity/card/v1.3.0`), `additionalProperties: false`,
-`required: ["id", "entityType", "name"]`, mirrored by the Zod `EntityCardSchema` in
-`@kya-os/mcp/card`. It defines `$defs` for `Ed25519PublicJwk`, `Capability` (L1 string | L2 object),
+`required: ["id", "entityType", "name"]`. It defines `$defs` for `Ed25519PublicJwk`, `Capability` (L1 string | L2 object),
 `CapabilityAttestation`, `Attestation`, `CimdBinding`, and `BitstringStatusListEntry`. The
 delegation credential shape is published at `schemas/card-delegation-credential.json` (the W3C
 VC 2.0 + ZCAP-LD profile; the legacy VC 1.0 delegation shape stays at

@@ -475,7 +475,7 @@ under `src/integrations/`") — contributions welcome.
 
 The built-in DID resolvers and status-list readers bound what a delegation or a request proof can make a verifier fetch, parse and keep.
 They refuse an identifier, document, list or response over a limit, never cut it to fit, and give up on one that is too slow.
-[SPEC.md §4.4.2](./SPEC.md#442-reference-implementation-resource-policy) lists every limit, and the Upgrading notes in the changelog say what changes for callers.
+[REFERENCE-IMPLEMENTATION.md](./REFERENCE-IMPLEMENTATION.md#specmd-442-resource-limits) lists every limit, and the Upgrading notes in the changelog say what changes for callers.
 Check that your DID documents and status lists are within those limits before you upgrade.
 A custom `FetchProvider` may return a `Response` whose `body` is a WHATWG `ReadableStream`, which the readers read as it streams, or a response with a `text()` or `json()` method, such as what `createSafeFetch` returns, which they read through it under the same limits.
 Verifiers bound how long they wait for any `DIDResolver` and check the document it returns, but a custom resolver must bound its own fetching and parsing.
@@ -506,7 +506,7 @@ DID-Linked Resource helpers, live testnet E2E) lives in
 
 ## Links
 
-- [Spec](./SPEC.md) | [Card Profile](./SPEC-ENTITY-CARD.md) | [Spec changes](./SPEC-CHANGES.md) | [Changelog](./CHANGELOG.md) | [DIF TAAWG](https://identity.foundation/working-groups/trusted-agents.html) | [npm](https://www.npmjs.com/package/@kya-os/mcp)
+- [Spec](./SPEC.md) | [Card Profile](./SPEC-ENTITY-CARD.md) | [Spec changes](./SPEC-CHANGES.md) | [Reference implementation notes](./REFERENCE-IMPLEMENTATION.md) | [Changelog](./CHANGELOG.md) | [DIF TAAWG](https://identity.foundation/working-groups/trusted-agents.html) | [npm](https://www.npmjs.com/package/@kya-os/mcp)
 - [CONTRIBUTING.md](./CONTRIBUTING.md) | [CONFORMANCE.md](./CONFORMANCE.md) | [SECURITY.md](./SECURITY.md) | [GOVERNANCE.md](./GOVERNANCE.md)
 
 ## License

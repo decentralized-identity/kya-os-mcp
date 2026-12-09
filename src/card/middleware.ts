@@ -170,7 +170,9 @@ export type ProofGateResult =
       /**
        * The request proof the guard verified for this call, as it read it from `_meta`. Hand the
        * whole pass to `createResponseProofSigner` as `verified`: a response proof for an allowed
-       * call names this request proof, and no proof the guard did not verify (SPEC.md §7.8).
+       * call names this request proof, and no proof the guard did not verify (SPEC.md §7.8). It is
+       * the whole signed proof, so a pass that is logged logs it: it holds no secret, and its nonce
+       * is spent, but log the pass without it where a proof should not be kept.
        */
       requestProof: CardProofMeta;
       warnings?: string[];

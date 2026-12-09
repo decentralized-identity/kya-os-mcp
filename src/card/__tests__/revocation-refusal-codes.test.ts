@@ -89,6 +89,19 @@ describe('createRevocationChecker', () => {
       'status_unavailable',
     ],
     ['a list that does not arrive in time', () => checkerOver(never, { dependencyTimeoutMs: 20 })(entryAt(CLEAR), CONTEXT), 'deadline_exceeded'],
+    [
+      "a list whose signer's DID document could not be read, with the code of why",
+      () =>
+        checkerOver(servingFromMemory({ [LIST]: list }), {
+          verifyStatusList: createStatusListProofVerifier({ didResolver: { resolve: async () => { throw new Error('connection reset'); } } }),
+        })(entryAt(CLEAR), CONTEXT),
+      'did_unavailable',
+    ],
+    [
+      "a list whose signer's DID document is not read in time",
+      () => checkerOver(servingFromMemory({ [LIST]: list }), { verifyStatusList: createStatusListProofVerifier({ didResolver: { resolve: never } }), dependencyTimeoutMs: 20 })(entryAt(CLEAR), CONTEXT),
+      'deadline_exceeded',
+    ],
   ])('codes %s', async (_name, check, code) => {
     expectCoded(await check(), code);
   });

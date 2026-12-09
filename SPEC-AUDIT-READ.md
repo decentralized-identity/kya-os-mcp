@@ -3,7 +3,7 @@
 **Operator-facing read, proof, and replay contract over an authoritative audit ledger**
 
 Version: 1.0 (Audit Read profile)
-Reference implementation: `@kya-os/mcp` (subpath `@kya-os/mcp/audit`)
+Reference implementation: `@kya-os/mcp` (subpath `@kya-os/mcp/audit`), described in [REFERENCE-IMPLEMENTATION.md](./REFERENCE-IMPLEMENTATION.md)
 Status: **Draft / reference implementation**
 Editors: Dylan Hobbs ([@H0BB5](https://github.com/H0BB5)), KYA-OS Working Group
 Repository: https://github.com/decentralized-identity/kya-os-mcp
@@ -112,10 +112,5 @@ Verification MUST succeed after transport serialization; a JSON round trip MUST 
 
 ## 5. Reference Implementation
 
-`@kya-os/mcp/audit` provides:
-
-- `AuditReadService` and `LocalAuditReadService` - the operation contract over an `AuditJournalProvider` and optional checkpoint access.
-- `read-contract` - the schema-tagged request/response types, Zod validators, parsers, and domain-to-envelope serializers.
-- `createInMemoryReferenceRecorder` - a self-contained recorder that produces genuine signed entries and serves this contract, for conformance tests and local development.
-
-The reference recorder and read service are the executable definition of this profile; where prose and code disagree, the conformance tests in `@kya-os/mcp` are authoritative for this draft.
+`@kya-os/mcp/audit` implements this profile; [REFERENCE-IMPLEMENTATION.md](./REFERENCE-IMPLEMENTATION.md#spec-audit-readmd-5-reference-implementation) lists what it provides.
+Where this profile and the reference recorder, the read service or the conformance tests in `@kya-os/mcp` disagree, this profile governs, and the difference is a bug in the implementation.

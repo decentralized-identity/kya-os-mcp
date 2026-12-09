@@ -70,6 +70,12 @@ delegation's signature is checked under the key its issuer lists; the card
 proof of `card-proof/did-webvh-kid` is checked as the golden one is, and the
 kid of `did-webvh-kid-of-parallel-did-web` names another DID than its proof's.
 
+Every credential an `entity-card-attestation` vector carries, its status lists included, is checked
+by attestation_proofs.py: each eddsa-jcs-2022 proof over its RFC 8785 form, an integer beyond
+2^53 - 1 written as RFC 8785 writes it, and each JWT, under its issuer's key, a did:key from the DID
+and any other from the vector's DID documents. Every one must verify but those the vectors are made
+so that they do not, and each of those must not.
+
 Zero external dependencies: SHA-256 via `hashlib`, JCS via an exact RFC 8785 serializer
 (ECMAScript number formatting and UTF-16 code-unit object-key ordering, covering the full admitted
 value space including fractional numbers and non-BMP keys), and Ed25519 verification via the
@@ -93,6 +99,8 @@ name. What it checks with is in the modules beside it, one job to each:
     delegation_cases.py  the cases the readings of 7.8 are held to beyond the vectors
     proof_cases.py       the cases a response proof is held to beyond the vectors
     status_list.py       a status list's authority, its proofs, its window and the bit an entry indexes
+    attestation_proofs.py  the signatures of the credentials an entity-card-attestation vector carries
+    attestation_codes.py   what each entity-card-attestation vector reports, by a second reading of the spec
     webvh_log.py         a did:webvh DID resolved from its log (SPEC-ENTITY-CARD.md 5.5)
 
     run:  python3 conformance/verify.py   (npm run conformance:verify:crosslang)
@@ -111,6 +119,10 @@ HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 sys.dont_write_bytecode = True
 
+from attestation_codes import mismatches as attestation_code_mismatches
+from attestation_codes import normative_mismatches as attestation_normative_mismatches
+from attestation_codes import reference_only_mismatches, with_reference
+from attestation_proofs import mismatches as attestation_proof_mismatches
 from audit_merkle import audit_root, audit_verify_consistency, audit_verify_inclusion
 from base64url import b64url_nopad, padded_base64url_bytes
 from card_proof import (card_proof_request_hash, card_proof_request_hash_binds, covered_claims,
@@ -582,7 +594,7 @@ def main() -> int:
     # Of the members of one object that share a name the last is read (7.8), as JSON.parse
     # reads it, at any depth: in a VC-JWT payload (among the ids further down) and in a
     # credential object (among the digests).
-    results.append(("of members that share a name the last is read, as JSON.parse reads it",
+    results.append(("of members that share a name the last is read, as SPEC.md 7.8 reads them",
                     read_json('{"a":1,"b":{"c":2,"c":3},"a":[4]}') == {"a": [4], "b": {"c": 3}}))
 
     # The tables of delegation_cases.py, which the TypeScript tests hold their reading to as well.
@@ -677,6 +689,27 @@ def main() -> int:
                     card_proof_signed("did-webvh-kid") and kid_names_proof_did("did-webvh-kid")
                     and card_proof_signed("did-webvh-kid-of-parallel-did-web")
                     and not kid_names_proof_did("did-webvh-kid-of-parallel-did-web")))
+
+    attestation_vectors = read_vector_file(HERE / "vectors" / "entity-card-attestation.json")
+    # The reference suite (conformance/reference/, not normative): the reference's report of the
+    # normative suite's vectors, and the vectors it alone holds.
+    attestation_reference = read_vector_file(HERE / "reference" / "entity-card-attestation.json")
+    reference_suite = with_reference(attestation_vectors, attestation_reference)
+    attestation_mismatches = attestation_proof_mismatches(reference_suite)
+    for mismatch in attestation_mismatches:
+        print(f"  entity-card-attestation: {mismatch}", file=sys.stderr)
+    results.append(("entity-card attestation credentials: every eddsa-jcs-2022 proof and JWT signature verifies, but those made not to",
+                    not attestation_mismatches))
+    code_mismatches = attestation_normative_mismatches(attestation_vectors) + reference_only_mismatches(attestation_reference)
+    for mismatch in code_mismatches:
+        print(f"  entity-card-attestation: {mismatch}", file=sys.stderr)
+    results.append(("entity-card attestation codes: each vector's verdicts, requirements and the codes the normative suite allows, by a second reading of the specification",
+                    not code_mismatches))
+    reference_mismatches = attestation_code_mismatches(reference_suite)
+    for mismatch in reference_mismatches:
+        print(f"  entity-card-attestation (reference suite): {mismatch}", file=sys.stderr)
+    results.append(("entity-card attestation codes, reference suite: each code the reference gives, by the same reading",
+                    not reference_mismatches))
 
     print(f"KYA-OS cross-language verifier (Python {sys.version.split()[0]}, stdlib-only)")
     print(f"  proof: {proof['prf']}  did: {proof['did']}")

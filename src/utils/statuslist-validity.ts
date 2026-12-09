@@ -62,8 +62,8 @@ export function assertStatusListValidity(list: unknown, nowMs: number, maxClockS
 
 /** Why a list stating `fields` may not be read at `nowMs`, its bounds held with `skewMs`, or `undefined` when it may. */
 function outsideWindow(fields: Record<string, unknown>, nowMs: number, skewMs: number): string | undefined {
-  const until = boundOf(fields, 'validUntil', 'expirationDate');
-  const from = boundOf(fields, 'validFrom', 'issuanceDate');
+  const until = boundOf(fields, 'validUntil', 'expirationDate', 'down');
+  const from = boundOf(fields, 'validFrom', 'issuanceDate', 'up');
   const unknown = [until, from].find((bound) => bound !== undefined && bound.ms === undefined);
   if (unknown) {
     return `status list states ${article(unknown.member)} ${unknown.member} (${describeValue(unknown.stated)}) that is not ${DATE_TIME_FORM}`;
@@ -78,12 +78,15 @@ function outsideWindow(fields: Record<string, unknown>, nowMs: number, skewMs: n
   return undefined;
 }
 
-/** The bound `current` states, or else `legacy`, or `undefined` when the list states neither. */
-function boundOf(fields: Record<string, unknown>, current: string, legacy: string): Bound | undefined {
+/**
+ * The bound `current` states, or else `legacy`, or `undefined` when the list states neither, read
+ * with `rounding`: an end down to the millisecond and a start up to it, never wider than stated.
+ */
+function boundOf(fields: Record<string, unknown>, current: string, legacy: string, rounding: 'down' | 'up'): Bound | undefined {
   const member = fields[current] !== undefined ? current : fields[legacy] !== undefined ? legacy : undefined;
   if (member === undefined) return undefined;
   const stated = fields[member];
-  return { member, stated, ms: parseDateTime(stated) };
+  return { member, stated, ms: parseDateTime(stated, rounding) };
 }
 
 /** The indefinite article before `word`. */

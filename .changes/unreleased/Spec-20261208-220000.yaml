@@ -1,0 +1,14 @@
+kind: Spec
+body: |-
+    **The specifications state only what every implementation must do**:
+    each sentence that described what `@kya-os/mcp` does, its defaults,
+    bounds, clock tolerances, option and function names, exports and release
+    history, moves from SPEC.md, SPEC-ENTITY-CARD.md, SPEC-MCP-EXTENSION.md
+    and SPEC-AUDIT-READ.md to the new, non-normative
+    REFERENCE-IMPLEMENTATION.md, under the section it annotates; SPEC.md
+    §4.4.2 keeps only a pointer to the limits it listed. The conformance
+    sections of SPEC.md and SPEC-ENTITY-CARD.md say that
+    REFERENCE-IMPLEMENTATION.md and the reference conformance suite are
+    informative, and that the specification governs where they differ. No
+    MUST, SHOULD or MAY around a moved sentence changes.
+time: 2026-12-08T22:00:00.000000-06:00

@@ -15,7 +15,7 @@
  */
 
 import { hasUnprintableCharacter } from '../src/utils/plain-text.js';
-import type { VectorFile } from './types.js';
+import type { ReferenceFile, VectorFile } from './types.js';
 
 /** A number a vector file holds as written, where `JSON.stringify` writes another text for its value. */
 export interface NumberAsWritten {
@@ -60,7 +60,7 @@ function shownAsWritten(character: string): string {
  *   text does not read as what was generated.
  */
 export function vectorFileText(
-  file: VectorFile,
+  file: VectorFile | ReferenceFile,
   name: string,
   numbersAsWritten: readonly NumberAsWritten[],
 ): string {

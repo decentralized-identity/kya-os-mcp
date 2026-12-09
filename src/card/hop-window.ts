@@ -86,20 +86,20 @@ export function hopWindowRules(chain: DelegationChain, nowMs: number, maxClockSk
   const broken: HopWindowRule[] = [];
   chain.forEach((vc, i) => {
     /** The instant `stated` names, or `undefined`, with a malformed rule broken that names it `what`, when it is no date. */
-    const dateOf = (what: string, stated: unknown): number | undefined => {
-      const ms = parseDateTime(stated);
+    const dateOf = (what: string, stated: unknown, rounding: 'down' | 'up'): number | undefined => {
+      const ms = parseDateTime(stated, rounding);
       if (ms === undefined) broken.push({ code: 'delegation_malformed', reason: `hop ${i}: ${what} ${describeValue(stated)} is not ${DATE_TIME_FORM}` });
       return ms;
     };
     const breachOf = (fromMs: number | undefined, untilMs: number | undefined): WindowBreach | undefined =>
       windowBreach(fromMs, untilMs, nowMs, skewMs);
     for (const { member, stated } of hopEnds(vc)) {
-      if (breachOf(undefined, dateOf(member, stated)) === 'expired') {
+      if (breachOf(undefined, dateOf(member, stated, 'down')) === 'expired') {
         broken.push({ code: 'delegation_expired', reason: `hop ${i}: expired (${member} ${describeValue(stated)} is in the past)` });
       }
     }
     for (const { member, stated } of hopStarts(vc)) {
-      if (breachOf(dateOf(member, stated), undefined) === 'not_yet_valid') {
+      if (breachOf(dateOf(member, stated, 'up'), undefined) === 'not_yet_valid') {
         broken.push({ code: 'delegation_not_yet_valid', reason: `hop ${i}: not yet valid (${member} ${describeValue(stated)} is in the future)` });
       }
     }

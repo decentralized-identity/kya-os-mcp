@@ -13,6 +13,7 @@ import type {
 } from '../types/protocol.js';
 import { BitstringManager, type CompressionFunction, type DecompressionFunction } from './bitstring.js';
 import { parseStatusListIndex } from '../utils/statuslist-bits.js';
+import { statusEntryReadingRefusal } from '../utils/status-entry-reading.js';
 import type { VCSigningFunction } from './vc-issuer.js';
 import { canonicalizeJSON } from './utils.js';
 import { acceptStatusPurpose } from '../utils/statuslist-acceptance.js';
@@ -320,8 +321,14 @@ export class StatusList2021Manager<F extends StatusListFormat = StatusListFormat
   }
 
   async checkStatus(credentialStatus: CredentialStatus): Promise<boolean> {
-    assertOneBitEntry(credentialStatus);
+    // SPEC.md §6.6: an entry no list could answer, one whose index, URL or size cannot be read or whose
+    // id is its list's URL, one wider than a bit among them, is malformed, decided before any list is read.
     const { statusListCredential, statusListIndex } = credentialStatus;
+    // Strict canonical-decimal parse, fail-closed: a lenient parse would read a DIFFERENT, often
+    // clear, bit than the credential names, a revocation bypass.
+    const index = parseStatusListIndex(statusListIndex);
+    const unreadable = statusEntryReadingRefusal(credentialStatus as unknown as Record<string, unknown>);
+    if (unreadable !== undefined) throw new RefusalError('delegation_malformed', unreadable);
 
     const statusList = await this.storage.getStatusList(statusListCredential);
     if (!statusList) {
@@ -349,9 +356,6 @@ export class StatusList2021Manager<F extends StatusListFormat = StatusListFormat
       this.decompressor
     );
 
-    // Strict canonical-decimal parse, fail-closed (shared primitive — a lenient parse would read a
-    // DIFFERENT, often clear, bit than the credential names: a revocation bypass).
-    const index = parseStatusListIndex(statusListIndex);
     return manager.getBit(index);
   }
 

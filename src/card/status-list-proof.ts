@@ -17,10 +17,11 @@
  */
 
 import type { DIDResolver } from '../delegation/vc-verifier.types.js';
-import { dependencyTimeout } from '../utils/deadline.js';
 import { ASSERTION_METHOD } from '../delegation/verification-relationship.js';
 import { booleanProofVerifier } from './coded-proof-verifier.js';
-import { signEddsaJcs2022, verifyEddsaJcs2022Proof, type EddsaJcs2022Proof } from './data-integrity.js';
+import { checkEddsaJcs2022Proof, signEddsaJcs2022, type EddsaJcs2022Proof } from './data-integrity.js';
+import { DeadlineExceededError, dependencyTimeout } from '../utils/deadline.js';
+import { RefusalError, type Checked } from '../utils/refusal.js';
 import type { ProofSigner } from './proof/types.js';
 
 /**
@@ -47,10 +48,30 @@ export interface StatusListProofVerifierDeps {
  * Pass it to {@link createRevocationChecker} as `verifyStatusList`. It resolves `false` on every
  * failure, an issuer DID document that could not be read or was not read in time included; the
  * checker it is passed to, as it is, codes such an outage as one.
+ *
+ * It reads the signer's key as SPEC-ENTITY-CARD.md §4.1.2 rule 5(l) reads a credential's, since
+ * Appendix D.6 holds a status list's signer to the same rule: from the first of `publicKeyJwk`,
+ * `publicKeyMultibase` and `publicKeyBase58` its method states, a `publicKeyMultibase` as a
+ * Multikey with its header. The checker it is passed to refuses a list whose proof names a key
+ * that is not a usable Ed25519 key as `did_invalid`, as Appendix D.6 codes it, and not as a list
+ * whose proof does not verify.
  */
 export function createStatusListProofVerifier(deps: StatusListProofVerifierDeps): StatusListProofVerifier {
   const timeoutMs = dependencyTimeout(deps.dependencyTimeoutMs);
-  return booleanProofVerifier((credential) => verifyEddsaJcs2022Proof(credential, deps.didResolver, ASSERTION_METHOD, timeoutMs));
+  return booleanProofVerifier(async (credential) => {
+    let checked: Checked;
+    try {
+      checked = await checkEddsaJcs2022Proof(credential, deps.didResolver, ASSERTION_METHOD, timeoutMs, { statedKeys: true });
+    } catch (error) {
+      // A DID document that could not be read is coded by why, as verifyEddsaJcs2022Proof codes it.
+      if (error instanceof RefusalError || error instanceof DeadlineExceededError) throw error;
+      return false;
+    }
+    if (!checked.valid && checked.code === 'did_invalid') {
+      throw new RefusalError('did_invalid', checked.reason ?? 'the status list\'s signer states no usable Ed25519 key');
+    }
+    return checked.valid;
+  });
 }
 
 /**

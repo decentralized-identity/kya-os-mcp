@@ -6,7 +6,7 @@
  * A character of none of them is refused, whatever it is.
  */
 import { describe, expect, it } from 'vitest';
-import { base64EitherBytes, jwsSegmentBytes, strictBase64urlBytes } from '../base64-reading.js';
+import { base64EitherBytes, isCanonicalBase64url, jwsSegmentBytes, strictBase64urlBytes } from '../base64-reading.js';
 
 const BASE64URL = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_';
 /** What both readings pass over, or read as padding. */
@@ -61,5 +61,17 @@ describe('the readings of base64 text', () => {
     for (const character of outside(`${BASE64URL}+/`)) {
       expect(base64EitherBytes(`Zm9v${character}Zm9v`)).toBeUndefined();
     }
+  });
+
+  it('takes as canonical only the one spelling of each byte string, as RFC 4648 §3.5 has an encoder write it', () => {
+    for (const encoded of ['', 'Zg', 'Zm8', 'Zm9v', 'Zm9vYg', 'Zm9vYmE', 'Zm9vYmFy']) {
+      expect(isCanonicalBase64url(encoded)).toBe(true);
+    }
+    // Each spelling of 'f' and 'fo' with set bits past the last byte reads to the same bytes.
+    for (const encoded of ['Zh', 'Zi', 'Zj', 'Zv', 'Zm9', 'Zm-', 'Zm_']) {
+      expect(strictBase64urlBytes(encoded)).toEqual(strictBase64urlBytes(encoded.slice(0, -1) + (encoded.length === 2 ? 'g' : '8')));
+      expect(isCanonicalBase64url(encoded)).toBe(false);
+    }
+    for (const encoded of ['Zg==', 'Zm9v Zg', 'Z', 'Zm+v', 'Zm/v']) expect(isCanonicalBase64url(encoded)).toBe(false);
   });
 });

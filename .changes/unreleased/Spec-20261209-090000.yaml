@@ -1,0 +1,8 @@
+kind: Spec
+body: |-
+    **SPEC-AUDIT-READ §5: the profile governs its reference
+    implementation.** Where the profile and the reference recorder, the read
+    service or the conformance tests in `@kya-os/mcp` disagree, the profile
+    governs and the difference is a bug in the implementation; the draft no
+    longer makes the library's tests authoritative.
+time: 2026-12-09T09:00:00.000000-06:00

@@ -266,7 +266,7 @@ This extension:
 
 - uses core `-32021` exclusively for the undeclared-required-capability case (§4.2);
 - MUST NOT allocate extension-specific codes inside the MCP-reserved `-32020` to `-32099` range;
-- allocates its default domain code outside the JSON-RPC reserved range (`-31000` in the reference implementation);
+- allocates its default domain code outside the JSON-RPC reserved range;
 - carries its own failure taxonomy in `error.data`, not in numeric codes.
 
 ### 5.2 KYA-OS reason codes ride `error.data.reason`

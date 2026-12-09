@@ -1,0 +1,17 @@
+kind: Fixed
+body: |-
+    **`createRevocationChecker` reads a status entry whole before it
+    fetches the entry's list.** An entry whose `statusListIndex` is not a
+    string of ASCII digits, whose `statusListCredential` is not an
+    absolute URL, or whose `id` is the URL of its list is refused as
+    `delegation_malformed` whether or not its list can be read, where a
+    list that could not be read made it the transient
+    `status_unavailable`, and an entry whose `id` was its list's URL was
+    read (SPEC.md §6.6). Only JSON whitespace is removed from around a
+    served list before it is read as a compact JWT, so a list served after
+    any other space character is `status_unavailable`. **`sameDid` and
+    `didNormalForm` lowercase only the ASCII letters of a `did:web`
+    host** (RFC 4343), so a host holding a character Unicode case mapping
+    folds to an ASCII letter, such as U+212A KELVIN SIGN, names another
+    DID.
+time: 2026-12-07T12:00:00.000000-06:00

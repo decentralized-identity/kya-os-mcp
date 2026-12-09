@@ -105,8 +105,9 @@ export class CardBuilder {
   }
 
   /**
-   * Attach a standalone attestation (e.g. a KYC/KYB `IdentityVerification` VC on the responsible
-   * party) that is not tied to a single capability.
+   * Attach a standalone attestation that is not tied to a single capability, e.g. a
+   * `KYBCredential` about the responsible party, labelled with the type its credential states for
+   * itself: `{ type: 'KYBCredential', vc }` (SPEC-ENTITY-CARD §4.1.2).
    */
   attestation(attestation: Attestation): this {
     this.attestations.push(attestation);

@@ -1,0 +1,15 @@
+kind: Spec
+body: |-
+    **SPEC-ENTITY-CARD §4.1.2 rule 5(a) reads a proof set**: a Card
+    credential as an object carries at least one `DataIntegrityProof` of the
+    `eddsa-jcs-2022` cryptosuite, as its `proof` or as a member of a proof
+    set, and a Verifier reads each such proof and no other, as VC Data
+    Integrity 1.0 §4.5 lets a verifier verify a subset of a proof set. An
+    issuer may therefore add a proof of another suite, such as a
+    post-quantum one, and a Verifier of this version still reads the
+    credential; each proof it reads must verify, and where several fail,
+    the Verifier reports the code of one of them. Rule 5(m) notes that
+    RFC 8032 lets two Verifiers differ on a signature only the key's holder
+    can make, and this version does not settle it. Conformance suite 1.17.0
+    adds ten vectors for proof sets.
+time: 2026-12-08T20:00:00.000000-06:00

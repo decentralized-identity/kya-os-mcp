@@ -1,0 +1,418 @@
+# KYA-OS reference implementation notes
+
+Status: non-normative.
+Applies to: `@kya-os/mcp`, the TypeScript reference implementation of the KYA-OS MCP binding, from the release after 1.27.0.
+
+This document describes how `@kya-os/mcp` behaves where the specifications leave a choice to the implementation: the order it runs its checks in, which code it reports when one input breaks more than one rule, the limits and defaults it applies, and the options it offers.
+It changes with the package, not with the specifications.
+
+The specifications are normative and always take precedence: [SPEC.md](./SPEC.md), [SPEC-ENTITY-CARD.md](./SPEC-ENTITY-CARD.md), [SPEC-MCP-EXTENSION.md](./SPEC-MCP-EXTENSION.md) and [SPEC-AUDIT-READ.md](./SPEC-AUDIT-READ.md).
+Where this document and a specification differ, the specification governs, and the difference is a bug in the library, to be fixed in the library.
+Nothing here is required of another implementation: one that behaves otherwise conforms wherever the specifications allow it.
+
+The normative conformance suite, `conformance/vectors/`, checks only what the specifications require.
+The reference suite, `conformance/reference/`, checks the behaviour this document describes, so that the library is held to it from release to release.
+
+## SPEC.md §4.4.2 Resource limits
+
+Annotates [SPEC.md §4.4.2](./SPEC.md#442-reference-implementation-resource-policy).
+
+These are limits of `@kya-os/mcp`, not requirements of the specification, and not limits of DID syntax.
+`@kya-os/mcp` refuses DID resolution and status-list inputs over the limits below, and never cuts an identifier, a document or a list to fit:
+
+| Resource | Limit |
+| --- | --- |
+| DID: the one resolved, a document's `id` and a listed method's `controller` | 2,048 UTF-16 code units |
+| Key identifier: the one a proof names, a listed method's `id` and a relationship reference | 4,096 UTF-16 code units |
+| did:web response, and a did:webvh log or witness file | 1,048,576 decompressed UTF-8 bytes |
+| cheqd resolver response, a bare document or a DID Resolution Result | 4,194,304 decompressed UTF-8 bytes, 65 containers deep, 131,072 object members in all |
+| DID document | 1,048,576 bytes of compact JSON in UTF-8 |
+| JSON nesting / object member name | 64 containers / 256 UTF-16 code units, decoded |
+| JSON object members | 8,192 in all, counting duplicate names before parsing |
+| Entries of `verificationMethod` and the five verification relationships | 8,192 in all |
+| Status-list response | 1,048,576 decompressed UTF-8 bytes, under the same JSON nesting, member name and member limits as a DID document |
+| Fetch and body consumption | One deadline for each DID resolution and each status-list read: 5 seconds, unless the host sets another as `dependencyTimeoutMs`; for a did:webvh DID, over its reads, its signature checks and the answers of the record of the versions seen together. A record that gives no answer by then refuses the DID as unavailable. A log whose checks pass only after the deadline is refused, and its version is still kept. The record is asked once for each DID, and for each version kept, however many resolutions wait on its answer, and the call's signal is aborted once none does. The deadline is read from the runtime's clock between checks; on Cloudflare Workers that clock advances only at I/O, not while code runs, so there the deadline bounds the reads and the waits for the record and for a check of a log to end, not the CPU the checks spend, and the signature bound below, with the entry bound, is what bounds that CPU |
+| One check of a delegation chain | 30 seconds for the chain's resolution, every credential's verification and every status or revocation answer together, unless the host sets another as `totalTimeoutMs`; the number of credentials is not limited unless the host sets `maxChainLength` |
+| Redirects a did:web, did:webvh, status-list or cheqd resolver read follows | 3 |
+| Entries of a did:webvh log | 1,000 lines by default, counted before any entry is checked; the operator can set another as `maxLogEntries`, and lower it where the logs it expects are short, since a did:webvh DID costs nothing to mint and its log is read and checked before the signature it names a key for |
+| Signatures one did:webvh resolution checks, entry proofs and witness proofs together | 8,192 by default, or another the operator sets as `maxSignatureChecks`, the witness proofs checked to choose one of each witness included; a witness file inside the bound on witness proof checks below can still exceed it once the entry proofs are counted, and then refuses the DID |
+| Witness proofs a did:webvh witness file holds | One of each witness the log names: the first of its proofs that verifies, those of the latest version of the log first; proofs of versions the log does not hold, of DIDs it names no witness, and not in the form the method verifies are dropped unchecked; a file whose proofs kept would ask more than 8,192 witness proof checks of the method, or more than `maxSignatureChecks` where the operator sets that lower, each counted once for each entry it can approve, is refused before the method checks any |
+| did:webvh logs the process checks at once | 8, all its verifiers together, each from the read of its log to the end of its checks, holding none while a file is read; 256 more resolutions wait for one to end, each within its own deadline, and a resolution beyond them, or whose deadline passes while it waits, is refused as unavailable before it checks a signature, which is never remembered |
+| did:webvh refusals a resolver remembers | 1,024 refusals of a log, each for 30 seconds or the resolver's TTL, whichever is shorter: a check of the log or of its witness file, a bound above, the witness policy, a rollback or a deactivation; a failed read, a missed deadline and a record of the versions seen that fails or gives no answer are never remembered |
+| did:webvh logs whose last version seen the in-memory record keeps (SPEC-ENTITY-CARD.md §5.5) | In the record every verifier of the process shares unless given another: the roots the operator pins, never forgotten; 65,536 deactivated DIDs, unless the operator sets another bound, forgetting the least recently held of them first, which no other DID can push out; and 16,384 other DIDs, unless the operator sets another bound, forgetting first the DIDs seen at version 1 alone, then the least recently held |
+| Each built-in network resolver's cache | 128 documents and 8 MiB of compact JSON, plus its TTL, evicting the least recently used |
+| Verified did:webvh logs the did:webvh resolver keeps (SPEC-ENTITY-CARD.md §5.5) | 128 logs and about 8 MiB, the text of each log and witness file and a record of each signature check that verified, each for the resolver's TTL and only while its last version is still the last seen, evicting the least recently used: a resolution at another signing time is answered from it without a read or a check made again, and resolutions of one DID that run at once share one verification of its log and its refusal of the log |
+
+In a document, the identifier limits apply to its `id` and to each entry of `verificationMethod` and the five verification relationships: an embedded method's `id` and `controller`, and a reference to a method.
+Every other identifier a document may carry, such as its top-level `controller`, its `alsoKnownAs` entries and the members of a service, is bounded only by the document's byte, nesting and member limits.
+
+DID syntax sets no length limit, and some valid DIDs are longer than 2,048 UTF-16 code units: a did:key for a post-quantum key, such as an ML-DSA-65 or ML-DSA-87 public key (about 2,680 and 3,550 characters), and a did:peer:2 that lists many keys or services.
+`@kya-os/mcp` refuses such a DID before it asks any resolver, so it verifies no credential or proof that such a DID issued.
+`RuntimeFetchProvider.resolveDID` asks a resolver configured for the DID's method first, and falls back to its built-in did:web or did:key resolver only when the configured one finds no document: not after it returns a document these limits refuse, nor after it misses the deadline.
+It never falls back for a did:webvh DID: a did:webvh resolver the operator configures decides it, since the built-in one, under another witness policy and another record of the versions seen, would undo its refusal.
+The delegation gate decides a did:webvh DID with one resolver, chosen by what the host declares and never by what a resolver answers: the host's own `didResolver` when its `methods` names `webvh`, or the `webvh` entry of `didResolvers`, otherwise its built-in did:webvh resolver.
+A host that configures both is refused as the middleware is built.
+The resolver chosen decides the DID, with a document or none, and the host's own resolver that does not declare `webvh` is never asked for a did:webvh DID; where no `webvh` entry of `didResolvers` is configured either, the gate logs one warning the first time it passes that resolver over.
+One deadline covers the configured resolver and the fallback; a fallback read the deadline abandons ends by its own deadline.
+
+The built-in readers count the bytes they receive after content decoding, never trusting `Content-Length`, and check JSON nesting and members before `JSON.parse`.
+The pinned connection `@kya-os/mcp` makes on Node asks for gzip alone, with the `Accept` and `User-Agent` the runtime's `fetch` sends, decodes a gzip body under the same cap, and refuses a body in any other content coding.
+They refuse a non-2xx response whatever its body, and a body that is not valid UTF-8.
+A refusal names the URL by its origin and path alone, never the credentials before its host, its query or its fragment, where an operator may keep a key.
+They cancel a refused response, and refuse one that sends more than 64 empty body chunks.
+A response buffer grows with the bytes received, up to the cap, so a stalled read does not reserve the whole cap.
+A read that misses its deadline fails with that deadline's own reason, such as `DID resolution deadline exceeded`.
+A response whose `body` is a WHATWG `ReadableStream` is read as it streams, never through its `text()` or `json()`, which hold the whole body before the reader can count it.
+A custom `FetchProvider` may return a response whose body is not one, such as a response with no body, or one whose body is the Node stream that node-fetch v2 returns.
+The reader reads such a response through its `text()`, which must answer a string, or, when it has none, through its `json()`, whose value it reads as the JSON text `JSON.stringify` writes for it, and it refuses a response with neither, and a value that has no JSON text.
+It waits for that answer within the read's one deadline, counts the UTF-8 bytes of the text against the same byte cap, and holds the text to the same JSON limits before it parses it.
+The provider has by then held the whole body, so only the provider bounds what that costs.
+
+A status list a publisher writes holds at least 131,072 entries, 16 KiB, under both StatusList2021 and Bitstring Status List 1.0, GZIP-compressed and encoded in its credential as SPEC.md §6.6 states; during 1.x a reader also reads a shorter list (SPEC.md §6.6).
+An incompressible list of that minimum encodes to about 22 KB, and 1 MiB holds an incompressible list of about 6.3 million entries, 48 times the minimum; a list with few entries set compresses to a few hundred bytes.
+A credential's status list is read only after the credential's own signature has verified, and in a delegation chain only after the chain's links have been checked, so a credential that merely names an issuer causes no status read.
+`DelegationCredentialVerifier` reports a status it did not read as not checked: when the signature fails, its result's `checks` has no `statusValid`.
+
+The cheqd resolver asks for the DID document alone, with `Accept: application/did+ld+json` in place of any `Accept` header the application configures, which the cheqd DID resolver answers without resolution metadata.
+It still accepts a DID Resolution Result, whose `didDocumentMetadata` lists every resource the DID has published, within the larger response limits above, and the document inside it meets every document limit.
+It resolves the application's `headers` within the read's one deadline, so a headers function that never answers ends that resolution at the deadline.
+It follows a redirect from its endpoint as a did:web read does, below, so a redirect to another origin carries none of those `headers` but the CORS-safelisted ones; since the operator names the resolver, a private or local host is admitted for it and for each redirect.
+
+Every did:web read, and every read of a did:webvh log or witness file, by the delegation gate, `DidWebResolver`, `createDidWebResolver`, `DidWebvhResolver`, `createDidWebvhResolver` or `RuntimeFetchProvider.resolveDID`, and every status-list read, by `CheqdStatusListResolver` or `RuntimeFetchProvider.fetchStatusList`, goes through one private-network rule, whatever `FetchProvider` it is given.
+Before any request, the rule refuses a URL that is not an absolute http or https URL.
+It refuses a URL that includes credentials, a user name or a password before its host, first or redirected, operator-named or not, as the runtime's `fetch` refuses one; `SafeFetch` refuses it too, and neither refusal echoes them.
+A status-list read also refuses an http URL, first or redirected, on a private host and under `allowPrivateNetworkHosts: true` too, since over http an on-path party can replay an older signed list from before a revocation (SPEC.md §6.6).
+It reads http only at an exact URL the operator's `statusListIssuers` binds, given to `RuntimeFetchProviderOptions`, on any host but never for a redirect, and from a private or local host under `development: true`, as a local deployment serves its lists.
+`createRevocationChecker`, which reads through `SafeFetch`, holds a list to the same rule: it reads http only at an exact URL its own `statusListIssuers` binds, on any host but never for a redirect.
+Unless the provider's `allowPrivateNetworkHosts` is `true`, or the reader was built with `development: true`, it also refuses a URL whose host is a non-public IP literal or a local name, in any case and with any trailing dots.
+A local name is a single label, such as `ip6-localhost` or `metadata`, which a resolver completes through its search domains to a host on the local network.
+It is also `localhost` (RFC 6761 §6.3), `localdomain`, `localdomain6`, `local` (RFC 6762), `internal`, which is reserved for private use, or `home.arpa` (RFC 8375), or a name under one of them, such as `localhost.localdomain`, `localhost6.localdomain6` or the cloud metadata names `metadata.google.internal` and `instance-data.ec2.internal`.
+It classifies an IP literal as `SafeFetch` classifies a resolved address, so an IPv4-mapped, IPv4-translated or NAT64 form of a private address is refused as that address is.
+Where the provider makes its connections for the rule and the runtime resolves names, as `RuntimeFetchProvider` does on Node, each request, every redirect included, also resolves its host once before it connects, is refused when any address the host resolves to is not public, classified as above, and is connected only to the addresses it checked, each tried in turn when the one before cannot be reached, pinned, so a second lookup cannot move it, over a connection no other request shares, so no socket another request left open, to whatever address, carries it.
+A provider whose `fetch` is its own, a subclass of `RuntimeFetchProvider` included, makes its own connections, and a runtime that resolves no name, such as a Cloudflare Worker or a browser, has no address to check, so their reads are held to the URL alone, and a verifier needs an egress control that refuses private addresses for a public name that points at one.
+A runtime resolves no name only where `node:dns` does not load or its `lookup` says it is not implemented; any other failure of the lookup that asks, such as a resolver busy for a moment, leaves the read to resolve its own host, and to fail if that fails too, and is asked again on the next read.
+Each fall back to the URL alone is logged once per process for each reason.
+So is a request the runtime's `fetch` sends through a proxy: where Node's global dispatcher is undici's `ProxyAgent`, or its `EnvHttpProxyAgent`, which Node installs itself under `NODE_USE_ENV_PROXY=1`, for a URL it sends through the proxy set for the URL's scheme, `RuntimeFetchProvider` reads through that `fetch`, held to the URL alone, and warns once that the proxy must refuse private and local addresses itself.
+A URL the `EnvHttpProxyAgent` sends straight to its host, because no proxy is set for its scheme or `NO_PROXY` names the host, is read pinned, and so is a request under any other dispatcher, such as undici's `Agent`, a subclass of it, a `RetryAgent` or a `MockAgent`: a dispatcher the provider cannot read never turns the check off.
+Either proxy agent counts only where it dispatches as its class does: one composed with interceptors, which may resolve the host and connect on their own, is read as any other dispatcher.
+Deciding makes no request and opens no connection.
+An application whose own dispatcher sends requests through a proxy passes `transport: fetchTransport`, which makes each checked request through `fetch` by the host's name.
+A lookup given to `RuntimeFetchProviderOptions` is still used, proxy or not.
+A name that resolves to a private address is learned from the network, so the refusal tells the presenter only that the DID or the list could not be read, with the code and the `transient` a name that does not resolve gets, `did_unavailable` for a DID and `status_unavailable` for a list, both transient: a code that told the two apart would tell whoever chose the name which names the verifier's DNS answers with a private address.
+The log says `host_refused` and names the host and the address.
+The hosts the operator names are its own, and are read wherever they are, through the provider's own `fetch`: the did:web documents of the DIDs given as `trustedRootIssuers` to `DidWebResolverOptions` or `RuntimeFetchProviderOptions`, which the middleware passes on from its own, and the did:webvh log and witness file of each such DID given to `DidWebvhResolverOptions` or `RuntimeFetchProviderOptions`, at the two URLs derived from the DID and no other, and the status lists at the URLs and https origins `statusListIssuers` binds, given to `RuntimeFetchProviderOptions`.
+A URL is the operator's only as the operator wrote it, byte for byte, as `statusListIssuers` binds a list's URL to its issuer (SPEC.md §6.6), so a presenter who writes a bound URL in another spelling that parses to the same URL, such as its host in upper case or a `/./` in its path, has that read held to the rule.
+A redirect is matched as the URL parser writes the URL it resolves to, so a binding written in another form, such as `https://lists.example:443/list`, binds a status entry that names it so but no redirect.
+A reader takes such a binding, as SPEC.md §6.6 does, and says once, when it is configured, which form a redirect reaches; it says once as well of a binding no read reaches, one that includes credentials or does not parse.
+The provider reads those hosts through its own `fetch`, neither resolved nor pinned: the operator chose them, and that `fetch` carries what the application configures for its own hosts, such as client certificates or a proxy.
+The scheme rule, the checked redirects, the byte caps and the deadlines still hold for them.
+Each request of a read is decided on the URL it asks for, as `SafeFetch` decides its `allowOrigins`: a request for a URL the operator names is read wherever its host is, and a redirect from it to any URL the operator does not name, an open redirect on the operator's own host included, is held to the rule, resolved, checked and pinned.
+Its status-list checker, `createRevocationChecker`, reads through `SafeFetch` instead, and reads as the operator's own, on any host and still pinned to the addresses it looked up, the lists at the URLs and origins its `statusListIssuers` binds and the list a pinned root's own credential names (SPEC.md §6.6, rule 3), the latter over https alone, since the root's credential names it and the operator does not, and only once that credential's proof has verified: once `evaluateDelegationChain` has verified every hop proof with `verifyHopProof`, `verifyRequestDelegation` or `requireDelegation` has verified them, or `verifyCard`'s accountability check has verified the Card's responsible party as that root.
+It reads the root's list so only at the root's own host: the https origin, host and port, its did:web DID names, written as an origin binding is (SPEC.md §6.6).
+A root's word reaches no further than its own host, so its list on any other private host, and every list of a root with no host of its own, such as a did:key root, is read as any URL a presenter names unless `statusListIssuers` binds it.
+A pinned root is one the operator names, as the `resourceOwner` or in `trustedRootIssuers`, on every path: `verifyCard` takes its own `trustedRootIssuers`, since an accountability verifier that accepts any root, as `verifyRequestDelegation` does under `allowAnyRootIssuer`, lets the presenter be the root and choose the URL, and a root no pin names has its list read as any URL a presenter names.
+Until then the presenter of the chain wrote that URL, so a credential that names the pinned root as its issuer, but whose proof did not verify or was not checked, has its list read as any URL a presenter names is.
+It decides each request on its own URL, as `SafeFetch` decides its `allowOrigins`, so a redirect from one of those URLs to any URL that is not one of them is held as a URL a presenter named.
+`development: true` is an option of `DidWebResolverOptions`, of `CheqdStatusListResolverOptions` and of the middleware's `KyaOsConfig`, which `withKyaOs` passes on, and on the middleware it holds for every resolver and reader the middleware builds, whatever its provider.
+It admits non-public IP literals, local names and names that resolve to private addresses as `allowPrivateNetworkHosts: true` does, for a local deployment whose parties run on names such as `*.localhost`, and reads a status list over http from a private or local host, which `allowPrivateNetworkHosts: true` does not, and changes nothing else: the checked redirects, the byte caps and the deadlines all hold.
+It is for development alone: set while `NODE_ENV` is `production`, it throws when what it is set on is built, naming the setting, so a deployment that must read a private host in production gives its provider `allowPrivateNetworkHosts: true` instead.
+Each read asks its provider not to follow redirects (`redirect: "manual"`) and follows at most 3 itself, within the one deadline, holding each target to the same rule and refusing a step from https down to http.
+A redirect to an origin other than the first carries only the CORS-safelisted request headers `Accept`, `Accept-Language` and `Content-Language`, when the Fetch standard safelists their values, and the request's cache directives `Cache-Control` and `Pragma`, which carry no credential, and drops every other header.
+A provider that passes `redirect` on to its request keeps every request to hosts the rule admits.
+A provider that drops it lets its runtime follow a redirect, making the request before the reader sees the response.
+The reader then refuses, unread, a response that says it was redirected or names a URL other than the one requested; it cannot undo the request, nor detect a provider that reports neither.
+In a browser, which hides where a redirect leads, every redirect is refused.
+
+Before a verifier calls a resolver it checks the DID and key identifier limits, it waits at most 5 seconds, or the time the host set, for the resolver's promise, and it checks the document returned before it selects a key.
+That check walks the document as plain JSON data: it refuses cycles, an accessor on an object member, enumerable or not, sparse arrays, enumerable symbol keys, objects other than arrays and plain objects of any realm, and values JSON cannot hold, and it never calls an object member's getter or `toJSON`.
+It reads array elements as values, since a descriptor read for each index costs several times as much.
+So a getter on an array index is not refused: it runs once, as the application code it is, like a Proxy trap, and the walk measures the value it returns, or refuses the document when it throws.
+It skips an object member that is a data member but not enumerable, or whose value is `undefined`, as `JSON.stringify` does, and measures the document's compact JSON size in UTF-8 without serializing it.
+A returned document, including one from a custom `FetchProvider.resolveDID`, must have an `id` that is a DID, a string that starts with `did:`, within the DID limit.
+A document a built-in resolver parses is walked once, frozen and branded, so neither its cache nor a verifier walks it again and no caller can change it; a verifier knows it by that brand, whichever provider, subclass or wrapper returns it.
+Any other document is walked on each resolution, and the walk copies what it measures, each own enumerable data member and each array element by index, read once, into plain objects and arrays that it freezes and brands as it does a parsed document.
+A verifier reads that copy, and so does a caller of a `RuntimeFetchProvider` that returns it from a configured resolver, so what is read is what was measured, whatever the resolver's object inherits, answers a second time or becomes afterwards; the resolver's own object is neither frozen nor changed.
+Concurrent resolutions of one DID by one built-in resolver share one fetch until the resolution deadline; a fetch still pending then is dropped, so the next resolution starts a fresh one.
+
+A custom resolver remains responsible for bounding its own network, parsing and CPU work.
+A promise deadline cannot interrupt synchronous JavaScript, or cancel a callback that ignores cancellation.
+A hosting application must also bound incoming MCP request bodies and how many resolutions run at once.
+These limits bound exposure; they do not make `JSON.parse` linear-time or bound the heap to 8 MiB in total.
+Selecting a key from a document takes work linear in the document's size, within these limits or not.
+
+## SPEC.md §6.2 Delegation credentials
+
+Annotates [SPEC.md §6.2](./SPEC.md#62-delegationcredential-as-w3c-vc).
+
+`@kya-os/mcp` checks a VC-JWT that carries no `kid` only with the method the first entry of `assertionMethod` names, and checks a SPEC.md §6.6 status list whose proof names no key the same way, so an issuer that omits the name is verified there only when its signing key is that first entry.
+It holds a credential's `issuanceDate` with a clock tolerance of 120 seconds.
+`createAndIssueDelegation` writes `parentCredentialDigest` when given the parent as `options.parent`.
+
+## SPEC.md §6.4 Delegation graph
+
+Annotates [SPEC.md §6.4](./SPEC.md#64-delegation-graph) and [§6.4.1](./SPEC.md#641-designation-invariant).
+
+`@kya-os/mcp` takes a cap on how many credentials it verifies for one request as `maxChainLength`, unset by default.
+What it bounds by default is the time of one check, since a chain of any length is then held by its time: 30 seconds for the chain's resolution, every credential's verification and every revocation answer together, unless the host sets another as `totalTimeoutMs` ([SPEC.md §4.4.2 Resource limits](#specmd-442-resource-limits)).
+
+Each tool wrapped with `wrapWithDelegation` is registered with a fixed `scopeId`; invocations carry the wrapped tool's name, and the verifier requires the delegation's scopes to contain that exact `scopeId` before the handler runs.
+
+## SPEC.md §6.6 Status lists
+
+Annotates [SPEC.md §6.6](./SPEC.md#66-status-list-revocation).
+
+The readers of `@kya-os/mcp` read the list an entry names as the format the list is typed as, whatever the format of the entry.
+Through 1.x they read each legacy form of `encodedList` SPEC.md §6.6 lists.
+
+`StatusList2021Manager` writes a `StatusList2021Credential` and `StatusList2021Entry` entries through the 1.x line, and a `BitstringStatusListCredential` and `BitstringStatusListEntry` entries when its `format` option is `BitstringStatusList`, which 2.0.0 makes its default.
+It keeps a stored list in the format the list was created in, and allocates no entry on a list of the other format.
+It writes 131,072 entries unless its `defaultListSize` option sets another size; a size below 131,072 writes a `StatusList2021Credential` SPEC.md §6.6 forbids, and is refused, where the manager is built, for a `BitstringStatusListCredential`.
+It states the end `validityPeriodMs` after it signs each version, when that option is set, and its `renewStatusList` signs a list again with a new end and the same bits.
+Without the option its lists state no end, through the 1.x line.
+Its `ttl` option is the `ttl` each `BitstringStatusListCredential` it signs states.
+It refuses, where it is built, a `ttl` for a `StatusList2021Credential`, and a `ttl` longer than its validity period, which no reader could keep to.
+
+The `verifyStatusList` seam is the proof check `@kya-os/mcp` plugs into its readers: it resolves `true` only when the list's proof verifies under a key the list's `issuer` lists under `assertionMethod`.
+`DelegationCredentialVerifier` reads a credential's status only once the credential's proof verifies ([SPEC.md §4.4.2 Resource limits](#specmd-442-resource-limits)), and accepts the credential only when both checks pass.
+`CheqdStatusListResolver` reads only a list that states its URL as its `id`.
+
+`@kya-os/mcp` holds both bounds of a list's window with a tolerance of 120 seconds, the default skew of SPEC.md §11.3, which each status-list reader's `maxClockSkewMs` option sets, from 0 to 600,000 milliseconds.
+Its readers do not read `ttl`: each keeps a list or a verdict no longer than its own configuration says.
+Every status-list reader refuses a list outside its window with the transient code `status_unavailable`, since the issuer republishing the list ends it, and with a reason that names the bound and quotes the time the list states.
+That reason reaches the presenter only once the list's proof verifies (SPEC.md §6.10), so a reader that checks no proof, as the checker without its `verifyStatusList` seam, gives it to the operator's log, and the reason says only that the list could not be read or checked.
+
+The delegation middleware tells a `StatusListResolver` only the credential's own issuer, even when the verifier pins the chain's root.
+On that path a list the root signed for a re-delegated credential is refused, which fails closed, unless the resolver's own configuration, a `statusListIssuers` map it passes to `statusListExpectationFor`, binds the list's URL or its origin to the root.
+Even then the root's list is read only when it states its URL as its `id`.
+`CheqdStatusListResolver` is an explicit global-pin exception to per-credential authority: its configured DID is the keeper of every URL it reads, for any hop, regardless of the chain root.
+That comes from resolver configuration, not from the middleware discovering or authenticating a root.
+`withStatusCache` separates entries by URL, index, purpose, size, credential issuer, root and the root's list URL; an omitted purpose and an explicit `null` have distinct keys.
+Cached verdicts still obey the configured staleness window, and a cache keeps them when the trust configuration changes, so that change requires a new cache.
+A cache keeps only a verdict read inside its list's window, and may serve it past the window's end for no longer than its staleness window.
+
+## SPEC.md §6.10 Card-era delegation
+
+Annotates [SPEC.md §6.10](./SPEC.md#610-card-era-profile-vc-20--zcap-ld-delegation).
+
+`@kya-os/mcp` accepts the verifier of a hop's proof as `verifyHopProof` in the context of `evaluateDelegationChain`: it runs the local chain checks first, then verifies every hop root to leaf, stopping at the first failure, before it reads any status list (SPEC-ENTITY-CARD.md §11).
+The option remains optional for compatibility until the next major version; omitting it keeps the legacy status walk and logs one warning per process.
+Releases 1.22.0 to 1.25.0 wrote hop and status-list proofs without `proof.@context`, the shape SPEC.md §6.10 has a verifier accept during 1.x.
+
+It checks `parentCredentialDigest` after the local chain rules and before any hop proof, since that check reads nothing from the network.
+`signDelegationCredential` writes the member when given the parent as `options.parent`.
+It returns the chain's caveats on its verdict, at their tightest, and its `caveatRefusal` helper holds a call to them.
+
+It reads a hop's window and a status list's by one rule, with 120 seconds unless the `maxClockSkewMs` option of `validateDelegationChain`, `evaluateDelegationChain`, `verifyRequestDelegation` or `requireDelegation` sets it.
+It refuses a hop past its end as `delegation_expired`, one before its start as `delegation_not_yet_valid`, and one whose date is malformed as `delegation_malformed`.
+
+It takes the same `maxChainLength` option here, unset by default for a chain a request carries as for one it resolves, and exports `MAX_DELEGATION_DEPTH` (10) as a suggested value.
+It gives one check of a chain 30 seconds unless the host sets another as `totalTimeoutMs`.
+A verifying resource asserts its own identity as the expected resource through the `resource` context of `evaluateDelegationChain`.
+
+It reads revocation behind a pluggable `RevocationChecker` seam, so status-list churn never reaches callers.
+Its default checker, `createRevocationChecker`, verifies a list's proof when given its `verifyStatusList` seam (optional until 2.0), and `@kya-os/mcp` ships a verifier for `eddsa-jcs-2022` lists.
+With that seam the checker also holds each hop's list to the keeper SPEC.md §6.6 names for the URL of the hop's entry: the issuer its `statusListIssuers` option binds the URL or its origin to, else the chain's root issuer when the verifier pins it with its trusted root issuers or the resource owner it asserts and the root hop's own entry names the same URL, else the hop's own issuer.
+It reads a list without an `id` only when the hop's own issuer signed it and keeps the URL as that issuer, not by a binding, no other root is pinned and `statusListIssuers` names no other issuer; any other list it reads only when it states its URL as its `id`.
+It asks a list's `issuer`, `id` and `statusPurpose` before its proof, so a list refused for one of them has the `reason` that says only that the list could not be read or checked, and the operator's log names the `statusListIssuers` configuration that would accept a list another DID signed.
+It refuses a list outside its window, so every verdict it reads live reports `fresh` as `true`.
+
+## SPEC.md §7.3 Hash generation
+
+Annotates [SPEC.md §7.3](./SPEC.md#73-hash-generation).
+
+The 1.x releases of `@kya-os/mcp` sign one of the legacy shapes for every proof over a tool call: response and outcome proofs (SPEC.md §7.4), the approval `requestHash` of a step-up challenge, and holder-of-key request proofs.
+The envelope response-proof profile is the middleware configuration's `responseProofProfile`.
+
+## SPEC.md §7.8 Delegation binding
+
+Annotates [SPEC.md §7.8](./SPEC.md#78-delegation-binding).
+
+`generateRequestProof` makes the delegation statement from the `delegation` it is given, which a call that carries its credential in `params._meta` (SPEC.md §14) passes, or else from the `_kyaos_delegation` argument a 1.x call sends, and `verifyDelegatedCallProof` holds a proof to the credential a call presented, which it takes as a required input.
+The server accepts a proof that names no credential by default, with a warning, through 1.x (`delegation.requestBinding: 'prefer'`), refuses one under `'require'`, and refuses one by default from 2.0.0.
+
+`requestProofDigest` computes the digest of either form, `ProofVerifier.verifyProof` holds a proof to the request proof a caller passes as `requestProof`, refusing it with `REQUEST_PROOF_BINDING_MISMATCH`, and `createResponseProofSigner` signs an Entity Card response proof.
+
+The verifier checks all three members, `requestProofDigest`, `delegationRef` and `delegationChainDigest`, against the chain and the request proof it is given.
+The server signs the three only when `bindResponseProofs` is `true`, on the session middleware and on the Entity Card response proof signer alike, and through 1.x the option is `false` by default: such a server sets none of the three, as earlier releases did, and its Entity Card response proof names the call's session.
+From 2.0.0 the option is `true` by default.
+Releases 1.11.0 to 1.25.0 accept a request proof that carries the delegation statement parameter, and refuse one whose header was changed after signing (UPGRADING.md).
+
+## SPEC.md §8.1 Outbound headers
+
+Annotates [SPEC.md §8.1](./SPEC.md#81-http-headers).
+
+`@kya-os/mcp` sends as the session anchor `SHA-256(UTF8("org.kya-os.outbound.session-anchor.v1") || 0x00 || JCS([sessionId, host]))`, in the hash format of SPEC.md §7.3, where `host` is the target's host, the `aud` of SPEC.md §8.2.
+`buildOutboundDelegationHeaders` throws for a delegation that is not in force for the forwarding server, and builds no header.
+
+## SPEC.md §11.6 Confused deputy attacks
+
+Annotates [SPEC.md §11.6](./SPEC.md#116-confused-deputy-attacks).
+
+`@kya-os/mcp` enforces the designation invariant by requiring each tool's registered `scopeId` to be present in the delegation's authorized scopes before the handler runs.
+Its audience-on-redelegation default is `true` as of v1.3.x; opt-out is available with a one-time per-process warning for legacy integrations.
+
+## SPEC-ENTITY-CARD.md §3.3 Field naming
+
+Annotates [SPEC-ENTITY-CARD.md §3.3](./SPEC-ENTITY-CARD.md#33-field-naming).
+
+The Card's type field is named `entityType`, not `type`, so that it does not collide with the deployment-flavour field `AgentIdentity.type` (`development | production`) of `@kya-os/mcp`.
+
+## SPEC-ENTITY-CARD.md §4 Card object
+
+Annotates [SPEC-ENTITY-CARD.md §4](./SPEC-ENTITY-CARD.md#4-card-object-normative), [§4.2](./SPEC-ENTITY-CARD.md#42-claim-minimalism) and [Appendix A](./SPEC-ENTITY-CARD.md#appendix-a-json-schema).
+
+`@kya-os/mcp/card` checks a Card at run time with the Zod schema `EntityCardSchema` (`src/card/schema.ts`), which mirrors the published JSON Schema `schemas/kya-os-card.schema.json`.
+`buildCard` and the fluent `card()` builder omit `conformanceLevel` deliberately.
+
+## SPEC-ENTITY-CARD.md §4.1.2 Attestations
+
+Annotates [SPEC-ENTITY-CARD.md §4.1.2](./SPEC-ENTITY-CARD.md#412-attestations) and [§12.12](./SPEC-ENTITY-CARD.md#1212-credential-fan-out).
+The specification lets a Verifier choose the order of its checks, and which code it reports where a credential breaks more than one rule, except where a rule says which.
+This section gives the choices `@kya-os/mcp` makes, as `src/card/verify-claims.ts`, `src/card/credential-verifier.ts`, `src/card/data-integrity.ts`, `src/card/attestation-credential.ts`, `src/card/attestation-requirements.ts` and `src/card/once-per-copy.ts` implement them.
+The reference suite, [`conformance/reference/`](./conformance/reference/), holds the library to them.
+
+### Who checks what
+
+`verifyCard` applies rules 1 to 4 itself, and asks its `attestationVerifier` about the credential's own subject, naming as trusted issuers those the requirements of its kind name for that subject.
+`createAttestationVerifier` applies all seven, holding the credential to the subject `verifyCard` names in place of rule 3, and reads the window at its own clock, so one check reads one clock; it holds each bound of the window with a clock tolerance of 120 seconds.
+`verifyCard` rejects a requirement it cannot take with a `TypeError` naming the requirement, and asks nothing.
+It reports whether a met requirement speaks for the caller as `forCaller`.
+`signCardCredential` writes the status context before the Data Integrity context on a VC Data Model 1.1 credential.
+
+### Order of the checks
+
+`verifyCard` checks the Card's capability credentials, its accountability (SPEC-ENTITY-CARD.md §11.1 step 3) and its own revocation (§11.1 step 4) before its attestations, and decides from the last two whether the Card binds its `responsibleParty`.
+It then takes each attestation, in the Card's order, through these steps, and the first step that refuses it, or reports it not checked, gives its verdict:
+
+1. An attestation of a kind it does not recognise, or of a kind no requirement names, is not checked, and its credential is not read.
+2. Rule 1: the credential is read, and the first check of rule 1 it is found to break refuses it as `attestation_malformed`.
+3. Rule 2: its own `type` lists the attestation's kind, then lists no other kind this version defines, then its `@context` lists the attestation context right after its base context, then its subject keeps the rule of its kind (`attestation_malformed`).
+4. A credential about the Card's `id` or its `responsibleParty` that no requirement of its kind names for that party is not checked.
+5. Rule 3: the credential is about a party the Card is bound to, and one its kind can be about (`attestation_subject_mismatch`, or the code the binding of the `responsibleParty` was left undecided with).
+6. Rule 4: its issuer, spelled in normal form, is one a requirement of its kind names for its party (`untrusted_issuer`).
+7. The limit of [Credential fan-out](#credential-fan-out): a credential past it is not checked.
+8. The attestation verifier, which, as `createAttestationVerifier` builds it, holds the credential to rule 1, to rule 2, to the subject it is given (`attestation_subject_mismatch`) and to rule 4 against the issuers it is given, then to rule 5, rule 6 and rule 7, in that order.
+
+So no credential that breaks rule 1, 2, 3 or 4 has its issuer resolved, and a credential is held to its window only once its proof has verified, so a credential its issuer did not sign is never reported as that issuer's credential gone out of date.
+
+Rule 5, for a credential as a JWT, checks (f) its `alg`, (g) that its header states neither `crit` nor `b64`, (h) its `kid` and (i) the length of its signature, in that order, and only then resolves the issuer (j), and checks the key (k) and (l) and the signature (m).
+
+Rule 5, for a credential as an object:
+
+- It collects the `eddsa-jcs-2022` proofs rule 5(a) reads, leaving out each that is the same JSON as an earlier one, member order aside; `proof` that is neither an object nor an array of objects, and a set with no such proof, are `invalid_proof`.
+- It holds every proof to the checks that need no DID document, and where more than one proof fails one, reports the check that comes first in this order, whatever the order of the set: a `previousProof` (`invalid_proof`), the `proofPurpose` (b), the `verificationMethod` (c), the `proofValue` (d), and the `created` (e).
+- Only when every proof passes them does it resolve the issuer, once, by the DID the first proof's `verificationMethod` names, which rule 5(c) makes the issuer's (j).
+- It holds every proof to (k) and then (l), and where more than one proof fails, a key not listed under `assertionMethod` (`key_not_authorized`) decides before an unusable key (`did_invalid`).
+- Only then does it check the signatures, in the order of the set, and the first that does not verify refuses the credential (`invalid_proof`).
+
+Rule 6 refuses a clock both past the end of the window and before its start as `attestation_expired`.
+A clock that throws, or gives no time, is `configuration_error`.
+
+Rule 7:
+
+- It takes the entries in the credential's order, leaving out those (a) leaves unread, and holds each to (b) and then to (c) before it reads any list; the first check an entry fails gives the code.
+- It then reads the entries one after another, in the credential's order, within what is left of the credential's wait.
+  The first entry read with its bit set refuses the credential, `attestation_revoked` or `attestation_suspended` by its purpose, even where an entry before it could not be read.
+  When no entry's bit is set, the first entry that could not be read gives the code.
+- When the wait is spent before it reads an entry, it reads no later one, and refuses with the code of the first entry it could not read, or `deadline_exceeded` where there is none.
+- A checker's refusal of an entry it does not read (`delegation_malformed`) is `attestation_malformed`, and every other code a checker gives, but a set bit, is kept.
+
+So where a credential breaks more than one rule, or more than one check of a rule, `@kya-os/mcp` reports the code of the one the order above reaches first.
+
+### The binding of the responsible party
+
+Where both the accountability check and the revocation check could not decide whether the Card binds its `responsibleParty`, `@kya-os/mcp` reports the first of their codes, the accountability check's then the revocation check's, that is not transient, else the accountability check's, as SPEC-ENTITY-CARD.md §11.1 step 6 chooses a Card's code.
+
+### The code of a requirement not met
+
+Of the candidates for a requirement not met, `@kya-os/mcp` reports the code of the first in the Card's order whose code is transient; else of the first whose credential was read to be about the requirement's party, from one of its issuers, and, where the requirement names a `minLevel`, at that level or above; else of the first candidate.
+
+### Credential fan-out
+
+`@kya-os/mcp` does each thing SPEC-ENTITY-CARD.md §12.12 describes, whatever resolver and status checker the host gives it, each for the credentials it checks: it resolves only trusted issuers, reads a credential's status only once its proof has verified, `verifyCard` asks its attestation verifier once about each attestation however many times the Card carries it, the capability verifier checks a credential once for each capability it is listed for in one call, and each verifier checks each distinct proof of a credential once.
+`verifyCard` checks a Card's capability credentials before its attestations, so an issuer trusted for both is resolved once by each verifier, unless the resolver caches, as the built-in `did:web` resolver does.
+What remains is one signature check per distinct proof rule 5(a) reads of each distinct credential that a trusted issuer is named on, and one for the first proof whose signature does not verify, and one status read per revocation or suspension entry that credential states, read one after another within the one deadline it gives the check of a credential, which the Card's size bounds: a Card fetched through SafeFetch is at most its response-size cap, 1 MiB.
+
+It passes at most 16 distinct attestation credentials of one kind on one Card (`MAX_ATTESTATIONS_CHECKED_PER_KIND`) to the checks of rules 5 to 7, the first the Card carries that reach them, and reports each later one of that kind as not checked, with no code.
+A copy of a credential passed already does not count again, and neither does a credential refused before rule 5.
+An honest Card carries one credential of a kind for each party and issuer a relying party may ask about, so the limit costs only a Card its holder has padded, and no conformance vector carries more than 16 credentials of one kind (CONFORMANCE.md).
+
+On one core of an Apple M4 Max under Node.js 22, `verifyCard` spends about 190 ms of CPU on a 1 MiB Card of 1,139 distinct forged KYC credentials that name a trusted issuer when it checks every one, about 0.16 ms each, most of it the signature checks; about 30 ms under the limit above, most of it reading the credentials; about 50 ms on a Card of as many copies of one; and about 0.1 ms on a Card that carries none.
+
+## SPEC-ENTITY-CARD.md §5.5 did:webvh resolution
+
+Annotates [SPEC-ENTITY-CARD.md §5.5](./SPEC-ENTITY-CARD.md#55-didwebvh-resolution).
+
+Where `resolveCard` reads a Card, `@kya-os/mcp` reads a did:webvh log through SafeFetch; where a DID resolver reads the log, through the private-network rule and the bounded reader every `did:web` read goes through ([SPEC.md §4.4.2 Resource limits](#specmd-442-resource-limits)).
+Its bounds on the work a log can ask of it are in [SPEC.md §4.4.2 Resource limits](#specmd-442-resource-limits); they are defaults, and an operator can lower them, as `maxLogEntries` and `maxSignatureChecks`, where the logs it expects are short.
+It allows a `versionTime` up to five minutes ahead of its clock.
+It checks a witness's proofs from the latest version of the log down, keeps the first that verifies, and counts every proof it checks against the signatures a resolution may check.
+
+It keeps the record of the versions seen in memory, one for each process, which every resolver, provider, delegation gate and `resolveCard` call of the process shares unless it is given another; an operator gives one backed by storage the processes share.
+It asks the record within the resolution's deadline, and refuses the DID as unavailable when the record gives no answer by then.
+That record keeps three kinds of DID apart, so that no kind pushes another out: the roots the operator pins, which it never forgets; up to 65,536 DIDs it has seen deactivated, forgetting the least recently held of them first; and up to 16,384 other DIDs, forgetting first the DIDs it has seen at version 1 alone, whose logs cannot be cut back, then the least recently held.
+The operator can set other bounds.
+So to have a deactivated DID resolve again from its log before the deactivation, an attacker must have the Verifier see more than 65,536 deactivated DIDs, deactivating each of its own (SPEC-ENTITY-CARD.md §12.8).
+A resolver remembers a refusal of a log for a short while, so the same log is not read and checked again at once, and never a failed read, a missed deadline or a record that failed, which may pass at once.
+
+## SPEC-ENTITY-CARD.md §6.6 SafeFetch
+
+Annotates [SPEC-ENTITY-CARD.md §6.6](./SPEC-ENTITY-CARD.md#66-safefetch-ssrf-hardening-mandatory).
+
+SafeFetch of `@kya-os/mcp` (`src/utils/safe-fetch.ts`) defaults to a 1 MiB cap, a 5 s timeout, and at most 3 same-origin redirects.
+
+## SPEC-ENTITY-CARD.md §8 Per-request proof
+
+Annotates [SPEC-ENTITY-CARD.md §8.3](./SPEC-ENTITY-CARD.md#83-request-binding-requesthash-rfc-8785--rfc-9421), [§8.4](./SPEC-ENTITY-CARD.md#84-detached-jws-carrier-canonical) and [§8.9](./SPEC-ENTITY-CARD.md#89-the-servers-response-proof).
+
+For the 1.x line, `@kya-os/mcp` signs the legacy form `{ method, params: {} }` for a call it is given with `params` that hold no member but `_meta`, as it did up to 1.26.0, so that Verifiers of 1.26.0 and earlier, which recompute that form for the call as it travels, keep accepting its proofs.
+`buildCardProof` makes the delegation statement from the request it is given, with no further input.
+
+`createResponseProofSigner` (`@kya-os/mcp/card`) signs the server's response proofs, beside `requireProof`, which checks the request proof on the way in.
+A pass of `requireProof` carries the request proof it verified, and a response proof for an allowed call takes that pass, as `verified`, and no request proof read from the call; a refusal takes the request proof the call carried, as `requestProof`.
+
+## SPEC-ENTITY-CARD.md §9 Conformance ladder
+
+Annotates [SPEC-ENTITY-CARD.md §9.2](./SPEC-ENTITY-CARD.md#92-l2---did--vc-offline-verifiable), [§9.4](./SPEC-ENTITY-CARD.md#94-derivation-algorithm) and [§9.5](./SPEC-ENTITY-CARD.md#95-trusted-issuers).
+
+`createCapabilityVerifier` checks each capability credential as SPEC-ENTITY-CARD.md §9.2 reads it.
+`deriveConformanceLevel` takes `revocationFresh` as an optional third argument, so calls written with two arguments still compile.
+The default trusted-issuer allowlist of `@kya-os/mcp` is `["did:web:example.com"]` (`DEFAULT_TRUSTED_ISSUERS`), which a caller overrides.
+
+## SPEC-ENTITY-CARD.md §10 Delegation and accountability
+
+Annotates [SPEC-ENTITY-CARD.md §10.3](./SPEC-ENTITY-CARD.md#103-revocation), [§10.5](./SPEC-ENTITY-CARD.md#105-carrying-the-chain-with-the-request) and [§11.4](./SPEC-ENTITY-CARD.md#114-request-delegation-verification-verifyrequestdelegation-exact-order).
+
+The status-list checker, `createRevocationChecker`, holds both bounds of a list's window with 120 seconds unless its `maxClockSkewMs` option sets another, and reads the window of each delegation hop by the same rule (SPEC.md §6.10).
+`verifyCard` reports a Card that declares `revocation`, where no checker is given, revoked and not fresh with the code `configuration_error`, as it reports an accountability that no verifier checks.
+`@kya-os/mcp` gives the whole check of a carried chain 30 seconds, unless the host sets another as `totalTimeoutMs`, and takes a bound on its length as `maxChainLength`, unset by default.
+It takes a proof that names no credential under `requestBinding: 'prefer'`, its default through 1.x, with one warning, and refuses it under `'require'`.
+
+## SPEC-ENTITY-CARD.md §11.1 Card verification
+
+Annotates [SPEC-ENTITY-CARD.md §11.1](./SPEC-ENTITY-CARD.md#111-card-verification-verifycard), step 6.
+
+`verifyCard` gives a Card that is not `ok` the code of the first refusal that is not transient, else of the first, in the order step 3, step 4, then each requirement not met whose `required` is not `false`, in the relying party's order.
+The `card-code-` vectors of the reference suite hold it to that order.
+
+## SPEC-ENTITY-CARD.md §14.3 JSON-LD contexts
+
+Annotates [SPEC-ENTITY-CARD.md §14.3](./SPEC-ENTITY-CARD.md#143-json-ld-contexts).
+
+`@kya-os/mcp` exports the attestation context document as `ATTESTATION_CONTEXT_DOCUMENT` and the capability context document as `CAPABILITY_CONTEXT_DOCUMENT`, so a host that processes JSON-LD can load them without a fetch.
+
+## SPEC-MCP-EXTENSION.md §5.1 Numeric code policy
+
+Annotates [SPEC-MCP-EXTENSION.md §5.1](./SPEC-MCP-EXTENSION.md#51-numeric-code-policy).
+
+`@kya-os/mcp` allocates `-31000` as the extension's default domain code, outside the JSON-RPC reserved range.
+
+## SPEC-AUDIT-READ.md §5 Reference implementation
+
+Annotates [SPEC-AUDIT-READ.md §5](./SPEC-AUDIT-READ.md#5-reference-implementation).
+
+`@kya-os/mcp/audit` provides:
+
+- `AuditReadService` and `LocalAuditReadService` - the operation contract over an `AuditJournalProvider` and optional checkpoint access.
+- `read-contract` - the schema-tagged request/response types, Zod validators, parsers, and domain-to-envelope serializers.
+- `createInMemoryReferenceRecorder` - a self-contained recorder that produces genuine signed entries and serves this contract, for conformance tests and local development.

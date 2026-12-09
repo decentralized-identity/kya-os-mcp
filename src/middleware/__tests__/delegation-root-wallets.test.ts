@@ -21,6 +21,7 @@ import type { KyaOsDelegationConfig } from '../with-kya-os.config-types.js';
 import type { DIDDocument, DIDResolver, StatusListResolver } from '../../delegation/vc-verifier.types.js';
 import type { FetchProvider } from '../../providers/base.js';
 import type { DelegationCredential } from '../../types/protocol.js';
+import { AnsweringFetchProvider } from '../../__tests__/utils/adopter-providers.js';
 import { delegationRecord, keyOf, signedJwt } from '../../__tests__/utils/delegation-credentials.js';
 
 const WALLET = 'did:web:wallet.example';
@@ -140,14 +141,15 @@ describe('delegation.trustedRootWallets, a note that does not hold', () => {
     expect(outcomes).toEqual([untrustedUnread, untrustedUnread, untrustedUnread, untrustedUnread, untrustedUnread]);
   });
 
-  it('refuses as untrusted_root, before it reads any DID, a payload out of the format: an iat not a whole number, a member more or fewer', async () => {
+  it('refuses as untrusted_root, before it reads any DID, a payload out of the format: an iat not a whole number of at least 0, a member more or fewer', async () => {
     const outcomes = [
       await noted({ payload: (payload) => ({ ...payload, iat: 1.5 }) }),
       await noted({ payload: (payload) => ({ ...payload, iat: String(payload.iat) }) }),
+      await noted({ payload: (payload) => ({ ...payload, iat: -1 }) }),
       await noted({ payload: (payload) => ({ ...payload, exp: payload.iat }) }),
       await noted({ payload: ({ iat: _iat, ...payload }) => payload }),
     ];
-    expect(outcomes).toEqual([untrustedUnread, untrustedUnread, untrustedUnread, untrustedUnread]);
+    expect(outcomes).toEqual([untrustedUnread, untrustedUnread, untrustedUnread, untrustedUnread, untrustedUnread]);
   });
 
   it('refuses as untrusted_root, before it reads any DID, a header naming another kid, typ or alg, or holding a member more', async () => {
@@ -191,15 +193,24 @@ describe('delegation.trustedRootWallets, a note that does not hold', () => {
     expect({ outcomes, absolute }).toEqual({ outcomes: [read, read, read, read], absolute: 'ran' });
   });
 
-  it('refuses as untrusted_root, before it reads any DID, a root with no note, or one that is not a compact JWS of at most 8,192 characters', async () => {
+  it('refuses as untrusted_root, before it reads any DID, a root with no note, or one that is not a compact JWS of at most 8,192 characters with a 64-byte signature', async () => {
     const note = await entryNoteOf(wallet, grant);
+    const [header, payload] = note.split('.');
+    // A grant whose status list URL is long enough that its note, whole and signed, runs past 8,192 characters.
+    const longList = await grantBy(person, entryOn(`${LIST}?page=${'a'.repeat(4_096)}`));
+    const longNote = await entryNoteOf(wallet, longList);
     const outcomes = [
       await answer({}),
       await answer(asArgument('not a note')),
       await answer(asArgument({ note })),
-      await answer(asArgument(`${note}.${'A'.repeat(8_192)}`)),
+      await answer(asArgument(`${note}.${'A'.repeat(8)}`)),
+      await answer(asArgument(`${header}.${payload}.${Buffer.alloc(63, 1).toString('base64url')}`)),
+      await answer(asArgument(longNote), WALLETS, longList.jwt),
     ];
-    expect(outcomes).toEqual([untrustedUnread, untrustedUnread, untrustedUnread, untrustedUnread]);
+    expect({ outcomes, longNote: longNote.length > 8_192 }).toEqual({
+      outcomes: [untrustedUnread, untrustedUnread, untrustedUnread, untrustedUnread, untrustedUnread, untrustedUnread],
+      longNote: true,
+    });
   });
 
   it("refuses, transient, a root whose note cannot be checked because the wallet's DID or the person's does not resolve", async () => {
@@ -223,6 +234,34 @@ describe('delegation.trustedRootWallets, where the note is checked', () => {
     const leaf = await signedJwt(agent, { record, kid: agent.kid });
     const resolving = { ...WALLETS, resolveDelegationChain: async () => [ancestor] };
     expect(await answer(asArgument(await entryNoteOf(wallet, grant)), resolving, leaf)).toEqual(untrustedUnread);
+  });
+
+  it("reads the wallet's DID as a pinned root's, on a local host too, and the person's under the private-network rule", async () => {
+    const [localWallet, localPerson] = await Promise.all([walletAt('did:web:wallet.localhost'), personAt('did:web:person.localhost')]);
+    const urlOf = (did: string) => `https://${did.slice('did:web:'.length)}/.well-known/did.json`;
+    const served = new Map<string, DIDDocument>();
+    const fetched: string[] = [];
+    const fetchProvider = new AnsweringFetchProvider((url) => {
+      fetched.push(url);
+      const document = served.get(url);
+      return document === undefined ? new Response('not found', { status: 404 }) : Response.json(document);
+    });
+    /** What the gate did with a grant `somebody` gave, its note the local wallet's, read by the gate's own did:web resolver. */
+    const outcomeFor = async (somebody: Person) => {
+      served.clear();
+      fetched.length = 0;
+      served.set(urlOf(localWallet.did), localWallet.document);
+      served.set(urlOf(somebody.did), somebody.document([listSignerService(localWallet.did)]));
+      const theirs = await grantBy(somebody, entryOn(LIST));
+      const gate = await delegationGate({ config: { statusListResolver: clear, trustedRootWallets: [localWallet.did] }, resolution: { fetchProvider } })
+        .catch((error: Error) => `threw ${error.name}: ${error.message}`);
+      const outcome = typeof gate === 'string' ? gate : await gate.logged(theirs.jwt, asArgument(await entryNoteOf(localWallet, theirs)));
+      return { outcome, fetched: [...fetched] };
+    };
+    expect([await outcomeFor(person), await outcomeFor(localPerson)]).toEqual([
+      { outcome: 'ran', fetched: ['https://wallet.localhost/.well-known/did.json', 'https://person.example/.well-known/did.json'] },
+      { outcome: 'host_refused', fetched: ['https://wallet.localhost/.well-known/did.json'] },
+    ]);
   });
 
   it('keeps the note with the grant it binds, and checks it again, its DIDs read anew, on each call that reuses the grant', async () => {

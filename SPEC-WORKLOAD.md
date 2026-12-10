@@ -203,8 +203,12 @@ This profile adds:
    A WPT whose `alg` is not the `alg` of the key the WIT confirms, or whose signature does not verify under that key, is refused as `invalid_proof`.
 3. **Its audience, from configuration.**
    A relying party MUST compare a WPT's `aud` only with target URIs and aliases its own configuration names, never with a URI built from the request's `Host` or forwarding header fields ([WIMSE-WPT] §3.1.7, [WIMSE-CREDS] §5.2).
-   It compares them as strings, character for character, with no normalisation: a target URI is a configured origin followed by the path of the request as the request wrote it, and an alias is a configured URI matched whole.
-   A request whose path holds a `.` or `..` segment is one no WPT can be checked against, and is refused as `workload_malformed`.
+   It compares the path of a target URI with the path of the request as the request wrote it, character for character, with no normalisation; a target URI with no path names `/` ([RFC3986] §6.2.3).
+   It compares the scheme and authority of a target URI with each configured origin as origins, each serialised as [URL] serialises the origin of a URL it parses, so that the case of the scheme and host, and a stated default port, make no difference ([WIMSE-WPT] §2 allows "an acceptable alias or normalization thereof").
+   An alias is a configured URI matched whole, character for character.
+   A value of `aud` that holds userinfo, a query or a fragment names no target URI ([WIMSE-WPT] §2 leaves the query and fragment out of one).
+   Nor does one that holds a C0 control character, a space, DEL or a backslash, which a URL parser drops, trims or rewrites before it reads a URI.
+   A request whose path holds a `.` or `..` segment, each dot written out or percent-encoded ([RFC3986] §2.3), is one no WPT can be checked against, and is refused as `workload_malformed`.
    A WPT that names no target URI and no alias of the relying party is refused as `audience_mismatch`.
 4. **Each proof once.**
    A relying party MUST accept a WPT's `jti` at most once from one sending workload while the WPT could be accepted, where [WIMSE-WPT] §2 and §3.1.4 only recommend it.
@@ -716,6 +720,7 @@ Each document is published at version 1.0.0, at the address its `$id` or URL nam
 - **[WIMSE-CREDS]** IETF. *WIMSE Workload Credentials*, draft-ietf-wimse-workload-creds-03. https://datatracker.ietf.org/doc/html/draft-ietf-wimse-workload-creds-03
 - **[WIMSE-WPT]** IETF. *WIMSE Workload Proof Token*, draft-ietf-wimse-wpt-02. https://datatracker.ietf.org/doc/html/draft-ietf-wimse-wpt-02
 - **[RFC3339]** IETF. *Date and Time on the Internet: Timestamps*. https://datatracker.ietf.org/doc/html/rfc3339
+- **[RFC3986]** IETF. *Uniform Resource Identifier (URI): Generic Syntax*. https://datatracker.ietf.org/doc/html/rfc3986
 - **[RFC5280]** IETF. *Internet X.509 Public Key Infrastructure Certificate and Certificate Revocation List (CRL) Profile*. https://datatracker.ietf.org/doc/html/rfc5280
 - **[RFC7493]** IETF. *The I-JSON Message Format*. https://datatracker.ietf.org/doc/html/rfc7493
 - **[RFC7638]** IETF. *JSON Web Key (JWK) Thumbprint*. https://datatracker.ietf.org/doc/html/rfc7638
@@ -727,6 +732,7 @@ Each document is published at version 1.0.0, at the address its `$id` or URL nam
 - **[VC-DI-EDDSA]** W3C. *Data Integrity EdDSA Cryptosuites v1.0*. https://www.w3.org/TR/vc-di-eddsa/
 - **[BITSTRING-STATUS-LIST]** W3C. *Bitstring Status List v1.0*. https://www.w3.org/TR/vc-bitstring-status-list/
 - **[CID]** W3C. *Controlled Identifiers v1.0*. https://www.w3.org/TR/cid-1.0/
+- **[URL]** WHATWG. *URL Standard*. https://url.spec.whatwg.org/
 - **[KYA-OS-ADC]** KYA-OS Working Group. *KYA-OS Agent Deployment Credential*, JSON Schema 1.0.0. https://schema.kya-os.org/v1/protocol/workload/agent-deployment-credential/v1.0.0
 - **[KYA-OS-FORM]** KYA-OS Working Group. *KYA-OS Workload Credential Form*, JSON Schema 1.0.0. https://schema.kya-os.org/v1/protocol/workload/credential-form/v1.0.0
 - **[KYA-OS-WORKLOAD-CONTEXT]** KYA-OS Working Group. *KYA-OS workload JSON-LD context* 1.0.0. https://schema.kya-os.org/v1/protocol/workload/context/v1.0.0

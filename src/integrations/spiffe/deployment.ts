@@ -45,9 +45,8 @@
  * keeps the lists the deployment's status entries name, and the chain stays rooted at the
  * Responsible Party.
  *
- * The credential is experimental. The KYA-OS specification does not define it yet, and its
- * vocabulary ({@link WORKLOAD_CONTEXT}) is not published, so its shape may change in a minor
- * release until the specification names it.
+ * The KYA-OS workload identity profile, SPEC-WORKLOAD.md, specifies the credential, its vocabulary
+ * ({@link WORKLOAD_CONTEXT}) and who is believed about it.
  */
 
 import * as z from 'zod';
@@ -94,8 +93,7 @@ export const DEFAULT_DEPLOYMENT_KEY_WAIT_MS = 5_000;
  * carry one on every call: the credential is durable, so a gateway that has seen it, or fetched it
  * from the registry, keeps it by agent and workload and verifies the copy it holds.
  *
- * The key is experimental, as the credential is: no specification registers it, so it may change in
- * a minor release until the KYA-OS specification names it.
+ * SPEC-WORKLOAD.md §7.1 specifies the key, and SPEC-ENTITY-CARD.md §14.1 registers it.
  */
 export const KYA_OS_DEPLOYMENT_META_KEY = 'org.kya-os/deployment';
 

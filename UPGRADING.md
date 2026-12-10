@@ -16,6 +16,14 @@ The CA certificates SPIRE writes itself state no extended key usages, so a trust
 Check a trust domain whose root or intermediates another CA signs, such as an upstream authority or a cloud provider's private CA: `openssl x509 -noout -text -in ca.pem` prints a certificate's extensions, and a CA that states extended key usages has an `X509v3 Extended Key Usage` line among them.
 A CA whose line names neither `TLS Web Client Authentication` nor `Any Extended Key Usage` is reissued without the extension, or with client authentication in it.
 
+### The agent deployment credential is specified
+
+[SPEC-WORKLOAD.md](./SPEC-WORKLOAD.md) specifies the agent deployment credential, the rules a relying party verifies one by, and the `_meta` key `org.kya-os/deployment` a request carries one under, so neither is experimental any longer.
+Code that issues or verifies one needs no change: `issueAgentDeployment` and `verifyAgentDeployment` issue, accept and refuse what they did in 1.28.0, with the same reasons and codes.
+
+Where more than one Responsible Party shares a trust domain, name the agent's Responsible Party, the root issuer of its delegation chain, in `expect.responsibleParty` or in the `responsibleParty` of a `resolveAgentDeployments` query, as SPEC-WORKLOAD.md §5.2 recommends.
+Without it, any issuer accepted for the trust domain is believed about any of its agents, and the result carries no `registration` entries.
+
 ## From 1.27.0
 
 ### Do I need to do anything?

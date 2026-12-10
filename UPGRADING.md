@@ -78,7 +78,7 @@ Credentials `issueAgentDeployment` issues are unaffected by each change below un
 
 ### Conformance suite 1.18.0
 
-The suite adds 119 vectors of the workload identity profile, SPEC-WORKLOAD.md, for 660 vectors: 51 in `agent-deployment.json` and 68 in `workload-identity.json`.
+The suite adds 122 vectors of the workload identity profile, SPEC-WORKLOAD.md, for 663 vectors: 51 in `agent-deployment.json` and 71 in `workload-identity.json`.
 Each file is a category of its own, `agent-deployment` and `workload-identity`, with an adapter method of its own, `verifyAgentDeployment` and `verifyWorkloadIdentity`.
 Both methods are optional, so an adapter written for suite 1.17.0 still type-checks against `conformance/types.ts`, and the runner reports the vectors of a category your adapter has no method for as skipped, neither passed nor failed, and `formatReport` counts them under `Skipped`.
 `ConformanceReport` gains `skipped`, the count of those vectors, a result's `actual` may be `skipped`, and `failed` counts no skipped vector.

@@ -537,7 +537,7 @@ It carries fully-formed signed artifacts, so it is reproducible against any impl
 | `vectors/audit-integrity.json` | Audit JCS + domain-separated hashing + RFC 9162 | fixed Unicode event, leaf/root, inclusion and consistency paths | mutated event/proof relationships are exercised by the audit unit suites |
 | `vectors/negotiation.json` | MCP extension admission gate (`org.kya-os/decentralized-authority`) | declared and malformed-degrades-to-core (optional server); empty-object and initialize-era declarations, `server/discover` exemption (required server) | absent against a required server (`-32021`), present-but-malformed against a required server (`-32602`, malformed_declaration) |
 | `vectors/agent-deployment.json` | Agent deployment credentials (SPEC-WORKLOAD.md §4 to §6) | from the Responsible Party named, from a deployment issuer, from an issuer accepted or believed where no party is named; members the schema does not name; a window that starts or ends at the clock, or ends at its proof's `expires` | each case of §6.1 rule 1, one at a time; each issuer §5.2 does not believe, and a configuration that does not answer; each failure of the proof, by its code; a window passed by 601 seconds or by half a millisecond, and a clock that fails; another agent or workload; credentials that break several rules |
-| `vectors/workload-identity.json` | A workload's identity: JWT-SVIDs, WITs with their WPTs, and X.509-SVIDs (SPEC-WORKLOAD.md §3) | a JWT-SVID; a WIT with its WPT, under a transaction token, by an alias, issued ahead of the clock; an X.509-SVID chain given as data | no form and two; each spelling of a SPIFFE ID §3.2 rule 2 refuses; each cause of no authority vouching, and a bundle at fault; an algorithm no list names; each bound of validity; each binding of a WPT to its request; a WPT presented twice, and a replay record that fails or does not answer; leaves that break X509-SVID §5.2; an unknown critical extension; an expired leaf and an expired anchor |
+| `vectors/workload-identity.json` | A workload's identity: JWT-SVIDs, WITs with their WPTs, and X.509-SVIDs (SPEC-WORKLOAD.md §3) | a JWT-SVID; a WIT with its WPT, under a transaction token, by an alias, issued ahead of the clock, at its origin with the host in capitals or the default port stated; an X.509-SVID chain given as data | no form and two; each spelling of a SPIFFE ID §3.2 rule 2 refuses; each cause of no authority vouching, and a bundle at fault; an algorithm no list names; each bound of validity; a WPT for another origin or port, or its path percent-encoded; each binding of a WPT to its request; a WPT presented twice, and a replay record that fails or does not answer; leaves that break X509-SVID §5.2; an unknown critical extension; an expired leaf and an expired anchor |
 
 The first five categories exercise the **legacy** session-bound primitives; the
 next two exercise the **Entity Card** layer (see the dedicated section below),
@@ -859,7 +859,7 @@ CI runs it on 2,000 Cards of seed 1, and its test on 600; another seed draws oth
 pnpm run conformance:differential [--seed N] [--count N] [--keep PATH]
 ```
 
-Suite 1.18.0 adds the 119 vectors of the workload identity profile, SPEC-WORKLOAD.md 1.0.0, 51 in `agent-deployment.json` and 68 in `workload-identity.json`, for 660 vectors total, and the reference suite holds four more (see [Workload Identity Profile Conformance](#workload-identity-profile-conformance)).
+Suite 1.18.0 adds the 122 vectors of the workload identity profile, SPEC-WORKLOAD.md 1.0.0, 51 in `agent-deployment.json` and 71 in `workload-identity.json`, for 663 vectors total, and the reference suite holds four more (see [Workload Identity Profile Conformance](#workload-identity-profile-conformance)).
 Each file is a category of its own, with an adapter method of its own, `verifyAgentDeployment` and `verifyWorkloadIdentity`, and both methods are optional, as the profile is.
 An adapter written for suite 1.17.0 or earlier still type-checks against `conformance/types.ts`, and the runner reports the vectors of a category it has no method for as skipped, neither passed nor failed, so it passes the rest of the suite as before.
 `AdapterResult` gains four optional members, `code`, `transient`, `deployment` and `identity`, and every vector of the two files states `expectedReport`, a `WorkloadExpectation`.
@@ -1311,7 +1311,7 @@ Suite 1.18.0 holds two of them, each in a category of its own with an optional a
 | File | Category | Adapter method | Vectors | Role |
 |------|----------|----------------|---------|------|
 | `vectors/agent-deployment.json` | `agent-deployment` | `verifyAgentDeployment` | 51 | A deployment verifier (§4 to §6) |
-| `vectors/workload-identity.json` | `workload-identity` | `verifyWorkloadIdentity` | 68 | A workload verifier (§3) |
+| `vectors/workload-identity.json` | `workload-identity` | `verifyWorkloadIdentity` | 71 | A workload verifier (§3) |
 
 An implementation conforms as a deployment verifier or a workload verifier when it passes every vector of that role's category.
 An adapter for an implementation that has neither role leaves both methods out, and the runner reports the vectors of each category it has no method for as skipped, neither passed nor failed, so they change nothing of the rest of the suite.
@@ -1386,9 +1386,10 @@ Eleven hold a WIT (§3.5 rule 1).
 `no-proof` comes with no WPT (`workload_malformed`), and `not-accepted` comes to a relying party not set up to accept WITs (`configuration_error`).
 `subject-names-trust-domain` (`workload_malformed`), `authority-of-another-kind` (`key_not_authorized`), `algorithm-not-listed` (`invalid_proof`), `expired` and `not-before-ahead` are refused as their JWT-SVID counterparts are.
 
-Seventeen hold the WPT a WIT comes with (§3.5 rules 2 to 5).
+Twenty hold the WPT a WIT comes with (§3.5 rules 2 to 5).
+`wpt/audience-host-case` and `audience-default-port` pass: each names the request's path at the configured origin, its host in capitals or its default port, 443, stated, and the scheme and authority are compared as origins.
 `wpt/algorithm-not-the-keys` and `signed-by-another-key` are not signed with the key the WIT confirms (`invalid_proof`).
-`audience-other-origin` names another origin, and `audience-path-encoded` the target with a character of its path percent-encoded, which no comparison without normalisation matches (`audience_mismatch`).
+`audience-other-origin` names another origin, `audience-other-port` the configured host on another port, 8443, which is another origin, and `audience-path-encoded` the request's path with a character of it percent-encoded, which the path, compared as written, does not match (`audience_mismatch`).
 `request-dot-segment` comes with a request whose path holds a `..` segment (`workload_malformed`).
 `replayed` presents a WPT the same relying party accepted before (`workload_replayed`), and `replay-record-fails` and `replay-record-unanswered` meet a record that fails (`runtime_error`) or does not answer (`deadline_exceeded`).
 Seven are not bound to the request they came with (`workload_proof_unbound`): `identity-token-hash-other`, `transaction-token-other`, `transaction-token-not-bound`, a request with a transaction token and a WPT with no `tth`, `transaction-token-absent`, a `tth` for a request with none, `other-token-absent`, an `oth` for a token the request does not carry, `other-token-left-out`, a request with a token the relying party reads and a WPT with no `oth`, and `method-other`.
@@ -1445,6 +1446,7 @@ python3 conformance/workload_codes.py [--reference] [--verbose]
 
 - §3.3 rules 1 and 2, and general X.509 path validation, as above.
 - §3.5 rule 3's ban on an audience built from the request's `Host` or forwarding header fields: a vector's request carries no header fields, and its targets are configuration.
+- An `aud` that §3.5 rule 3 says names no target URI for its userinfo, query, fragment, or a character a URL parser rewrites, and a request path whose dot segment is percent-encoded: the reference's own tests hold each, and no vector does yet.
 - A DID document not read in time (`deadline_exceeded`), or from a host the verifier's policy refuses (`host_refused`), under §6.1 rule 3: the runner's `resolveDid` answers at once, and a vector states no host policy.
 - The limits a verifier MAY set on what it reads (§6.1 rule 1), which are its own.
 - A deployment's status (§6.4), the enforcement point (§8), and what a relying party records of a verified identity (§3.6): none is a verifier's verdict on one presentation or one credential.

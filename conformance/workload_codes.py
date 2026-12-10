@@ -423,6 +423,49 @@ def _request_readable(request):
     return not any(_DOT_SEGMENT.fullmatch(segment) for segment in path.split("?", 1)[0].split("/"))
 
 
+# 3.5 rule 3: a target URI split as it is written, into its scheme, its authority and its path.
+_TARGET_URI = re.compile(r"(?P<scheme>[A-Za-z][A-Za-z0-9+.-]*)://(?P<authority>[^/?#]*)(?P<path>/[^?#]*)?")
+# An authority's host, a bracketed IP literal or a name, and its port, which may be empty.
+_TARGET_AUTHORITY = re.compile(r"(?P<host>\[[^\]]*\]|[^:\[\]]+)(?::(?P<port>[0-9]*))?")
+# RFC 3986 6.2.3: the port a scheme names when its authority states none.
+_DEFAULT_PORTS = {"https": 443, "http": 80}
+
+
+def _target_of(value):
+    """3.5 rule 3: a target URI read as its origin and its path. The origin is its scheme and host
+    in lower case, with a port only where it states one that is not its scheme's default, as the URL
+    Standard serialises the origin of a URL it parses; the path is as written, `/` where it states
+    none ("a target URI with no path names `/`"). None for a value that names no target URI: one
+    with userinfo, a query or a fragment, or a C0 control, a space, DEL or a backslash. A host with
+    a percent sign or a character outside ASCII, which the URL Standard decodes or maps first, is
+    one no vector holds, and is read as naming none."""
+    if not isinstance(value, str) or any(ord(char) <= 0x20 or char in "\x7f\\" for char in value):
+        return None
+    target = _TARGET_URI.fullmatch(value)
+    if target is None or "@" in target["authority"]:
+        return None
+    authority = _TARGET_AUTHORITY.fullmatch(target["authority"])
+    if authority is None or "%" in authority["host"] or not authority["host"].isascii():
+        return None
+    scheme, host, port = target["scheme"].lower(), authority["host"].lower(), authority["port"]
+    port = int(port) if port else None
+    if port is not None and port > 65535:
+        return None
+    origin = f"{scheme}://{host}" + ("" if port is None or port == _DEFAULT_PORTS.get(scheme) else f":{port}")
+    return origin, target["path"] or "/"
+
+
+def _names_target(audience, settings, request_path):
+    """3.5 rule 3: whether `aud` names a target URI of the relying party, its origin one of the
+    configured origins, compared as origins, and its path the request's as the request wrote it,
+    character for character; or an alias, a configured URI matched whole."""
+    if audience in (settings.get("aliases") or []):
+        return True
+    read = _target_of(audience)
+    origins = {named[0] for named in map(_target_of, settings.get("targets") or []) if named is not None}
+    return read is not None and read[0] in origins and read[1] == re.split(r"[?#]", request_path, maxsplit=1)[0]
+
+
 def wit_findings(vector_input, presented, reading, found, record):
     """3.5 and 3.2 for a WIT with its WPT, at the places the reference checks them (REFERENCE-
     IMPLEMENTATION.md: "the WIT whole, then the WPT's form, its `alg`, its signature and its
@@ -517,11 +560,7 @@ def wpt_findings(vector_input, presented, wit_token, sender, confirmed, settings
         if _outlives(reading, "wpt", expires, None, now_ms):
             found.add(26, "workload_malformed")                          # 3.2 rule 7
     if readable:
-        # 3.5 rule 3: "a target URI is a configured origin followed by the path of the request as the
-        # request wrote it, and an alias is a configured URI matched whole", compared "as strings,
-        # character for character, with no normalisation".
-        names = [origin + request["path"] for origin in settings.get("targets") or []] + list(settings.get("aliases") or [])
-        if audience not in names:
+        if not _names_target(audience, settings, request["path"]):         # 3.5 rule 3
             found.add(27, "audience_mismatch")
     if isinstance(wth, str) and wth != token_hash(wit_token):            # 3.5 rule 5
         found.add(28, "workload_proof_unbound")

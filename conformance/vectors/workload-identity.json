@@ -1919,11 +1919,197 @@
       }
     },
     {
+      "id": "workload-identity/wpt/audience-host-case",
+      "category": "workload-identity",
+      "description": "A WIT with a WPT whose aud is the request's path at the configured origin with its host in capitals",
+      "expected": "pass",
+      "reason": "§3.5 rule 3: the scheme and authority of a target URI are compared with a configured origin as origins, so the case of the host makes no difference",
+      "input": {
+        "bundles": {
+          "prod.example": [
+            {
+              "kty": "RSA",
+              "n": "-qYGCwb-55KCQwHCSN5Wx01Lq2fpdADfcR_GRgSUecMhlwZ64LOJ1yvAZttSVC3KPccjYkDRKF-gIQtYv1Swrfg5BDAkrU76vtlrei7QqOSQabe9zGUHr2EETFtZgE73vsT9G1I5GF4IzIDayFUnCs72T8A1Wbe_DPuCFqN2o54l0dIAzFSxh-aPou9HAhcFSWxAXrBn_u28_2jaJZn9QFSCLeaTYoK480mDMFt5L-Ahidw2XDkFZCibApCt9RGwckiJn1Qjs7MWUJ6gJuAKYmliai-2bFg5Dy4iXjChhUBMcjhlvxDwiRwrT7r75OVjjevmdaVBjHtNg3PPId4xaQ",
+              "e": "AQAB",
+              "kid": "jwt-1",
+              "use": "jwt-svid"
+            },
+            {
+              "kty": "RSA",
+              "n": "s97cKWvpSGlgKiclqHE_NBuJdWr8QO2JbyBuOxZSiqqxa_ffK1__ET87ic3wojZuoncb2ohuoGo904cn7szUQ-_cIeJIIjhqBqmEiIDHeu6yUvIGAKi7_nwO8rG-GeN5VDhcca6zbyIEIGBaLgAGI-LUYUK1iq1oXsdLpsi_Vj9KQCYmyV3oIWOh8J4AxUErzOA5M5m0-egrl1vjXkYX7K7GOXJn5XU-f6Itevil4HL_xuAQmvqROze81stUUiWTdOik9MSX3Brnzj-FinY57Wo-2AUOmluqn0KuFFjHhhHXU0SgAQeAvHcQN4FI9vmSi75-SRV1mLrSoGUN1tCfVw",
+              "e": "AQAB",
+              "kid": "wit-1",
+              "use": "wit-svid"
+            },
+            {
+              "kty": "OKP",
+              "crv": "Ed25519",
+              "x": "vwFXyAA6cKmdR4_SoN7shpBuGOCiT63w9fz4zgFaTMo",
+              "use": "x509-svid",
+              "x5c": [
+                "MIIBZDCCARagAwIBAgIBATAFBgMrZXAwFzEVMBMGA1UEAwwMcHJvZC5leGFtcGxlMB4XDTI2MTEwMjAwMDAwMFoXDTI3MTEwMjAwMDAwMFowFzEVMBMGA1UEAwwMcHJvZC5leGFtcGxlMCowBQYDK2VwAyEAvwFXyAA6cKmdR4/SoN7shpBuGOCiT63w9fz4zgFaTMqjgYYwgYMwDwYDVR0TAQH/BAUwAwEB/zAOBgNVHQ8BAf8EBAMCAQYwIAYDVR0RBBkwF4YVc3BpZmZlOi8vcHJvZC5leGFtcGxlMB0GA1UdDgQWBBSCOyEfEABGPY0LsNApj2MA4dMbczAfBgNVHSMEGDAWgBSCOyEfEABGPY0LsNApj2MA4dMbczAFBgMrZXADQQD9k/5KooZCsa5HZp3uy/Gz/4sOmqXIX4UtcK4DDcTvKlT/fymfdvk3uHt5dNsu5IXa0tranJPvSAo7sthN9fEM"
+              ]
+            }
+          ]
+        },
+        "audience": "https://mcp.example",
+        "workloadProofs": {
+          "targets": [
+            "https://mcp.example"
+          ],
+          "aliases": [
+            "https://api.example/agents/planner/mcp"
+          ]
+        },
+        "presented": {
+          "wit": "eyJhbGciOiJSUzI1NiIsImtpZCI6IndpdC0xIiwidHlwIjoid2l0K2p3dCJ9.eyJzdWIiOiJzcGlmZmU6Ly9wcm9kLmV4YW1wbGUvbnMvYWdlbnRzL3NhL3BsYW5uZXIiLCJpYXQiOjE3OTYxNjk1NDAsImV4cCI6MTc5NjE3MzE0MCwianRpIjoid2l0LTZmMWQyYyIsImNuZiI6eyJqd2siOnsia3R5IjoiUlNBIiwibiI6InZIelZnWmJjS0NSSlBVVzUzcjZFSDFOU0I1RC1qenhBNEZPV2VxWlBQMmdkTHlPaFc3Ul9qaFhna1l6NVRRWWlhdktmNVpiUlhNajUwbGlCWTlsTmVnWHA4WWVqc0JHSldPMmUwTmhXTmRUVmFaeEt0OTctWU1CTGhsMG5yQXNBMW5Da18yZmcwY2ZlUEhIM2JDSlFRS2trd1Q0M2ZrYjRnYVlnOWFOV05yZm9HN2x0UFhlWm84SHpaeFhhTnR5eU9IS3d0Si1SOTg2ek9UZi1lQ21RT1kwTmlucUVsMXU2c0ZfV2tyeTdvSVd6Vy1hODQ3a2JmUDNyQnlFdXk3Y2VMYWQ2UVc3ek1vTU15MUpYVGRjR1piRTBuT2ZqYmc0NExRMGJQcGRjaDVLUUdrc1BVenBMZVh4VzByQUpQb3RXckZPRktaZTVkZEZSTXdWeWY2WW9SUSIsImUiOiJBUUFCIiwiYWxnIjoiUlMyNTYifX19.HyU3RP53cyn7bx1ERcQw_KA67bTD292d8rwq3hGt7uTBaTZbpY4Hed6eLS60SIPKPlzmqMYmALL5In1XXDlou3hy3_PknIBDUPWPjNcKtv9eabnaNSgA5ScMSaalvuRXtiji239kBMZQR1DFzB7IYTNhQ0-1xESW9Ur-a2-KFGJw2XoI9sUrs0JKHRovUpkFNoiCDeb4myMxNsXw98u3TMFnEACl5-6KJBEQ0eqz5m_lkF4Y_1tQabrkG41eHmAhZnOwpkW2UfHssqjv6nemmBwTJVJ7RvTMamRtx5XF8S8Gt13HwBkThpHYrXAL5HysOyxbXj6HnwzYfQ1gEDas1Q",
+          "proof": "eyJhbGciOiJSUzI1NiIsInR5cCI6IndwdCtqd3QifQ.eyJhdWQiOiJodHRwczovL01DUC5leGFtcGxlL21jcCIsImV4cCI6MTc5NjE2OTY2MCwianRpIjoid3B0LTNhOWU3YiIsInd0aCI6IlZ4NHRmbEN1SjAyQi1KSXYtbUlTMkw3MHJzUVY4MXBoVC10XzhrXzRzZ00ifQ.qTjq8q0hqSsxUiNmjJsS6Mrj5ejGU0HDTYP_e5a9Y2eREsSztC-_Bg7FWY9c66ZK7AV_A649YMK34afxjKIgRqiPOYJw_tviVVQckSeUkYEd8-laY5hb84zu-WlHiUW3ZNjPX3-zGeFyb1iqbF4LkJohm_pPQ0HYvFnkPcLNnFGv4g29anGpkVF-GxDGq0u5mNlzm4zFm-eFvoicJ-6jumGogvG49I2xm2ub5t7QN-V0lV6_bIVz-cw-vytaZ-6Lxxktrod2negjvbBCHw5pyEoAtEqn4xZX1k9H-Kq0n-Cj941DTIXe73dgP0AB0MjqYNSHT4MOOZyGcEY8h7xxwA",
+          "request": {
+            "method": "POST",
+            "path": "/mcp"
+          }
+        },
+        "nowMs": 1796169600000
+      },
+      "expectedReport": {
+        "identity": {
+          "spiffeId": "spiffe://prod.example/ns/agents/sa/planner",
+          "expiresAt": 1796173140000,
+          "form": "wit",
+          "confirmation": {
+            "jkt": "UNHXmjtodCTJ0RqvU_39Fr72TZsIHHU2nvoqGaDFKdU"
+          }
+        }
+      }
+    },
+    {
+      "id": "workload-identity/wpt/audience-default-port",
+      "category": "workload-identity",
+      "description": "A WIT with a WPT whose aud is the request's path at the configured origin with its default port, 443, stated",
+      "expected": "pass",
+      "reason": "§3.5 rule 3: the scheme and authority of a target URI are compared with a configured origin as origins, so a stated default port makes no difference",
+      "input": {
+        "bundles": {
+          "prod.example": [
+            {
+              "kty": "RSA",
+              "n": "-qYGCwb-55KCQwHCSN5Wx01Lq2fpdADfcR_GRgSUecMhlwZ64LOJ1yvAZttSVC3KPccjYkDRKF-gIQtYv1Swrfg5BDAkrU76vtlrei7QqOSQabe9zGUHr2EETFtZgE73vsT9G1I5GF4IzIDayFUnCs72T8A1Wbe_DPuCFqN2o54l0dIAzFSxh-aPou9HAhcFSWxAXrBn_u28_2jaJZn9QFSCLeaTYoK480mDMFt5L-Ahidw2XDkFZCibApCt9RGwckiJn1Qjs7MWUJ6gJuAKYmliai-2bFg5Dy4iXjChhUBMcjhlvxDwiRwrT7r75OVjjevmdaVBjHtNg3PPId4xaQ",
+              "e": "AQAB",
+              "kid": "jwt-1",
+              "use": "jwt-svid"
+            },
+            {
+              "kty": "RSA",
+              "n": "s97cKWvpSGlgKiclqHE_NBuJdWr8QO2JbyBuOxZSiqqxa_ffK1__ET87ic3wojZuoncb2ohuoGo904cn7szUQ-_cIeJIIjhqBqmEiIDHeu6yUvIGAKi7_nwO8rG-GeN5VDhcca6zbyIEIGBaLgAGI-LUYUK1iq1oXsdLpsi_Vj9KQCYmyV3oIWOh8J4AxUErzOA5M5m0-egrl1vjXkYX7K7GOXJn5XU-f6Itevil4HL_xuAQmvqROze81stUUiWTdOik9MSX3Brnzj-FinY57Wo-2AUOmluqn0KuFFjHhhHXU0SgAQeAvHcQN4FI9vmSi75-SRV1mLrSoGUN1tCfVw",
+              "e": "AQAB",
+              "kid": "wit-1",
+              "use": "wit-svid"
+            },
+            {
+              "kty": "OKP",
+              "crv": "Ed25519",
+              "x": "vwFXyAA6cKmdR4_SoN7shpBuGOCiT63w9fz4zgFaTMo",
+              "use": "x509-svid",
+              "x5c": [
+                "MIIBZDCCARagAwIBAgIBATAFBgMrZXAwFzEVMBMGA1UEAwwMcHJvZC5leGFtcGxlMB4XDTI2MTEwMjAwMDAwMFoXDTI3MTEwMjAwMDAwMFowFzEVMBMGA1UEAwwMcHJvZC5leGFtcGxlMCowBQYDK2VwAyEAvwFXyAA6cKmdR4/SoN7shpBuGOCiT63w9fz4zgFaTMqjgYYwgYMwDwYDVR0TAQH/BAUwAwEB/zAOBgNVHQ8BAf8EBAMCAQYwIAYDVR0RBBkwF4YVc3BpZmZlOi8vcHJvZC5leGFtcGxlMB0GA1UdDgQWBBSCOyEfEABGPY0LsNApj2MA4dMbczAfBgNVHSMEGDAWgBSCOyEfEABGPY0LsNApj2MA4dMbczAFBgMrZXADQQD9k/5KooZCsa5HZp3uy/Gz/4sOmqXIX4UtcK4DDcTvKlT/fymfdvk3uHt5dNsu5IXa0tranJPvSAo7sthN9fEM"
+              ]
+            }
+          ]
+        },
+        "audience": "https://mcp.example",
+        "workloadProofs": {
+          "targets": [
+            "https://mcp.example"
+          ],
+          "aliases": [
+            "https://api.example/agents/planner/mcp"
+          ]
+        },
+        "presented": {
+          "wit": "eyJhbGciOiJSUzI1NiIsImtpZCI6IndpdC0xIiwidHlwIjoid2l0K2p3dCJ9.eyJzdWIiOiJzcGlmZmU6Ly9wcm9kLmV4YW1wbGUvbnMvYWdlbnRzL3NhL3BsYW5uZXIiLCJpYXQiOjE3OTYxNjk1NDAsImV4cCI6MTc5NjE3MzE0MCwianRpIjoid2l0LTZmMWQyYyIsImNuZiI6eyJqd2siOnsia3R5IjoiUlNBIiwibiI6InZIelZnWmJjS0NSSlBVVzUzcjZFSDFOU0I1RC1qenhBNEZPV2VxWlBQMmdkTHlPaFc3Ul9qaFhna1l6NVRRWWlhdktmNVpiUlhNajUwbGlCWTlsTmVnWHA4WWVqc0JHSldPMmUwTmhXTmRUVmFaeEt0OTctWU1CTGhsMG5yQXNBMW5Da18yZmcwY2ZlUEhIM2JDSlFRS2trd1Q0M2ZrYjRnYVlnOWFOV05yZm9HN2x0UFhlWm84SHpaeFhhTnR5eU9IS3d0Si1SOTg2ek9UZi1lQ21RT1kwTmlucUVsMXU2c0ZfV2tyeTdvSVd6Vy1hODQ3a2JmUDNyQnlFdXk3Y2VMYWQ2UVc3ek1vTU15MUpYVGRjR1piRTBuT2ZqYmc0NExRMGJQcGRjaDVLUUdrc1BVenBMZVh4VzByQUpQb3RXckZPRktaZTVkZEZSTXdWeWY2WW9SUSIsImUiOiJBUUFCIiwiYWxnIjoiUlMyNTYifX19.HyU3RP53cyn7bx1ERcQw_KA67bTD292d8rwq3hGt7uTBaTZbpY4Hed6eLS60SIPKPlzmqMYmALL5In1XXDlou3hy3_PknIBDUPWPjNcKtv9eabnaNSgA5ScMSaalvuRXtiji239kBMZQR1DFzB7IYTNhQ0-1xESW9Ur-a2-KFGJw2XoI9sUrs0JKHRovUpkFNoiCDeb4myMxNsXw98u3TMFnEACl5-6KJBEQ0eqz5m_lkF4Y_1tQabrkG41eHmAhZnOwpkW2UfHssqjv6nemmBwTJVJ7RvTMamRtx5XF8S8Gt13HwBkThpHYrXAL5HysOyxbXj6HnwzYfQ1gEDas1Q",
+          "proof": "eyJhbGciOiJSUzI1NiIsInR5cCI6IndwdCtqd3QifQ.eyJhdWQiOiJodHRwczovL21jcC5leGFtcGxlOjQ0My9tY3AiLCJleHAiOjE3OTYxNjk2NjAsImp0aSI6IndwdC0zYTllN2IiLCJ3dGgiOiJWeDR0ZmxDdUowMkItSkl2LW1JUzJMNzByc1FWODFwaFQtdF84a180c2dNIn0.WCC46wYfEgq8OqVWLIDcnoOEmqFBV1s_RtTMinbV21iIoXzpctoXQnHMhSmi5egs7GuFgbua9b1XhQkIIjsqBVJC60l7lNdmNFp2-UHb2aSNh7kxmmARnd8xuC3d1S5ByZHsNnmSgL5lJKykhBrOqnweKnFnym7FxkhXjCivGk2zHp4RkoHlFaFMDRafXWE1ift8DcV0eMeXiSH2blSY_HWlG0RVxGVrLVc0chMyBqnVV2pFZ5wBwBzZiuCu6omqfQp-W1QSXzN1FB-5uYuZFYtQs3WKJXzcC2TMsQ06sRnrwhLLMQ6J_xl_180U1fEgnSlxRjjhfZFAmoTdXNj7nw",
+          "request": {
+            "method": "POST",
+            "path": "/mcp"
+          }
+        },
+        "nowMs": 1796169600000
+      },
+      "expectedReport": {
+        "identity": {
+          "spiffeId": "spiffe://prod.example/ns/agents/sa/planner",
+          "expiresAt": 1796173140000,
+          "form": "wit",
+          "confirmation": {
+            "jkt": "UNHXmjtodCTJ0RqvU_39Fr72TZsIHHU2nvoqGaDFKdU"
+          }
+        }
+      }
+    },
+    {
+      "id": "workload-identity/wpt/audience-other-port",
+      "category": "workload-identity",
+      "description": "A WPT whose aud is the request's path at the configured host on another port, 8443",
+      "expected": "fail",
+      "reason": "§3.5 rule 3: an origin on another port is another origin, so the WPT names no target URI and no alias of the relying party, and is refused as audience_mismatch",
+      "input": {
+        "bundles": {
+          "prod.example": [
+            {
+              "kty": "RSA",
+              "n": "-qYGCwb-55KCQwHCSN5Wx01Lq2fpdADfcR_GRgSUecMhlwZ64LOJ1yvAZttSVC3KPccjYkDRKF-gIQtYv1Swrfg5BDAkrU76vtlrei7QqOSQabe9zGUHr2EETFtZgE73vsT9G1I5GF4IzIDayFUnCs72T8A1Wbe_DPuCFqN2o54l0dIAzFSxh-aPou9HAhcFSWxAXrBn_u28_2jaJZn9QFSCLeaTYoK480mDMFt5L-Ahidw2XDkFZCibApCt9RGwckiJn1Qjs7MWUJ6gJuAKYmliai-2bFg5Dy4iXjChhUBMcjhlvxDwiRwrT7r75OVjjevmdaVBjHtNg3PPId4xaQ",
+              "e": "AQAB",
+              "kid": "jwt-1",
+              "use": "jwt-svid"
+            },
+            {
+              "kty": "RSA",
+              "n": "s97cKWvpSGlgKiclqHE_NBuJdWr8QO2JbyBuOxZSiqqxa_ffK1__ET87ic3wojZuoncb2ohuoGo904cn7szUQ-_cIeJIIjhqBqmEiIDHeu6yUvIGAKi7_nwO8rG-GeN5VDhcca6zbyIEIGBaLgAGI-LUYUK1iq1oXsdLpsi_Vj9KQCYmyV3oIWOh8J4AxUErzOA5M5m0-egrl1vjXkYX7K7GOXJn5XU-f6Itevil4HL_xuAQmvqROze81stUUiWTdOik9MSX3Brnzj-FinY57Wo-2AUOmluqn0KuFFjHhhHXU0SgAQeAvHcQN4FI9vmSi75-SRV1mLrSoGUN1tCfVw",
+              "e": "AQAB",
+              "kid": "wit-1",
+              "use": "wit-svid"
+            },
+            {
+              "kty": "OKP",
+              "crv": "Ed25519",
+              "x": "vwFXyAA6cKmdR4_SoN7shpBuGOCiT63w9fz4zgFaTMo",
+              "use": "x509-svid",
+              "x5c": [
+                "MIIBZDCCARagAwIBAgIBATAFBgMrZXAwFzEVMBMGA1UEAwwMcHJvZC5leGFtcGxlMB4XDTI2MTEwMjAwMDAwMFoXDTI3MTEwMjAwMDAwMFowFzEVMBMGA1UEAwwMcHJvZC5leGFtcGxlMCowBQYDK2VwAyEAvwFXyAA6cKmdR4/SoN7shpBuGOCiT63w9fz4zgFaTMqjgYYwgYMwDwYDVR0TAQH/BAUwAwEB/zAOBgNVHQ8BAf8EBAMCAQYwIAYDVR0RBBkwF4YVc3BpZmZlOi8vcHJvZC5leGFtcGxlMB0GA1UdDgQWBBSCOyEfEABGPY0LsNApj2MA4dMbczAfBgNVHSMEGDAWgBSCOyEfEABGPY0LsNApj2MA4dMbczAFBgMrZXADQQD9k/5KooZCsa5HZp3uy/Gz/4sOmqXIX4UtcK4DDcTvKlT/fymfdvk3uHt5dNsu5IXa0tranJPvSAo7sthN9fEM"
+              ]
+            }
+          ]
+        },
+        "audience": "https://mcp.example",
+        "workloadProofs": {
+          "targets": [
+            "https://mcp.example"
+          ],
+          "aliases": [
+            "https://api.example/agents/planner/mcp"
+          ]
+        },
+        "presented": {
+          "wit": "eyJhbGciOiJSUzI1NiIsImtpZCI6IndpdC0xIiwidHlwIjoid2l0K2p3dCJ9.eyJzdWIiOiJzcGlmZmU6Ly9wcm9kLmV4YW1wbGUvbnMvYWdlbnRzL3NhL3BsYW5uZXIiLCJpYXQiOjE3OTYxNjk1NDAsImV4cCI6MTc5NjE3MzE0MCwianRpIjoid2l0LTZmMWQyYyIsImNuZiI6eyJqd2siOnsia3R5IjoiUlNBIiwibiI6InZIelZnWmJjS0NSSlBVVzUzcjZFSDFOU0I1RC1qenhBNEZPV2VxWlBQMmdkTHlPaFc3Ul9qaFhna1l6NVRRWWlhdktmNVpiUlhNajUwbGlCWTlsTmVnWHA4WWVqc0JHSldPMmUwTmhXTmRUVmFaeEt0OTctWU1CTGhsMG5yQXNBMW5Da18yZmcwY2ZlUEhIM2JDSlFRS2trd1Q0M2ZrYjRnYVlnOWFOV05yZm9HN2x0UFhlWm84SHpaeFhhTnR5eU9IS3d0Si1SOTg2ek9UZi1lQ21RT1kwTmlucUVsMXU2c0ZfV2tyeTdvSVd6Vy1hODQ3a2JmUDNyQnlFdXk3Y2VMYWQ2UVc3ek1vTU15MUpYVGRjR1piRTBuT2ZqYmc0NExRMGJQcGRjaDVLUUdrc1BVenBMZVh4VzByQUpQb3RXckZPRktaZTVkZEZSTXdWeWY2WW9SUSIsImUiOiJBUUFCIiwiYWxnIjoiUlMyNTYifX19.HyU3RP53cyn7bx1ERcQw_KA67bTD292d8rwq3hGt7uTBaTZbpY4Hed6eLS60SIPKPlzmqMYmALL5In1XXDlou3hy3_PknIBDUPWPjNcKtv9eabnaNSgA5ScMSaalvuRXtiji239kBMZQR1DFzB7IYTNhQ0-1xESW9Ur-a2-KFGJw2XoI9sUrs0JKHRovUpkFNoiCDeb4myMxNsXw98u3TMFnEACl5-6KJBEQ0eqz5m_lkF4Y_1tQabrkG41eHmAhZnOwpkW2UfHssqjv6nemmBwTJVJ7RvTMamRtx5XF8S8Gt13HwBkThpHYrXAL5HysOyxbXj6HnwzYfQ1gEDas1Q",
+          "proof": "eyJhbGciOiJSUzI1NiIsInR5cCI6IndwdCtqd3QifQ.eyJhdWQiOiJodHRwczovL21jcC5leGFtcGxlOjg0NDMvbWNwIiwiZXhwIjoxNzk2MTY5NjYwLCJqdGkiOiJ3cHQtM2E5ZTdiIiwid3RoIjoiVng0dGZsQ3VKMDJCLUpJdi1tSVMyTDcwcnNRVjgxcGhULXRfOGtfNHNnTSJ9.UBFbYAYZ9dXl1gapYC4mqn3lwRUiXKP8Fhy2OPqKPUUsAFPuRsn_mbKu-upo3mA2OnBjvmmqbcqSzm8uYX2caftl0of5am5RUL5A-nC_P_unSbOay2tHwbjHVhRagX_FOmpJTfqw_uJ0jWQtX8VhaFhcAOug3nqFLsVQ3kE6RCDBxOMPVeBjtvRhpIBl1fy59UDCRhgCj7UmF-8WILRo84D2yeAPFx620Cf0Bl8HIGZp6meHTkbKI0X8Cdww5O2SPgVL5J7wfFnLt9qkMf9r_-Ft2rf0NcmJTUCwjH5_1EZdpFcFfNKxspcYnKv1kdFYurbRSxa8OZz4pHm2fXIN_g",
+          "request": {
+            "method": "POST",
+            "path": "/mcp"
+          }
+        },
+        "nowMs": 1796169600000
+      },
+      "expectedReport": {
+        "code": "audience_mismatch",
+        "transient": false
+      }
+    },
+    {
       "id": "workload-identity/wpt/audience-path-encoded",
       "category": "workload-identity",
       "description": "A WPT whose aud is the configured origin and the request's path with a character of it percent-encoded",
       "expected": "fail",
-      "reason": "§3.5 rule 3: a target URI is compared character for character, with no normalisation, with the configured origin followed by the path as the request wrote it",
+      "reason": "§3.5 rule 3: the path of a target URI is compared with the path as the request wrote it, character for character, with no normalisation",
       "input": {
         "bundles": {
           "prod.example": [

@@ -1,7 +1,7 @@
 {
   "suiteVersion": "1.18.0",
-  "vectorSetHash": "sha256:a6d087f1c59dddee7ad39cb428197625fe09a9b43f6d5fc6036236e5079d0d6d",
-  "vectorCount": 660,
+  "vectorSetHash": "sha256:9b3335a05be3e7c0b753896f758ec6323caf9605185e716594756652f64b832a",
+  "vectorCount": 663,
   "files": [
     [
       "agent-deployment.json",
@@ -97,7 +97,7 @@
     ],
     [
       "workload-identity.json",
-      "a1544964c69f84bb3b3b1cbd79e0ca22d7d7e4db48a6b4d03ae3ed1a8c8a8ae5"
+      "b1f64393104046ca368989e2a325a0c581e9e3bfe7d5735f9b58210d8a98a1eb"
     ]
   ],
   "pinnedAt": {

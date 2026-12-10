@@ -284,6 +284,20 @@ It MUST NOT check, and MUST report as not checked, with no code and nothing reso
 A relying party that wants an attestation checked where a Card carries one, without refusing a Card that carries none, states a requirement that the Card need not meet.
 
 **Checks.** A Verifier holds any other attestation to the rules below, and refuses a credential that breaks one with the code the rule, or the lettered check of it the credential breaks, names.
+
+> **Implementer Quick Reference (Non-Normative Summary of Rules 1–7):**
+>
+> | Stage | Requires DID Resolution? | What Is Verified | Refusal Code(s) |
+> |---|---|---|---|
+> | **Pre-check (Not Checked)** | No | Unknown kind, unrequested kind, or unrequested party (`id` / `responsibleParty`) | *(Skip — no resolution, no code)* |
+> | **Rule 1 · Well-Formed** | No | VC 1.1 or 2.0 shape, 1 issuer DID & 1 subject DID, strict base64url JWT parts, RFC 3339 UTC dates, RFC 8785 representability | `attestation_malformed` |
+> | **Rule 2 · Kind & Context** | No | `type` matches credential's own type (exactly one known kind); `@context` has base context `[0]` + attestation context `[1]`; `verificationLevel` ∈ `IAL1..IAL3` for KYC | `attestation_malformed` |
+> | **Rule 3 · Subject Binding** | No | Subject DID equals Entity `id` (matching `human` vs org kind) or verified, unrevoked `responsibleParty` (never `principal`) | `attestation_subject_mismatch` (or pending check's transient/policy code) |
+> | **Rule 4 · Validity Window** | No | Current time within `[validFrom/issuanceDate, validUntil/expirationDate]` (and JWT `nbf`/`exp`) | `attestation_expired` / `attestation_not_yet_valid` |
+> | **Rule 5 · Issuer & Proof** | **Yes** | Resolve issuer DID once (shared across Card); verify `eddsa-jcs-2022` or EdDSA JWT under issuer's `assertionMethod` key | `did_unavailable` / `invalid_proof` |
+> | **Rule 6 · Proof Window** | No | Embedded proof `expires`, when stated, is not past | `attestation_expired` |
+> | **Rule 7 · Status / Revocation** | **Yes** (if declared) | Check each `credentialStatus` entry via issuer-of-record Bitstring Status List | `delegation_revoked` / `status_unavailable` / `configuration_error` |
+
 Where a credential breaks more than one, the Verifier reports the code of one it breaks, except where a rule below says which.
 Which checks it makes first, and which code it reports where several apply, are otherwise its own choice; [REFERENCE-IMPLEMENTATION.md](./REFERENCE-IMPLEMENTATION.md#spec-entity-cardmd-412-attestations) gives the reference implementation's.
 A credential, its proof, each status entry it states, a JWT's header and payload, and each verification method of its issuer's DID document state a member when they hold its name, whatever its value, `null` included, so each check holds a member stated as `null` to what it asks of a member stated, and never reads it as one left out.

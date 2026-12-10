@@ -131,6 +131,25 @@ describe('what is worth checking at all', () => {
     expect(await verifyAgentDeployment(await deploy({ validFrom: T0 - 60_000, validUntil: T0 - 5001 }), at)).toMatchObject({ ok: false, reason: 'expired' });
   });
 
+  it('reads a start finer than a millisecond as the millisecond after it, and an end as the millisecond before it, so it never admits a clock outside the window', async () => {
+    const { acme, options, deploy } = await world();
+    const at = { ...options, now: (): number => T0, clockToleranceSec: 0 };
+    const windowed = async (validFrom: string, validUntil?: string): Promise<Record<string, unknown>> =>
+      resigned(await deploy(), acme.signer, (unsigned) => {
+        unsigned.validFrom = validFrom;
+        if (validUntil === undefined) delete unsigned.validUntil;
+        else unsigned.validUntil = validUntil;
+      });
+    // T0 is 09:00:00.000: a start half a millisecond, or a nanosecond, after it has not come.
+    expect(await verifyAgentDeployment(await windowed('2026-11-12T09:00:00.0005Z'), at)).toEqual({ ok: false, reason: 'not-yet-valid', ...coded('deployment_not_yet_valid') });
+    expect(await verifyAgentDeployment(await windowed('2026-11-12T09:00:00.000000001Z'), at)).toEqual({ ok: false, reason: 'not-yet-valid', ...coded('deployment_not_yet_valid') });
+    // An end half a millisecond before it has passed.
+    expect(await verifyAgentDeployment(await windowed('2026-11-12T08:00:00Z', '2026-11-12T08:59:59.9995Z'), at)).toEqual({ ok: false, reason: 'expired', ...coded('deployment_expired') });
+    // Bounds on the millisecond, and an end a fraction after it, hold it, each inclusive.
+    expect((await verifyAgentDeployment(await windowed('2026-11-12T09:00:00.000Z', '2026-11-12T09:00:00.000Z'), at)).ok).toBe(true);
+    expect((await verifyAgentDeployment(await windowed('2026-11-12T08:59:59.9995Z', '2026-11-12T09:00:00.0005Z'), at)).ok).toBe(true);
+  });
+
   it('checks a deployment credential nested as deep as one may be, the credential itself the first', async () => {
     const { acme, options, deploy } = await world();
     for (const array of [false, true]) {

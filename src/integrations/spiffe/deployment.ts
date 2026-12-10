@@ -476,10 +476,12 @@ export async function verifyAgentDeployment(
   const parsed = AgentDeploymentCredentialSchema.safeParse(document);
   if (!parsed.success) return refused('malformed', 'deployment_malformed');
   const { data } = parsed;
-  // The parse above already held these three to their forms.
+  // The parse above already held these three to their forms. A bound finer than a millisecond is
+  // read at the millisecond inside the window, a start rounded up and an end down, so the window
+  // read is never wider than the one stated (SPEC-WORKLOAD.md §6.1 rule 4).
   const workload = parseWorkloadId(data.credentialSubject.workload.spiffeId) as SpiffeId;
-  const validFrom = parseDateTime(data.validFrom) as number;
-  const validUntil = parseDateTime(data.validUntil);
+  const validFrom = parseDateTime(data.validFrom, 'up') as number;
+  const validUntil = parseDateTime(data.validUntil, 'down');
   // The digest is over the document as received, members no schema names included.
   const digest = await documentDigest(document);
 

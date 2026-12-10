@@ -535,7 +535,8 @@ A resolver that finds no document has the proof fail, as `invalid_proof`, unless
 
 ### The window and the result
 
-`validFrom` and `validUntil` are read to the millisecond, a finer fraction rounded down, and each bound is inclusive.
+`validFrom` and `validUntil` are read to the millisecond, by the rounding an Entity Card attestation's window is read with: a finer fraction of a start rounded up, and of an end rounded down.
+Each bound is inclusive.
 
 A verified deployment is a `VerifiedAgentDeployment`: its `id`, `issuer`, `agent`, `workload` (the SPIFFE ID with its trust domain and path), `validUntil` in epoch milliseconds, `responsibleParty`, `status`, `registration`, and `digest`, `sha256:` and the lowercase hexadecimal SHA-256 of the credential's RFC 8785 form as received, its proof included.
 

@@ -51,6 +51,13 @@ Code that branches on `refusalCode`, `code` or `isTransientRefusal` for these ve
 Every other workload and deployment code, `invalid_proof`, `key_not_authorized`, `configuration_error`, `host_refused`, `did_unavailable` for a deployment issuer's DID document, `deadline_exceeded` and `runtime_error`, is unchanged.
 A caller that treats every transient code alike through `isTransientRefusal` needs no change for `bundle_unavailable`.
 
+### A deployment credential is held to the profile's rules
+
+Where `verifyAgentDeployment`, and `resolveAgentDeployments` with it, accepted or refused otherwise than SPEC-WORKLOAD.md §6 says, it now follows §6.
+Credentials `issueAgentDeployment` issues are unaffected by each change below unless it says otherwise.
+
+- A `validFrom` finer than a millisecond is read as the millisecond after it, where 1.28.0 read the millisecond before it, so a credential is no longer accepted in the fraction of a millisecond before its start (§6.1 rule 4).
+
 ## From 1.27.0
 
 ### Do I need to do anything?

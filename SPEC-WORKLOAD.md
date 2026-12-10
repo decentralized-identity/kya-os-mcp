@@ -500,7 +500,7 @@ The relying party may expect an agent, a workload, a Responsible Party, or any o
    The verifier's clock reads the credential inside its window: a credential it reads past `validUntil` is refused as `deployment_expired`, and one it reads before `validFrom` as `deployment_not_yet_valid`.
    The bounds are inclusive, and a credential that states no `validUntil` has no end.
    A verifier MAY hold each bound with a tolerance for the difference between its clock and the issuer's, of no more than 600 seconds, the largest skew of SPEC.md §10.1.
-   A verifier that holds instants to a coarser precision than a bound is written in, such as the millisecond, MAY read the bound at that precision.
+   A verifier that holds instants to a coarser precision than a bound is written in, such as the millisecond, reads a start as the first instant of that precision at or after it and an end as the last at or before it, so it never admits a clock outside the window.
    A clock that gives no time refuses the credential as `runtime_error`, which says nothing against the credential.
 5. **Agent and workload.**
    Where the relying party expects an agent, the credential's `credentialSubject.id` is that DID; and where it expects a workload, its `credentialSubject.workload.spiffeId` is that SPIFFE ID.

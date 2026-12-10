@@ -90,7 +90,8 @@ describe('whose word it is that an agent runs as a workload, where the relying p
     expect(await verifyAgentDeployment(await deploy({}, stranger.signer), { ...options, ...expected })).toEqual(refusedAs('deployment-issuer', 'untrusted_issuer'));
     expect(asked.splice(0)).toEqual(['deploymentIssuers']);
     expect(await verifyAgentDeployment(await deploy({}, platform.signer), { ...options, ...expected })).toMatchObject({ ok: true });
-    expect(asked.splice(0)).toEqual(['deploymentIssuers', platform.did, 'accepted']);
+    // Both lists are read before the deployment issuer's DID is resolved.
+    expect(asked.splice(0)).toEqual(['deploymentIssuers', 'accepted', platform.did]);
     // Out of its window, for a Responsible Party it does not accept: refused as expired, the list never read.
     const expiring = await deploy({ validUntil: T0 + 60_000 }, platform.signer);
     advance(3600);

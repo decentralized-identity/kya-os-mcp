@@ -515,14 +515,20 @@ A credential past them, one holding an integer above 2^53 - 1 or text that is no
 2. Whose word it is.
    Where `deploymentIssuers` is given and the `responsibleParty` expected is not the issuer, the issuer is looked for in `deploymentIssuers` alone.
    Otherwise it is looked for in `accepted`, and also in `deploymentIssuers` where that is given and no `responsibleParty` is expected, either one believing it being enough.
-   An issuer not believed is refused as `deployment-issuer` where `deploymentIssuers` is given and no `responsibleParty`, or another than the issuer, is expected, and as `responsible-party` otherwise, both `untrusted_issuer`; a lookup that failed, where no other believed the issuer, as `unavailable` (`runtime_error`).
-3. The proof: `signature` (`invalid_proof`, `key_not_authorized` or `did_invalid`), or `unavailable` (`did_unavailable`, `deadline_exceeded`, `host_refused` or `runtime_error`).
-4. The clock: `clock` (`runtime_error`).
-5. The window: `expired` (`deployment_expired`) or `not-yet-valid` (`deployment_not_yet_valid`).
-6. The agent expected, then the workload expected: `agent` or `workload` (`deployment_mismatch`).
-7. Where the issuer is not the `responsibleParty` expected: with no `deploymentIssuers`, `responsible-party` (`untrusted_issuer`); otherwise whether `accepted` accepts that party, else `responsible-party` (`untrusted_issuer`), or `unavailable` (`runtime_error`) where the lookup failed.
+   An issuer not believed is refused as `deployment-issuer` where `deploymentIssuers` is given and no `responsibleParty`, or another than the issuer, is expected, and as `responsible-party` otherwise, both `untrusted_issuer`.
+   A lookup that failed, where no other believed the issuer, decides nothing yet: it is reported at step 7.
+3. What the proof is, which needs no DID document: one `eddsa-jcs-2022` proof whose `proofValue` is base58btc of 64 bytes, and whose `@context`, where it states one, the credential's opens with (`invalid_proof`), made for `assertionMethod` by a `verificationMethod` of the issuer's DID (`key_not_authorized`), each as `signature`.
+4. The window, where the clock gives a time: `expired` (`deployment_expired`) or `not-yet-valid` (`deployment_not_yet_valid`).
+5. The agent expected, then the workload expected: `agent` or `workload` (`deployment_mismatch`).
+6. Where the issuer is not the `responsibleParty` expected: with no `deploymentIssuers`, `responsible-party` (`untrusted_issuer`); otherwise whether `accepted` accepts that party, else `responsible-party` (`untrusted_issuer`).
+   `accepted` is read for that party only here, so a credential refused above never has it read.
+7. A lookup of step 2 or step 6 that failed: `unavailable` (`runtime_error`).
+8. The issuer's DID is resolved, and the proof checked against the key it lists: `signature` (`invalid_proof`, `key_not_authorized` or `did_invalid`), or `unavailable` (`host_refused`).
+9. A clock that gave no time: `clock` (`runtime_error`).
+10. A proof that could not be checked: `unavailable` (`did_unavailable`, `deadline_exceeded` or `runtime_error`).
 
-So no issuer's DID is resolved unless the issuer is one the relying party believes, and a transient code is reported only where every check before it held: a credential whose issuer's DID document cannot be read is refused as `did_unavailable` whatever its window and its subject say.
+So no issuer's DID is resolved unless the relying party believes the issuer and the credential breaks no rule that can be checked without the issuer's DID document, and a transient code is reported only where no check found a rule broken whose code is not transient.
+A credential whose issuer's DID document cannot be read is refused as `did_unavailable` only when its window, its subject and whose word it is all hold, and one whose window or subject the verifier refuses has nothing fetched for it.
 
 ### The proof
 

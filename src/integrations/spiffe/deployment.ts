@@ -80,6 +80,7 @@ import {
   WorkloadContextSchema,
   credentialType,
   expectationOption,
+  proofFormVerdict,
   proofVerdict,
   readSignedDocument,
   type StatusEntry,
@@ -473,6 +474,12 @@ const eitherAccepts = (one: boolean | undefined, other: boolean | undefined): bo
  * the DID resolver is waited for no longer than `keyWaitMs`, and a clock that throws, or gives no
  * instant, refuses the credential as `clock`.
  *
+ * Every check that needs no DID document runs before the issuer's is resolved: whose word it is,
+ * what its proof is, its window, the agent and workload expected, and the Responsible Party it
+ * names. So nothing is fetched for a credential refused on its face, and a refusal whose code is
+ * transient, of a lookup, the clock or the DID resolver that failed, is given only where no check
+ * found a rule broken whose code is not (SPEC-WORKLOAD.md §6.2).
+ *
  * @throws {TypeError} when `didResolver` has no `resolve` function, `accepted` or a given
  *   `deploymentIssuers` is not a function or is an async or generator one, `now` is given and is
  *   not a function, or `expect` is given and is not an expectation.
@@ -504,10 +511,15 @@ export async function verifyAgentDeployment(
   // The digest is over the document as received, members no schema names included.
   const digest = await documentDigest(document);
 
-  // Whose statement it is comes before whether it is authentic: nobody resolves the DID of an
-  // entity that would not be believed about this trust domain anyway.
-  // Another party than the Responsible Party expected is believed as a deployment issuer, where the
-  // relying party names any; every other issuer as an accepted Responsible Party, as it was.
+  // Every check that needs no DID document comes before the issuer's is fetched, so that nothing is
+  // fetched for a credential refused on its face, nor for one whose issuer the relying party might
+  // not believe (SPEC-WORKLOAD.md §6.1 rule 2, §6.2). A lookup or a clock that failed has not
+  // decided anything, so its refusal, which is transient, waits until every check that can refuse
+  // the credential for what it is has held.
+
+  // Whose statement it is. Another party than the Responsible Party expected is believed as a
+  // deployment issuer, where the relying party names any; every other issuer as an accepted
+  // Responsible Party.
   const { deploymentIssuers } = options;
   const deployedByAnother = deploymentIssuers !== undefined && expect.responsibleParty !== undefined && expect.responsibleParty !== data.issuer;
   const accepted = deployedByAnother
@@ -516,28 +528,36 @@ export async function verifyAgentDeployment(
         accepts(options.accepted, workload.trustDomain, data.issuer),
         deploymentIssuers !== undefined && expect.responsibleParty === undefined ? accepts(deploymentIssuers, workload.trustDomain, data.issuer) : false,
       );
-  // A lookup the host supplies that failed has not said whom it accepts.
-  if (accepted === undefined) return refused('unavailable', 'runtime_error');
-  if (!accepted) return refused(deploymentIssuers !== undefined && expect.responsibleParty !== data.issuer ? 'deployment-issuer' : 'responsible-party', 'untrusted_issuer');
+  if (accepted === false) return refused(deploymentIssuers !== undefined && expect.responsibleParty !== data.issuer ? 'deployment-issuer' : 'responsible-party', 'untrusted_issuer');
 
-  // The signature check is over the document as received too: it covers the members no schema names.
-  const proof = await proofVerdict(document, options.didResolver, 'assertionMethod', keyWaitMs);
-  if (!proof.holds) return refused(proofRejection(proof.code), proof.code);
+  // What its proof is, before whether it holds.
+  const form = proofFormVerdict(document, 'assertionMethod');
+  if (!form.holds) return refused(proofRejection(form.code), form.code);
   const now = readClock(options.now ?? Date.now);
-  if (now === undefined) return refused('clock', 'runtime_error');
-  const breach = windowBreach(validFrom, validUntil, now, tolerance * 1000);
-  if (breach !== undefined) return refused(...WINDOW_REFUSALS[breach]);
-
+  if (now !== undefined) {
+    const breach = windowBreach(validFrom, validUntil, now, tolerance * 1000);
+    if (breach !== undefined) return refused(...WINDOW_REFUSALS[breach]);
+  }
   // A credential that deploys another agent or workload than the caller's is bound to someone else.
   if (expect.agent !== undefined && expect.agent !== data.credentialSubject.id) return refused('agent', 'deployment_mismatch');
   if (expect.workload !== undefined && expect.workload !== workload.id) return refused('workload', 'deployment_mismatch');
-  if (expect.responsibleParty !== undefined && expect.responsibleParty !== data.issuer) {
-    // Another party issued it: the Responsible Party it deployed for is held to the list an issuer was.
-    if (deploymentIssuers === undefined) return refused('responsible-party', 'untrusted_issuer');
-    const party = accepts(options.accepted, workload.trustDomain, expect.responsibleParty);
-    if (party === undefined) return refused('unavailable', 'runtime_error');
-    if (!party) return refused('responsible-party', 'untrusted_issuer');
-  }
+  // Another party issued it: the Responsible Party it deployed for is held to the list an issuer was.
+  // That list is read only for a credential nothing above refused.
+  const party =
+    expect.responsibleParty === undefined || expect.responsibleParty === data.issuer
+      ? true
+      : deploymentIssuers !== undefined && accepts(options.accepted, workload.trustDomain, expect.responsibleParty);
+  if (party === false) return refused('responsible-party', 'untrusted_issuer');
+  // A lookup the host supplies that failed has not said whom it accepts.
+  if (accepted === undefined || party === undefined) return refused('unavailable', 'runtime_error');
+
+  // The signature check is over the document as received too: it covers the members no schema
+  // names. A proof that does not hold is the refusal, unless it could not be checked and the clock
+  // failed too, which was found first.
+  const proof = await proofVerdict(document, options.didResolver, 'assertionMethod', keyWaitMs);
+  if (!proof.holds && !isTransientRefusal(proof.code)) return refused(proofRejection(proof.code), proof.code);
+  if (now === undefined) return refused('clock', 'runtime_error');
+  if (!proof.holds) return refused('unavailable', proof.code);
 
   // Every check above that names the Responsible Party passed, so the credential is held to it. The
   // agent's lifecycle is that party's to say, so it is read only from a credential that party issued.

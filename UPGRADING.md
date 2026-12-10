@@ -70,6 +70,11 @@ Credentials `issueAgentDeployment` issues are unaffected by each change below un
   A DID that resolves to no document, by a resolver that gives no cause, is `unavailable` (`did_unavailable`), which is transient, where 1.28.0 refused it as `signature` (`invalid_proof`).
   The key is read as SPEC-ENTITY-CARD.md §4.1.2 rule 5(l) reads it, as §6.1 rule 3 says: from the first of `publicKeyJwk`, `publicKeyMultibase` and `publicKeyBase58` its method states, a `publicKeyMultibase` as a Multikey with its Ed25519 header.
   A `publicKeyMultibase` without that header, or a `publicKeyJwk` whose `x` is not the one base64url spelling of its bytes, which 1.28.0 read, is `did_invalid`; publish the key as a Multikey or a JWK.
+- Every check that needs no DID document runs before the issuer's DID is resolved: what the proof is, the window, the agent and workload expected, and the Responsible Party the credential names (§6.1 rule 2, §6.2).
+  A credential past its window, or naming another agent or workload than expected, is refused as `expired`, `not-yet-valid`, `agent` or `workload` though its issuer's DID document could not be read, where 1.28.0 refused it as `unavailable` (`did_unavailable` or `deadline_exceeded`), and nothing is fetched for it.
+  A lookup in `accepted` or `deploymentIssuers` that failed, and a clock that gave no time, are reported only where every check that can refuse the credential for what it is has held, where 1.28.0 reported them first, as `unavailable` or `clock` (`runtime_error`).
+  So a code that is transient is given only where no rule whose code is not transient was found broken.
+  `accepted` is read for the Responsible Party a deployment issuer names before the deployment issuer's DID is resolved, where 1.28.0 read it after.
 
 ## From 1.27.0
 

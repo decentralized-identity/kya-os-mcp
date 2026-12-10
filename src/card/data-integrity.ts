@@ -154,6 +154,32 @@ export async function checkEddsaJcs2022Proof(
   return { valid: true };
 }
 
+/**
+ * What {@link checkEddsaJcs2022Proof} checks of a document's one proof before it resolves the
+ * issuer, with the same codes, and the check of §3.3.2 step 4 that needs no key either: the proof
+ * is one `eddsa-jcs-2022` proof (`invalid_proof`), made for `proofPurpose` by a key of the
+ * document's `issuer` (`key_not_authorized`), whose `proofValue` is an Ed25519 signature
+ * (`invalid_proof`), and whose `@context`, where it states one, the document's opens with
+ * (`invalid_proof`). A caller that runs it first decides each of these before any DID is fetched;
+ * {@link checkEddsaJcs2022Proof} still checks them all. Never throws for a document with an
+ * RFC 8785 form.
+ */
+export function checkEddsaJcs2022ProofForm(
+  document: Record<string, unknown>,
+  proofPurpose: VerificationRelationship,
+  canonical?: CanonicalJsonOptions,
+): Checked {
+  const proofs = oneProof(document.proof);
+  if ('refusal' in proofs) return proofs.refusal;
+  const [proof] = proofs.read as [Record<string, unknown>];
+  const unresolved = unresolvedCheck(proof, issuerOf(document.issuer), proofPurpose, false);
+  if ('rank' in unresolved) return unresolved.checked;
+  if (proof['@context'] !== undefined && !startsWith(contexts(document['@context']), contexts(proof['@context']), canonical)) {
+    return refusal('invalid_proof', "The proof's @context is not the start of the document's @context");
+  }
+  return { valid: true };
+}
+
 /** A refusal of one proof, with the place in rule 5 of the check that gave it. */
 interface Ranked {
   readonly rank: number;

@@ -1,0 +1,16 @@
+kind: Fixed
+body: |-
+    **`verifyAgentDeployment` checks everything it can without a DID
+    document before it resolves the issuer's DID.** It resolved the DID
+    right after deciding whose word the credential was, so a credential
+    past its window or for another agent was refused as `unavailable`
+    (`did_unavailable`), transient, whenever the issuer's DID document
+    could not be read, and the document was fetched for a credential it
+    would refuse anyway; a failed trust lookup or clock was reported
+    before any check of the credential itself. The form of the proof,
+    the window, the agent, the workload and the Responsible Party are now
+    checked first, and a transient refusal is given only where no rule
+    whose code is not transient was found broken, as SPEC-WORKLOAD.md
+    §6.2 requires. See UPGRADING.md, "A deployment credential is held to
+    the profile's rules".
+time: 2026-12-09T18:07:00.000000-06:00

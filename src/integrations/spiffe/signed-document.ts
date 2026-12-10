@@ -8,7 +8,7 @@
  */
 
 import * as z from 'zod';
-import { checkEddsaJcs2022Proof } from '../../card/data-integrity.js';
+import { checkEddsaJcs2022Proof, checkEddsaJcs2022ProofForm } from '../../card/data-integrity.js';
 import { StatusMessagesSchema, statusSizeOf } from '../../card/status-entry.js';
 import type { DIDResolver } from '../../delegation/index.js';
 import type { VerificationRelationship } from '../../delegation/verification-relationship.js';
@@ -146,6 +146,23 @@ export const WorkloadContextSchema = z.tuple([z.literal(CREDENTIALS_CONTEXT), z.
  * against the document.
  */
 export type ProofVerdict = { holds: true } | { holds: false; code: RefusalCode };
+
+/**
+ * What {@link proofVerdict} decides of the document's proof with no DID document, and so before any
+ * is fetched ({@link checkEddsaJcs2022ProofForm}): that it is one `eddsa-jcs-2022` proof whose
+ * `proofValue` is a signature and whose `@context`, where it states one, the document's opens with
+ * (`invalid_proof`), made for `proofPurpose` by a key of the document's `issuer`
+ * (`key_not_authorized`). It `holds` where nothing of this is wrong, which says nothing yet of the
+ * signature. Never throws.
+ */
+export function proofFormVerdict(document: Record<string, unknown>, proofPurpose: VerificationRelationship): ProofVerdict {
+  try {
+    const checked = checkEddsaJcs2022ProofForm(document, proofPurpose);
+    return checked.valid ? { holds: true } : { holds: false, code: checked.code };
+  } catch (error) {
+    return { holds: false, code: refusalCodeOf(error, 'runtime_error') };
+  }
+}
 
 /**
  * Whether the document's `eddsa-jcs-2022` proof, made for `proofPurpose`, verifies against a key

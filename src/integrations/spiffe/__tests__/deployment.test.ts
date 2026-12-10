@@ -373,10 +373,11 @@ describe('what the caller already knows', () => {
     expect(await verifyAgentDeployment(await deploy(), { ...options, expect: { ...all, ...expected } })).toEqual({ ok: false, reason, ...coded(code) });
   });
 
-  it('says the first thing that is wrong: the document, whose word it is, the signature, the window, then what was expected', async () => {
+  it('says the first thing that is wrong: the document, whose word it is, the form of its proof, the window, what was expected, the Responsible Party it names, and only then its signature', async () => {
     const { acme, now, deploy, advance, accepted } = await world();
     const mallory = await createTestIdentity('did:web:mallory.example');
-    const options: AgentDeploymentVerifyOptions = { didResolver: testDidResolver(acme, mallory), accepted, now };
+    const resolve = vi.fn(testDidResolver(acme, mallory).resolve);
+    const options: AgentDeploymentVerifyOptions = { didResolver: { resolve }, accepted, now };
     const nothingExpected: DeploymentExpectation = {
       agent: 'did:key:z6MkpTHR8VNsBxYAAWHut2Geadd9jSwuBV8xRoAnwWsdvktH',
       workload: CRITIC_WORKLOAD,
@@ -390,20 +391,93 @@ describe('what the caller already knows', () => {
       edit(copy);
       return copy;
     };
+    // Its signature broken by the edit, its proof made for another purpose, past its end, and about another agent and workload.
+    const forged = edited(good, (c) => (c.id = 'urn:uuid:another'));
+    const misused = edited(forged, (c) => (c.proof.proofPurpose = 'authentication'));
     advance(120);
     // Everything is wrong with these, and each is refused for the first thing that is.
     expect(await verifyAgentDeployment(edited(planted, (c) => (c.type = ['VerifiableCredential'])), wrong)).toEqual({ ok: false, reason: 'malformed', ...coded('deployment_malformed') });
     expect(await verifyAgentDeployment(edited(planted, (c) => (c.id = 'urn:uuid:another')), wrong)).toEqual({ ok: false, reason: 'responsible-party', ...coded('untrusted_issuer') });
-    expect(await verifyAgentDeployment(edited(good, (c) => (c.id = 'urn:uuid:another')), wrong)).toEqual({ ok: false, reason: 'signature', ...coded('invalid_proof') });
-    expect(await verifyAgentDeployment(good, wrong)).toEqual({ ok: false, reason: 'expired', ...coded('deployment_expired') });
+    expect(await verifyAgentDeployment(misused, wrong)).toEqual({ ok: false, reason: 'signature', ...coded('key_not_authorized') });
+    expect(await verifyAgentDeployment(forged, wrong)).toEqual({ ok: false, reason: 'expired', ...coded('deployment_expired') });
     advance(-120);
-    expect(await verifyAgentDeployment(good, wrong)).toEqual({ ok: false, reason: 'agent', ...coded('deployment_mismatch') });
-    expect(await verifyAgentDeployment(good, { ...options, expect: { ...nothingExpected, agent: undefined } })).toEqual({ ok: false, reason: 'workload', ...coded('deployment_mismatch') });
-    expect(await verifyAgentDeployment(good, { ...options, expect: { responsibleParty: nothingExpected.responsibleParty } })).toEqual({
+    expect(await verifyAgentDeployment(forged, wrong)).toEqual({ ok: false, reason: 'agent', ...coded('deployment_mismatch') });
+    expect(await verifyAgentDeployment(forged, { ...options, expect: { ...nothingExpected, agent: undefined } })).toEqual({ ok: false, reason: 'workload', ...coded('deployment_mismatch') });
+    expect(await verifyAgentDeployment(forged, { ...options, expect: { responsibleParty: nothingExpected.responsibleParty } })).toEqual({
       ok: false,
       reason: 'responsible-party',
       ...coded('untrusted_issuer'),
     });
+    // Nothing above needed the issuer's DID document, so none was fetched.
+    expect(resolve).not.toHaveBeenCalled();
+    expect(await verifyAgentDeployment(forged, options)).toEqual({ ok: false, reason: 'signature', ...coded('invalid_proof') });
+    expect(resolve).toHaveBeenCalledTimes(1);
+  });
+
+  it('refuses a credential that breaks a rule on its face as that rule says, and fetches nothing for it, whatever the issuer\'s DID would answer', async () => {
+    const { agent, options, deploy, advance } = await world();
+    const resolve = vi.fn(() => Promise.reject(new Error('resolver unavailable')));
+    const down = { ...options, didResolver: { resolve } };
+    const ended = await deploy({ validUntil: T0 + 60_000 });
+    const early = await deploy({ validFrom: T0 + 60_000 });
+    const current = await deploy();
+    advance(120);
+    expect(await verifyAgentDeployment(ended, down)).toEqual({ ok: false, reason: 'expired', ...coded('deployment_expired') });
+    advance(-120);
+    expect(await verifyAgentDeployment(early, down)).toEqual({ ok: false, reason: 'not-yet-valid', ...coded('deployment_not_yet_valid') });
+    expect(await verifyAgentDeployment(current, { ...down, expect: { agent: 'did:key:z6MkpTHR8VNsBxYAAWHut2Geadd9jSwuBV8xRoAnwWsdvktH' } })).toEqual({
+      ok: false,
+      reason: 'agent',
+      ...coded('deployment_mismatch'),
+    });
+    expect(await verifyAgentDeployment(current, { ...down, expect: { agent: agent.did, workload: CRITIC_WORKLOAD } })).toEqual({
+      ok: false,
+      reason: 'workload',
+      ...coded('deployment_mismatch'),
+    });
+    expect(resolve).not.toHaveBeenCalled();
+    // A credential with nothing wrong on its face is the one whose issuer is resolved, and the resolver's failure says nothing against it.
+    expect(await verifyAgentDeployment(current, down)).toEqual({ ok: false, reason: 'unavailable', ...coded('did_unavailable') });
+    expect(resolve).toHaveBeenCalledTimes(1);
+  });
+
+  it('gives no transient code to a credential it found to break a rule whose code is not transient, though a lookup of whom it believes failed', async () => {
+    const { options, deploy, advance } = await world();
+    const resolve = vi.fn(options.didResolver.resolve);
+    const failing = {
+      ...options,
+      didResolver: { resolve },
+      accepted: () => {
+        throw new Error('trust store unavailable');
+      },
+    };
+    const ended = await deploy({ validUntil: T0 + 60_000 });
+    const current = await deploy();
+    advance(120);
+    expect(await verifyAgentDeployment(ended, failing)).toEqual({ ok: false, reason: 'expired', ...coded('deployment_expired') });
+    advance(-120);
+    expect(await verifyAgentDeployment(current, { ...failing, expect: { workload: CRITIC_WORKLOAD } })).toEqual({ ok: false, reason: 'workload', ...coded('deployment_mismatch') });
+    // With nothing else wrong, the lookup's failure is the refusal, and no issuer it may not believe is resolved.
+    expect(await verifyAgentDeployment(current, failing)).toEqual({ ok: false, reason: 'unavailable', ...coded('runtime_error') });
+    expect(resolve).not.toHaveBeenCalled();
+  });
+
+  it('gives no transient code to a credential it found to break a rule whose code is not transient, though its clock failed', async () => {
+    const { acme, options, deploy } = await world();
+    const broken = {
+      ...options,
+      now: (): number => {
+        throw new Error('clock unavailable');
+      },
+    };
+    const current = await deploy();
+    const forged = { ...current, id: 'urn:uuid:another' };
+    const misused = await resignedWithProof(current, acme.signer, { proofPurpose: 'authentication' });
+    expect(await verifyAgentDeployment(current, { ...broken, expect: { workload: CRITIC_WORKLOAD } })).toEqual({ ok: false, reason: 'workload', ...coded('deployment_mismatch') });
+    expect(await verifyAgentDeployment(misused, broken)).toEqual({ ok: false, reason: 'signature', ...coded('key_not_authorized') });
+    expect(await verifyAgentDeployment(forged, broken)).toEqual({ ok: false, reason: 'signature', ...coded('invalid_proof') });
+    // With nothing else wrong, the clock's failure is the refusal.
+    expect(await verifyAgentDeployment(current, broken)).toEqual({ ok: false, reason: 'clock', ...coded('runtime_error') });
   });
 });
 

@@ -9,7 +9,7 @@
  *
  * All crypto is INJECTED via seams ({@link ProofSigner} for minting, {@link VerifyProofDeps}
  * for verifying) so no runtime (`mcp-i-core`) dependency leaks into `@kya-os/mcp`; the module
- * uses only `jose` + `json-canonicalize`, already direct dependencies.
+ * uses only `jose` and the package's own RFC 8785 canonicalizer.
  */
 
 import * as z from 'zod';

@@ -1,6 +1,7 @@
-import { canonicalize } from 'json-canonicalize';
+import { canonicalizeJson } from '../../utils/canonical-json.js';
 import type { CryptoProvider } from '../../providers/base.js';
 import { bytesToBase64 } from '../../utils/base64.js';
+import { isPlainObjectOfThisRealm } from '../../utils/guards.js';
 import { isRecord, stripTrailingSlashes } from '../../utils/index.js';
 import { assertAnchorableStatusListCredential } from '../../utils/statuslist-bits.js';
 import type { CheqdCreateResourceBody } from './registrar.js';
@@ -110,6 +111,44 @@ export function isSupportedCheqdDlrArtifactType(
     (CHEQD_DLR_ARTIFACT_TYPES as readonly string[]).includes(value);
 }
 
+/**
+ * Normalize caller-constructed DLR content before strict RFC 8785 canonicalization:
+ * drops `undefined` object members and converts valid `Date` instances to ISO-8601 strings
+ * without invoking arbitrary `.toJSON()` methods.
+ */
+function normalizeDlrContent(value: unknown, seen: WeakSet<object> = new WeakSet<object>()): unknown {
+  if (value === null || typeof value !== 'object') return value;
+  if (value instanceof Date) {
+    if (!Number.isFinite(value.getTime())) {
+      throw new TypeError('DLR artifact content contains an invalid Date');
+    }
+    return value.toISOString();
+  }
+  if (seen.has(value)) return value;
+  seen.add(value);
+  try {
+    if (Array.isArray(value)) {
+      return value.map((item) => normalizeDlrContent(item, seen));
+    }
+    if (!isPlainObjectOfThisRealm(value)) return value;
+    const out: Record<string, unknown> = {};
+    for (const key of Object.keys(value)) {
+      const prop = Object.getOwnPropertyDescriptor(value, key);
+      if (!prop || !('value' in prop)) return value;
+      if (prop.value === undefined) continue;
+      Object.defineProperty(out, key, {
+        value: normalizeDlrContent(prop.value, seen),
+        enumerable: true,
+        writable: true,
+        configurable: true,
+      });
+    }
+    return out;
+  } finally {
+    seen.delete(value);
+  }
+}
+
 export async function prepareCheqdDlrResource(
   artifact: CheqdDlrArtifact,
   cryptoProvider: CryptoProvider,
@@ -119,7 +158,7 @@ export async function prepareCheqdDlrResource(
     throw new Error(validation.reason ?? 'Invalid DLR artifact');
   }
 
-  const canonicalContent = canonicalize(artifact.content as Parameters<typeof canonicalize>[0]);
+  const canonicalContent = canonicalizeJson(normalizeDlrContent(artifact.content));
   const contentBytes = new TextEncoder().encode(canonicalContent);
   // The hash is the artifact's content address, so it is always computed from
   // the bytes anchored; a supplied one is only a cross-check.

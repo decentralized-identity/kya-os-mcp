@@ -1,0 +1,12 @@
+kind: Changed
+body: |-
+    **Single RFC 8785 canonicalizer and zero-Buffer SafeFetch portability.**
+    Entity Card proof canonicalization (`src/card/proof/canonical.ts`) and cheqd
+    DLR serialization (`src/integrations/cheqd/dlr.ts`) now use the repository's
+    zero-dependency `canonicalizeJson` implementation, moving `json-canonicalize`
+    to `devDependencies` and reducing runtime dependencies from 3 to 2 (`jose`
+    and `zod`). `safe-fetch` and `safe-fetch-transports` replace unconditional
+    `Buffer` calls with `TextEncoder`/`TextDecoder` for Cloudflare Workers and
+    browser runtimes, `package-lock.json` is removed in favor of `pnpm-lock.yaml`,
+    and `package.json` declares `"engines": { "node": ">=20.0.0" }`.
+time: 2026-12-10T04:20:00.000000-06:00

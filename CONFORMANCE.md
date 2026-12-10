@@ -2,7 +2,7 @@
 
 **Compliance levels for KYA-OS implementations**
 
-Version: 1.17.0
+Version: 1.18.0
 Status: Stable
 
 This document is for anyone implementing KYA-OS or checking an implementation, and nothing needs to be read before it.
@@ -24,6 +24,19 @@ names L1–L3. A conformance claim MUST name its ladder:
 | Audit Assurance Profile (§ Audit Assurance Profile conformance) | AAP-0 … AAP-4 | Auditability mechanics an implementation can truthfully advertise |
 
 A bare "L2" is ambiguous; write "Core L2", "Card L2", or "AAP-2".
+
+> **v2.0 Naming Clarification:** Ahead of KYA-OS v2.0, the two overlapping `L1–L3` ladders are disambiguated explicitly in conformance statements as **Protocol Core L1–L3** (legacy session/delegation primitives) vs. **Entity Card Assurance L1–L3** (identity/attestation tier on `EntityCard`), while auditability remains **AAP-0 … AAP-4**.
+
+### Two-Tier Conformance Model (Suite 1.18.0+)
+
+To make independent implementations in Go, Rust, Python, or Java immediately approachable without weakening adversarial security verification, the 545-vector suite is partitioned into two cryptographically pinned tiers (`conformance/core-tier.json` and `conformance/SUITE-MANIFEST.json`):
+
+| Conformance Claim / Badge | Tier Flag | Vectors | Dual Hash Pin | What It Certifies |
+|---|---|---:|---|---|
+| **KYA-OS Core Conformant** | `--tier core` | **86** | `coreVectorSetHash` | Positive paths + essential security rejections across `did:key`, `did:web`, SEP-2133 negotiation, Entity Cards, `org.kya-os/proof.v1` + `cnf.jkt`, multi-hop attenuated delegation + parent commitments, Bitstring Status Lists, bidirectional request/response proofs, and RFC 9162 audit integrity (including checkpoint equivocation & inclusion tampering). |
+| **KYA-OS Adversarially Hardened** | `--tier all` (Tier A + Tier B) | **545** (86 + 459) | `fullVectorSetHash` (`vectorSetHash`) | Everything in Core **plus** all 459 Tier-B vectors: optional `did:webvh` log-history/witness/deactivation vectors, all 271 Entity Card KYC/KYB attestation precedence permutations, deep JSON/UTF-16/number-precision/base64url spare-bit parser differentials, small-order Ed25519 keys, and legacy 1.x compatibility cases. |
+
+Both the TypeScript harness (`tsx conformance/bin.ts --tier core|adversarial|all`) and the zero-dependency Python verifier (`python3 conformance/verify.py --tier core|adversarial|all`) accept `--tier` and default to `all`. Modifying a Tier-B adversarial vector never alters `coreVectorSetHash`, giving second-language implementers a stable, independently pinned Core target.
 
 ---
 
@@ -1168,6 +1181,7 @@ KYA-OS cross-language verifier (Python 3.x, stdlib-only)
   [PASS] RFC 9162 audit Merkle root
   [PASS] RFC 9162 audit inclusion proof
   [PASS] RFC 9162 audit consistency proof
+  [PASS] every audit-integrity vector has the verdict it expects
   [PASS] status-list/pinned-root-list
   [PASS] status-list/root-list-at-issuer-url
   ... one result for every status-list vector ...

@@ -1,0 +1,13 @@
+kind: Added
+body: |-
+    **OpenID AuthZEN 1.0 PDP policy adapter and OpenID SSF/CAEP push-revocation
+    receiver.** Added `AuthZenPolicyEngine` (`createAuthZenPolicyEngine`,
+    `buildAuthZenEvaluationRequest`) to `@kya-os/mcp/policy` implementing
+    fail-closed OpenID AuthZEN 1.0 Access Evaluation against external PDPs with
+    strict JSON parsing and optional `step_up` quorum mapping. Added
+    `CaepRevocationReceiver` (`createCaepRevocationReceiver`, `CAEP_EVENT_TYPES`)
+    to `@kya-os/mcp/delegation` implementing `OperatorList` for immediate
+    RFC 8417 Security Event Token (SET) + OpenID CAEP 1.0 push revocations
+    (`token-revoked`, `session-revoked`, `credential-change`) with bounded
+    non-evicting storage and optional heartbeat freshness fail-closed checks.
+time: 2026-12-10T04:24:00.000000-06:00

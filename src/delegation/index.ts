@@ -43,6 +43,16 @@ export * from './scope-matcher.js';
 export * from './holder-binding.js';
 export * from './chain-enforcement.js';
 export type { OperatorList, OperatorListEntry } from './operator-list.js';
+export {
+  CAEP_EVENT_TYPES,
+  CaepRevocationReceiver,
+  createCaepRevocationReceiver,
+  type CaepIngestResult,
+  type CaepRevocationReceiverOptions,
+  type CaepRevocationRecord,
+  type CaepSignatureKey,
+  type CaepSignatureVerifier,
+} from './caep-revocation.js';
 export type { EntryNoteCheck } from './wallet-admission.js';
 export {
   delegationCredentialDigest,

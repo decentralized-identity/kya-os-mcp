@@ -2,15 +2,15 @@
  * KYA-OS Entity Card proof — canonicalization + hashing (the single source of truth).
  *
  * Both the minter ({@link buildCardProof}) and the verifier ({@link verifyCardProof}) derive
- * their signing input from HERE, so the two can never drift. Reuses `json-canonicalize` (RFC
- * 8785 / JCS) — the same canonicalizer `src/proof/generator.ts` uses — and the same
+ * their signing input from HERE, so the two can never drift. Reuses {@link canonicalizeJson} (RFC
+ * 8785 / JCS) — the package's single fail-closed canonicalizer — and the same
  * `{ method, params }` request shape, so the `requestHash` is cross-implementation stable.
  *
  * `requestHash` is emitted in the RFC 9421 Content-Digest structured-field form
  * (`sha-256=:<base64>:`) so the HTTP Message Signature sibling can carry it verbatim.
  */
 
-import { canonicalize } from 'json-canonicalize';
+import { canonicalizeJson } from '../../utils/canonical-json.js';
 import type { ToolRequest } from '../../proof/generator.js';
 import { base64ToBytes, base64urlDecodeToBytes, bytesToBase64 } from '../../utils/base64.js';
 import { isSmallOrderEd25519CryptoKey } from '../../utils/ed25519-public-key.js';
@@ -164,7 +164,7 @@ export async function requestHashMatches(requestHash: string, req: ToolRequest):
 }
 
 async function requestHashOf(request: object): Promise<string> {
-  const digest = await sha256(encoder.encode(canonicalize(request as Parameters<typeof canonicalize>[0])));
+  const digest = await sha256(encoder.encode(canonicalizeJson(request)));
   return `sha-256=:${bytesToBase64(digest)}:`;
 }
 
@@ -237,7 +237,7 @@ export function coveredClaims(meta: CardProofMeta): Record<string, unknown> {
 
 /** The JCS canonical bytes of the covered claims — the exact detached-JWS signing payload. */
 export function canonicalPayloadBytes(meta: CardProofMeta): Uint8Array {
-  return encoder.encode(canonicalize(coveredClaims(meta) as Parameters<typeof canonicalize>[0]));
+  return encoder.encode(canonicalizeJson(coveredClaims(meta)));
 }
 
 /** Re-encode a base64url value (a JWS signature) as standard base64 (an RFC 9421 byte sequence). */

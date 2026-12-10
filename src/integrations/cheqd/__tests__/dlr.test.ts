@@ -119,6 +119,44 @@ describe('cheqd DLR helpers', () => {
         await realCrypto.hash(new TextEncoder().encode(prepared.canonicalContent)),
       );
     });
+
+    it('rejects invalid Dates, cyclic graphs, accessors, and non-plain objects while treating toJSON data as plain data', async () => {
+      await expect(
+        prepareCheqdDlrResource(
+          { type: 'CapabilityManifest', subjectDid: SUBJECT, content: { at: new Date('invalid') } },
+          realCrypto,
+        ),
+      ).rejects.toThrow(/invalid Date/i);
+
+      const cyclic: Record<string, unknown> = { a: 1 };
+      cyclic['self'] = cyclic;
+      await expect(
+        prepareCheqdDlrResource({ type: 'CapabilityManifest', subjectDid: SUBJECT, content: cyclic }, realCrypto),
+      ).rejects.toThrow(/cyclic/i);
+
+      const withGetter = {};
+      Object.defineProperty(withGetter, 'x', { enumerable: true, get: () => 1 });
+      await expect(
+        prepareCheqdDlrResource({ type: 'CapabilityManifest', subjectDid: SUBJECT, content: withGetter }, realCrypto),
+      ).rejects.toThrow(/accessor/i);
+
+      await expect(
+        prepareCheqdDlrResource(
+          { type: 'CapabilityManifest', subjectDid: SUBJECT, content: new Map([['a', 1]]) },
+          realCrypto,
+        ),
+      ).rejects.toThrow(/non-plain object/i);
+
+      const prepared = await prepareCheqdDlrResource(
+        {
+          type: 'CapabilityManifest',
+          subjectDid: SUBJECT,
+          content: { toJSON: 'plain-data', items: [new Date(0)] },
+        },
+        realCrypto,
+      );
+      expect(prepared.canonicalContent).toBe('{"items":["1970-01-01T00:00:00.000Z"],"toJSON":"plain-data"}');
+    });
   });
 
   it('keeps resource name and type stable across versions', async () => {

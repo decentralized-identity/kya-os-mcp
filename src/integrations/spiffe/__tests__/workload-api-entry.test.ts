@@ -87,7 +87,7 @@ describe("what the Workload API client's entry point gives", () => {
 
 describe('what the Workload API client brings', () => {
   it('adds no package to what installing the library installs', () => {
-    expect(Object.keys(PACKAGE.dependencies ?? {}).sort()).toEqual(['jose', 'json-canonicalize', 'zod']);
+    expect(Object.keys(PACKAGE.dependencies ?? {}).sort()).toEqual(['jose', 'zod']);
     expect(Object.keys(PACKAGE.peerDependencies ?? {}).sort()).toEqual(['@modelcontextprotocol/sdk']);
     expect(Object.keys(PACKAGE.optionalDependencies ?? {}).sort()).toEqual(['didwebvh-ts']);
   });

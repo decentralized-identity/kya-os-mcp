@@ -65,7 +65,7 @@ const installed = readdirSync(modules)
   .filter((name) => !name.startsWith('.'))
   .flatMap((name) => (name.startsWith('@') ? readdirSync(new URL(`${name}/`, modules)).map((inner) => `${name}/${inner}`) : [name]))
   .sort();
-check('the workload installs the library and its three dependencies, and nothing else', installed, ['@kya-os/mcp', 'jose', 'json-canonicalize', 'zod']);
+check('the workload installs the library and its two dependencies, and nothing else', installed, ['@kya-os/mcp', 'jose', 'zod']);
 await step('no gRPC package can be loaded', 'MODULE_NOT_FOUND', async () => {
   try {
     return `resolved at ${createRequire(import.meta.url).resolve('@grpc/grpc-js')}`;

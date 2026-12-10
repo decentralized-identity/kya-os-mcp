@@ -1,0 +1,16 @@
+kind: Added
+body: |-
+    **Conformance suite 1.18.0 holds the workload identity profile,
+    SPEC-WORKLOAD.md, in 119 vectors, for 660.** `agent-deployment.json`
+    holds a deployment credential to each rule of §6.1 and each case of
+    §5.2, each failure of its proof by its code, and the window to the
+    half millisecond; `workload-identity.json` holds JWT-SVIDs, WITs with
+    their WPTs, and an X.509-SVID's leaf and URI SAN to §3. Each category
+    has an optional adapter method, `verifyAgentDeployment` and
+    `verifyWorkloadIdentity`, and the runner reports the vectors of a
+    missing one as skipped, so an adapter written for suite 1.17.0 still
+    type-checks and passes the rest. `pnpm run
+    conformance:generate:workload` writes the files the same on every run,
+    and `conformance/workload_codes.py` holds them to a second reading of
+    the profile. See UPGRADING.md, "Conformance suite 1.18.0".
+time: 2026-12-09T18:10:00.000000-06:00

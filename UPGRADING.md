@@ -76,6 +76,20 @@ Credentials `issueAgentDeployment` issues are unaffected by each change below un
   So a code that is transient is given only where no rule whose code is not transient was found broken.
   `accepted` is read for the Responsible Party a deployment issuer names before the deployment issuer's DID is resolved, where 1.28.0 read it after.
 
+### Conformance suite 1.18.0
+
+The suite adds 119 vectors of the workload identity profile, SPEC-WORKLOAD.md, for 660 vectors: 51 in `agent-deployment.json` and 68 in `workload-identity.json`.
+Each file is a category of its own, `agent-deployment` and `workload-identity`, with an adapter method of its own, `verifyAgentDeployment` and `verifyWorkloadIdentity`.
+Both methods are optional, so an adapter written for suite 1.17.0 still type-checks against `conformance/types.ts`, and the runner reports the vectors of a category your adapter has no method for as skipped, neither passed nor failed, and `formatReport` counts them under `Skipped`.
+`ConformanceReport` gains `skipped`, the count of those vectors, a result's `actual` may be `skipped`, and `failed` counts no skipped vector.
+To claim the profile, implement the method of each role your implementation plays: `verifyAgentDeployment` for a deployment verifier, `verifyWorkloadIdentity` for a workload verifier.
+Each returns `{ outcome: "fail", code, transient }` on a refusal, with the code of SPEC-WORKLOAD.md Appendix A, and `{ outcome: "pass", deployment }` or `{ outcome: "pass", identity }`, plain JSON of what the verified credential states, on acceptance.
+The runner hands `verifyAgentDeployment` a `resolveDid` in place of `didDocuments`, as it does for `verifyEntityCard`, and counts each call.
+A `workload-identity` input may carry `earlier`, presentations to verify first with the same verifier and replay record, so that one vector can present a WPT twice.
+Where a vector's input breaks more than one rule, its `expectedReport` gives the codes as a list, in code-point order, and the runner passes any of them.
+If your own code reads `expectedReport` or `referenceReport`, either may now be a `WorkloadExpectation` as well as an `EntityCardExpectation`.
+CONFORMANCE.md, "Workload Identity Profile Conformance", has the input of each vector, what each negative breaks, and the X.509 path validation the suite leaves to x509-limbo.
+
 ## From 1.27.0
 
 ### Do I need to do anything?

@@ -2,7 +2,7 @@
 
 **Compliance levels for KYA-OS implementations**
 
-Version: 1.17.0
+Version: 1.18.0
 Status: Stable
 
 This document is for anyone implementing KYA-OS or checking an implementation, and nothing needs to be read before it.
@@ -509,7 +509,7 @@ exact same evidence.
 
 ### What it covers
 
-Each vector is a self-contained JSON object, `{ id, category, description, input, expected: "pass" | "fail", reason }`, to which an `entity-card` vector of suite 1.17.0 or later may add `expectedReport`.
+Each vector is a self-contained JSON object, `{ id, category, description, input, expected: "pass" | "fail", reason }`, to which an `entity-card` vector of suite 1.17.0 or later may add `expectedReport`, and which every `agent-deployment` and `workload-identity` vector of suite 1.18.0 or later adds.
 These vectors are the normative suite; `conformance/reference/` holds a reference suite beside them, which is not normative (see [The normative suite and the reference suite](#the-normative-suite-and-the-reference-suite)).
 It carries fully-formed signed artifacts, so it is reproducible against any implementation without re-signing.
 
@@ -536,12 +536,15 @@ It carries fully-formed signed artifacts, so it is reproducible against any impl
 | `vectors/delegation-chain-parent-commitment.json` | Delegation chain verification: a re-delegation's commitment to its parent (SPEC.md §6.2) | re-delegation that states the digest of its parent, or states none | the same re-delegation under a parent issued again under the same id, one that states `null`, a delegation with no parent that states one |
 | `vectors/audit-integrity.json` | Audit JCS + domain-separated hashing + RFC 9162 | fixed Unicode event, leaf/root, inclusion and consistency paths | mutated event/proof relationships are exercised by the audit unit suites |
 | `vectors/negotiation.json` | MCP extension admission gate (`org.kya-os/decentralized-authority`) | declared and malformed-degrades-to-core (optional server); empty-object and initialize-era declarations, `server/discover` exemption (required server) | absent against a required server (`-32021`), present-but-malformed against a required server (`-32602`, malformed_declaration) |
+| `vectors/agent-deployment.json` | Agent deployment credentials (SPEC-WORKLOAD.md §4 to §6) | from the Responsible Party named, from a deployment issuer, from an issuer accepted or believed where no party is named; members the schema does not name; a window that starts or ends at the clock, or ends at its proof's `expires` | each case of §6.1 rule 1, one at a time; each issuer §5.2 does not believe, and a configuration that does not answer; each failure of the proof, by its code; a window passed by 601 seconds or by half a millisecond, and a clock that fails; another agent or workload; credentials that break several rules |
+| `vectors/workload-identity.json` | A workload's identity: JWT-SVIDs, WITs with their WPTs, and X.509-SVIDs (SPEC-WORKLOAD.md §3) | a JWT-SVID; a WIT with its WPT, under a transaction token, by an alias, issued ahead of the clock; an X.509-SVID chain given as data | no form and two; each spelling of a SPIFFE ID §3.2 rule 2 refuses; each cause of no authority vouching, and a bundle at fault; an algorithm no list names; each bound of validity; each binding of a WPT to its request; a WPT presented twice, and a replay record that fails or does not answer; leaves that break X509-SVID §5.2; an unknown critical extension; an expired leaf and an expired anchor |
 
 The first five categories exercise the **legacy** session-bound primitives; the
 next two exercise the **Entity Card** layer (see the dedicated section below),
 `audit-integrity` provides language-neutral bytes and hashes for the audit
 protocol, and `negotiation` exercises the MCP extension admission gate
 (`org.kya-os/decentralized-authority`, SPEC-MCP-EXTENSION.md §3-§5).
+`agent-deployment` and `workload-identity` exercise the workload identity profile, SPEC-WORKLOAD.md, as [its own section](#workload-identity-profile-conformance) says.
 
 A `fail` vector passes the suite only when the implementation correctly **rejects**
 it. The runner exits non-zero on any mismatch.
@@ -687,6 +690,11 @@ It also holds whole, with the reference's report as `expectedReport`, the vector
 A vector that has a `referenceReport` passes only when the report matches both its `expectedReport` and its `referenceReport`, and the runner says which it did not match.
 The Python check of the attestation codes, `attestation_codes.py`, holds each suite to its own reading of the text, as the [entity-card attestation vectors](#suite-versioning-and-immutability) section says.
 
+The vectors of the workload identity profile are held the same way: each code, a list in code-point order where an input breaks more than one rule, and `transient` beside a list only where its codes agree.
+`conformance/reference/agent-deployment.json` and `conformance/reference/workload-identity.json` give the reference's own code of each vector that lists several, and `didResolutions: 0` for each deployment credential the reference refuses before it resolves the issuer's DID, as SPEC-WORKLOAD.md §6.1 rule 2 recommends.
+`conformance/reference/workload-identity.json` also holds four vectors whole, each of which tests only a choice the profile leaves to the implementation, as [What the reference suite adds](#what-the-reference-suite-adds) says.
+`workload_codes.py` holds both suites to its own reading of SPEC-WORKLOAD.md.
+
 ### Running the reference implementation
 
 ```bash
@@ -716,6 +724,8 @@ The key-relationship files have their own generator, `pnpm run conformance:gener
 `signed-proof-response-proof.json` has its own, `pnpm run conformance:generate:response-proof`, which also signs with fixed test keys at a fixed time and writes no other file.
 The four did:webvh files have one generator too, `pnpm run conformance:generate:webvh`, which makes each log with `didwebvh-ts` from fixed test keys at fixed times and so writes the same four files on every run.
 `entity-card-attestation.json` has its own, `pnpm run conformance:generate:card-attestation`, which signs each credential, JWT and status list itself, with `node:crypto` and `json-canonicalize` rather than the package's signers, from fixed test keys at a fixed time, and compresses each status list with a fixed encoder of its own, so it writes the same two files on every run, the vector file and the reference suite's `conformance/reference/entity-card-attestation.json`, and no other.
+`agent-deployment.json` and `workload-identity.json` have one generator, `pnpm run conformance:generate:workload`, which signs each credential and token itself, with `node:crypto` and `json-canonicalize` rather than the package's signers, from fixed test keys, Ed25519 keys whose seeds are the SHA-256 of their labels and RSA keys whose primes a search seeded the same way finds, at fixed times, and so writes the same four files on every run, the two vector files and their overlays in `conformance/reference/`, and no other.
+Its certificates are written by the package's test-only builder, `src/integrations/spiffe/testing-x509.ts`, which shares the extension OIDs and key usage bits with the X.509 verifier and nothing else.
 Because fresh keys change the committed bytes, regenerated output MUST NOT be committed over an existing `suiteVersion` (see [Suite versioning and immutability](#suite-versioning-and-immutability)).
 
 ### Suite versioning and immutability
@@ -849,6 +859,13 @@ CI runs it on 2,000 Cards of seed 1, and its test on 600; another seed draws oth
 pnpm run conformance:differential [--seed N] [--count N] [--keep PATH]
 ```
 
+Suite 1.18.0 adds the 119 vectors of the workload identity profile, SPEC-WORKLOAD.md 1.0.0, 51 in `agent-deployment.json` and 68 in `workload-identity.json`, for 660 vectors total, and the reference suite holds four more (see [Workload Identity Profile Conformance](#workload-identity-profile-conformance)).
+Each file is a category of its own, with an adapter method of its own, `verifyAgentDeployment` and `verifyWorkloadIdentity`, and both methods are optional, as the profile is.
+An adapter written for suite 1.17.0 or earlier still type-checks against `conformance/types.ts`, and the runner reports the vectors of a category it has no method for as skipped, neither passed nor failed, so it passes the rest of the suite as before.
+`AdapterResult` gains four optional members, `code`, `transient`, `deployment` and `identity`, and every vector of the two files states `expectedReport`, a `WorkloadExpectation`.
+The two files and their overlays are generated deterministically by `pnpm run conformance:generate:workload`, which writes no other file; the other vector files change only their `version`.
+The Python cross-language check reads every vector of both suites with `workload_codes.py`, but the eleven of an X.509-SVID.
+
 Suite 1.14.0 adds three `card-proof` vectors, for 211 vectors total (SPEC-ENTITY-CARD.md §8.3).
 Each holds a `tools/list` call as it travels, its `params` holding only the `_meta` that carries the proof.
 `no-params` is a proof minted for the call with no params, over `{ method }`, and must pass: once `_meta` is removed nothing is left, so the covered request is the method alone.
@@ -958,6 +975,7 @@ Suite 1.15.0 adds `signed-proof-response-proof.json`, which a verifier that does
 Suite 1.16.0 adds `did-webvh-resolution.json`, which a verifier that resolves no did:webvh DID fails, and its `bad-scid`, `broken-hash-chain`, `bad-entry-proof`, `update-key-not-in-force` and `rollback` vectors, which a verifier that reads a did:webvh log's last entry without checking the log, or without remembering the versions it has seen, fails.
 Suite 1.17.0 adds `entity-card-attestation.json`, which a verifier that reports an attestation's code, decides a requirement or refuses a Card otherwise than SPEC-ENTITY-CARD.md §4.1.2 says, or verifies a capability credential that lacks the capability context, fails, and which an adapter written for an earlier suite fails too, since it returns no `report` of the Card for the runner to hold to each vector's `expected`.
 It also adds the reference suite of `conformance/reference/`, which is not normative, so a verifier that fails only its vectors still conforms.
+Suite 1.18.0 adds `agent-deployment.json` and `workload-identity.json`, which a verifier of the workload identity profile fails where it believes a deployment credential, or accepts a workload's identity, otherwise than SPEC-WORKLOAD.md §3, §5.2 and §6 say, or refuses one with a code they do not give; an adapter that has neither `verifyAgentDeployment` nor `verifyWorkloadIdentity` skips them.
 The SIGNED public suite manifest published by the Conformance Attestation Program is a separate artifact built on this committed one.
 
 ### Running the harness against YOUR implementation
@@ -982,6 +1000,8 @@ const myAdapter: ConformanceAdapter = {
   async verifyCardProof(input)        { /* org.kya-os/proof.v1 holder-of-key proof */ },
   async verifyEntityCard(input)       { /* parseCard + verifyCard; from suite 1.17.0, also its report of the Card */ },
   async verifyAuditIntegrity(input)   { /* JCS event digest + RFC 9162 proofs */ },
+  async verifyAgentDeployment(input)  { /* optional, suite 1.18.0: SPEC-WORKLOAD.md §5.2 and §6 */ },
+  async verifyWorkloadIdentity(input) { /* optional, suite 1.18.0: SPEC-WORKLOAD.md §3 */ },
 };
 
 const report = await runConformance(myAdapter, loadVectors());
@@ -993,7 +1013,11 @@ process.exit(report.allMatched ? 0 : 1);
 `{ outcome: "pass" | "fail", detail? }`, where `pass` means your implementation
 ACCEPTED the artifact and `fail` means it REJECTED it. From suite 1.17.0,
 `verifyEntityCard` also returns `report`, what your implementation reports of the
-Card, on either outcome (see the `entity-card` section). Methods MUST be
+Card, on either outcome (see the `entity-card` section). From suite 1.18.0,
+`verifyAgentDeployment` and `verifyWorkloadIdentity` return `code` and
+`transient` on `fail`, and `deployment` or `identity` on `pass`; an adapter
+leaves out a method its implementation has no role for, and the runner skips
+that method's vectors. Methods MUST be
 **fail-closed**: any error, malformed input, or unmet security property maps to
 `{ outcome: "fail" }` — never throw. The runner records a thrown error as a
 harness failure, not a rejection. The reference adapter
@@ -1140,7 +1164,7 @@ It resolves the did:webvh issuers of `delegation-chain-webvh.json` from their lo
 It holds its reading of a response proof to the cases the TypeScript reference is held to under the same names (`conformance/__tests__/proof-path-cases.test.ts`): the verifier's clock, skew and key, the JWS as received, the request, the response and the chain it holds, and each claim signed again with the test key of RFC 8032 §7.1.
 The cases sign the payload §7.4 lists, written out apart from the code that rebuilds it, with a signer first held to the public key and the signature RFC 8032 gives for that key.
 `verify.py` is the driver: it reads the vector files, makes each check, and reports it under its name.
-What it checks with is in the modules beside it in `conformance/`, one job to each, which its docstring lists: `ed25519.py`, `strict_json.py`, `base64url.py`, `digests.py`, `card_proof.py`, `audit_merkle.py`, `status_list.py` for the status-list vectors, `response_proof.py` for §7.3 and §7.4, and for §7.8 `signed_form.py`, `delegation_ref.py`, `chain_binding.py`, `request_binding.py`, `request_proof.py` and `delegation_cases.py`, which holds the cases above, with `proof_cases.py` holding those of a response proof, `webvh_log.py` for a did:webvh log, and `attestation_proofs.py` and `attestation_codes.py` for the attestation vectors.
+What it checks with is in the modules beside it in `conformance/`, one job to each, which its docstring lists: `ed25519.py`, `strict_json.py`, `base64url.py`, `digests.py`, `card_proof.py`, `audit_merkle.py`, `status_list.py` for the status-list vectors, `response_proof.py` for §7.3 and §7.4, and for §7.8 `signed_form.py`, `delegation_ref.py`, `chain_binding.py`, `request_binding.py`, `request_proof.py` and `delegation_cases.py`, which holds the cases above, with `proof_cases.py` holding those of a response proof, `webvh_log.py` for a did:webvh log, `attestation_proofs.py` and `attestation_codes.py` for the attestation vectors, and `workload_codes.py` for the vectors of the workload identity profile.
 
 ```bash
 python3 conformance/verify.py       # npm run conformance:verify:crosslang
@@ -1272,8 +1296,158 @@ KYA-OS cross-language verifier (Python 3.x, stdlib-only)
   [PASS] entity-card attestation credentials: every eddsa-jcs-2022 proof and JWT signature verifies, but those made not to
   [PASS] entity-card attestation codes: each vector's verdicts, requirements and the codes the normative suite allows, by a second reading of the specification
   [PASS] entity-card attestation codes, reference suite: each code the reference gives, by the same reading
+  [PASS] agent-deployment codes: each credential's eddsa-jcs-2022 proof, verdict, verified deployment and the codes the normative suite allows, by a second reading of SPEC-WORKLOAD.md 4 to 6
+  [PASS] agent-deployment codes, reference suite: each code the reference gives, and no DID document read for a credential it refuses on its face
+  [PASS] workload-identity codes: each JWT-SVID, and WIT with its WPT, its RSA or Ed25519 signature, verdict, identity and the codes the normative suite allows, by a second reading of SPEC-WORKLOAD.md 3
+  [PASS] workload-identity codes, reference suite: each code the reference gives, by the same reading
 RESULT: PASS — cross-language JCS + Ed25519 parity confirmed
 ```
+
+## Workload Identity Profile Conformance
+
+[SPEC-WORKLOAD.md](./SPEC-WORKLOAD.md) 1.0.0 is an optional profile, and an implementation conforms to it in one or more of four roles.
+Suite 1.18.0 holds two of them, each in a category of its own with an optional adapter method:
+
+| File | Category | Adapter method | Vectors | Role |
+|------|----------|----------------|---------|------|
+| `vectors/agent-deployment.json` | `agent-deployment` | `verifyAgentDeployment` | 51 | A deployment verifier (§4 to §6) |
+| `vectors/workload-identity.json` | `workload-identity` | `verifyWorkloadIdentity` | 68 | A workload verifier (§3) |
+
+An implementation conforms as a deployment verifier or a workload verifier when it passes every vector of that role's category.
+An adapter for an implementation that has neither role leaves both methods out, and the runner reports the vectors of each category it has no method for as skipped, neither passed nor failed, so they change nothing of the rest of the suite.
+No vector holds an issuer (§5.1) or an enforcement point (§8).
+
+### What a vector of the profile states
+
+Every vector of both files states `expectedReport`.
+A vector expected to `fail` gives the refusal `code` of SPEC-WORKLOAD.md Appendix A, and the adapter's result must carry it, with `transient` saying whether that code is transient.
+Where the vector's input breaks one rule, it gives that rule's code.
+Where it breaks more than one, it gives the codes of all of them as a list, in code-point order, and the runner passes any code the list holds: which one an implementation reports is its own choice (SPEC-WORKLOAD.md, Conformance).
+Beside a list whose codes are all transient, or all not, the vector gives `transient`; beside one that mixes them it gives none, and the runner holds the result's `transient` to the code the result gives.
+A vector expected to `pass` gives no code, and gives what the verified credential states, which the runner compares member for member.
+For a deployment (§6.3) that is `deployment`: the credential's `id` and `issuer`, the agent, the workload and its trust domain, the end of the deployment in epoch milliseconds where it has one, the Responsible Party only where the relying party named it, the `credentialStatus` entries, and the registration entries only where §5.2 lets them be read.
+For a workload (§3.6) that is `identity`: its SPIFFE ID, when the credential that attests it ends, in epoch milliseconds, its form, and the confirmation of the key the caller proved it holds, `x5t#S256` or `jkt`, which a JWT-SVID has none of.
+
+### `agent-deployment`: a deployment credential (§4 to §6)
+
+The input gives the `credential` as received; `accepted`, the Responsible Parties the relying party accepts for each trust domain; `deploymentIssuers`, the deployment issuers it believes for each, where it names any; `expect`, the agent, the workload and the Responsible Party it expects, each optional; and the clock as `nowMs`.
+Where a vector asks for them it also gives `issuersUnanswered`, a configuration of the issuers that fails to answer, and `clockFails`, a clock that gives no time.
+The runner hands the adapter `resolveDid` in place of the vector's `didDocuments`, as it does for an `entity-card` vector, and counts each call.
+A did:key resolves from the DID itself, and a DID the vector serves no document for resolves to nothing.
+The parties are `did:web:rp.example`, the Responsible Party, `did:web:platform.example`, a deployment issuer, and `did:web:other-rp.example`, another party, each with one Ed25519 key, and the agent is a did:key.
+The workload is `spiffe://prod.example/ns/agents/sa/planner`, and the clock reads 2026-12-02T00:00:00Z.
+
+Eight vectors pass.
+`from-responsible-party` is issued by the Responsible Party the relying party names and accepts (§5.2 case 1), and `from-deployment-issuer` by a deployment issuer, for that party (case 2).
+Each states registration entries, and only the first reports them, since an agent's lifecycle is its Responsible Party's to say.
+`no-party-named-accepted-issuer` and `no-party-named-deployment-issuer` name no party, and report none.
+`member-not-named` states members the schema does not name, which a verifier reads none of (§6.1 rule 1).
+`starts-now` and `ends-now` hold a window whose bound is the clock, inclusive, and `ends-at-proof-expires` one whose proof's `expires` comes before its `validUntil`, and reports that end.
+
+Thirty-five break one rule each, and give its code.
+Ten break rule 1 (`deployment_malformed`), one case at a time: `missing-id`, `missing-type`, `missing-context`, `missing-valid-from`, `missing-subject-id`, `type-not-deployment`, `context-in-another-order`, `workload-names-trust-domain`, a SPIFFE ID with no path, `proof-expires-not-a-date`, a date with no time, and `status-message-count`, a status entry of 2 bits that gives two messages where it must give four.
+Seven break rule 2: `party-not-accepted`, `deployment-issuer-party-not-accepted`, `accepted-issuer-not-the-party`, `deployment-issuer-of-another-trust-domain`, `no-party-named-issuer-not-believed` and `issuer-accepted-for-another-trust-domain` (`untrusted_issuer`), and `issuers-unanswered` (`runtime_error`).
+Ten break rule 3, each failure of the proof with its own code: `signature-does-not-verify`, `proof-value-not-a-signature` and `proof-context-not-stated`, a proof whose configuration signed the credential's `@context` and which states none (`invalid_proof`); `proof-for-authentication`, `key-of-another-did` and `key-listed-for-authentication-only` (`key_not_authorized`); `document-of-another-did`, `listed-key-not-usable` and `did-key-not-ed25519` (`did_invalid`); and `did-not-served` (`did_unavailable`).
+Six break rule 4: `not-yet-valid` and `expired`, each 601 seconds past its bound, `proof-expired`, `starts-past-tolerance-by-a-fraction` and `ends-past-tolerance-by-a-fraction`, and `clock-fails` (`runtime_error`).
+The two fraction vectors state a bound half a millisecond past the most tolerance, with a fraction finer than a millisecond, so a verifier that holds instants to the millisecond and reads a start at or before it, or an end at or after it, admits a clock outside the window (§6.1 rule 4).
+Two break rule 5: `other-agent` and `other-workload` (`deployment_mismatch`).
+
+Eight break more than one rule, and give their codes as a list: `no-proof` (rules 1 and 3), `no-issuer` (rules 1, 2 and 3), `no-subject` (rules 1 and 2), `untrusted-and-expired`, `expired-and-other-agent` and `untrusted-and-signature-does-not-verify`.
+`issuers-unanswered-and-expired` (`deployment_expired` or `runtime_error`) and `clock-fails-and-signature-does-not-verify` (`invalid_proof` or `runtime_error`) mix a transient code with one that is not, and give no `transient`.
+
+### `workload-identity`: a workload's identity (§3)
+
+The input gives `presented`, what one presentation holds, each form under its own member: `svid`, a JWT-SVID's compact text; `x509Svid`, the chain the mutual TLS handshake authenticated, leaf first, each certificate its DER in standard base64; or `wit`, `proof` and `request` together.
+These are a WIT, its WPT, and the request they came with, `{ method, path }`, and its `transactionToken` and the `otherTokens` the relying party reads from it, keyed by name, where it carries them.
+It gives `bundles`, the trust bundles the relying party holds, keyed by trust domain, each a list of JWKs with their `use`; `audience`, the relying party a JWT-SVID must name; `workloadProofs`, the `targets` and `aliases` of §3.5 rule 3, absent for a relying party not set up to accept WITs; and the clock as `nowMs`.
+Where a vector asks for them it also gives `unreadableBundles` and `unansweredBundles`, the trust domains whose bundle could not be read or was not read in time; `replayRecord`, a record of `jti`s that `fails` or is `unanswered`; `clockFails`; and `earlier`, presentations the same relying party verified before this one.
+The adapter verifies each earlier presentation first, with the verifier and the replay record it then verifies `presented` with, and reports only `presented`, so one vector presents a WPT twice.
+The bundle of `prod.example` holds one authority of each kind: an RSA JWT authority, `jwt-1`, an RSA WIT authority, `wit-1`, and an Ed25519 X.509 root.
+
+Each positive token is signed with RS256, which both lists name, and is valid for a short time: a JWT-SVID for 5 minutes, SPIRE's default, a WIT for an hour, and a WPT for a minute.
+A verifier that refuses RS256 as an algorithm it does not implement, which §3.2 rule 8 allows, or accepts shorter lifetimes than those, which §3.2 rule 7 allows, refuses the positive vectors.
+Every time bound is held 601 seconds past, so each vector decides alike under any clock tolerance from 0 to 600 seconds (§3.2 rule 6).
+
+Two vectors hold §3.2 rule 1: `no-form` and `two-forms` (`workload_malformed`).
+
+Twenty-seven hold a JWT-SVID (§3.4).
+`jwt-svid/valid` passes.
+Seven state a subject in a spelling §3.2 rule 2 refuses (`workload_malformed`): `subject-names-trust-domain`, `subject-trailing-slash`, `subject-dot-segment`, `subject-percent-encoded`, `subject-scheme-upper-case`, `subject-query` and `subject-other-scheme`.
+No authority vouches for `trust-domain-unknown`, `authority-of-another-kind`, which names the `kid` of the WIT authority, or `signature-forged` (`key_not_authorized`).
+`no-kid-authority-unusable` names no `kid`, under a JWT authority whose key does not import, and `bundle-unreadable` comes from a trust domain whose bundle could not be read (`bundle_unavailable`); `bundle-unanswered` from one whose bundle was not read in time (`deadline_exceeded`).
+`algorithm-not-listed` is signed with EdDSA, which no list names, by an Ed25519 JWT authority that verifies it (`invalid_proof`).
+`audience-other` names another audience (`audience_mismatch`).
+`expired`, `not-before-ahead` and `issued-ahead` are outside the token's validity, its `iat` ahead of the clock included (`workload_expired`, `workload_not_yet_valid`).
+`not-a-jws` and `no-exp` are no JWT-SVID (`workload_malformed`), and `clock-fails` meets a clock that gives no time (`runtime_error`).
+Five more break more than one rule, below.
+
+Eleven hold a WIT (§3.5 rule 1).
+`wit/valid`, `valid-under-transaction-token`, whose WPT binds the request's transaction token, `valid-by-alias`, whose WPT names an alias, and `issued-ahead`, whose `iat` is ahead of the clock and limits nothing, pass.
+`no-proof` comes with no WPT (`workload_malformed`), and `not-accepted` comes to a relying party not set up to accept WITs (`configuration_error`).
+`subject-names-trust-domain` (`workload_malformed`), `authority-of-another-kind` (`key_not_authorized`), `algorithm-not-listed` (`invalid_proof`), `expired` and `not-before-ahead` are refused as their JWT-SVID counterparts are.
+
+Seventeen hold the WPT a WIT comes with (§3.5 rules 2 to 5).
+`wpt/algorithm-not-the-keys` and `signed-by-another-key` are not signed with the key the WIT confirms (`invalid_proof`).
+`audience-other-origin` names another origin, and `audience-path-encoded` the target with a character of its path percent-encoded, which no comparison without normalisation matches (`audience_mismatch`).
+`request-dot-segment` comes with a request whose path holds a `..` segment (`workload_malformed`).
+`replayed` presents a WPT the same relying party accepted before (`workload_replayed`), and `replay-record-fails` and `replay-record-unanswered` meet a record that fails (`runtime_error`) or does not answer (`deadline_exceeded`).
+Seven are not bound to the request they came with (`workload_proof_unbound`): `identity-token-hash-other`, `transaction-token-other`, `transaction-token-not-bound`, a request with a transaction token and a WPT with no `tth`, `transaction-token-absent`, a `tth` for a request with none, `other-token-absent`, an `oth` for a token the request does not carry, `other-token-left-out`, a request with a token the relying party reads and a WPT with no `oth`, and `method-other`.
+`expired` is past its `exp` (`workload_expired`), and one more breaks two rules, below.
+
+Eleven hold an X.509-SVID's leaf and its URI SAN (§3.3 rule 3), its chain given as data.
+`x509-svid/valid` passes, and its identity states the certificate's `x5t#S256`.
+`two-uri-sans`, `no-uri-san`, `uri-names-trust-domain`, `leaf-is-a-ca` and `leaf-signs-certificates` are refused as `workload_malformed`.
+`authority-of-another-kind`, whose root the bundle publishes for JWT-SVIDs alone, and `signature-does-not-verify` reach no X.509 authority (`key_not_authorized`).
+`unknown-critical-extension` reaches the root, its signature verified, through a leaf with a critical extension no verifier processes (`workload_chain_invalid`).
+`leaf-expired` and `anchor-expired` are outside the validity of a certificate on the path, the trust anchor included (`workload_expired`).
+
+Six break more than one rule, and give their codes as a list: `jwt-svid/expired-and-audience-other`; `jwt-svid/no-audience`, whose missing `aud` JWT-SVID §3 requires and which so names no audience; `jwt-svid/trust-domain-upper-case`, a spelling §3.2 rule 2 refuses of a trust domain no bundle is kept for; `jwt-svid/algorithm-not-listed-trust-domain-unknown`; and `wpt/audience-other-and-method-other`.
+`jwt-svid/bundle-unreadable-and-expired` (`bundle_unavailable` or `workload_expired`) mixes a transient code with one that is not, and gives no `transient`.
+
+### The X.509-SVID vectors and path validation
+
+An `x509-svid` vector gives its chain as data, and stands for the chain the relying party's TLS stack read from the handshake (§3.3 rule 1), which the adapter is set up to trust as such.
+So no vector holds §3.3 rule 1 or rule 2, a chain taken without a handshake the relying party trusts or a resumed session without its chain (`configuration_error`): those rules concern where a chain comes from, which a chain given as data cannot show.
+The vectors hold what §3.3 rule 3 says of the leaf and its URI SAN, an authority of the right kind, one signature that does not verify, one unknown critical extension, and the validity of each certificate on the path.
+General path validation, RFC 5280 §6 as X509-SVID §5 cites it, is left to a run of C2SP's [x509-limbo](https://github.com/C2SP/x509-limbo), which this suite does not include.
+The reference implementation runs it with `npm run test:x509-limbo`, as `src/integrations/spiffe/README.md` says, and another implementation runs it against its own path validator.
+Passing these vectors does not show that an implementation builds or validates a certification path correctly.
+
+### What the reference suite adds
+
+`conformance/reference/agent-deployment.json` gives the reference's report of thirty-five vectors: the one code it gives of each of the eight that list several, and `didResolutions: 0` for each of the thirty-four it refuses before it resolves the issuer's DID, as §6.1 rule 2 recommends (SHOULD).
+Those are every vector that breaks rule 1, 2 or 5, or rule 4 with a clock that gives a time, and those of rule 3 the reference decides without the issuer's DID document: `proof-value-not-a-signature`, `proof-for-authentication` and `key-of-another-did`.
+`conformance/reference/workload-identity.json` gives the reference's one code of each of the six vectors that list several, and holds four vectors whole, each of which tests only a choice the profile leaves to the implementation:
+
+- `wpt/jti-recorded-once-accepted` presents a WPT that is refused for its `htm`, then the same WPT bound to its request, which passes, since the reference records a `jti` only once every other check has held, as §3.5 rule 4 recommends (SHOULD); a relying party that records it earlier, as the rule allows, refuses the second as `workload_replayed`.
+- `jwt-svid/lifetime-two-hours`, `wit/lifetime-two-days` and `wpt/lifetime-ten-minutes` are each valid for longer than the reference accepts by default, an hour, a day and 5 minutes, and are refused as `workload_malformed`: §3.2 rule 7 lets a relying party refuse such a credential (MAY), and does not require it.
+
+The reference holds every time bound with a tolerance of 300 seconds.
+
+### The second reading in Python
+
+`conformance/verify.py` runs `conformance/workload_codes.py`, a second reading of the profile in the Python standard library, which shares no code with the TypeScript reference or with the generator.
+It reads every `agent-deployment` vector: it holds the credential to §4.1 and §4.2, believes its issuer only as §5.2 says, verifies its `eddsa-jcs-2022` proof against the issuer's DID document as SPEC-ENTITY-CARD.md Appendix D.6 reads one, with `attestation_codes.py`, holds its window with exact arithmetic, and derives the verified deployment.
+It reads every `workload-identity` vector of a JWT-SVID, or of a WIT with its WPT: it verifies each RSASSA-PKCS1-v1_5 signature, computed with `pow`, and each Ed25519 signature, with `ed25519.py`, holds each claim, bundle, audience, binding and `jti` to §3, and derives the verified identity, its `jkt` included.
+For each vector it derives every rule the input breaks, and requires a single code to be the only code they give, and a list to hold exactly the codes they give.
+It requires the verdict, the report and the codes to come out the same under a tolerance of 0 and of 600 seconds, and, for a WPT, whether a relying party records its `jti` once every other check has held or as soon as the WPT's signature verifies.
+With `--reference` it derives the one code the reference gives, by the order REFERENCE-IMPLEMENTATION.md states, and requires `didResolutions: 0` of every deployment credential the reference refuses before it resolves the issuer's DID.
+By default it also checks that each vector the reference suite holds whole decides otherwise under some choice the profile leaves the implementation, so that the normative suite could not hold it.
+
+Only the TypeScript reference checks the eleven X.509-SVID vectors, since the Python standard library parses no certificate.
+Nor does the Python reading compute an ECDSA, RSASSA-PSS or ML-DSA signature, which no vector holds, or apply the limits REFERENCE-IMPLEMENTATION.md sets on what the reference reads, which no vector reaches.
+
+```bash
+python3 conformance/workload_codes.py [--reference] [--verbose]
+```
+
+### What no vector holds
+
+- §3.3 rules 1 and 2, and general X.509 path validation, as above.
+- §3.5 rule 3's ban on an audience built from the request's `Host` or forwarding header fields: a vector's request carries no header fields, and its targets are configuration.
+- A DID document not read in time (`deadline_exceeded`), or from a host the verifier's policy refuses (`host_refused`), under §6.1 rule 3: the runner's `resolveDid` answers at once, and a vector states no host policy.
+- The limits a verifier MAY set on what it reads (§6.1 rule 1), which are its own.
+- A deployment's status (§6.4), the enforcement point (§8), and what a relying party records of a verified identity (§3.6): none is a verifier's verdict on one presentation or one credential.
 
 ---
 

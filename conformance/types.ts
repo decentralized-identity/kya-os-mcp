@@ -24,7 +24,12 @@
  * `negotiation` exercises the MCP extension admission gate
  * (`org.kya-os/decentralized-authority`, SPEC-MCP-EXTENSION.md §3-§5).
  * `did-webvh-resolution` (suite 1.16.0 or later) exercises a did:webvh DID
- * resolved from its log (SPEC-ENTITY-CARD.md §5.5).
+ * resolved from its log (SPEC-ENTITY-CARD.md §5.5). `agent-deployment` and
+ * `workload-identity` (suite 1.18.0 or later) exercise the workload identity
+ * profile (SPEC-WORKLOAD.md): an agent deployment credential (§4 to §6), and a
+ * workload's proof of its SPIFFE ID (§3). Their adapter methods are optional,
+ * as the profile is, and the runner skips the vectors of an adapter that has
+ * none.
  */
 export type VectorCategory =
   | 'signed-proof'
@@ -36,7 +41,9 @@ export type VectorCategory =
   | 'card-proof'
   | 'entity-card'
   | 'audit-integrity'
-  | 'negotiation';
+  | 'negotiation'
+  | 'agent-deployment'
+  | 'workload-identity';
 
 /** The outcome a conformant implementation MUST produce for a vector. */
 export type ExpectedOutcome = 'pass' | 'fail';
@@ -68,16 +75,22 @@ export interface ConformanceVector {
    * included; an adapter that gives no `report` fails it. Where a credential or the Card breaks more
    * than one rule, a code here may be a list, of which the report may give any one
    * ({@link ExpectedCode}).
+   *
+   * For an `agent-deployment` or `workload-identity` vector (suite 1.18.0 or later), it is a
+   * {@link WorkloadExpectation}, which every such vector states: the code a verifier refuses the
+   * credential with, or what it states of one it verified.
    */
-  expectedReport?: EntityCardExpectation;
+  expectedReport?: EntityCardExpectation | WorkloadExpectation;
   /**
    * Never stated in a file under `conformance/vectors/`: what the reference implementation reports
    * of the Card, which the loader's `loadReferenceVectors` reads from `conformance/reference/`, the
    * reference suite, which is not normative. Each code is the one REFERENCE-IMPLEMENTATION.md's
    * verifier gives, and `didResolutions` how many DIDs it resolves. Present, the runner holds the
-   * adapter's `report` to it as well as to `expectedReport`.
+   * adapter's `report` to it as well as to `expectedReport`. For an `agent-deployment` or
+   * `workload-identity` vector it is a {@link WorkloadExpectation}, held to the adapter's result
+   * as `expectedReport` is.
    */
-  referenceReport?: EntityCardExpectation;
+  referenceReport?: EntityCardExpectation | WorkloadExpectation;
 }
 
 /**
@@ -97,7 +110,7 @@ export interface ReferenceFile {
   /** The name of the file under `conformance/vectors/` whose vectors `reports` names. */
   overlays: string;
   /** For each vector named, the reference's report of it. */
-  reports: { id: string; referenceReport: EntityCardExpectation }[];
+  reports: { id: string; referenceReport: EntityCardExpectation | WorkloadExpectation }[];
   /** Vectors the normative suite does not hold, each `expectedReport` the reference's report. */
   vectors: ConformanceVector[];
 }
@@ -126,6 +139,18 @@ export interface AdapterResult {
    * when this is given and matches it ({@link ConformanceVector.expectedReport}); others ignore it.
    */
   report?: EntityCardReport;
+  /**
+   * For an `agent-deployment` or `workload-identity` vector (suite 1.18.0 or later), on `fail`: the
+   * refusal code the implementation gives (SPEC-WORKLOAD.md Appendix A). Every such vector the
+   * adapter refuses is held to it.
+   */
+  code?: string;
+  /** With `code`: whether it is transient, so the implementation could not decide (SPEC-WORKLOAD.md, Conformance). */
+  transient?: boolean;
+  /** For an `agent-deployment` vector, on `pass`: what the verified deployment states (SPEC-WORKLOAD.md §6.3). */
+  deployment?: DeploymentReport;
+  /** For a `workload-identity` vector, on `pass`: what the verified identity states (SPEC-WORKLOAD.md §3.6). */
+  identity?: WorkloadIdentityReport;
 }
 
 // ── Category-specific input shapes ────────────────────────────────────────────
@@ -571,6 +596,174 @@ export interface EntityCardAttestationReport {
  */
 export type EntityCardRequirementReport = { met: true; forCaller: boolean } | { met: false; code: string; transient?: boolean };
 
+/**
+ * Input for an agent deployment credential (SPEC-WORKLOAD.md §4 to §6), suite 1.18.0 or later: the
+ * credential, and what the relying party names and expects. A verifier verifies it as §6.1 says,
+ * believing its issuer only as §5.2 says.
+ */
+export interface AgentDeploymentInput {
+  /** The credential as the verifier received it. */
+  credential: unknown;
+  /**
+   * The Responsible Parties the relying party accepts for each trust domain (§5.2), keyed by trust
+   * domain, each named by its DID. A trust domain it does not list has none accepted.
+   */
+  accepted: Record<string, string[]>;
+  /**
+   * OPTIONAL: the deployment issuers the relying party believes for each trust domain (§5.2), keyed
+   * by trust domain. Absent, it names none.
+   */
+  deploymentIssuers?: Record<string, string[]>;
+  /**
+   * OPTIONAL: `true` when the configuration that names whom the relying party accepts and believes
+   * fails to answer, so the verifier cannot learn it (§5.2, `runtime_error`), whatever `accepted`
+   * and `deploymentIssuers` give.
+   */
+  issuersUnanswered?: boolean;
+  /**
+   * OPTIONAL: what the relying party expects (§6.1 rule 5, §5.2): the agent's DID, the workload's
+   * SPIFFE ID, and the agent's Responsible Party. A member left out is not expected.
+   */
+  expect?: { agent?: string; workload?: string; responsibleParty?: string };
+  /**
+   * OPTIONAL: the DID documents the vector serves, keyed by DID. The runner never hands them to the
+   * adapter: it serves them through {@link resolveDid}, which counts each request. A did:key
+   * resolves from the DID itself; any other DID this does not list resolves to nothing, so a
+   * credential from it is refused as `did_unavailable`.
+   */
+  didDocuments?: Record<string, unknown>;
+  /**
+   * Given by the runner in place of `didDocuments`: the document the vector serves for `did`, a
+   * copy of its own, or `null` for a DID it serves none for. The adapter's verifier resolves every
+   * DID but a did:key through it, and a did:key from the DID itself. The runner counts each call.
+   */
+  resolveDid?: (did: string) => Promise<Record<string, unknown> | null>;
+  /** The verifier's clock, in epoch milliseconds. */
+  nowMs: number;
+  /** OPTIONAL: `true` when the verifier's clock gives no time (§6.1 rule 4, `runtime_error`), whatever `nowMs` gives. */
+  clockFails?: boolean;
+}
+
+/**
+ * Input for a workload's proof of its identity (SPEC-WORKLOAD.md §3), suite 1.18.0 or later: what
+ * one presentation holds, and how the relying party is set up. Every chain, token and bundle is
+ * given as data, and stands for what the relying party read: an X.509-SVID's chain for the one its
+ * TLS stack read from the mutual TLS handshake the request arrived on (§3.3 rule 1).
+ */
+export interface WorkloadIdentityInput {
+  /**
+   * What the presentation holds, each form under its own member (§3.1): `svid`, a JWT-SVID as its
+   * compact text; `x509Svid`, the certificate chain the handshake authenticated, leaf first, each
+   * certificate its DER in standard base64; or `wit`, `proof` and `request` together, a WIT, the WPT
+   * of its `Authorization: WPT` header field and the request they arrived with. A presentation that
+   * holds none of the forms, or more than one, is refused as `workload_malformed` (§3.2 rule 1).
+   */
+  presented: unknown;
+  /**
+   * OPTIONAL: presentations the same relying party verified before this one, in order, each of the
+   * form of `presented`. The adapter verifies each, with the verifier and the replay record it then
+   * verifies `presented` with, and reports only `presented`. The vector holds no earlier outcome.
+   */
+  earlier?: unknown[];
+  /**
+   * The trust bundles the relying party holds, keyed by trust domain: each a list of JWKs, each
+   * with its `use`, `x509-svid`, `jwt-svid` or `wit-svid` (SPIFFE Trust Domain and Bundle §4). A
+   * trust domain it does not list has no bundle.
+   */
+  bundles: Record<string, unknown[]>;
+  /** OPTIONAL: the trust domains whose bundle could not be read (§3.2 rule 5, `bundle_unavailable`). */
+  unreadableBundles?: string[];
+  /** OPTIONAL: the trust domains whose bundle is not read in time (§3.2 rule 5, `deadline_exceeded`). */
+  unansweredBundles?: string[];
+  /** The audience a JWT-SVID must name: the relying party (JWT-SVID §3.2). */
+  audience: string;
+  /**
+   * OPTIONAL: how the relying party accepts a WIT and its WPT (§3.5 rule 3): the origins it is
+   * addressed at, `targets`, and the URIs that stand for it, `aliases`. Absent, it is not set up to
+   * accept WITs, and refuses one as `configuration_error` (§3.5 rule 1).
+   */
+  workloadProofs?: { targets?: string[]; aliases?: string[] };
+  /**
+   * OPTIONAL: how the record of the `jti`s accepted (§3.5 rule 4) fails: `fails`, a write that
+   * fails (`runtime_error`), or `unanswered`, one not made in time (`deadline_exceeded`).
+   */
+  replayRecord?: 'fails' | 'unanswered';
+  /** The verifier's clock, in epoch milliseconds. */
+  nowMs: number;
+  /** OPTIONAL: `true` when the verifier's clock gives no time (§3.2 rule 6, `runtime_error`), whatever `nowMs` gives. */
+  clockFails?: boolean;
+}
+
+/**
+ * What a verified deployment states (SPEC-WORKLOAD.md §6.3), suite 1.18.0 or later: plain JSON,
+ * which an adapter builds from its implementation's own result.
+ */
+export interface DeploymentReport {
+  /** The credential's `id`. */
+  id: string;
+  /** The credential's `issuer`. */
+  issuer: string;
+  /** The agent's DID. */
+  agent: string;
+  /** The workload's SPIFFE ID. */
+  workload: string;
+  /** The workload's trust domain. */
+  trustDomain: string;
+  /** The end of the deployment, the earliest end §6.1 rule 4 reads, in epoch milliseconds; absent where the credential states none. */
+  validUntil?: number;
+  /** The agent's Responsible Party: only where the relying party named it. */
+  responsibleParty?: string;
+  /** The deployment's status entries, its `credentialStatus`, as the credential states them; none where it states none. */
+  status: unknown[];
+  /** The agent's registration entries, only where §5.2 lets them be read, and none otherwise. */
+  registration: unknown[];
+}
+
+/**
+ * What a verified workload identity states (SPEC-WORKLOAD.md §3.6), suite 1.18.0 or later: plain
+ * JSON, which an adapter builds from its implementation's own result.
+ */
+export interface WorkloadIdentityReport {
+  /** The workload's SPIFFE ID. */
+  spiffeId: string;
+  /** When the credential that attests it ends, in epoch milliseconds. */
+  expiresAt: number;
+  /** Its form (§3.1). */
+  form: 'x509-svid' | 'wit' | 'jwt-svid';
+  /**
+   * The confirmation of the key the caller proved it holds (§3.1): `{ "x5t#S256": ... }` for an
+   * X.509-SVID, `{ jkt: ... }` for a WIT, and absent for a JWT-SVID, which proves no key.
+   */
+  confirmation?: Record<string, string>;
+}
+
+/**
+ * What an `agent-deployment` or `workload-identity` vector says a verifier reports, suite 1.18.0 or
+ * later. A vector expected to `fail` gives the `code` it is refused with, or, where its input
+ * breaks more than one rule, the codes a verifier may choose among ({@link ExpectedCode}), and
+ * `transient` beside a code or a list whose codes are all one kind. A vector expected to `pass`
+ * gives no code, and gives `deployment` or `identity`, what the verified credential states. The
+ * runner compares each member given with the adapter's result ({@link AdapterResult}), and an absent
+ * `code` with a result that gives none.
+ */
+export interface WorkloadExpectation {
+  /** The code a refused credential carries, or the codes it may carry; absent for one the verifier accepts. */
+  code?: ExpectedCode;
+  /** Whether that code is transient; given where `code` is, but beside a list of both kinds. */
+  transient?: boolean;
+  /** For an `agent-deployment` vector expected to pass: what the verified deployment states. */
+  deployment?: DeploymentReport;
+  /** For a `workload-identity` vector expected to pass: what the verified identity states. */
+  identity?: WorkloadIdentityReport;
+  /**
+   * How many times the verifier may call the runner's `resolveDid`, which the runner counts; given
+   * only as `0`, and only in the reference suite, for an `agent-deployment` vector the reference
+   * refuses before it would resolve the issuer (SPEC-WORKLOAD.md §6.1 rule 2 SHOULD). When a
+   * verifier resolves an issuer is not normative.
+   */
+  didResolutions?: number;
+}
+
 export interface AuditIntegrityInput {
   event: unknown;
   eventCanonical: string;
@@ -678,4 +871,22 @@ export interface ConformanceAdapter {
    * server rejects it (`-32021`, required extension not declared).
    */
   evaluateNegotiation(input: NegotiationInput): Promise<AdapterResult>;
+
+  /**
+   * OPTIONAL (suite 1.18.0 or later): verify an agent deployment credential as SPEC-WORKLOAD.md §6
+   * says, believing its issuer only as §5.2 says: `pass` with what the verified deployment states
+   * (`deployment`), or `fail` with the refusal `code` and whether it is `transient`. An adapter for
+   * an implementation that is no deployment verifier leaves it out, and the runner skips the
+   * vectors of its category.
+   */
+  verifyAgentDeployment?(input: AgentDeploymentInput): Promise<AdapterResult>;
+
+  /**
+   * OPTIONAL (suite 1.18.0 or later): verify a workload's identity, in the form its presentation
+   * holds, as SPEC-WORKLOAD.md §3 says: `pass` with what the verified identity states
+   * (`identity`), or `fail` with the refusal `code` and whether it is `transient`. An adapter for an
+   * implementation that is no workload verifier leaves it out, and the runner skips the vectors of
+   * its category.
+   */
+  verifyWorkloadIdentity?(input: WorkloadIdentityInput): Promise<AdapterResult>;
 }

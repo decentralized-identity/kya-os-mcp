@@ -113,6 +113,7 @@
   ],
   "scripts": {
     "build": "tsc",
+    "bench": "node scripts/bench.mjs",
     "test": "vitest run",
     "test:adopters": "node adopters/run.mjs",
     "test:released-verifiers": "node adopters/released-verifiers.mjs",

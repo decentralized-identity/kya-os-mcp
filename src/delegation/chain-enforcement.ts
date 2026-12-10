@@ -16,6 +16,7 @@ import {
   type DelegationCredential,
   type DelegationRecord,
 } from "../types/protocol.js";
+import { logger } from "../logging/index.js";
 import type { RefusalCode } from "../refusal-codes.js";
 import {
   askWithin, DEFAULT_TOTAL_TIMEOUT_MS, delegationCheckBudget, dependencyTimeoutRefusal, totalTimeoutRefusal, type Ask,
@@ -149,6 +150,15 @@ export interface ChainEnforcementDeps extends AncestorReading, RootAdmission {
    */
   dependencyTimeoutMs?: number;
   /**
+   * Explicit opt-in to admit chains from any signed root issuer (including self-signed roots)
+   * when neither `trustedRootIssuers` nor `trustedRootWallets` is configured.
+   *
+   * In 1.x, omitting both pin lists without this flag still admits any root for backward
+   * compatibility but emits a one-time operator warning. In v2.0, unpinned low-level chain
+   * validation requires setting `allowAnyRootIssuer: true` explicitly.
+   */
+  allowAnyRootIssuer?: boolean;
+  /**
    * How long, in milliseconds, the whole check may take, every one of those answers together: a
    * number greater than 0 and at most 2,147,483,647. Default 30,000. A chain may be any length, so
    * this, and no count of credentials, keeps dependencies that each answer inside
@@ -185,9 +195,10 @@ export interface ChainValidationResult extends EvaluatedCredentials, RefusalCodi
  * Party, and by one of `trustedRootIssuers` when that is set, or as the presented VC-JWT for which
  * `entryNote` holds a note of a wallet `trustedRootWallets` lists.
  * With neither list set it admits a root from any issuer, one an
- * agent signs for itself included, and neither throws nor warns: unlike the
- * `withKyaOs` gate, which refuses to run with no root pinned, it leaves
- * pinning the root to its caller.
+ * agent signs for itself included, and emits a one-time warning unless
+ * `allowAnyRootIssuer: true` is passed: unlike the `withKyaOs` gate, which
+ * refuses to run with no root pinned, it leaves pinning the root to its caller
+ * through 1.x (v2.0 requires explicit opt-in).
  * A re-delegation must also narrow its parent's CRISP budget and replicate
  * every constraint the walk does not interpret (`./constraint-attenuation.ts`).
  * The presented credential is verified before any ancestor, and a refusal of the
@@ -209,12 +220,27 @@ export async function validateDelegationChain(
 /** What the walk of a chain comes to: a chain that validated, with what it found, or a coded refusal. */
 type ChainVerdict = (Passed & { readonly expiresAt?: number; readonly warnings?: string[] }) | Refusal;
 
+let warnedUnpinnedRootIssuer = false;
+
 /** {@link validateDelegationChain}, with a refusal that cannot be built without its code. */
 async function enforceChain(
   leafCredential: DelegationCredential,
   deps: ChainEnforcementDeps,
   options?: { skipSignature?: boolean },
 ): Promise<ChainVerdict & EvaluatedCredentials> {
+  if (
+    !warnedUnpinnedRootIssuer &&
+    deps.trustedRootIssuers === undefined &&
+    deps.trustedRootWallets === undefined &&
+    deps.allowAnyRootIssuer !== true
+  ) {
+    warnedUnpinnedRootIssuer = true;
+    logger.warn(
+      "[kya-os] validateDelegationChain called without trustedRootIssuers or trustedRootWallets: " +
+        "admitting any signed root issuer (including self-signed roots). Pin trustedRootIssuers / " +
+        "trustedRootWallets, or set allowAnyRootIssuer: true to opt in explicitly (required in v2.0).",
+    );
+  }
   // Shape guard (validate* never-throw contract): a structurally malformed leaf
   // returns a { valid, reason } result rather than letting extractDelegationFromVC
   // or the downstream scope check throw.

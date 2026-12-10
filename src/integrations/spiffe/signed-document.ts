@@ -8,17 +8,15 @@
  */
 
 import * as z from 'zod';
-import { checkEddsaJcs2022Proof, type verifyEddsaJcs2022 } from '../../card/data-integrity.js';
+import { checkEddsaJcs2022Proof } from '../../card/data-integrity.js';
 import { StatusMessagesSchema, statusSizeOf } from '../../card/status-entry.js';
-import { isDidDocument } from '../../delegation/did-linkage.js';
-import { reportedFailure, unresolvedCode } from '../../delegation/did-resolution-failure.js';
 import type { DIDResolver } from '../../delegation/index.js';
+import type { VerificationRelationship } from '../../delegation/verification-relationship.js';
 import { isBoundedDocument } from '../../utils/bounded-document.js';
 import { canonicalizeJson } from '../../utils/canonical-json.js';
 import { DeadlineExceededError } from '../../utils/deadline.js';
 import { A_NAME, holdsProtoMember, isName, isRecord } from '../../utils/guards.js';
-import { lookUpKey } from '../../utils/key-lookup.js';
-import type { RefusalCode } from '../../utils/refusal.js';
+import { RefusalError, refusalCodeOf, type RefusalCode } from '../../utils/refusal.js';
 import { parseDateTime } from '../../utils/rfc3339.js';
 import { STATUS_LIST_INDEX } from '../../utils/status-index.js';
 
@@ -142,72 +140,50 @@ export const credentialType = <T extends string>(type: T): z.ZodTuple<[z.ZodLite
 export const WorkloadContextSchema = z.tuple([z.literal(CREDENTIALS_CONTEXT), z.literal(WORKLOAD_CONTEXT)]);
 
 /**
- * What a proof check came to: the proof `holds`, it `fails`, or it could not be checked because
- * the issuer's key could not be looked up, which says nothing against the document: `late` when a
- * deadline passed while it was looked up, and `unavailable` otherwise. A check that could not be
- * made carries the refusal code of why, as the delegation verifier codes a DID it could not resolve:
- * `deadline_exceeded` when it is `late`, and `did_unavailable`, or `host_refused` where the
- * resolver reports that its rules refused the DID's host, when it is `unavailable`.
+ * What a proof check came to: the proof `holds`, or it does not, with the refusal code of why, as
+ * SPEC-ENTITY-CARD.md Appendix D.6 codes a credential's proof and the DID document of its issuer.
+ * A code that is transient, or `host_refused`, says the proof could not be checked, and nothing
+ * against the document.
  */
-export type ProofVerdict = { verdict: 'holds' | 'fails' } | { verdict: 'unavailable' | 'late'; code: RefusalCode };
+export type ProofVerdict = { holds: true } | { holds: false; code: RefusalCode };
 
 /**
  * Whether the document's `eddsa-jcs-2022` proof, made for `proofPurpose`, verifies against a key
- * of its `issuer`, as VC-DI-EDDSA §3.3.2 verifies one, and not in the 1.x legacy shape. The issuer's DID is resolved as every key is looked up ({@link lookUpKey}). A
- * resolver that throws, answers with something that is not a DID document or that throws when it
- * is read, or has not answered after `timeoutMs` has not said whether the issuer holds the key: the
- * verdict is `late` when a deadline passed, and `unavailable` otherwise.
+ * of its `issuer`, as VC-DI-EDDSA §3.3.2 verifies one, and not in the 1.x legacy shape. It is
+ * checked as an Entity Card's credential is ({@link checkEddsaJcs2022Proof} with `statedKeys`), its
+ * issuer's DID document resolved within `timeoutMs`, and coded as Appendix D.6 codes each step:
  *
- * A DID the resolver finds no document for has no key, so its proof `fails`, unless the resolver
- * says why through `lastFailure`, as the library's own resolvers do, and the cause it reports says
- * nothing about the DID: a host that could not be reached or answered no document (`unavailable`),
- * or that the resolver's own rules refused (`host_refused`), is `unavailable`, and a read that ran
- * out of time (`deadline_exceeded`) is `late`. Each is coded as the delegation verifier codes the
- * cause ({@link unresolvedCode}). A document over the resolver's limits, or not one of the DID, is
- * a DID with no key the proof holds under, and its proof `fails`. A proof that is broken before any
- * key is asked for `fails` whatever the resolver would have done.
+ * - `invalid_proof` for a proof that is not one, whose `proofValue` is no signature, or whose
+ *   signature does not verify;
+ * - `key_not_authorized` for a proof made for another purpose, or that names a key the issuer's
+ *   DID document does not list under `proofPurpose`, or a key of another DID;
+ * - `did_invalid` for a document that is not one of the DID, or over the resolver's limits, or a
+ *   key it lists that is no usable Ed25519 key, and for a `did:key` that decodes to none;
+ * - `did_unavailable` for a document that could not be read: a resolver that threw, found none and
+ *   gave no cause, or reports through `lastFailure` that the host could not be reached;
+ * - `deadline_exceeded` for one not read within `timeoutMs`, or that the resolver reports ran out
+ *   of time, and `host_refused` for a host the resolver reports its own rules refused.
+ *
+ * What it checks with no DID document, the proof's purpose, the DID its key names and the form of
+ * its `proofValue`, it checks before the issuer is resolved. Never throws: a fault a dependency
+ * throws is `runtime_error`.
  */
 export async function proofVerdict(
   document: Record<string, unknown>,
   didResolver: DIDResolver,
-  proofPurpose: Parameters<typeof verifyEddsaJcs2022>[2],
+  proofPurpose: VerificationRelationship,
   timeoutMs: number,
 ): Promise<ProofVerdict> {
-  let unavailable: RefusalCode | undefined;
-  let late = false;
-  const resolver: DIDResolver = {
-    resolve: async (did) => {
-      const looked = await lookUpKey(() => didResolver.resolve(did), timeoutMs, (answer) => (isDidDocument(answer) ? answer : undefined));
-      if (looked.ok) return looked.key;
-      if (looked.reason === 'unavailable') {
-        // A resolver that did not answer has not said the DID has no key.
-        unavailable ??= 'did_unavailable';
-        late ||= looked.late;
-        return null;
-      }
-      // A resolver that found no document and says it could not read one has not said so either.
-      const failure = reportedFailure(didResolver, did);
-      if (failure !== undefined && (failure.cause === 'unavailable' || failure.cause === 'host_refused' || failure.cause === 'deadline_exceeded')) {
-        unavailable ??= unresolvedCode(failure);
-        late ||= failure.cause === 'deadline_exceeded';
-      }
-      return null;
-    },
-  };
-  let holds: boolean;
   try {
-    // The suite resolves the issuer under a deadline of its own, given the same wait. A proof is
-    // read only as the cryptosuite writes one: no issuer of this module wrote the 1.x legacy shape.
-    holds = (await checkEddsaJcs2022Proof(document, resolver, proofPurpose, timeoutMs, { legacyShape: false })).valid;
+    const checked = await checkEddsaJcs2022Proof(document, didResolver, proofPurpose, timeoutMs, { statedKeys: true, legacyShape: false });
+    return checked.valid ? { holds: true } : { holds: false, code: checked.code };
   } catch (error) {
-    // A deadline that passed has not said whether the issuer holds the key; any other throw, as
-    // the suite's refusal of a DID that resolved to nothing, leaves no key the proof holds under.
-    if (error instanceof DeadlineExceededError) late = true;
-    holds = false;
+    // A refusal of the issuer's DID document, coded by why, a deadline, or a fault a dependency
+    // throws reaches here, as the Entity Card's credential verifier codes each.
+    if (error instanceof RefusalError) return { holds: false, code: error.code };
+    if (error instanceof DeadlineExceededError) return { holds: false, code: 'deadline_exceeded' };
+    return { holds: false, code: refusalCodeOf(error, 'runtime_error') };
   }
-  if (holds) return { verdict: 'holds' };
-  if (late) return { verdict: 'late', code: 'deadline_exceeded' };
-  return unavailable === undefined ? { verdict: 'fails' } : { verdict: 'unavailable', code: unavailable };
 }
 
 /**

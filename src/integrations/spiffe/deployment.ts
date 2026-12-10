@@ -60,6 +60,7 @@ import { atOnceOption, functionOption } from '../../utils/function-option.js';
 import { datingInstant, isInstant, readClock } from '../../utils/instant.js';
 import { letGoOf } from '../../utils/maybe-promise.js';
 import { PROTO_MEMBER_REFUSAL } from '../../utils/proto-member.js';
+import { isTransientRefusal } from '../../refusal-codes.js';
 import { coded, type Coded, type RefusalCode } from '../../utils/refusal.js';
 import { parseDateTime } from '../../utils/rfc3339.js';
 import { sameValue } from '../../utils/same-value.js';
@@ -309,12 +310,17 @@ const EXPECTED = ['agent', 'workload', 'responsibleParty'] as const;
  * - `deployment-issuer`: where the relying party names deployment issuers, its issuer is neither
  *   the Responsible Party expected nor a deployment issuer believed for the workload's trust domain.
  * - `unavailable`: it could not be checked. The lookup of the accountable entities accepted threw
- *   or answered with something that is not a list, or the DID resolver threw, answered with
- *   something that is not a DID document, or did not answer in time, or found no document and
- *   reports through `lastFailure`, as the library's own resolvers do, that the issuer's host could
- *   not be reached or answered none, that its own rules refused the host, or that its read ran out
- *   of time. Nothing is known against the credential, and it may be presented again.
- * - `signature`: its proof does not verify against a key of its issuer.
+ *   or answered with something that is not a list, or the DID resolver threw, did not answer in
+ *   time, or found no document, whether it gives no cause or reports through `lastFailure`, as the
+ *   library's own resolvers do, that the issuer's host could not be reached or answered none, that
+ *   its own rules refused the host, or that its read ran out of time. Nothing is known against the
+ *   credential, and it may be presented again.
+ * - `signature`: its proof does not verify against a key of its issuer: the proof is not one, or
+ *   its signature does not verify (`invalid_proof`); it was made for another purpose, or names a
+ *   key the issuer's DID document does not list under `assertionMethod`, or a key of another DID
+ *   (`key_not_authorized`); or what the resolver answered is not a DID document of the issuer, or
+ *   the key it lists is not a usable Ed25519 key (`did_invalid`), as SPEC-ENTITY-CARD.md
+ *   Appendix D.6 codes the proof of a credential a Card carries.
  * - `expired` / `not-yet-valid`: outside its validity window.
  * - `agent` / `workload`: it deploys another agent, or names another workload, than the one expected.
  * - `clock`: the verifier's clock threw or gave no instant, so no window could be confirmed. That is
@@ -333,15 +339,15 @@ export type AgentDeploymentRejection =
   | 'clock';
 
 /**
- * The outcome of {@link verifyAgentDeployment}. A refusal carries the refusal code of what refused
- * it, with `transient`: `unavailable` is `runtime_error` when the lookup of the accountable
- * entities failed, and `deadline_exceeded` or `did_unavailable` when the DID resolver did not
- * answer in time or at all, or reports that the issuer's DID document did not arrive in time or
- * could not be read, as the delegation verifier codes those causes. It is `host_refused`, which is
- * not transient, when the resolver reports that its own rules refused the issuer's host: the
- * operator admits the host, and the credential is then checked. A `malformed` credential that
- * names a member `__proto__` has a `detail` that says so, in the verifier's words and none of the
- * credential's.
+ * The outcome of {@link verifyAgentDeployment}. A refusal carries the refusal code SPEC-WORKLOAD.md
+ * §6.1 gives what refused it, with `transient`: `unavailable` is `runtime_error` when the lookup of
+ * the accountable entities failed, and `deadline_exceeded` or `did_unavailable` when the DID
+ * resolver did not answer in time or at all, found no document and gave no cause, or reports that
+ * the issuer's DID document did not arrive in time or could not be read, as SPEC-ENTITY-CARD.md
+ * Appendix D.6 codes those causes. It is `host_refused`, which is not transient, when the resolver
+ * reports that its own rules refused the issuer's host: the operator admits the host, and the
+ * credential is then checked. A `malformed` credential that names a member `__proto__` has a
+ * `detail` that says so, in the verifier's words and none of the credential's.
  */
 export type AgentDeploymentResult =
   | { ok: true; deployment: VerifiedAgentDeployment }
@@ -352,6 +358,14 @@ const WINDOW_REFUSALS: Readonly<Record<WindowBreach, readonly [AgentDeploymentRe
   expired: ['expired', 'deployment_expired'],
   not_yet_valid: ['not-yet-valid', 'deployment_not_yet_valid'],
 };
+
+/**
+ * The reason a deployment credential whose proof does not hold is refused for: `unavailable` where
+ * its code says the proof could not be checked, a transient code or `host_refused`, and `signature`
+ * where it says the proof does not verify against a key of its issuer.
+ */
+const proofRejection = (code: RefusalCode): AgentDeploymentRejection =>
+  isTransientRefusal(code) || code === 'host_refused' ? 'unavailable' : 'signature';
 
 /** The refusal of a deployment credential for `reason`, with `code`. */
 const refused = (reason: AgentDeploymentRejection, code: RefusalCode, detail?: string): AgentDeploymentResult => ({
@@ -508,8 +522,7 @@ export async function verifyAgentDeployment(
 
   // The signature check is over the document as received too: it covers the members no schema names.
   const proof = await proofVerdict(document, options.didResolver, 'assertionMethod', keyWaitMs);
-  if (proof.verdict === 'late' || proof.verdict === 'unavailable') return refused('unavailable', proof.code);
-  if (proof.verdict === 'fails') return refused('signature', 'invalid_proof');
+  if (!proof.holds) return refused(proofRejection(proof.code), proof.code);
   const now = readClock(options.now ?? Date.now);
   if (now === undefined) return refused('clock', 'runtime_error');
   const breach = windowBreach(validFrom, validUntil, now, tolerance * 1000);

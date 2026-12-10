@@ -136,12 +136,20 @@ describe('the agent deployment credential', () => {
     expect((await verifyAgentDeployment(bare, options)).ok).toBe(true);
   });
 
+  it('refuses a proof made for another purpose than assertionMethod as key_not_authorized, before its issuer is resolved', async () => {
+    const { acme, options, deploy } = await world();
+    const resolve = vi.fn(options.didResolver.resolve);
+    const credential = await resignedWithProof(await deploy(), acme.signer, { proofPurpose: 'authentication' });
+    expect(await verifyAgentDeployment(credential, { ...options, didResolver: { resolve } })).toEqual({ ok: false, reason: 'signature', ...coded('key_not_authorized') });
+    expect(resolve).not.toHaveBeenCalled();
+  });
+
   it('refuses one signed by a party that is not its issuer', async () => {
     const { acme, options, deploy } = await world();
     const mallory = await createTestIdentity();
     // Mallory's signature, Acme's name: the verification method does not belong to the issuer.
     const renamed = { ...(await deploy({}, mallory.signer)), issuer: acme.did };
-    expect(await verifyAgentDeployment(renamed, options)).toEqual({ ok: false, reason: 'signature', ...coded('invalid_proof') });
+    expect(await verifyAgentDeployment(renamed, options)).toEqual({ ok: false, reason: 'signature', ...coded('key_not_authorized') });
   });
 
   it('holds to its validity window', async () => {

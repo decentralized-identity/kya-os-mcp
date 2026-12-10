@@ -64,6 +64,12 @@ Credentials `issueAgentDeployment` issues are unaffected by each change below un
 - A proof that states no `@context` is checked with none, as the cryptosuite reads it, where 1.28.0 also took the shape 1.22.0 to 1.25.0 wrote for a delegation, whose configuration signed the credential's `@context` without stating it.
   Such a proof is now refused as `signature` (`invalid_proof`) (§6.1 rule 3).
   `issueAgentDeployment` has stated `proof.@context` since the credential was added in 1.28.0, so only a credential signed by other code in the older shape is affected; sign it again as the cryptosuite says.
+- A proof that does not hold is coded as SPEC-ENTITY-CARD.md Appendix D.6 codes a Card credential's, where 1.28.0 gave `invalid_proof` to every failure that was not a DID document it could not read (§6.1 rule 3).
+  A proof made for another purpose, or that names a key of another DID or a key the issuer's DID document does not list under `assertionMethod`, is `key_not_authorized`.
+  What the resolver answered that is not a DID document of the issuer, which 1.28.0 refused as `unavailable` (`did_unavailable`) or as `signature` (`invalid_proof`), and a listed key that is no usable Ed25519 key, are `did_invalid`; each is refused as `signature`, and is not transient.
+  A DID that resolves to no document, by a resolver that gives no cause, is `unavailable` (`did_unavailable`), which is transient, where 1.28.0 refused it as `signature` (`invalid_proof`).
+  The key is read as SPEC-ENTITY-CARD.md §4.1.2 rule 5(l) reads it, as §6.1 rule 3 says: from the first of `publicKeyJwk`, `publicKeyMultibase` and `publicKeyBase58` its method states, a `publicKeyMultibase` as a Multikey with its Ed25519 header.
+  A `publicKeyMultibase` without that header, or a `publicKeyJwk` whose `x` is not the one base64url spelling of its bytes, which 1.28.0 read, is `did_invalid`; publish the key as a Multikey or a JWK.
 
 ## From 1.27.0
 

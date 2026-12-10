@@ -494,9 +494,11 @@ The relying party may expect an agent, a workload, a Responsible Party, or any o
 3. **Proof.**
    The credential holds one proof, an `eddsa-jcs-2022` proof made for `assertionMethod`, whose `verificationMethod` is a DID URL of the credential's `issuer`, by a key the issuer's DID document lists under `assertionMethod` ([CID] §3.3) that is a usable Ed25519 key as SPEC-ENTITY-CARD.md §4.1.2 rule 5(l) reads one, and its signature verifies as [VC-DI-EDDSA] §3.3.2 verifies one, over the credential as received, members the schema does not name included.
    The allowance SPEC.md §6.10 makes during 1.x, for a proof whose configuration signed the credential's `@context` without stating it, is for a hop and a status list credential alone, and not for a deployment credential: a proof on one that states no `@context` is checked with none.
-   A verifier resolves the issuer's DID as SPEC.md §4 and SPEC-ENTITY-CARD.md §5.5 say for its method.
-   An issuer's DID document that could not be read, because its host could not be reached or did not answer with one, is refused as `did_unavailable`; one not read in time as `deadline_exceeded`; and one whose host the verifier's own policy refused as `host_refused`.
-   Any other failure of the proof, a DID that resolved to no document without such a failure included, is refused as `invalid_proof`.
+   A verifier resolves the issuer's DID as SPEC.md §4 and SPEC-ENTITY-CARD.md §5.5 say for its method, and codes each failure as SPEC-ENTITY-CARD.md Appendix D.6 codes the proof of a credential a Card carries and its issuer's DID document.
+   A proof made for another purpose, or that names a key of another DID, or a key the issuer's DID document does not list under `assertionMethod`, is refused as `key_not_authorized`.
+   What was read that is not a DID document of the issuer, as Appendix D.6 reads one, a `did:key` that does not decode to an Ed25519 public key, and a listed key that is not a usable Ed25519 key, are refused as `did_invalid`.
+   An issuer's DID document that could not be read, because its host could not be reached or did not answer with one, the resolver found none and says no why, or a resolver the verifier depends on threw, is refused as `did_unavailable`; one not read in time as `deadline_exceeded`; and one whose host the verifier's own policy refused as `host_refused`.
+   Any other failure of the proof, such as one that is not one `eddsa-jcs-2022` proof, a `proofValue` that is no signature, or a signature that does not verify, is refused as `invalid_proof`.
 4. **Window.**
    The verifier's clock reads the credential inside its window, from its `validFrom` to the earliest end it states, of its `validUntil` and its `proof.expires`: a credential it reads past that end is refused as `deployment_expired`, and one it reads before `validFrom` as `deployment_not_yet_valid`.
    The bounds are inclusive, and a credential that states neither end has none.
@@ -769,7 +771,8 @@ These codes keep the meaning the cited specification gives them; this profile gi
 | Code | Transient | Defined in | Rules |
 |------|-----------|------------|-------|
 | `invalid_proof` | no | SPEC.md Appendix A; SPEC-ENTITY-CARD.md Appendix D.6 | §3.2 rule 8, §3.5 rule 2, §6.1 rule 3 |
-| `key_not_authorized` | no | SPEC-ENTITY-CARD.md Appendix D.6 | §3.2 rule 4, §3.3 rule 3 |
+| `key_not_authorized` | no | SPEC-ENTITY-CARD.md Appendix D.6 | §3.2 rule 4, §3.3 rule 3, §6.1 rule 3 |
+| `did_invalid` | no | SPEC-ENTITY-CARD.md Appendix D.6 | §6.1 rule 3 |
 | `untrusted_issuer` | no | SPEC-ENTITY-CARD.md Appendix D.6 | §5.2, §6.1 rule 2 |
 | `configuration_error` | no | SPEC-ENTITY-CARD.md Appendix D.6 | §3.3 rules 1 and 2, §3.5 rule 1 |
 | `host_refused` | no | SPEC-ENTITY-CARD.md Appendix D.6 | §6.1 rule 3 |

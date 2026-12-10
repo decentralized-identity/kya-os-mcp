@@ -516,7 +516,7 @@ A credential past them, one holding an integer above 2^53 - 1 or text that is no
    Where `deploymentIssuers` is given and the `responsibleParty` expected is not the issuer, the issuer is looked for in `deploymentIssuers` alone.
    Otherwise it is looked for in `accepted`, and also in `deploymentIssuers` where that is given and no `responsibleParty` is expected, either one believing it being enough.
    An issuer not believed is refused as `deployment-issuer` where `deploymentIssuers` is given and no `responsibleParty`, or another than the issuer, is expected, and as `responsible-party` otherwise, both `untrusted_issuer`; a lookup that failed, where no other believed the issuer, as `unavailable` (`runtime_error`).
-3. The proof: `signature` (`invalid_proof`), or `unavailable` (`did_unavailable`, `deadline_exceeded` or `host_refused`).
+3. The proof: `signature` (`invalid_proof`, `key_not_authorized` or `did_invalid`), or `unavailable` (`did_unavailable`, `deadline_exceeded`, `host_refused` or `runtime_error`).
 4. The clock: `clock` (`runtime_error`).
 5. The window: `expired` (`deployment_expired`) or `not-yet-valid` (`deployment_not_yet_valid`).
 6. The agent expected, then the workload expected: `agent` or `workload` (`deployment_mismatch`).
@@ -527,12 +527,16 @@ So no issuer's DID is resolved unless the issuer is one the relying party believ
 ### The proof
 
 The proof is checked as SPEC.md §6.10 checks a delegation's, but not in the 1.x legacy shape: a proof that states no `proof.@context` is checked with none, as the cryptosuite reads it.
-Every failure of it is `signature` (`invalid_proof`): a proof that is not one `eddsa-jcs-2022` proof made for `assertionMethod`, a `verificationMethod` whose DID is not the issuer, a `proofValue` that is not base58btc of 64 bytes, a key the issuer's DID document does not list under `assertionMethod`, a document that is not the DID's, a key that is no usable Ed25519 key, or one of small order, and a signature that does not verify.
+It is checked by the Entity Card's `checkEddsaJcs2022Proof`, with the key read as SPEC-ENTITY-CARD.md §4.1.2 rule 5(l) reads it.
+A proof that is not one `eddsa-jcs-2022` proof, a `proofValue` that is not base58btc of 64 bytes, and a signature that does not verify are `signature` (`invalid_proof`).
+A proof made for another purpose than `assertionMethod`, a `verificationMethod` whose DID is not the issuer, and a key the issuer's DID document does not list under `assertionMethod` are `signature` (`key_not_authorized`).
+A document that is not the DID's, as SPEC-ENTITY-CARD.md Appendix D.6 reads one, a `did:key` that does not decode, and a key that is no usable Ed25519 key, or one of small order, are `signature` (`did_invalid`).
 `proof.created` is held to its form alone, and `proof.previousProof` is not read.
 `proof.expires`, where the credential states it, is held to the form of a date and ends the window (below).
 
-A resolver that throws, answers something that is not a DID document, or does not answer within `keyWaitMs`, has the credential refused as `unavailable`: `did_unavailable`, or `deadline_exceeded` where the wait ran out.
-A resolver that finds no document has the proof fail, as `invalid_proof`, unless it reports why through `lastFailure`, as the library's own resolvers do: a host that could not be reached or answered no document is `did_unavailable`, a host its own rules refused is `host_refused`, and a read that ran out of time is `deadline_exceeded`.
+A resolver that throws, or does not answer within `keyWaitMs`, has the credential refused as `unavailable`: `did_unavailable`, or `deadline_exceeded` where the wait ran out.
+A resolver that finds no document has it refused as `unavailable` with the code of the cause it reports through `lastFailure`, as the library's own resolvers do: a host that could not be reached or answered no document is `did_unavailable`, a host its own rules refused is `host_refused`, and a read that ran out of time is `deadline_exceeded`.
+One that reports no cause is `did_unavailable`, since the verifier cannot tell a DID that has no document from one whose document could not be read just now.
 
 ### The window and the result
 

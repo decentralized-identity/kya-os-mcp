@@ -30,10 +30,27 @@ Where they differ from this specification, this specification governs.
 
 ## Status
 
-**Stable 1.0.0** — Donated to DIF TAAWG (Decentralized Identity Foundation, Trusted AI Agents Working Group) and ratified as a DIF standard.
-The wire format is stable: a change that breaks compatibility with this version ships in a major version.
-A fix for a security weakness may ship in a minor version even when it refuses what this version accepted.
-[SPEC-CHANGES.md](./SPEC-CHANGES.md) lists every edit since the ratified text, and marks each edit that refuses what that text accepted.
+**Stable 1.0.0 (Frozen Baseline)** — Donated to DIF TAAWG (Decentralized Identity Foundation, Trusted AI Agents Working Group) and ratified as a DIF standard.
+The `1.0.0` wire format is frozen as an immutable ratified baseline: breaking changes ship only in a major version, and new optional capabilities ship as discrete profiles or dated editions rather than expanding the Core baseline.
+A fix for a security weakness may ship as errata in a minor version even when it refuses what the ratified text accepted.
+[SPEC-CHANGES.md](./SPEC-CHANGES.md) summarizes every post-ratification change by release/PR milestone and records each edit that refuses what `1.12.0` accepted.
+
+### Modular Specification Profiles
+
+Implementers do not need to implement every document in this repository to conform. The KYA-OS specification is organized into independently adoptable profiles:
+
+| Profile | Specification | Required for Core? | Scope |
+|---|---|---|---|
+| **KYA-OS Core** | [SPEC.md](./SPEC.md) | Yes | `did:key` / `did:web` identity, RFC 8785 JCS + Ed25519 proofs, attenuated delegation chains, status-list revocation, bidirectional call binding. |
+| **Entity Card & Attestations Profile** | [SPEC-ENTITY-CARD.md](./SPEC-ENTITY-CARD.md) | Optional (Card L1–L3) | Typed Entity Cards, stateless `org.kya-os/proof.v1`, CIMD on-ramp, and optional KYC/KYB attestations (§4.1.2). |
+| **`did:webvh` Method Profile** | [SPEC-ENTITY-CARD.md §5.5](./SPEC-ENTITY-CARD.md#55-didwebvh-resolution) | Optional extension | Cryptographic DID history logs, pre-rotation, witnesses, and deactivation. Not required for KYA-OS Core conformance. |
+| **Workload Identity Profile** | `@kya-os/mcp/spiffe`, `@kya-os/mcp/wimse` | Optional extension | Cloud-native SPIFFE X.509/JWT-SVID and IETF WIMSE WIT/WPT authentication bindings. |
+| **Auditability & Read Profile** | [AUDITABILITY.md](./AUDITABILITY.md), [SPEC-AUDIT-READ.md](./SPEC-AUDIT-READ.md) | Optional (AAP-0…AAP-4) | Append-only journals, RFC 9162 Merkle transparency checkpoints, equivocation detection, and offline replay bundles. |
+| **MCP Extension Binding** | [SPEC-MCP-EXTENSION.md](./SPEC-MCP-EXTENSION.md) | Required for MCP | Capability negotiation (`org.kya-os/decentralized-authority`, SEP-2133) and JSON-RPC `_meta` transport framing. |
+
+### Producer Strictness vs. Verifier Invariants
+
+Producers MUST emit strict, canonical wire output (I-JSON / RFC 7493, RFC 7515 strict base64url, RFC 8785 JCS). Verifier normative rules focus on fail-closed security invariants; runtime-specific parser-differential hardening notes, resource bounds, and reference error-code precedence live in the informative [REFERENCE-IMPLEMENTATION.md](./REFERENCE-IMPLEMENTATION.md) and Tier-B adversarial conformance suite ([CONFORMANCE.md](./CONFORMANCE.md)).
 
 ---
 

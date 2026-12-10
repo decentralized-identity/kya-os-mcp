@@ -3,7 +3,27 @@
 KYA-OS v1 was ratified as a DIF standard by the DIF Trusted AI Agents Working Group (TAAWG) on the specification text released in 1.12.0.
 This file lists every edit to the specifications since that text, in the order the edits merged, and says what each one asks of implementations.
 SPEC-ENTITY-CARD.md §15.6 says which parts of the Entity Card profile TAAWG ratified; this file measures every document against its 1.12.0 text alike.
-A pull request that edits a specification adds its row here.
+A pull request that edits a specification adds **one rolled-up row per merged PR or dated spec edition** here (linking to the PR and corresponding DIF TAAWG review/issue when applicable). Historical commit-level entries from pre-rollup releases (`1.13.0`–`1.28.0`) are preserved verbatim below for full traceability.
+
+## Release & Milestone Summary
+
+Across `1.13.0` through `1.28.0`, the 144 commit-level entries below correspond to **56 merged pull requests** (95 of those rows occurred inside 9 batched PRs in `1.28.0`, including PR #362 and PR #363):
+
+| Release | Merged PRs | Commit Rows | Normative / Clarif. / Editorial | Refuses Previously Valid | TAAWG-Approved Rows | Key Milestone |
+|---|---:|---:|---|---:|---:|---|
+| `1.13.0` | 2 | 2 | 1 / 0 / 1 | 0 | 0 | DIF TAAWG ratification status; per-delegation `did:key` recommendation |
+| `1.15.0` | 1 | 3 | 2 / 0 / 1 | 0 | 0 | Opt-in `envelope` response-proof profile (`prf` claim) |
+| `1.16.0` | 2 | 2 | 2 / 0 / 0 | 0 | 0 | Normative discovery schema; `path-prefix` & safe `regex` matcher semantics |
+| `1.17.0` | 8 | 8 | 3 / 3 / 2 | 2 | 2 | `did:key` `<did>#<multibase>` alignment; atomic nonce store clarification |
+| `1.18.0` | 2 | 2 | 1 / 0 / 1 | 0 | 0 | Removed hard 10-hop chain ceiling (local verifier policy) |
+| `1.19.0` | 2 | 2 | 1 / 1 / 0 | 0 | 0 | Explicit §6.2 credential signature form; `StatusList2021` proof verification |
+| `1.20.0` | 1 | 1 | 0 / 1 / 0 | 0 | 0 | Fail-closed status-list proof verification in §6.10 |
+| `1.22.0` | 1 | 1 | 1 / 0 / 0 | 0 | 0 | Carried delegation chain in `_meta["org.kya-os/delegation-chain"]` |
+| `1.23.0` | 7 | 7 | 6 / 0 / 1 | 3 | 3 | `delegationChainDigest` + `assertionMethod` + status-list authority pinning |
+| `1.24.0` | 12 | 12 | 7 / 1 / 4 | 6 | 6 | DID Core strictness, UTC-offset windows, status-list expiration fail-closed |
+| `1.26.0` | 7 | 7 | 7 / 0 / 0 | 2 | 2 | Request-proof delegation binding, `parentCredentialDigest`, Bitstring Status List v1.0 |
+| `1.28.0` | 9 | 95 | 71 / 4 / 20 | 23 | 23 | `requestProofDigest` response binding, `did:webvh` extension, Entity Card KYC/KYB attestations |
+| `unreleased` | 2 | 2 | 1 / 0 / 1 | 1 | 0 | Post-1.28.0 refinements |
 
 ## Reading the table
 

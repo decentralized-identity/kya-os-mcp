@@ -16,7 +16,9 @@ import { workloadProfileFiles } from '../workload-vectors.js';
 const committed = (dir: string, name: string): string => readFileSync(join(dir, name), 'utf8').replace(/\r\n/g, '\n');
 
 describe('the committed workload profile vector files', () => {
-  it('are what their generator writes, on every run, and so are the reference suite\'s files', async () => {
+  // Each run derives four 2,048-bit RSA keys by a seeded prime search in BigInt, which takes seconds on a
+  // loaded CI runner: the timeout is a hang guard, as card-attestation-vectors.test.ts sets its own.
+  it('are what their generator writes, on every run, and so are the reference suite\'s files', { timeout: 60_000 }, async () => {
     for (const run of [1, 2]) {
       const files = await workloadProfileFiles();
       expect(files.map(({ name }) => name), `run ${run}`).toEqual(['agent-deployment.json', 'workload-identity.json']);

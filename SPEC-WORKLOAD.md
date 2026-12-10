@@ -49,7 +49,9 @@ The transient codes are `did_unavailable`, `bundle_unavailable`, `status_unavail
 No other code is transient (Appendix A).
 REFERENCE-IMPLEMENTATION.md gives the order in which the reference implementation checks, and so which code it reports.
 
-The conformance vectors of this profile are defined in [CONFORMANCE.md](./CONFORMANCE.md).
+The conformance vectors of this profile are `conformance/vectors/agent-deployment.json`, for a deployment verifier, and `conformance/vectors/workload-identity.json`, for a workload verifier, and [CONFORMANCE.md](./CONFORMANCE.md) says what each holds.
+A vector an implementation must refuse gives the code of the rule its input breaks, or, where the input breaks more than one, the codes of all of them, any of which the implementation may report.
+`conformance/reference/agent-deployment.json` and `conformance/reference/workload-identity.json` are informative: they give the code the reference implementation reports where a vector allows several, that it resolves no DID for a deployment credential it refuses on its face, and the vectors that test only a choice this profile leaves to an implementation, which an implementation need not pass to conform.
 
 ---
 

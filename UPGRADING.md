@@ -57,6 +57,10 @@ Where `verifyAgentDeployment`, and `resolveAgentDeployments` with it, accepted o
 Credentials `issueAgentDeployment` issues are unaffected by each change below unless it says otherwise.
 
 - A `validFrom` finer than a millisecond is read as the millisecond after it, where 1.28.0 read the millisecond before it, so a credential is no longer accepted in the fraction of a millisecond before its start (§6.1 rule 4).
+- A proof's `expires` is read: a credential is refused as `expired` (`deployment_expired`) once it passes, though its `validUntil` has not, and the result's `validUntil` is the earlier of the two.
+  A `proof.expires` that is not a date is refused as `malformed` (`deployment_malformed`).
+  1.28.0 did not read it, though the signature covers it (§6.1 rules 1 and 4).
+  `issueAgentDeployment` writes none.
 
 ## From 1.27.0
 

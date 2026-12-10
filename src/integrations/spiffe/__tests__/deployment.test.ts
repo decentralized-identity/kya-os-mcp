@@ -11,7 +11,7 @@ import {
   type StatusEntry,
 } from '../index.js';
 import { createTestIdentity, testDidResolver } from '../testing.js';
-import { CRITIC_WORKLOAD, PATH, T0, WORKLOAD, resigned, world } from './helpers/deployment.js';
+import { CRITIC_WORKLOAD, PATH, T0, WORKLOAD, resigned, resignedWithProof, world } from './helpers/deployment.js';
 import { coded, type RefusalCode } from '../../../utils/refusal.js';
 
 const entry = (statusPurpose: StatusEntry['statusPurpose'], list: string, statusListIndex = '7'): StatusEntry => ({
@@ -141,6 +141,38 @@ describe('the agent deployment credential', () => {
     expect((await verify()).ok).toBe(true);
     advance(40);
     expect(await verify()).toEqual({ ok: false, reason: 'expired', ...coded('deployment_expired') });
+  });
+
+  it("holds to its proof's expires, when that is the earliest end it states, and gives that end as the deployment's", async () => {
+    const { acme, options, deploy, advance } = await world();
+    const iso = (ms: number): string => new Date(ms).toISOString();
+    // The proof ends a minute in, before the credential's own end two minutes in.
+    const sooner = await resignedWithProof(await deploy({ validUntil: T0 + 120_000 }), acme.signer, { expires: iso(T0 + 60_000) });
+    // The proof ends three minutes in, after the credential's own end.
+    const later = await resignedWithProof(await deploy({ validUntil: T0 + 120_000 }), acme.signer, { expires: iso(T0 + 180_000) });
+    // The credential states no end, and its proof does.
+    const only = await resignedWithProof(await deploy(), acme.signer, { expires: iso(T0 + 60_000) });
+    expect(await verifyAgentDeployment(sooner, options)).toMatchObject({ ok: true, deployment: { validUntil: T0 + 60_000 } });
+    expect(await verifyAgentDeployment(later, options)).toMatchObject({ ok: true, deployment: { validUntil: T0 + 120_000 } });
+    expect(await verifyAgentDeployment(only, options)).toMatchObject({ ok: true, deployment: { validUntil: T0 + 60_000 } });
+    // Past the proof's end and the tolerance of 5 seconds, inside the credential's.
+    advance(66);
+    const expired = { ok: false, reason: 'expired', ...coded('deployment_expired') };
+    expect(await verifyAgentDeployment(sooner, options)).toEqual(expired);
+    expect(await verifyAgentDeployment(only, options)).toEqual(expired);
+    expect((await verifyAgentDeployment(later, options)).ok).toBe(true);
+  });
+
+  it("reads its proof's expires to the millisecond before a finer fraction, and refuses one that is no date as malformed", async () => {
+    const { acme, options, deploy } = await world();
+    const at = { ...options, clockToleranceSec: 0 };
+    // T0 is 09:00:00.000: a proof that ends half a millisecond before it has ended.
+    const fine = await resignedWithProof(await deploy(), acme.signer, { expires: '2026-11-12T08:59:59.9995Z' });
+    expect(await verifyAgentDeployment(fine, at)).toEqual({ ok: false, reason: 'expired', ...coded('deployment_expired') });
+    for (const expires of ['tomorrow', 1_763_000_000, '2026-11-12', '2026-11-12T09:01:00']) {
+      const undated = await resignedWithProof(await deploy(), acme.signer, { expires });
+      expect(await verifyAgentDeployment(undated, at)).toEqual({ ok: false, reason: 'malformed', ...coded('deployment_malformed') });
+    }
   });
 
   it.each<[string, (c: Record<string, any>) => void]>([

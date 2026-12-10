@@ -265,14 +265,14 @@ A deployment credential is a JSON object that the agent deployment credential sc
 | `credentialSubject.workload` | yes | An object whose `spiffeId` is the SPIFFE ID of the workload the agent runs as. |
 | `credentialSubject.registration` | no | The agent's own lifecycle: an object whose `status` is a list of 1 to 8 status entries (§4.2). |
 | `credentialStatus` | no | The deployment's lifecycle: a list of at most 8 status entries (§4.2). |
-| `proof` | yes | A Data Integrity proof [VC-DATA-INTEGRITY] whose `type` is `DataIntegrityProof` and `cryptosuite` is `eddsa-jcs-2022` [VC-DI-EDDSA], which states `created`, `verificationMethod`, `proofPurpose` and `proofValue`, each a string, `created` a date-time (§5.1). |
+| `proof` | yes | A Data Integrity proof [VC-DATA-INTEGRITY] whose `type` is `DataIntegrityProof` and `cryptosuite` is `eddsa-jcs-2022` [VC-DI-EDDSA], which states `created`, `verificationMethod`, `proofPurpose` and `proofValue`, each a string, `created` a date-time (§5.1), and may state `expires`, the date-time after which the proof no longer holds ([VC-DATA-INTEGRITY] §2.1). |
 
 A DID in `issuer` or `credentialSubject.id` is a `did:key`, `did:web` or `did:webvh` DID, of at most 1,048,576 characters, written as the schema's pattern says: the method name, then colon-separated parts of the characters `A` to `Z`, `a` to `z`, `0` to `9`, `.`, `_` and `-`, and percent-encoded octets, the last part not empty.
 A date-time is an [RFC3339] §5.6 date-time with its offset from UTC given, as `Z` or as `+hh:mm` or `-hh:mm`; a 60th second is not one.
 A SPIFFE ID is that of a workload as §3.2 rule 2 reads one, of at most 2,048 characters, as the schema's pattern says.
 
 The schema allows members it does not name, at every level.
-A verifier reads none of them (§6.1 rule 1), and an issuer SHOULD NOT state them (§5.1).
+A verifier reads none of them but `proof.expires`, which the table above names (§6.1 rule 1), and an issuer SHOULD NOT state any other (§5.1).
 
 ### 4.2 Status entries
 
@@ -483,10 +483,11 @@ The relying party may expect an agent, a workload, a Responsible Party, or any o
 
 1. **Form.**
    The credential is a JSON object that the agent deployment credential schema [KYA-OS-ADC] accepts, and an I-JSON message [RFC7493], which has an RFC 8785 form [RFC8785].
+   Its `proof.expires`, where it states one, is a date-time of §4.1.
    A status entry of 2 bits or more gives exactly 2 to the power of its `statusSize` messages, and one of 1 bit that gives messages gives two.
    A credential that breaks this rule is refused as `deployment_malformed`.
    A verifier MAY also refuse, as `deployment_malformed`, a credential larger or more deeply nested than it reads, one holding an integer outside the range I-JSON holds exactly ([RFC7493] §2.2), or one that names a member its platform cannot hold as data, such as `__proto__`; REFERENCE-IMPLEMENTATION.md gives the reference implementation's limits.
-   Other than under those limits, a verifier MUST NOT refuse a credential for a member the schema does not name, and reads none of them.
+   Other than under those limits, a verifier MUST NOT refuse a credential for a member the schema does not name, and reads none of them but `proof.expires`.
 2. **Whose word.**
    The credential's `issuer` is one §5.2 lets the verifier believe, else `untrusted_issuer`; where the configuration that names the issuers failed to answer, `runtime_error`.
    A verifier SHOULD decide this before it resolves the issuer's DID, so that a credential from an issuer it would not believe cannot make it fetch a document.
@@ -497,8 +498,8 @@ The relying party may expect an agent, a workload, a Responsible Party, or any o
    An issuer's DID document that could not be read, because its host could not be reached or did not answer with one, is refused as `did_unavailable`; one not read in time as `deadline_exceeded`; and one whose host the verifier's own policy refused as `host_refused`.
    Any other failure of the proof, a DID that resolved to no document without such a failure included, is refused as `invalid_proof`.
 4. **Window.**
-   The verifier's clock reads the credential inside its window: a credential it reads past `validUntil` is refused as `deployment_expired`, and one it reads before `validFrom` as `deployment_not_yet_valid`.
-   The bounds are inclusive, and a credential that states no `validUntil` has no end.
+   The verifier's clock reads the credential inside its window, from its `validFrom` to the earliest end it states, of its `validUntil` and its `proof.expires`: a credential it reads past that end is refused as `deployment_expired`, and one it reads before `validFrom` as `deployment_not_yet_valid`.
+   The bounds are inclusive, and a credential that states neither end has none.
    A verifier MAY hold each bound with a tolerance for the difference between its clock and the issuer's, of no more than 600 seconds, the largest skew of SPEC.md §10.1.
    A verifier that holds instants to a coarser precision than a bound is written in, such as the millisecond, reads a start as the first instant of that precision at or after it and an end as the last at or before it, so it never admits a clock outside the window.
    A clock that gives no time refuses the credential as `runtime_error`, which says nothing against the credential.
@@ -518,7 +519,7 @@ A credential that keeps every rule of §6.1 is a verified deployment, which stat
 
 - the credential's `id` and `issuer`;
 - the agent, and the workload with its trust domain;
-- the end of the deployment, where the credential states one;
+- the end of the deployment, the earliest end §6.1 rule 4 reads, where the credential states one;
 - the agent's Responsible Party, only where the relying party named it, as §5.2 holds the credential to it;
 - the deployment's status entries, its `credentialStatus`; and
 - the agent's registration entries, only where §5.2 lets them be read, and none otherwise, whatever the credential states.

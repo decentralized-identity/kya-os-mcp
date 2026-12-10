@@ -120,11 +120,15 @@ export const StatusListEntrySchema = z
 export const StatusEntrySchema = StatusListEntrySchema.safeExtend({ statusPurpose: z.enum(['revocation', 'suspension']) });
 export type StatusEntry = z.infer<typeof StatusEntrySchema>;
 
-/** A `DataIntegrityProof` / `eddsa-jcs-2022` proof, as far as a schema reads it. */
+/**
+ * A `DataIntegrityProof` / `eddsa-jcs-2022` proof, as far as a schema reads it. Its `expires`, where
+ * it states one, is a date (VC Data Integrity 1.0 §2.1), and an end of the document's window.
+ */
 export const ProofSchema = z.looseObject({
   type: z.literal('DataIntegrityProof'),
   cryptosuite: z.literal('eddsa-jcs-2022'),
   created: InstantSchema,
+  expires: InstantSchema.optional(),
   verificationMethod: z.string().min(1),
   proofPurpose: z.string().min(1),
   proofValue: z.string().min(1),

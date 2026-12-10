@@ -240,7 +240,10 @@ export interface VerifiedAgentDeployment {
   agent: string;
   /** The workload the agent runs as. */
   workload: SpiffeId;
-  /** Epoch milliseconds the deployment ends, when it states an end. */
+  /**
+   * Epoch milliseconds the deployment ends, when it states an end: the earlier of its `validUntil`
+   * and its proof's `expires`.
+   */
   validUntil?: number;
   /**
    * The agent's Responsible Party, present only where the relying party named it
@@ -481,7 +484,9 @@ export async function verifyAgentDeployment(
   // read is never wider than the one stated (SPEC-WORKLOAD.md §6.1 rule 4).
   const workload = parseWorkloadId(data.credentialSubject.workload.spiffeId) as SpiffeId;
   const validFrom = parseDateTime(data.validFrom, 'up') as number;
-  const validUntil = parseDateTime(data.validUntil, 'down');
+  // The window ends at the earliest end the credential states: its own, or its proof's.
+  const ends = [parseDateTime(data.validUntil, 'down'), parseDateTime(data.proof.expires, 'down')].filter((end) => end !== undefined);
+  const validUntil = ends.length === 0 ? undefined : Math.min(...ends);
   // The digest is over the document as received, members no schema names included.
   const digest = await documentDigest(document);
 

@@ -528,15 +528,16 @@ So no issuer's DID is resolved unless the issuer is one the relying party believ
 
 The proof is checked as SPEC.md §6.10 checks a delegation's, and accepts the 1.x legacy shape, a proof without `proof.@context`.
 Every failure of it is `signature` (`invalid_proof`): a proof that is not one `eddsa-jcs-2022` proof made for `assertionMethod`, a `verificationMethod` whose DID is not the issuer, a `proofValue` that is not base58btc of 64 bytes, a key the issuer's DID document does not list under `assertionMethod`, a document that is not the DID's, a key that is no usable Ed25519 key, or one of small order, and a signature that does not verify.
-`proof.created` is held to its form alone, and `proof.expires` and `proof.previousProof` are not read.
+`proof.created` is held to its form alone, and `proof.previousProof` is not read.
+`proof.expires`, where the credential states it, is held to the form of a date and ends the window (below).
 
 A resolver that throws, answers something that is not a DID document, or does not answer within `keyWaitMs`, has the credential refused as `unavailable`: `did_unavailable`, or `deadline_exceeded` where the wait ran out.
 A resolver that finds no document has the proof fail, as `invalid_proof`, unless it reports why through `lastFailure`, as the library's own resolvers do: a host that could not be reached or answered no document is `did_unavailable`, a host its own rules refused is `host_refused`, and a read that ran out of time is `deadline_exceeded`.
 
 ### The window and the result
 
-`validFrom` and `validUntil` are read to the millisecond, by the rounding an Entity Card attestation's window is read with: a finer fraction of a start rounded up, and of an end rounded down.
-Each bound is inclusive.
+`validFrom`, `validUntil` and `proof.expires` are read to the millisecond, by the rounding an Entity Card attestation's window is read with: a finer fraction of a start rounded up, and of an end rounded down.
+Each bound is inclusive, and the window ends at the earlier of `validUntil` and `proof.expires`, which is the result's `validUntil`.
 
 A verified deployment is a `VerifiedAgentDeployment`: its `id`, `issuer`, `agent`, `workload` (the SPIFFE ID with its trust domain and path), `validUntil` in epoch milliseconds, `responsibleParty`, `status`, `registration`, and `digest`, `sha256:` and the lowercase hexadecimal SHA-256 of the credential's RFC 8785 form as received, its proof included.
 

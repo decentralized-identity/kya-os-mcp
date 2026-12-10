@@ -19,10 +19,37 @@ A CA whose line names neither `TLS Web Client Authentication` nor `Any Extended 
 ### The agent deployment credential is specified
 
 [SPEC-WORKLOAD.md](./SPEC-WORKLOAD.md) specifies the agent deployment credential, the rules a relying party verifies one by, and the `_meta` key `org.kya-os/deployment` a request carries one under, so neither is experimental any longer.
-Code that issues or verifies one needs no change: `issueAgentDeployment` and `verifyAgentDeployment` issue, accept and refuse what they did in 1.28.0, with the same reasons and codes.
+`issueAgentDeployment` issues what it did in 1.28.0.
+`verifyAgentDeployment` gives the reasons it did, with the codes of the next section, and accepts and refuses as the profile says where 1.28.0 did otherwise, as the sections after it say.
 
 Where more than one Responsible Party shares a trust domain, name the agent's Responsible Party, the root issuer of its delegation chain, in `expect.responsibleParty` or in the `responsibleParty` of a `resolveAgentDeployments` query, as SPEC-WORKLOAD.md §5.2 recommends.
 Without it, any issuer accepted for the trust domain is believed about any of its agents, and the result carries no `registration` entries.
+
+### Workload and deployment refusals have codes of their own
+
+A refusal of a workload's identity, by `verifyJwtSvid`, `verifyX509Svid`, `createWorkloadIdentityVerifier` or `readWorkloadProof`, and a refusal of a deployment credential, by `verifyAgentDeployment` or `resolveAgentDeployments`, carries the code SPEC-WORKLOAD.md Appendix A gives it.
+1.28.0 gave them delegation codes, which meant other things.
+Every reason is unchanged, and so are the codes of delegations and Entity Cards.
+Code that branches on `refusalCode`, `code` or `isTransientRefusal` for these verifiers changes as this table says:
+
+| Verifier | Reason | 1.28.0 code | Code now | Transient |
+|---|---|---|---|---|
+| Workload | `malformed`, `subject`, `leaf`, `lifetime`, `confirmation`, `form`, `request`, `proof-malformed`, and each of them with a `svid-`, `x509-`, `wit-` or `proof-` prefix | `delegation_malformed` | `workload_malformed` | no |
+| Workload | `chain`, `x509-chain` | `chain_invalid` | `workload_chain_invalid` | no |
+| Workload | `audience`, `svid-audience`, `proof-audience` | `chain_invalid` | `audience_mismatch` | no |
+| Workload | `expired`, and each with a prefix, `wit-expired` and `proof-expired` among them | `delegation_expired` | `workload_expired` | no |
+| Workload | `not-yet-valid`, and each with a prefix | `delegation_not_yet_valid` | `workload_not_yet_valid` | no |
+| Workload | `proof-identity-token`, `proof-transaction-token`, `proof-other-tokens`, `proof-method` | `holder_binding_failed` | `workload_proof_unbound` | no |
+| Workload | `proof-replayed` | `holder_binding_failed` | `workload_replayed` | no |
+| Workload | `unavailable`, and each with a prefix, where the trust bundle could not be read | `did_unavailable` | `bundle_unavailable` | yes |
+| Deployment | `malformed` | `delegation_malformed` | `deployment_malformed` | no |
+| Deployment | `responsible-party`, `deployment-issuer` | `untrusted_root` | `untrusted_issuer` | no |
+| Deployment | `expired` | `delegation_expired` | `deployment_expired` | no |
+| Deployment | `not-yet-valid` | `delegation_not_yet_valid` | `deployment_not_yet_valid` | no |
+| Deployment | `agent`, `workload` | `holder_binding_failed` | `deployment_mismatch` | no |
+
+Every other workload and deployment code, `invalid_proof`, `key_not_authorized`, `configuration_error`, `host_refused`, `did_unavailable` for a deployment issuer's DID document, `deadline_exceeded` and `runtime_error`, is unchanged.
+A caller that treats every transient code alike through `isTransientRefusal` needs no change for `bundle_unavailable`.
 
 ## From 1.27.0
 

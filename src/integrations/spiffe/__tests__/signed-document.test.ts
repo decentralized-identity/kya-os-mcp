@@ -100,7 +100,7 @@ describe('a document with no canonical form', () => {
 
   it('is not a deployment credential, though the accountable entity signed it', async () => {
     const { options, deploy } = await world();
-    expect(await verifyAgentDeployment(await noForm(deploy), options)).toEqual({ ok: false, reason: 'malformed', ...coded('delegation_malformed') });
+    expect(await verifyAgentDeployment(await noForm(deploy), options)).toEqual({ ok: false, reason: 'malformed', ...coded('deployment_malformed') });
   });
 
   it('is refused before anyone is asked whose word it is', async () => {
@@ -143,7 +143,7 @@ describe('what is worth checking at all', () => {
     const { acme, options, deploy } = await world();
     const deep = async (levels: number) => resigned(await deploy(), acme.signer, (c) => (c.extra = nested(levels - 1)));
     expect((await verifyAgentDeployment(await deep(32), options)).ok).toBe(true);
-    expect(await verifyAgentDeployment(await deep(33), options)).toEqual({ ok: false, reason: 'malformed', ...coded('delegation_malformed') });
+    expect(await verifyAgentDeployment(await deep(33), options)).toEqual({ ok: false, reason: 'malformed', ...coded('deployment_malformed') });
   });
 
   it('weighs a deployment credential to the bound: one as heavy as one may be goes on to its signature, and one a character heavier is refused before', async () => {
@@ -167,7 +167,7 @@ describe('what is worth checking at all', () => {
     const fill = MAX_DOCUMENT_WEIGHT - weightOf(credential) - 5;
     expect(weightOf(noted(fill))).toBe(MAX_DOCUMENT_WEIGHT);
     expect(await verifyAgentDeployment(noted(fill), options)).toEqual({ ok: false, reason: 'signature', ...coded('invalid_proof') });
-    expect(await verifyAgentDeployment(noted(fill + 1), options)).toEqual({ ok: false, reason: 'malformed', ...coded('delegation_malformed') });
+    expect(await verifyAgentDeployment(noted(fill + 1), options)).toEqual({ ok: false, reason: 'malformed', ...coded('deployment_malformed') });
   });
 
   // One level, or one character, past the bound is refused for that, before anyone asks whose signature it bears.
@@ -179,7 +179,7 @@ describe('what is worth checking at all', () => {
     const accepted = vi.fn(options.accepted);
     const resolve = vi.fn(options.didResolver.resolve);
     const credential = { ...(await deploy()), extra: extra() };
-    expect(await verifyAgentDeployment(credential, { ...options, accepted, didResolver: { resolve } })).toEqual({ ok: false, reason: 'malformed', ...coded('delegation_malformed') });
+    expect(await verifyAgentDeployment(credential, { ...options, accepted, didResolver: { resolve } })).toEqual({ ok: false, reason: 'malformed', ...coded('deployment_malformed') });
     expect(accepted).not.toHaveBeenCalled();
     expect(resolve).not.toHaveBeenCalled();
   });

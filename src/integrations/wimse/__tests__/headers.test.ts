@@ -12,7 +12,7 @@ import { readWorkloadProof, type HeaderFields, type ReadWorkloadProof } from '..
 const WIT = 'eyJhbGciOiJFUzI1NiJ9.eyJzdWIiOiJ4In0.c2ln';
 const WPT = 'eyJ0eXAiOiJ3cHQrand0In0.eyJqdGkiOiJ4In0.c2ln';
 const TXN = 'eyJ0eXAiOiJ0eG4rand0In0.e30.c2ln';
-const malformed = { ok: false, reason: 'proof-malformed', ...coded('delegation_malformed') };
+const malformed = { ok: false, reason: 'proof-malformed', ...coded('workload_malformed') };
 /** What a request is refused with when its header fields are single values, which say nothing of a field that arrived twice. */
 const singleValued = {
   ...malformed,

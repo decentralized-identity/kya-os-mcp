@@ -4,7 +4,8 @@ body: |-
     experimental.** SPEC-WORKLOAD.md now specifies the credential that
     `issueAgentDeployment` issues and `verifyAgentDeployment` verifies,
     and the key `org.kya-os/deployment` (`KYA_OS_DEPLOYMENT_META_KEY`) a
-    request carries it under. Nothing the library issues, accepts or
-    refuses changed, nor any reason or code. See UPGRADING.md, "The agent
-    deployment credential is specified".
+    request carries it under. What the library issues is unchanged; where
+    it accepted or refused otherwise than the profile says, or coded a
+    refusal otherwise, it now follows the profile, as the entries below
+    say. See UPGRADING.md, "The agent deployment credential is specified".
 time: 2026-12-09T18:01:00.000000-06:00

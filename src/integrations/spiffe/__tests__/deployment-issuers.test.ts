@@ -57,44 +57,44 @@ describe('whose word it is that an agent runs as a workload, where the relying p
   ])('refuses %s', async (_name, signedBy, rootedAt, reason) => {
     const w = await world();
     const credential = await w.deploy({}, w[signedBy].signer);
-    expect(await verifyAgentDeployment(credential, { ...w.options, expect: { responsibleParty: w[rootedAt].did } })).toEqual(refusedAs(reason, 'untrusted_root'));
+    expect(await verifyAgentDeployment(credential, { ...w.options, expect: { responsibleParty: w[rootedAt].did } })).toEqual(refusedAs(reason, 'untrusted_issuer'));
   });
 
   it('believes a deployment issuer about its own trust domain only', async () => {
     const { acme, platform, options, deploy } = await world();
     const elsewhere = await deploy({ workload: 'spiffe://staging.example/ns/agents/sa/planner' }, platform.signer);
     const accepted: DeploymentTrust = () => [acme.did];
-    expect(await verifyAgentDeployment(elsewhere, { ...options, accepted, expect: { responsibleParty: acme.did } })).toEqual(refusedAs('deployment-issuer', 'untrusted_root'));
+    expect(await verifyAgentDeployment(elsewhere, { ...options, accepted, expect: { responsibleParty: acme.did } })).toEqual(refusedAs('deployment-issuer', 'untrusted_issuer'));
   });
 
   it('with no Responsible Party expected, takes an issuer either lookup believes', async () => {
     const { platform, stranger, options, deploy } = await world();
     expect(await verifyAgentDeployment(await deploy(), options)).toMatchObject({ ok: true });
     expect(await verifyAgentDeployment(await deploy({}, platform.signer), options)).toMatchObject({ ok: true, deployment: { issuer: platform.did } });
-    expect(await verifyAgentDeployment(await deploy({}, stranger.signer), options)).toEqual(refusedAs('deployment-issuer', 'untrusted_root'));
+    expect(await verifyAgentDeployment(await deploy({}, stranger.signer), options)).toEqual(refusedAs('deployment-issuer', 'untrusted_issuer'));
   });
 
   it('is unchanged where it names none: a credential is believed only from the Responsible Party', async () => {
     const { acme, platform, options, deploy } = await world();
     const { deploymentIssuers: _none, ...alone } = options;
     const byPlatform = await deploy({}, platform.signer);
-    expect(await verifyAgentDeployment(byPlatform, { ...alone, expect: { responsibleParty: acme.did } })).toEqual(refusedAs('responsible-party', 'untrusted_root'));
+    expect(await verifyAgentDeployment(byPlatform, { ...alone, expect: { responsibleParty: acme.did } })).toEqual(refusedAs('responsible-party', 'untrusted_issuer'));
     const acceptingBoth = { ...alone, accepted: forDomain(acme.did, platform.did) };
-    expect(await verifyAgentDeployment(byPlatform, { ...acceptingBoth, expect: { responsibleParty: acme.did } })).toEqual(refusedAs('responsible-party', 'untrusted_root'));
+    expect(await verifyAgentDeployment(byPlatform, { ...acceptingBoth, expect: { responsibleParty: acme.did } })).toEqual(refusedAs('responsible-party', 'untrusted_issuer'));
   });
 
   it('reads whose word it is before any key, and the Responsible Party it deployed for only once the credential is in its window', async () => {
     const { acme, platform, stranger, asked, advance, options, deploy } = await world();
     const expected = { expect: { responsibleParty: acme.did } };
     // A party it believes as nothing: its DID is never resolved.
-    expect(await verifyAgentDeployment(await deploy({}, stranger.signer), { ...options, ...expected })).toEqual(refusedAs('deployment-issuer', 'untrusted_root'));
+    expect(await verifyAgentDeployment(await deploy({}, stranger.signer), { ...options, ...expected })).toEqual(refusedAs('deployment-issuer', 'untrusted_issuer'));
     expect(asked.splice(0)).toEqual(['deploymentIssuers']);
     expect(await verifyAgentDeployment(await deploy({}, platform.signer), { ...options, ...expected })).toMatchObject({ ok: true });
     expect(asked.splice(0)).toEqual(['deploymentIssuers', platform.did, 'accepted']);
     // Out of its window, for a Responsible Party it does not accept: refused as expired, the list never read.
     const expiring = await deploy({ validUntil: T0 + 60_000 }, platform.signer);
     advance(3600);
-    expect(await verifyAgentDeployment(expiring, { ...options, expect: { responsibleParty: stranger.did } })).toEqual(refusedAs('expired', 'delegation_expired'));
+    expect(await verifyAgentDeployment(expiring, { ...options, expect: { responsibleParty: stranger.did } })).toEqual(refusedAs('expired', 'deployment_expired'));
     expect(asked).not.toContain('accepted');
   });
 

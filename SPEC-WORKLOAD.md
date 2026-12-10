@@ -45,7 +45,7 @@ An implementation conforms to this profile in one or more of four roles:
 Each rule of this profile names the refusal code of an input that breaks it, and those codes are normative.
 Where an input breaks more than one rule, which code an implementation reports is its own choice, except whether the code is transient: an implementation that has found an input to break a rule whose code is not transient MUST NOT report a transient code for it.
 An implementation MAY stop at the first rule it finds broken.
-The transient codes are `did_unavailable`, `status_unavailable`, `deadline_exceeded` and `runtime_error`: each says that something the implementation depends on failed, and asking again may decide otherwise.
+The transient codes are `did_unavailable`, `bundle_unavailable`, `status_unavailable`, `deadline_exceeded` and `runtime_error`: each says that something the implementation depends on failed, and asking again may decide otherwise.
 No other code is transient (Appendix A).
 REFERENCE-IMPLEMENTATION.md gives the order in which the reference implementation checks, and so which code it reports.
 
@@ -131,12 +131,12 @@ These rules hold for every form.
 
 1. **One form.**
    A relying party reads exactly one form from one presentation.
-   A presentation that holds none of the forms, or more than one, is refused as `delegation_malformed`.
+   A presentation that holds none of the forms, or more than one, is refused as `workload_malformed`.
 2. **One workload.**
    Each form names exactly one workload by one SPIFFE ID ([WIMSE-CREDS] §4): the URI SAN of an X.509-SVID ([X509-SVID] §2), and the `sub` of a JWT-SVID ([JWT-SVID] §3.1) or of a WIT ([WIT-SVID] §3.1).
    This profile reads only the SPIFFE ID of a workload: the scheme `spiffe`, a trust domain name, and a path of one segment or more, written as [SPIFFE-ID] §2.1 to §2.3 require, with the trust domain name in lower case, nothing percent-encoded, no empty, `.` or `..` segment, no trailing `/`, and no query or fragment.
    A SPIFFE ID with no path names a trust domain, not a workload, and an identifier of another scheme, such as a WIMSE identifier that is not a SPIFFE ID, is not one this profile reads.
-   A credential that names anything else is refused as `delegation_malformed`.
+   A credential that names anything else is refused as `workload_malformed`.
    A relying party MUST NOT rewrite a SPIFFE ID into that spelling, as [SPIFFE-ID] §2.4 would let it for the scheme and the trust domain name: it refuses one written otherwise, and compares SPIFFE IDs as strings, so that no two relying parties read one credential as naming two workloads.
 3. **Its own trust domain, its own kind.**
    A relying party MUST check a credential only against the trust bundle of the trust domain its SPIFFE ID names, as [WIMSE-CREDS] §3 requires, and only against the authorities of the form's own kind in that bundle: those whose `use` is `x509-svid` for an X.509-SVID, `jwt-svid` for a JWT-SVID, and `wit-svid` for a WIT ([SPIFFE-BUNDLE] §4.2.2, [WIT-SVID] §6.2).
@@ -146,18 +146,18 @@ These rules hold for every form.
    Rule 5 gives the one exception.
    A relying party SHOULD tell the presenter only that code, and keep the cause for its own log, so that a presenter cannot learn from its refusals which trust domains the relying party knows, or which kinds of SVID each of them issues.
 5. **A bundle at fault.**
-   A credential whose trust domain's bundle could not be read is refused as `did_unavailable`, or as `deadline_exceeded` where the bundle was not read in time.
-   A JWT-SVID that names no `kid`, which no authority it was checked against verified, where one of them can verify no signature, such as a key that does not import, is refused as `did_unavailable` too: the bundle, not the token, chose that authority, and is at fault.
+   A credential whose trust domain's bundle could not be read is refused as `bundle_unavailable`, or as `deadline_exceeded` where the bundle was not read in time.
+   A JWT-SVID that names no `kid`, which no authority it was checked against verified, where one of them can verify no signature, such as a key that does not import, is refused as `bundle_unavailable` too: the bundle, not the token, chose that authority, and is at fault.
    These codes are transient, and say nothing against the credential.
 6. **Validity.**
-   A relying party MUST refuse a credential its clock reads outside the credential's validity: past its end as `delegation_expired`, and before its start as `delegation_not_yet_valid`.
+   A relying party MUST refuse a credential its clock reads outside the credential's validity: past its end as `workload_expired`, and before its start as `workload_not_yet_valid`.
    The validity of an X.509-SVID is that of every certificate on its path, the trust anchor included.
    That of a JWT-SVID runs from its `nbf`, where it states one, to its `exp`, and a JWT-SVID whose `iat` is ahead of the clock is not yet valid.
    That of a WIT runs from its `nbf`, where it states one, to its `exp`, and its `iat` limits nothing ([WIT-SVID] §3.6).
    A relying party MAY hold each bound with a tolerance for the difference between its clock and the issuer's, of no more than 600 seconds, the largest skew of SPEC.md §10.1.
    A clock that gives no time refuses the credential as `runtime_error`, which is transient and says nothing against the credential.
 7. **Lifetime.**
-   A relying party MAY refuse a credential valid for longer than it accepts, as [WIT-SVID] §3.5 and [WIMSE-WPT] §2 allow, and refuses it as `delegation_malformed`.
+   A relying party MAY refuse a credential valid for longer than it accepts, as [WIT-SVID] §3.5 and [WIMSE-WPT] §2 allow, and refuses it as `workload_malformed`.
 8. **Algorithms.**
    A JWT-SVID or a WIT whose `alg` is not one its specification lists ([JWT-SVID] §2.1, [WIT-SVID] §2.3) is refused as `invalid_proof`.
    A relying party MAY refuse, as `invalid_proof`, an algorithm of those lists that it does not implement.
@@ -175,14 +175,14 @@ This profile adds:
    A TLS session resumed without the peer's chain carries the leaf alone, from which no path can be built.
    A relying party refuses the identity of such a connection as `configuration_error`, and a TLS server whose peers a relying party identifies SHOULD NOT resume their sessions without their chains.
 3. **Codes.**
-   A leaf that does not hold exactly one URI SAN, whose SPIFFE ID breaks §3.2 rule 2, or that breaks [X509-SVID] §5.2, is refused as `delegation_malformed`.
+   A leaf that does not hold exactly one URI SAN, whose SPIFFE ID breaks §3.2 rule 2, or that breaks [X509-SVID] §5.2, is refused as `workload_malformed`.
    A path that reaches no X.509 authority of the bundle is refused as `key_not_authorized` (§3.2 rule 4), whether no certificate on it names an issuer the bundle holds, a signature on it does not verify, or a certificate on it may not issue the next.
-   A path that reaches one, each of its signatures verified, but breaks a path length or name constraint, or holds a critical extension, or a name constraint of a type, that the relying party does not process, is refused as `chain_invalid`.
+   A path that reaches one, each of its signatures verified, but breaks a path length or name constraint, or holds a critical extension, or a name constraint of a type, that the relying party does not process, is refused as `workload_chain_invalid`.
 
 ### 3.4 JWT-SVID
 
 A relying party validates a JWT-SVID as [JWT-SVID] §2 to §4 say.
-It refuses one whose `aud` does not name it ([JWT-SVID] §3.2) as `chain_invalid`, and one that is not a compact JWS, or lacks a claim [JWT-SVID] §3 requires, as `delegation_malformed`.
+It refuses one whose `aud` does not name it ([JWT-SVID] §3.2) as `audience_mismatch`, and one that is not a compact JWS, or lacks a claim [JWT-SVID] §3 requires, as `workload_malformed`.
 
 A JWT-SVID is a bearer token.
 It proves that the caller holds the token, and not that the caller is the workload it names: anyone who learns it can present it to its audience until it expires ([JWT-SVID] §7.1).
@@ -195,24 +195,24 @@ This profile adds:
 
 1. **The WPT is required.**
    A WIT is accepted only with a WPT, as [WIT-SVID] §4 requires a proof of possession.
-   A WIT that arrives with no WPT is refused as `delegation_malformed`.
+   A WIT that arrives with no WPT is refused as `workload_malformed`.
    A relying party that is not set up to accept WITs refuses one as `configuration_error`.
 2. **Its key and algorithm.**
    A WPT whose `alg` is not the `alg` of the key the WIT confirms, or whose signature does not verify under that key, is refused as `invalid_proof`.
 3. **Its audience, from configuration.**
    A relying party MUST compare a WPT's `aud` only with target URIs and aliases its own configuration names, never with a URI built from the request's `Host` or forwarding header fields ([WIMSE-WPT] §3.1.7, [WIMSE-CREDS] §5.2).
    It compares them as strings, character for character, with no normalisation: a target URI is a configured origin followed by the path of the request as the request wrote it, and an alias is a configured URI matched whole.
-   A request whose path holds a `.` or `..` segment is one no WPT can be checked against, and is refused as `delegation_malformed`.
-   A WPT that names no target URI and no alias of the relying party is refused as `chain_invalid`.
+   A request whose path holds a `.` or `..` segment is one no WPT can be checked against, and is refused as `workload_malformed`.
+   A WPT that names no target URI and no alias of the relying party is refused as `audience_mismatch`.
 4. **Each proof once.**
    A relying party MUST accept a WPT's `jti` at most once from one sending workload while the WPT could be accepted, where [WIMSE-WPT] §2 and §3.1.4 only recommend it.
    A relying party that runs as several instances keeps one record of the `jti`s accepted, which each instance writes in one atomic step, a conditional insert with an expiry, so that two instances cannot both accept one proof.
    It SHOULD record a `jti` only once every other check of the presentation has held, so that a proof refused for another reason, a transient one included, is not used up.
-   A `jti` accepted before is refused as `holder_binding_failed`.
+   A `jti` accepted before is refused as `workload_replayed`.
    A record that could not be written is refused as `runtime_error`, or as `deadline_exceeded` where it was not written in time; both are transient.
    The WIT's own `jti` is no replay record, since one WIT may serve several instances of a workload ([WIT-SVID] §3.3).
 5. **The request it is bound to.**
-   A WPT is refused as `holder_binding_failed` when its `wth` is not the hash of the WIT presented with it; when its `tth` is not the hash of the request's transaction token [TXN-TOKENS], or it states a `tth` for a request that carries none; when its `oth` names a token the request does not carry, or another hash, or leaves out a token the relying party reads from the request to decide it, which [WIMSE-WPT] §2 forbids it to rely on; or when it states an `htm` [RFC9449] that is not the request's method.
+   A WPT is refused as `workload_proof_unbound` when its `wth` is not the hash of the WIT presented with it; when its `tth` is not the hash of the request's transaction token [TXN-TOKENS], or it states a `tth` for a request that carries none; when its `oth` names a token the request does not carry, or another hash, or leaves out a token the relying party reads from the request to decide it, which [WIMSE-WPT] §2 forbids it to rely on; or when it states an `htm` [RFC9449] that is not the request's method.
 
 ### 3.6 What a verified identity states
 
@@ -226,15 +226,17 @@ The codes §3.2 to §3.5 give, together:
 
 | A workload credential is refused | Code | Transient |
 |----------------------------------|------|-----------|
-| For being no form, more than one, or not of its form; for naming no workload; for a leaf that breaks [X509-SVID] §5.2; for a lifetime longer than the relying party accepts; for a request a WPT cannot be checked against | `delegation_malformed` | no |
+| For being no form, more than one, or not of its form; for naming no workload; for a leaf that breaks [X509-SVID] §5.2; for a lifetime longer than the relying party accepts; for a request a WPT cannot be checked against | `workload_malformed` | no |
 | For an algorithm its form does not allow, or a WPT not signed with the key its WIT confirms | `invalid_proof` | no |
 | Because no authority of its kind in its trust domain's bundle vouches for it | `key_not_authorized` | no |
-| For a path that reaches an authority and breaks a constraint, or an audience that does not name the relying party | `chain_invalid` | no |
-| For being past its end | `delegation_expired` | no |
-| For being before its start | `delegation_not_yet_valid` | no |
-| For a WPT not bound to the request it came with, or presented before | `holder_binding_failed` | no |
+| For a path that reaches an authority and breaks a constraint | `workload_chain_invalid` | no |
+| For an audience that does not name the relying party | `audience_mismatch` | no |
+| For being past its end | `workload_expired` | no |
+| For being before its start | `workload_not_yet_valid` | no |
+| For a WPT not bound to the request it came with | `workload_proof_unbound` | no |
+| For a WPT presented before | `workload_replayed` | no |
 | For a chain taken without a handshake the relying party trusts, a resumed session without its chain, or a WIT where none is accepted | `configuration_error` | no |
-| Because its trust domain's bundle could not be read, or, for a JWT-SVID that names no `kid`, offered an authority that can verify no signature | `did_unavailable` | yes |
+| Because its trust domain's bundle could not be read, or, for a JWT-SVID that names no `kid`, offered an authority that can verify no signature | `bundle_unavailable` | yes |
 | Because a bundle, or the replay record, did not answer in time | `deadline_exceeded` | yes |
 | Because the clock gave no time, or the replay record failed | `runtime_error` | yes |
 
@@ -463,7 +465,7 @@ The verified deployment names no Responsible Party, and a verifier reads none of
 A relying party whose trust domain more than one Responsible Party shares SHOULD name the agent's Responsible Party: the root issuer of the agent's delegation chain as it verified the chain (SPEC-ENTITY-CARD.md §10.2, §11.4).
 
 **Codes.**
-A credential no rule above lets a verifier believe is refused as `untrusted_root`.
+A credential no rule above lets a verifier believe is refused as `untrusted_issuer`.
 A verifier that could not learn whom its relying party names for the trust domain, because the configuration that says so failed to answer, refuses the credential as `runtime_error`, unless another answer it had already lets it believe the issuer.
 
 A deployment issuer is believed about the agents of every Responsible Party accepted for its trust domain.
@@ -482,11 +484,11 @@ The relying party may expect an agent, a workload, a Responsible Party, or any o
 1. **Form.**
    The credential is a JSON object that the agent deployment credential schema [KYA-OS-ADC] accepts, and an I-JSON message [RFC7493], which has an RFC 8785 form [RFC8785].
    A status entry of 2 bits or more gives exactly 2 to the power of its `statusSize` messages, and one of 1 bit that gives messages gives two.
-   A credential that breaks this rule is refused as `delegation_malformed`.
-   A verifier MAY also refuse, as `delegation_malformed`, a credential larger or more deeply nested than it reads, one holding an integer outside the range I-JSON holds exactly ([RFC7493] §2.2), or one that names a member its platform cannot hold as data, such as `__proto__`; REFERENCE-IMPLEMENTATION.md gives the reference implementation's limits.
+   A credential that breaks this rule is refused as `deployment_malformed`.
+   A verifier MAY also refuse, as `deployment_malformed`, a credential larger or more deeply nested than it reads, one holding an integer outside the range I-JSON holds exactly ([RFC7493] §2.2), or one that names a member its platform cannot hold as data, such as `__proto__`; REFERENCE-IMPLEMENTATION.md gives the reference implementation's limits.
    Other than under those limits, a verifier MUST NOT refuse a credential for a member the schema does not name, and reads none of them.
 2. **Whose word.**
-   The credential's `issuer` is one §5.2 lets the verifier believe, else `untrusted_root`; where the configuration that names the issuers failed to answer, `runtime_error`.
+   The credential's `issuer` is one §5.2 lets the verifier believe, else `untrusted_issuer`; where the configuration that names the issuers failed to answer, `runtime_error`.
    A verifier SHOULD decide this before it resolves the issuer's DID, so that a credential from an issuer it would not believe cannot make it fetch a document.
 3. **Proof.**
    The credential holds one proof, an `eddsa-jcs-2022` proof made for `assertionMethod`, whose `verificationMethod` is a DID URL of the credential's `issuer`, by a key the issuer's DID document lists under `assertionMethod` ([CID] §3.3) that is a usable Ed25519 key as SPEC-ENTITY-CARD.md §4.1.2 rule 5(l) reads one, and its signature verifies as [VC-DI-EDDSA] §3.3.2 verifies one, over the credential as received, members the schema does not name included.
@@ -495,7 +497,7 @@ The relying party may expect an agent, a workload, a Responsible Party, or any o
    An issuer's DID document that could not be read, because its host could not be reached or did not answer with one, is refused as `did_unavailable`; one not read in time as `deadline_exceeded`; and one whose host the verifier's own policy refused as `host_refused`.
    Any other failure of the proof, a DID that resolved to no document without such a failure included, is refused as `invalid_proof`.
 4. **Window.**
-   The verifier's clock reads the credential inside its window: a credential it reads past `validUntil` is refused as `delegation_expired`, and one it reads before `validFrom` as `delegation_not_yet_valid`.
+   The verifier's clock reads the credential inside its window: a credential it reads past `validUntil` is refused as `deployment_expired`, and one it reads before `validFrom` as `deployment_not_yet_valid`.
    The bounds are inclusive, and a credential that states no `validUntil` has no end.
    A verifier MAY hold each bound with a tolerance for the difference between its clock and the issuer's, of no more than 600 seconds, the largest skew of SPEC.md §10.1.
    A verifier that holds instants to a coarser precision than a bound is written in, such as the millisecond, MAY read the bound at that precision.
@@ -503,7 +505,7 @@ The relying party may expect an agent, a workload, a Responsible Party, or any o
 5. **Agent and workload.**
    Where the relying party expects an agent, the credential's `credentialSubject.id` is that DID; and where it expects a workload, its `credentialSubject.workload.spiffeId` is that SPIFFE ID.
    Each is compared as a string.
-   A credential that names another agent or another workload than the one expected is bound to someone else, and is refused as `holder_binding_failed`.
+   A credential that names another agent or another workload than the one expected is bound to someone else, and is refused as `deployment_mismatch`.
 
 ### 6.2 Which code
 
@@ -582,7 +584,7 @@ An enforcement point that relies on this profile to serve a request as from an a
 1. verify the workload's identity (§3) from the connection the request arrived on, or from the request's own header fields, and hold its SPIFFE ID;
 2. verify the agent's request proof (SPEC-ENTITY-CARD.md §8, §11.2), and hold the DID it verified;
 3. find a deployment credential: one the request carries (§7.1), a copy it holds (§7.2), or one a directory answers (§7.3);
-4. verify it (§6), expecting as the agent the DID the request proof verified, and as the workload the SPIFFE ID the workload proof verified, so that a credential that pairs them otherwise is refused as `holder_binding_failed`; and
+4. verify it (§6), expecting as the agent the DID the request proof verified, and as the workload the SPIFFE ID the workload proof verified, so that a credential that pairs them otherwise is refused as `deployment_mismatch`; and
 5. read whether it still stands (§6.4).
 
 Where more than one Responsible Party shares the workload's trust domain, it SHOULD also expect the agent's Responsible Party (§5.2).
@@ -741,14 +743,23 @@ A transient code says the implementation could not decide, and asking again may 
 ### A.1 Codes this profile defines
 
 No appendix of SPEC.md or SPEC-ENTITY-CARD.md defines these codes; this profile does, for the rules that give them.
+A workload credential and a deployment credential each have codes of their own, apart from the delegation codes of SPEC.md, since a relying party that is refused one acts on another party: the platform that issued the workload's credential, or the accountable entity that signed the deployment.
+Within a credential, two codes are kept apart only where a relying party would act on them differently: a WPT presented before is a proof someone else may hold, where a WPT not bound to its request is a request built wrong.
 
 | Code | Transient | Rules | Meaning |
 |------|-----------|-------|---------|
-| `untrusted_root` | no | §5.2, §6.1 rule 2 | The relying party does not believe the credential's issuer for the workload's trust domain, or for the agent's Responsible Party it named. |
-| `holder_binding_failed` | no | §3.5 rules 4 and 5, §6.1 rule 5, §8 | A WPT is not bound to the request it came with, or was presented before; or a deployment credential names another agent or another workload than the one the relying party expected. |
-| `delegation_expired` | no | §3.2 rule 6, §6.1 rule 4 | The relying party's clock reads the credential past its end. |
-| `delegation_not_yet_valid` | no | §3.2 rule 6, §6.1 rule 4 | The relying party's clock reads the credential before its start. SPEC.md §6.2 gives the same code to a delegation credential whose start is ahead of the clock. |
-| `chain_invalid` | no | §3.3 rule 3, §3.4, §3.5 rule 3 | An X.509-SVID's path reaches an authority but breaks a constraint, or a JWT-SVID or a WPT names an audience that is not the relying party. SPEC.md §6.2 and §6.10 give the same code to a delegation chain that does not hold together. |
+| `workload_malformed` | no | §3.2 rules 1, 2 and 7, §3.3 rule 3, §3.4, §3.5 rules 1 and 3 | The presentation holds no form, or more than one; a credential is not of its form, names no workload, or is valid for longer than the relying party accepts; an X.509-SVID's leaf breaks [X509-SVID] §5.2; a WIT came with no WPT; or the request a WPT came with is one no WPT can be checked against. |
+| `workload_chain_invalid` | no | §3.3 rule 3 | An X.509-SVID's path reaches an authority of the bundle, each signature on it verified, but breaks a constraint the relying party processes, or holds one it does not. |
+| `audience_mismatch` | no | §3.4, §3.5 rule 3 | A JWT-SVID, or a WPT, names no audience that is the relying party. |
+| `workload_expired` | no | §3.2 rule 6 | The relying party's clock reads a workload credential past its end. |
+| `workload_not_yet_valid` | no | §3.2 rule 6 | The relying party's clock reads a workload credential before its start. |
+| `workload_proof_unbound` | no | §3.5 rule 5 | A WPT is not bound to the WIT, the tokens or the method of the request it came with. |
+| `workload_replayed` | no | §3.5 rule 4 | A WPT's `jti` was accepted before from the same workload. |
+| `bundle_unavailable` | yes | §3.2 rule 5 | The trust bundle of the credential's trust domain could not be read, or, for a JWT-SVID that names no `kid`, offered an authority that can verify no signature. |
+| `deployment_malformed` | no | §6.1 rule 1 | The deployment credential is not one §4 defines, or is beyond what the verifier reads. |
+| `deployment_expired` | no | §6.1 rule 4 | The verifier's clock reads the deployment credential past the end of its window. |
+| `deployment_not_yet_valid` | no | §6.1 rule 4 | The verifier's clock reads the deployment credential before the start of its window. |
+| `deployment_mismatch` | no | §6.1 rule 5, §8 | The deployment credential names another agent or another workload than the one the relying party expected. |
 
 ### A.2 Codes this profile cites
 
@@ -756,13 +767,13 @@ These codes keep the meaning the cited specification gives them; this profile gi
 
 | Code | Transient | Defined in | Rules |
 |------|-----------|------------|-------|
-| `delegation_malformed` | no | SPEC.md §6.6; SPEC-ENTITY-CARD.md Appendix D.6 | §3.2 rules 1, 2 and 7, §3.3 rule 3, §3.4, §3.5 rules 1 and 3, §6.1 rule 1 |
 | `invalid_proof` | no | SPEC.md Appendix A; SPEC-ENTITY-CARD.md Appendix D.6 | §3.2 rule 8, §3.5 rule 2, §6.1 rule 3 |
 | `key_not_authorized` | no | SPEC-ENTITY-CARD.md Appendix D.6 | §3.2 rule 4, §3.3 rule 3 |
+| `untrusted_issuer` | no | SPEC-ENTITY-CARD.md Appendix D.6 | §5.2, §6.1 rule 2 |
 | `configuration_error` | no | SPEC-ENTITY-CARD.md Appendix D.6 | §3.3 rules 1 and 2, §3.5 rule 1 |
 | `host_refused` | no | SPEC-ENTITY-CARD.md Appendix D.6 | §6.1 rule 3 |
-| `did_unavailable` | yes | SPEC-ENTITY-CARD.md Appendix D.6 | §3.2 rule 5, for a trust bundle that could not be read or that offered an authority that can verify no signature; §6.1 rule 3 |
+| `did_unavailable` | yes | SPEC-ENTITY-CARD.md Appendix D.6 | §6.1 rule 3 |
 | `deadline_exceeded` | yes | SPEC-ENTITY-CARD.md Appendix D.6 | §3.2 rule 5, §3.5 rule 4, §6.1 rule 3 |
 | `runtime_error` | yes | SPEC-ENTITY-CARD.md Appendix D.6 | §3.2 rule 6, §3.5 rule 4, §5.2, §6.1 rules 2 and 4 |
 
-`status_unavailable`, the fourth transient code, is not given by a rule of this profile; a relying party may report it for a deployment's status (§6.4).
+`status_unavailable`, which is transient, is not given by a rule of this profile; a relying party may report it for a deployment's status (§6.4).

@@ -141,18 +141,19 @@ export async function verificationKey(jwk: JWK, alg: string, use: string): Promi
 export type VerificationFailure = 'expired' | 'not-yet-valid' | 'audience' | 'malformed' | 'signature' | 'key';
 
 /**
- * The refusal code of each {@link VerificationFailure}, for a token whose window, audience, claims
- * and signature are its own to answer for. `key` is the code of a key the source of keys chose,
- * whose source is at fault and may serve a usable one later; a verifier whose token chose the key
- * ({@link keyChosenBy}) codes it as the token's own fault instead.
+ * The refusal code of each {@link VerificationFailure}, for a workload token whose window,
+ * audience, claims and signature are its own to answer for, as SPEC-WORKLOAD.md §3 codes them.
+ * `key` is the code of a key the trust bundle chose, whose bundle is at fault and may serve a usable
+ * one later; a verifier whose token chose the key ({@link keyChosenBy}) codes it as the token's own
+ * fault instead.
  */
 export const VERIFICATION_FAILURE_CODES: Readonly<Record<VerificationFailure, RefusalCode>> = {
-  expired: 'delegation_expired',
-  'not-yet-valid': 'delegation_not_yet_valid',
-  audience: 'chain_invalid',
-  malformed: 'delegation_malformed',
+  expired: 'workload_expired',
+  'not-yet-valid': 'workload_not_yet_valid',
+  audience: 'audience_mismatch',
+  malformed: 'workload_malformed',
   signature: 'invalid_proof',
-  key: 'did_unavailable',
+  key: 'bundle_unavailable',
 };
 
 /** Read what verifying a JWS threw, as {@link VerificationFailure} says. Never throws. */

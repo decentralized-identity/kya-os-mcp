@@ -542,6 +542,7 @@ The full reference (the calls, how each one waits, what the operator reads, and 
 
 `issueAgentDeployment` and `verifyAgentDeployment` pair an agent's DID with the workload it runs as, in one credential its accountable entity signs.
 [SPEC-WORKLOAD.md](./SPEC-WORKLOAD.md) specifies that credential, whose word a relying party believes about it, and the `_meta` key `org.kya-os/deployment` a request carries it under.
+Every refusal of a workload's identity or of a deployment credential carries a refusal code from SPEC-WORKLOAD.md Appendix A, such as `workload_expired`, `audience_mismatch` or `deployment_mismatch`, and `transient` is true only for a code that says a dependency failed, such as `bundle_unavailable` for a trust bundle that could not be read.
 
 ## Links
 

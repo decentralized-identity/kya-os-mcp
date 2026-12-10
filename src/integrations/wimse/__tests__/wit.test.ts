@@ -88,13 +88,13 @@ describe('a WIT that does not say what a WIT-SVID says', () => {
     ['no kid', { kid: undefined }],
   ])('is malformed with %s', async (_name, header) => {
     const { domain, settings } = await setup();
-    expect(await checkAt((await domain.issueWit({ path: PATH, header })).token, settings, T0)).toEqual(refused('malformed', 'delegation_malformed'));
+    expect(await checkAt((await domain.issueWit({ path: PATH, header })).token, settings, T0)).toEqual(refused('malformed', 'workload_malformed'));
   });
 
   it('is malformed when it names an audience, which no WIT-SVID does', async () => {
     const { domain, settings } = await setup();
     expect(await checkAt((await domain.issueWit({ path: PATH, claims: { aud: 'did:web:gateway.prod.example' } })).token, settings, T0)).toEqual(
-      refused('malformed', 'delegation_malformed'),
+      refused('malformed', 'workload_malformed'),
     );
   });
 
@@ -103,7 +103,7 @@ describe('a WIT that does not say what a WIT-SVID says', () => {
     ['an expiry that is text', { exp: 'tomorrow' }],
   ])('is malformed with %s', async (_name, claims) => {
     const { domain, settings } = await setup();
-    expect(await checkAt((await domain.issueWit({ path: PATH, claims })).token, settings, T0)).toEqual(refused('malformed', 'delegation_malformed'));
+    expect(await checkAt((await domain.issueWit({ path: PATH, claims })).token, settings, T0)).toEqual(refused('malformed', 'workload_malformed'));
   });
 
   it.each(['none', 'HS256', 'EdDSA', 'ML-DSA-44', 'ES256K'])('is refused for its algorithm, %s', async (alg) => {
@@ -124,7 +124,7 @@ describe('a WIT that does not say what a WIT-SVID says', () => {
     ['nothing', undefined],
   ])('is refused for its subject, %s', async (_name, sub) => {
     const { domain, settings } = await setup();
-    expect(await checkAt((await domain.issueWit({ path: PATH, claims: { sub } })).token, settings, T0)).toEqual(refused('subject', 'delegation_malformed'));
+    expect(await checkAt((await domain.issueWit({ path: PATH, claims: { sub } })).token, settings, T0)).toEqual(refused('subject', 'workload_malformed'));
   });
 
   it.each<[string, (jwk: JWK) => unknown]>([
@@ -141,21 +141,21 @@ describe('a WIT that does not say what a WIT-SVID says', () => {
     const { domain, settings } = await setup();
     const { publicJwk } = await domain.issueWit({ path: PATH });
     const { token } = await domain.issueWit({ path: PATH, claims: { cnf: cnf(publicJwk) } });
-    expect(await checkAt(token, settings, T0)).toEqual(refused('confirmation', 'delegation_malformed'));
+    expect(await checkAt(token, settings, T0)).toEqual(refused('confirmation', 'workload_malformed'));
   });
 
   it('is refused for what it confirms when that is an Ed25519 key, of an algorithm a WIT-SVID does not take', async () => {
     const { domain, settings } = await setup();
     const { publicKey } = await generateKeyPair('EdDSA', { crv: 'Ed25519', extractable: true });
     const { token } = await domain.issueWit({ path: PATH, claims: { cnf: { jwk: { ...(await exportJWK(publicKey)), alg: 'EdDSA' } } } });
-    expect(await checkAt(token, settings, T0)).toEqual(refused('confirmation', 'delegation_malformed'));
+    expect(await checkAt(token, settings, T0)).toEqual(refused('confirmation', 'workload_malformed'));
   });
 
   it('is refused for what it confirms when that is a private key', async () => {
     const { domain, settings } = await setup();
     const { privateKey } = await generateKeyPair('ES256', { extractable: true });
     const { token } = await domain.issueWit({ path: PATH, claims: { cnf: { jwk: { ...(await exportJWK(privateKey)), alg: 'ES256' } } } });
-    expect(await checkAt(token, settings, T0)).toEqual(refused('confirmation', 'delegation_malformed'));
+    expect(await checkAt(token, settings, T0)).toEqual(refused('confirmation', 'workload_malformed'));
   });
 
   it.each<[string, unknown]>([
@@ -165,16 +165,16 @@ describe('a WIT that does not say what a WIT-SVID says', () => {
     ['a token too long to read', `${'a'.repeat(16_385)}.b.c`],
   ])('is malformed when it is %s', async (_name, token) => {
     const { settings } = await setup();
-    expect(await checkAt(token, settings, T0)).toEqual(refused('malformed', 'delegation_malformed'));
+    expect(await checkAt(token, settings, T0)).toEqual(refused('malformed', 'workload_malformed'));
   });
 
   it('is malformed when it names a member twice, and says so when the member is __proto__', async () => {
     const { settings } = await setup();
     const header = base64urlEncodeFromString('{"alg":"ES256","typ":"wit+jwt","typ":"JWT","kid":"k"}');
-    expect(await checkAt(`${header}.e30.c2ln`, settings, T0)).toEqual(refused('malformed', 'delegation_malformed'));
+    expect(await checkAt(`${header}.e30.c2ln`, settings, T0)).toEqual(refused('malformed', 'workload_malformed'));
     const proto = base64urlEncodeFromString('{"sub":"spiffe://prod.example/a","__proto__":{"exp":1}}');
     expect(await checkAt(`${base64urlEncodeFromString('{"alg":"ES256"}')}.${proto}.c2ln`, settings, T0)).toEqual({
-      ...refused('malformed', 'delegation_malformed'),
+      ...refused('malformed', 'workload_malformed'),
       detail: PROTO_MEMBER_REFUSAL,
     });
   });
@@ -227,7 +227,7 @@ describe('the authorities a WIT is checked against', () => {
     const failing: TrustBundleSource = () => {
       throw new Error('workload API unavailable');
     };
-    expect(await checkAt(token, { ...settings, bundles: failing }, T0)).toEqual(refused('unavailable', 'did_unavailable'));
+    expect(await checkAt(token, { ...settings, bundles: failing }, T0)).toEqual(refused('unavailable', 'bundle_unavailable'));
     expect(await checkAt(token, { ...settings, bundles: () => new Promise(() => {}) }, T0, 20)).toEqual(refused('unavailable', 'deadline_exceeded'));
   });
 });
@@ -238,9 +238,9 @@ describe('when a WIT holds', () => {
     const { token } = await domain.issueWit({ path: PATH, ttlSec: 600 });
     const at = (sec: number) => checkAt(token, settings, T0 + sec * 1000);
     expect((await at(-5)).ok).toBe(true);
-    expect(await at(-6)).toEqual(refused('not-yet-valid', 'delegation_not_yet_valid'));
+    expect(await at(-6)).toEqual(refused('not-yet-valid', 'workload_not_yet_valid'));
     expect((await at(604)).ok).toBe(true);
-    expect(await at(605)).toEqual(refused('expired', 'delegation_expired'));
+    expect(await at(605)).toEqual(refused('expired', 'workload_expired'));
   });
 
   it('is no longer than the verifier accepts, from its nbf, or from now when it states none', async () => {
@@ -249,9 +249,9 @@ describe('when a WIT holds', () => {
     const day = await domain.issueWit({ path: PATH, ttlSec: DEFAULT_MAX_WIT_LIFETIME_SEC });
     expect((await checkAt(day.token, settings, T0)).ok).toBe(true);
     const longer = await domain.issueWit({ path: PATH, ttlSec: DEFAULT_MAX_WIT_LIFETIME_SEC + 1 });
-    expect(await checkAt(longer.token, settings, T0)).toEqual(refused('lifetime', 'delegation_malformed'));
+    expect(await checkAt(longer.token, settings, T0)).toEqual(refused('lifetime', 'workload_malformed'));
     const unbounded = await domain.issueWit({ path: PATH, ttlSec: 7200, claims: { nbf: undefined } });
     expect((await checkAt(unbounded.token, { ...settings, maxLifetimeSec: 3600 }, T0 + 3600 * 1000)).ok).toBe(true);
-    expect(await checkAt(unbounded.token, { ...settings, maxLifetimeSec: 3600 }, T0 + 3599 * 1000)).toEqual(refused('lifetime', 'delegation_malformed'));
+    expect(await checkAt(unbounded.token, { ...settings, maxLifetimeSec: 3600 }, T0 + 3599 * 1000)).toEqual(refused('lifetime', 'workload_malformed'));
   });
 });

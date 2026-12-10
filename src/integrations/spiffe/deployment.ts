@@ -346,8 +346,8 @@ export type AgentDeploymentResult =
 
 /** The reason and code a deployment credential is refused with for how now falls outside its window. */
 const WINDOW_REFUSALS: Readonly<Record<WindowBreach, readonly [AgentDeploymentRejection, RefusalCode]>> = {
-  expired: ['expired', 'delegation_expired'],
-  not_yet_valid: ['not-yet-valid', 'delegation_not_yet_valid'],
+  expired: ['expired', 'deployment_expired'],
+  not_yet_valid: ['not-yet-valid', 'deployment_not_yet_valid'],
 };
 
 /** The refusal of a deployment credential for `reason`, with `code`. */
@@ -471,10 +471,10 @@ export async function verifyAgentDeployment(
   // The proof is over every member the credential has, named by a schema or not, so the whole of it
   // is bounded, and read once, before anything else reads it: everything after reads the copy.
   const read = readSignedDocument(credential);
-  if (!read.ok) return refused('malformed', 'delegation_malformed', read.fault === 'proto' ? PROTO_MEMBER_REFUSAL : undefined);
+  if (!read.ok) return refused('malformed', 'deployment_malformed', read.fault === 'proto' ? PROTO_MEMBER_REFUSAL : undefined);
   const { document } = read;
   const parsed = AgentDeploymentCredentialSchema.safeParse(document);
-  if (!parsed.success) return refused('malformed', 'delegation_malformed');
+  if (!parsed.success) return refused('malformed', 'deployment_malformed');
   const { data } = parsed;
   // The parse above already held these three to their forms.
   const workload = parseWorkloadId(data.credentialSubject.workload.spiffeId) as SpiffeId;
@@ -497,7 +497,7 @@ export async function verifyAgentDeployment(
       );
   // A lookup the host supplies that failed has not said whom it accepts.
   if (accepted === undefined) return refused('unavailable', 'runtime_error');
-  if (!accepted) return refused(deploymentIssuers !== undefined && expect.responsibleParty !== data.issuer ? 'deployment-issuer' : 'responsible-party', 'untrusted_root');
+  if (!accepted) return refused(deploymentIssuers !== undefined && expect.responsibleParty !== data.issuer ? 'deployment-issuer' : 'responsible-party', 'untrusted_issuer');
 
   // The signature check is over the document as received too: it covers the members no schema names.
   const proof = await proofVerdict(document, options.didResolver, 'assertionMethod', keyWaitMs);
@@ -509,14 +509,14 @@ export async function verifyAgentDeployment(
   if (breach !== undefined) return refused(...WINDOW_REFUSALS[breach]);
 
   // A credential that deploys another agent or workload than the caller's is bound to someone else.
-  if (expect.agent !== undefined && expect.agent !== data.credentialSubject.id) return refused('agent', 'holder_binding_failed');
-  if (expect.workload !== undefined && expect.workload !== workload.id) return refused('workload', 'holder_binding_failed');
+  if (expect.agent !== undefined && expect.agent !== data.credentialSubject.id) return refused('agent', 'deployment_mismatch');
+  if (expect.workload !== undefined && expect.workload !== workload.id) return refused('workload', 'deployment_mismatch');
   if (expect.responsibleParty !== undefined && expect.responsibleParty !== data.issuer) {
     // Another party issued it: the Responsible Party it deployed for is held to the list an issuer was.
-    if (deploymentIssuers === undefined) return refused('responsible-party', 'untrusted_root');
+    if (deploymentIssuers === undefined) return refused('responsible-party', 'untrusted_issuer');
     const party = accepts(options.accepted, workload.trustDomain, expect.responsibleParty);
     if (party === undefined) return refused('unavailable', 'runtime_error');
-    if (!party) return refused('responsible-party', 'untrusted_root');
+    if (!party) return refused('responsible-party', 'untrusted_issuer');
   }
 
   // Every check above that names the Responsible Party passed, so the credential is held to it. The

@@ -461,9 +461,9 @@ JWT-SVID §2.1 and WIT-SVID §2.3 also list ML-DSA-44, ML-DSA-65 and ML-DSA-87, 
 
 ### What each verifier refuses beyond the cited specifications
 
-- A JWT-SVID, WIT or WPT whose header or claims name a member twice, or name `__proto__`, or whose `crit` names a header the verifier does not know, is refused as `malformed` (`delegation_malformed`).
+- A JWT-SVID, WIT or WPT whose header or claims name a member twice, or name `__proto__`, or whose `crit` names a header the verifier does not know, is refused as `malformed` (`workload_malformed`).
 - A JWT-SVID that states a `typ` other than `JWT` or `JOSE` is refused as `malformed`, as JWT-SVID §2.3 reads.
-- `verifyX509Svid` applies name constraints to URI names alone, and refuses a path through a name constraint of any other type as `chain` (`chain_invalid`).
+- `verifyX509Svid` applies name constraints to URI names alone, and refuses a path through a name constraint of any other type as `chain` (`workload_chain_invalid`).
 - A path through a CA, the trust anchor included, that states extended key usages without `id-kp-clientAuth` or `anyExtendedKeyUsage`, through a signing certificate whose SPIFFE ID has a path, or through an intermediate whose SPIFFE ID names another trust domain than the leaf's, reaches no trust anchor, and is refused as `trust-domain` (`key_not_authorized`).
 - No CRL or OCSP response is read.
 - A chain handed over as bytes is read only where `trustCallerSuppliedChain` is `true`, and is otherwise refused as `unauthenticated` (`configuration_error`).
@@ -475,7 +475,7 @@ JWT-SVID §2.1 and WIT-SVID §2.3 also list ML-DSA-44, ML-DSA-65 and ML-DSA-87, 
 Each verifier reports the code of the first check that refuses: the token's or the chain's form first, then the authorities of its trust domain, then the clock, then the signature and the claims.
 A WIT and its WPT are checked in the order WIMSE-WPT §2 gives: the WIT whole, then the WPT's form, its `alg`, its signature and its window, its lifetime, its audience, its `wth`, `tth`, `oth` and `htm`, and last whether its `jti` was accepted before.
 The `jti` is recorded only then, through `WorkloadProofReplayStore.consume(jti, ttlSeconds, sender)`, with the sending workload's SPIFFE ID as `sender`, and held from now to the WPT's `exp` and twice the clock tolerance.
-Once the record answers, the clock is read again, and a WIT or WPT that expired while the record was asked is refused as `expired` (`delegation_expired`), its `jti` used up.
+Once the record answers, the clock is read again, and a WIT or WPT that expired while the record was asked is refused as `expired` (`workload_expired`), its `jti` used up.
 
 `workloadProofs.targets` are `https` origins with no path, query or fragment, to which the request's path is added as the request wrote it; `workloadProofs.aliases` are `https` URIs with no query, fragment or user, matched whole.
 
@@ -505,22 +505,22 @@ The DID resolver is waited for `keyWaitMs`, 5,000 milliseconds unless set (`DEFA
 
 A credential weighs at most 65,536 (`MAX_DOCUMENT_WEIGHT`): the characters of its member names and its text, and one for each other value.
 It nests at most 32 levels deep (`MAX_DOCUMENT_DEPTH`), and each list of status entries holds at most 8 (`MAX_STATUS_ENTRIES`), as the schema says.
-A credential past them, one holding an integer above 2^53 - 1 or text that is not well-formed Unicode, and one naming a member `__proto__` at any depth, is refused as `malformed` (`delegation_malformed`).
+A credential past them, one holding an integer above 2^53 - 1 or text that is not well-formed Unicode, and one naming a member `__proto__` at any depth, is refused as `malformed` (`deployment_malformed`).
 
 ### Order of the checks
 
 `verifyAgentDeployment` reports the first check that refuses, in this order:
 
-1. The credential is read once, within its limits, and held to its schema: `malformed` (`delegation_malformed`).
+1. The credential is read once, within its limits, and held to its schema: `malformed` (`deployment_malformed`).
 2. Whose word it is.
    Where `deploymentIssuers` is given and the `responsibleParty` expected is not the issuer, the issuer is looked for in `deploymentIssuers` alone.
    Otherwise it is looked for in `accepted`, and also in `deploymentIssuers` where that is given and no `responsibleParty` is expected, either one believing it being enough.
-   An issuer not believed is refused as `deployment-issuer` where `deploymentIssuers` is given and no `responsibleParty`, or another than the issuer, is expected, and as `responsible-party` otherwise, both `untrusted_root`; a lookup that failed, where no other believed the issuer, as `unavailable` (`runtime_error`).
+   An issuer not believed is refused as `deployment-issuer` where `deploymentIssuers` is given and no `responsibleParty`, or another than the issuer, is expected, and as `responsible-party` otherwise, both `untrusted_issuer`; a lookup that failed, where no other believed the issuer, as `unavailable` (`runtime_error`).
 3. The proof: `signature` (`invalid_proof`), or `unavailable` (`did_unavailable`, `deadline_exceeded` or `host_refused`).
 4. The clock: `clock` (`runtime_error`).
-5. The window: `expired` (`delegation_expired`) or `not-yet-valid` (`delegation_not_yet_valid`).
-6. The agent expected, then the workload expected: `agent` or `workload` (`holder_binding_failed`).
-7. Where the issuer is not the `responsibleParty` expected: with no `deploymentIssuers`, `responsible-party` (`untrusted_root`); otherwise whether `accepted` accepts that party, else `responsible-party` (`untrusted_root`), or `unavailable` (`runtime_error`) where the lookup failed.
+5. The window: `expired` (`deployment_expired`) or `not-yet-valid` (`deployment_not_yet_valid`).
+6. The agent expected, then the workload expected: `agent` or `workload` (`deployment_mismatch`).
+7. Where the issuer is not the `responsibleParty` expected: with no `deploymentIssuers`, `responsible-party` (`untrusted_issuer`); otherwise whether `accepted` accepts that party, else `responsible-party` (`untrusted_issuer`), or `unavailable` (`runtime_error`) where the lookup failed.
 
 So no issuer's DID is resolved unless the issuer is one the relying party believes, and a transient code is reported only where every check before it held: a credential whose issuer's DID document cannot be read is refused as `did_unavailable` whatever its window and its subject say.
 

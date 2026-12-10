@@ -464,9 +464,10 @@ describe('the committed Entity Card attestation vector file', () => {
     expect(Buffer.from(vc.credentialSubject.legalName, 'utf8').toString('utf8')).not.toBe(vc.credentialSubject.legalName);
   });
 
-  it('states as transient exactly the codes the package says are', () => {
+  it('states as transient exactly the codes the package says are, and the trust bundle code no Entity Card refusal carries', () => {
+    // `bundle_unavailable` is SPEC-WORKLOAD.md's, of a workload's trust bundle: no Entity Card vector gives it.
     const codes = Object.values(REFUSAL_CODES) as string[];
-    expect(codes.filter((code) => isTransientRefusal(code)).sort()).toEqual([...TRANSIENT_CODES].sort());
+    expect(codes.filter((code) => isTransientRefusal(code)).sort()).toEqual([...TRANSIENT_CODES, 'bundle_unavailable'].sort());
   });
 
   it('signs a VC Data Model 1.1 credential as an object as the package\'s signCardCredential does, the data integrity context listed', async () => {

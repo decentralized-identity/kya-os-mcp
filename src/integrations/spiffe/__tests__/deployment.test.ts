@@ -136,11 +136,11 @@ describe('the agent deployment credential', () => {
     const { options, deploy, advance } = await world();
     const credential = await deploy({ validFrom: T0 + 60_000, validUntil: T0 + 120_000 });
     const verify = () => verifyAgentDeployment(credential, options);
-    expect(await verify()).toEqual({ ok: false, reason: 'not-yet-valid', ...coded('delegation_not_yet_valid') });
+    expect(await verify()).toEqual({ ok: false, reason: 'not-yet-valid', ...coded('deployment_not_yet_valid') });
     advance(90);
     expect((await verify()).ok).toBe(true);
     advance(40);
-    expect(await verify()).toEqual({ ok: false, reason: 'expired', ...coded('delegation_expired') });
+    expect(await verify()).toEqual({ ok: false, reason: 'expired', ...coded('deployment_expired') });
   });
 
   it.each<[string, (c: Record<string, any>) => void]>([
@@ -163,7 +163,7 @@ describe('the agent deployment credential', () => {
   ])('refuses %s as malformed, though the accountable entity signed it', async (_name, change) => {
     const { acme, options, deploy } = await world();
     const signed = await resigned(await deploy(), acme.signer, change);
-    expect(await verifyAgentDeployment(signed, options)).toEqual({ ok: false, reason: 'malformed', ...coded('delegation_malformed') });
+    expect(await verifyAgentDeployment(signed, options)).toEqual({ ok: false, reason: 'malformed', ...coded('deployment_malformed') });
   });
 
   it.each<[string, unknown]>([
@@ -175,14 +175,14 @@ describe('the agent deployment credential', () => {
     ['an empty object', {}],
   ])('refuses %s as malformed, and nothing about it throws', async (_name, credential) => {
     const { options } = await world();
-    expect(await verifyAgentDeployment(credential, options)).toEqual({ ok: false, reason: 'malformed', ...coded('delegation_malformed') });
+    expect(await verifyAgentDeployment(credential, options)).toEqual({ ok: false, reason: 'malformed', ...coded('deployment_malformed') });
   });
 
   it('refuses one with no proof, or with an issuer that is not a DID, as malformed', async () => {
     const { options, deploy } = await world();
     const { proof: _proof, ...unsigned } = await deploy();
-    expect(await verifyAgentDeployment(unsigned, options)).toEqual({ ok: false, reason: 'malformed', ...coded('delegation_malformed') });
-    expect(await verifyAgentDeployment({ ...(await deploy()), issuer: 'https://acme.example' }, options)).toEqual({ ok: false, reason: 'malformed', ...coded('delegation_malformed') });
+    expect(await verifyAgentDeployment(unsigned, options)).toEqual({ ok: false, reason: 'malformed', ...coded('deployment_malformed') });
+    expect(await verifyAgentDeployment({ ...(await deploy()), issuer: 'https://acme.example' }, options)).toEqual({ ok: false, reason: 'malformed', ...coded('deployment_malformed') });
   });
 
   it('carries as many status entries, and as many registration entries, as a credential may, and no more', async () => {
@@ -217,7 +217,7 @@ describe('whose word is taken about a trust domain', () => {
     const didResolver = testDidResolver(acme, mallory);
     const credential = await deploy({}, mallory.signer);
     const accepts = (...entities: string[]): AgentDeploymentVerifyOptions => ({ didResolver, accepted: () => entities, now });
-    expect(await verifyAgentDeployment(credential, accepts(acme.did))).toEqual({ ok: false, reason: 'responsible-party', ...coded('untrusted_root') });
+    expect(await verifyAgentDeployment(credential, accepts(acme.did))).toEqual({ ok: false, reason: 'responsible-party', ...coded('untrusted_issuer') });
     // The same credential is good to a relying party that does accept its issuer.
     expect((await verifyAgentDeployment(credential, accepts(acme.did, mallory.did))).ok).toBe(true);
   });
@@ -234,11 +234,11 @@ describe('whose word is taken about a trust domain', () => {
     const { options, deploy } = await world();
     const accepted = vi.fn(options.accepted);
     const elsewhere = await deploy({ workload: 'spiffe://staging.example/ns/agents/sa/planner' });
-    expect(await verifyAgentDeployment(elsewhere, { ...options, accepted })).toEqual({ ok: false, reason: 'responsible-party', ...coded('untrusted_root') });
+    expect(await verifyAgentDeployment(elsewhere, { ...options, accepted })).toEqual({ ok: false, reason: 'responsible-party', ...coded('untrusted_issuer') });
     expect(accepted).toHaveBeenCalledWith('staging.example');
     // A trust domain is a whole name: one inside another is another.
     const inside = await deploy({ workload: 'spiffe://eu.prod.example/ns/agents/sa/planner' });
-    expect(await verifyAgentDeployment(inside, options)).toEqual({ ok: false, reason: 'responsible-party', ...coded('untrusted_root') });
+    expect(await verifyAgentDeployment(inside, options)).toEqual({ ok: false, reason: 'responsible-party', ...coded('untrusted_issuer') });
   });
 
   it.each<[string, (did: string) => unknown]>([
@@ -253,7 +253,7 @@ describe('whose word is taken about a trust domain', () => {
     expect(await verifyAgentDeployment(await deploy(), { ...options, didResolver: { resolve }, accepted })).toEqual({
       ok: false,
       reason: 'responsible-party',
-      ...coded('untrusted_root'),
+      ...coded('untrusted_issuer'),
     });
     expect(resolve).not.toHaveBeenCalled();
   });
@@ -310,11 +310,11 @@ describe('what the caller already knows', () => {
   });
 
   it.each<[string, DeploymentExpectation, string, RefusalCode]>([
-    ['another agent', { agent: 'did:key:z6MkpTHR8VNsBxYAAWHut2Geadd9jSwuBV8xRoAnwWsdvktH' }, 'agent', 'holder_binding_failed'],
-    ['another workload', { workload: CRITIC_WORKLOAD }, 'workload', 'holder_binding_failed'],
-    ['the same workload spelt another way', { workload: `${WORKLOAD}/` }, 'workload', 'holder_binding_failed'],
-    ['the trust domain alone', { workload: 'spiffe://prod.example' }, 'workload', 'holder_binding_failed'],
-    ['another accountable entity', { responsibleParty: 'did:web:globex.example' }, 'responsible-party', 'untrusted_root'],
+    ['another agent', { agent: 'did:key:z6MkpTHR8VNsBxYAAWHut2Geadd9jSwuBV8xRoAnwWsdvktH' }, 'agent', 'deployment_mismatch'],
+    ['another workload', { workload: CRITIC_WORKLOAD }, 'workload', 'deployment_mismatch'],
+    ['the same workload spelt another way', { workload: `${WORKLOAD}/` }, 'workload', 'deployment_mismatch'],
+    ['the trust domain alone', { workload: 'spiffe://prod.example' }, 'workload', 'deployment_mismatch'],
+    ['another accountable entity', { responsibleParty: 'did:web:globex.example' }, 'responsible-party', 'untrusted_issuer'],
   ])('refuses a genuine credential when the caller knows of %s', async (_name, expected, reason, code) => {
     const { agent, acme, options, deploy } = await world();
     const all = { agent: agent.did, workload: WORKLOAD, responsibleParty: acme.did };
@@ -340,17 +340,17 @@ describe('what the caller already knows', () => {
     };
     advance(120);
     // Everything is wrong with these, and each is refused for the first thing that is.
-    expect(await verifyAgentDeployment(edited(planted, (c) => (c.type = ['VerifiableCredential'])), wrong)).toEqual({ ok: false, reason: 'malformed', ...coded('delegation_malformed') });
-    expect(await verifyAgentDeployment(edited(planted, (c) => (c.id = 'urn:uuid:another')), wrong)).toEqual({ ok: false, reason: 'responsible-party', ...coded('untrusted_root') });
+    expect(await verifyAgentDeployment(edited(planted, (c) => (c.type = ['VerifiableCredential'])), wrong)).toEqual({ ok: false, reason: 'malformed', ...coded('deployment_malformed') });
+    expect(await verifyAgentDeployment(edited(planted, (c) => (c.id = 'urn:uuid:another')), wrong)).toEqual({ ok: false, reason: 'responsible-party', ...coded('untrusted_issuer') });
     expect(await verifyAgentDeployment(edited(good, (c) => (c.id = 'urn:uuid:another')), wrong)).toEqual({ ok: false, reason: 'signature', ...coded('invalid_proof') });
-    expect(await verifyAgentDeployment(good, wrong)).toEqual({ ok: false, reason: 'expired', ...coded('delegation_expired') });
+    expect(await verifyAgentDeployment(good, wrong)).toEqual({ ok: false, reason: 'expired', ...coded('deployment_expired') });
     advance(-120);
-    expect(await verifyAgentDeployment(good, wrong)).toEqual({ ok: false, reason: 'agent', ...coded('holder_binding_failed') });
-    expect(await verifyAgentDeployment(good, { ...options, expect: { ...nothingExpected, agent: undefined } })).toEqual({ ok: false, reason: 'workload', ...coded('holder_binding_failed') });
+    expect(await verifyAgentDeployment(good, wrong)).toEqual({ ok: false, reason: 'agent', ...coded('deployment_mismatch') });
+    expect(await verifyAgentDeployment(good, { ...options, expect: { ...nothingExpected, agent: undefined } })).toEqual({ ok: false, reason: 'workload', ...coded('deployment_mismatch') });
     expect(await verifyAgentDeployment(good, { ...options, expect: { responsibleParty: nothingExpected.responsibleParty } })).toEqual({
       ok: false,
       reason: 'responsible-party',
-      ...coded('untrusted_root'),
+      ...coded('untrusted_issuer'),
     });
   });
 });
@@ -369,9 +369,9 @@ describe('a length of time that is not a number', () => {
     const credential = await deploy({ validUntil: T0 + 60_000 });
     advance(65);
     expect((await verifyAgentDeployment(credential, options)).ok).toBe(true);
-    expect(await verifyAgentDeployment(credential, { ...options, clockToleranceSec: 0 })).toEqual({ ok: false, reason: 'expired', ...coded('delegation_expired') });
+    expect(await verifyAgentDeployment(credential, { ...options, clockToleranceSec: 0 })).toEqual({ ok: false, reason: 'expired', ...coded('deployment_expired') });
     advance(1);
-    expect(await verifyAgentDeployment(credential, options)).toEqual({ ok: false, reason: 'expired', ...coded('delegation_expired') });
+    expect(await verifyAgentDeployment(credential, options)).toEqual({ ok: false, reason: 'expired', ...coded('deployment_expired') });
     expect((await verifyAgentDeployment(credential, { ...options, clockToleranceSec: 30 })).ok).toBe(true);
   });
 });
@@ -404,7 +404,7 @@ describe('the clock a deployment credential is held to', () => {
     const { options, deploy } = await world();
     const { now: _clock, ...unclocked } = options;
     expect(await verifyAgentDeployment(await deploy(), unclocked)).toMatchObject({ ok: true });
-    expect(await verifyAgentDeployment(await deploy({ validUntil: T0 + 1000 }), unclocked)).toEqual({ ok: false, reason: 'expired', ...coded('delegation_expired') });
+    expect(await verifyAgentDeployment(await deploy({ validUntil: T0 + 1000 }), unclocked)).toEqual({ ok: false, reason: 'expired', ...coded('deployment_expired') });
   });
 
   it.each<[string, unknown]>([

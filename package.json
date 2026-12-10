@@ -97,6 +97,10 @@
       "types": "./dist/integrations/wimse/testing.d.ts",
       "default": "./dist/integrations/wimse/testing.js"
     },
+    "./post-quantum": {
+      "types": "./dist/post-quantum/index.d.ts",
+      "default": "./dist/post-quantum/index.js"
+    },
     "./schemas/*.json": "./schemas/*.json",
     "./package.json": "./package.json"
   },

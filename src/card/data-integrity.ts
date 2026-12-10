@@ -92,6 +92,14 @@ export interface EddsaJcs2022CheckOptions {
    * Appendix D.6 holds to the same rule. Off by default, so a delegation's proof is read as before.
    */
   readonly statedKeys?: boolean;
+  /**
+   * Whether a proof that states no `@context` is also checked in the shape 1.22.0 to 1.25.0 wrote,
+   * with the document's `@context` in its configuration ({@link verifiesAsLegacyProof}), during
+   * 1.x. On by default, as SPEC.md §6.10 allows for a delegation and a status list; off for a
+   * credential issued only in the shape the cryptosuite writes, such as an agent deployment
+   * credential (SPEC-WORKLOAD.md §6.1 rule 3). A Card credential's proof is never read in it.
+   */
+  readonly legacyShape?: boolean;
 }
 
 /**
@@ -139,7 +147,7 @@ export async function checkEddsaJcs2022Proof(
   const unkeyed = firstRanked(keyed);
   if (unkeyed !== undefined) return unkeyed;
   for (const pass of keyed as (UnresolvedPass & { jwk: RawSigningJwk })[]) {
-    if (!(await eddsaJcs2022Verifies(document, pass.proof, pass.signature, pass.jwk, options.canonical, !card))) {
+    if (!(await eddsaJcs2022Verifies(document, pass.proof, pass.signature, pass.jwk, options.canonical, !card && options.legacyShape !== false))) {
       return refusal('invalid_proof', 'The proof\'s signature does not verify');
     }
   }

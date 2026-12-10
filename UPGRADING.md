@@ -61,6 +61,9 @@ Credentials `issueAgentDeployment` issues are unaffected by each change below un
   A `proof.expires` that is not a date is refused as `malformed` (`deployment_malformed`).
   1.28.0 did not read it, though the signature covers it (§6.1 rules 1 and 4).
   `issueAgentDeployment` writes none.
+- A proof that states no `@context` is checked with none, as the cryptosuite reads it, where 1.28.0 also took the shape 1.22.0 to 1.25.0 wrote for a delegation, whose configuration signed the credential's `@context` without stating it.
+  Such a proof is now refused as `signature` (`invalid_proof`) (§6.1 rule 3).
+  `issueAgentDeployment` has stated `proof.@context` since the credential was added in 1.28.0, so only a credential signed by other code in the older shape is affected; sign it again as the cryptosuite says.
 
 ## From 1.27.0
 

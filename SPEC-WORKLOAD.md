@@ -493,7 +493,7 @@ The relying party may expect an agent, a workload, a Responsible Party, or any o
    A verifier SHOULD decide this before it resolves the issuer's DID, so that a credential from an issuer it would not believe cannot make it fetch a document.
 3. **Proof.**
    The credential holds one proof, an `eddsa-jcs-2022` proof made for `assertionMethod`, whose `verificationMethod` is a DID URL of the credential's `issuer`, by a key the issuer's DID document lists under `assertionMethod` ([CID] §3.3) that is a usable Ed25519 key as SPEC-ENTITY-CARD.md §4.1.2 rule 5(l) reads one, and its signature verifies as [VC-DI-EDDSA] §3.3.2 verifies one, over the credential as received, members the schema does not name included.
-   During 1.x a verifier MAY also accept a proof without `proof.@context` whose configuration, as signed, includes the credential's `@context`, as SPEC.md §6.10 allows for a delegation.
+   The allowance SPEC.md §6.10 makes during 1.x, for a proof whose configuration signed the credential's `@context` without stating it, is for a hop and a status list credential alone, and not for a deployment credential: a proof on one that states no `@context` is checked with none.
    A verifier resolves the issuer's DID as SPEC.md §4 and SPEC-ENTITY-CARD.md §5.5 say for its method.
    An issuer's DID document that could not be read, because its host could not be reached or did not answer with one, is refused as `did_unavailable`; one not read in time as `deadline_exceeded`; and one whose host the verifier's own policy refused as `host_refused`.
    Any other failure of the proof, a DID that resolved to no document without such a failure included, is refused as `invalid_proof`.

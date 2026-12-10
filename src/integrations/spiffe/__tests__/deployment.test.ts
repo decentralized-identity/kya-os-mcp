@@ -124,6 +124,18 @@ describe('the agent deployment credential', () => {
     }
   });
 
+  it('refuses a proof that does not state the @context its configuration signed, the shape 1.22.0 to 1.25.0 wrote for a delegation, as a bad signature', async () => {
+    const { acme, options, deploy } = await world();
+    const credential = await deploy();
+    // What the package issues, with the proof's @context taken out: its signature is over a configuration that held it.
+    const { '@context': _context, ...legacy } = credential.proof as Record<string, unknown>;
+    expect(await verifyAgentDeployment({ ...credential, proof: legacy }, options)).toEqual({ ok: false, reason: 'signature', ...coded('invalid_proof') });
+    // A proof whose configuration held no @context, as VC-DI-EDDSA §3.3.2 reads one that states none, verifies.
+    const bare = await resignedWithProof(credential, acme.signer, { '@context': undefined });
+    expect((bare.proof as Record<string, unknown>)['@context']).toBeUndefined();
+    expect((await verifyAgentDeployment(bare, options)).ok).toBe(true);
+  });
+
   it('refuses one signed by a party that is not its issuer', async () => {
     const { acme, options, deploy } = await world();
     const mallory = await createTestIdentity();

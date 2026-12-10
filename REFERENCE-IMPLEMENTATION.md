@@ -526,7 +526,7 @@ So no issuer's DID is resolved unless the issuer is one the relying party believ
 
 ### The proof
 
-The proof is checked as SPEC.md §6.10 checks a delegation's, and accepts the 1.x legacy shape, a proof without `proof.@context`.
+The proof is checked as SPEC.md §6.10 checks a delegation's, but not in the 1.x legacy shape: a proof that states no `proof.@context` is checked with none, as the cryptosuite reads it.
 Every failure of it is `signature` (`invalid_proof`): a proof that is not one `eddsa-jcs-2022` proof made for `assertionMethod`, a `verificationMethod` whose DID is not the issuer, a `proofValue` that is not base58btc of 64 bytes, a key the issuer's DID document does not list under `assertionMethod`, a document that is not the DID's, a key that is no usable Ed25519 key, or one of small order, and a signature that does not verify.
 `proof.created` is held to its form alone, and `proof.previousProof` is not read.
 `proof.expires`, where the credential states it, is held to the form of a date and ends the window (below).

@@ -8,7 +8,7 @@
  */
 
 import * as z from 'zod';
-import { verifyEddsaJcs2022 } from '../../card/data-integrity.js';
+import { checkEddsaJcs2022Proof, type verifyEddsaJcs2022 } from '../../card/data-integrity.js';
 import { StatusMessagesSchema, statusSizeOf } from '../../card/status-entry.js';
 import { isDidDocument } from '../../delegation/did-linkage.js';
 import { reportedFailure, unresolvedCode } from '../../delegation/did-resolution-failure.js';
@@ -153,7 +153,7 @@ export type ProofVerdict = { verdict: 'holds' | 'fails' } | { verdict: 'unavaila
 
 /**
  * Whether the document's `eddsa-jcs-2022` proof, made for `proofPurpose`, verifies against a key
- * of its `issuer`. The issuer's DID is resolved as every key is looked up ({@link lookUpKey}). A
+ * of its `issuer`, as VC-DI-EDDSA §3.3.2 verifies one, and not in the 1.x legacy shape. The issuer's DID is resolved as every key is looked up ({@link lookUpKey}). A
  * resolver that throws, answers with something that is not a DID document or that throws when it
  * is read, or has not answered after `timeoutMs` has not said whether the issuer holds the key: the
  * verdict is `late` when a deadline passed, and `unavailable` otherwise.
@@ -196,8 +196,9 @@ export async function proofVerdict(
   };
   let holds: boolean;
   try {
-    // The suite resolves the issuer under a deadline of its own, given the same wait.
-    holds = await verifyEddsaJcs2022(document, resolver, proofPurpose, timeoutMs);
+    // The suite resolves the issuer under a deadline of its own, given the same wait. A proof is
+    // read only as the cryptosuite writes one: no issuer of this module wrote the 1.x legacy shape.
+    holds = (await checkEddsaJcs2022Proof(document, resolver, proofPurpose, timeoutMs, { legacyShape: false })).valid;
   } catch (error) {
     // A deadline that passed has not said whether the issuer holds the key; any other throw, as
     // the suite's refusal of a DID that resolved to nothing, leaves no key the proof holds under.

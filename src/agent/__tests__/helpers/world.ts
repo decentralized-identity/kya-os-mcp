@@ -29,7 +29,8 @@ export const WALLET = 'did:web:wallet.example';
 export const REQUESTS = 'https://wallet.example/agent-requests';
 export const SHEET = 'https://wallet.example/approve/';
 const PERSON = 'did:web:person.example';
-const LIST = 'https://lists.wallet.example/1';
+/** The status list the wallet keeps of its people's grants. */
+export const LIST = 'https://lists.wallet.example/1';
 
 /** What the shop's tools answer: their name and the text each was given. */
 export interface ToolResult {

@@ -191,6 +191,7 @@ export type PresentedGrantVerdict =
 export interface PresentedGrantCheck {
   /** Check one call to `server`. It never throws: a `server` that is not one refuses the call as `configuration_error`. */
   check(call: PresentedGrantCall, server: PresentedGrantServer): Promise<PresentedGrantVerdict>;
+  provenAgent(call: Pick<PresentedGrantCall, "toolName" | "args" | "holderProof">, server: Pick<PresentedGrantServer, "serverDid">): Promise<string | undefined>;
 }
 
 /** The options of `delegation` that say whose roots are taken, or keep an answer, which no instance does. */
@@ -317,6 +318,7 @@ export function createPresentedGrantCheck(options: PresentedGrantCheckOptions): 
   const hash = (bytes: Uint8Array): Promise<string> => cryptoProvider.hash(bytes);
 
   return {
+    provenAgent: async () => undefined,
     async check(call, server) {
       let trust: CallTrust;
       try {

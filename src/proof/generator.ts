@@ -8,7 +8,7 @@
  * (Node.js, Cloudflare Workers) inject a CryptoProvider and delegate here.
  */
 
-import { CompactSign, importPKCS8 } from 'jose';
+import { CompactSign } from 'jose';
 import { canonicalizeJson } from '../utils/canonical-json.js';
 import {
   RESPONSE_PROOF_PROFILE_BODY,
@@ -27,8 +27,9 @@ import {
   findContentBindingMismatch,
   signedProofMeta,
 } from './payload.js';
-import { base64ToBytes, base64urlEncodeFromBytes, bytesToBase64 } from '../utils/base64.js';
-import { ED25519_PKCS8_DER_HEADER, ED25519_KEY_SIZE } from '../utils/ed25519-constants.js';
+import { ed25519SigningKey } from './signing-key.js';
+import { base64ToBytes, base64urlEncodeFromBytes } from '../utils/base64.js';
+import { ED25519_KEY_SIZE } from '../utils/ed25519-constants.js';
 
 /**
  * Canonical reverse-DNS `_meta` key under which KYA-OS attaches its detached
@@ -280,26 +281,12 @@ export class ProofGenerator {
     );
   }
 
-  /**
-   * Resolve the identity's signing key into the form jose signs with. A base64
-   * string is imported as a PKCS#8 key (the historical path); a `CryptoKey`
-   * handle — including a non-extractable one (passkey-PRF- or HSM/KMS-fronted)
-   * — is used as-is. Either way the caller never has to materialize secret key
-   * bytes for the library, per SPEC §4.5.
-   */
-  private async resolveSigningKey(): Promise<CryptoKey> {
-    const key = this.identity.privateKey;
-    return typeof key === 'string'
-      ? importPKCS8(this.formatPrivateKeyAsPEM(key), 'EdDSA')
-      : key;
-  }
-
   private async generateJWS(meta: ProofMeta, headerParameters: Readonly<Record<string, string>> = {}): Promise<string> {
     try {
       // jose's CompactSign owns the JWS signing-input construction, so
       // canonicalization stays inside the library and the signing input is the
       // same regardless of how the signing key was supplied.
-      const privateKey = await this.resolveSigningKey();
+      const privateKey = await ed25519SigningKey(this.identity.privateKey);
 
       // Shared payload shape (buildProofJwsPayload) — the verifier reconstructs
       // this exact object from received meta, so the two cannot drift.
@@ -322,27 +309,6 @@ export class ProofGenerator {
         `Failed to generate JWS: ${error instanceof Error ? error.message : 'Unknown error'}`
       );
     }
-  }
-
-  private formatPrivateKeyAsPEM(base64PrivateKey: string): string {
-    const keyData = base64ToBytes(base64PrivateKey);
-
-    // Extract raw 32-byte seed
-    const rawKey = keyData.subarray(0, ED25519_KEY_SIZE);
-
-    // Build full PKCS#8 key: header + raw key
-    const fullKey = new Uint8Array(ED25519_PKCS8_DER_HEADER.length + rawKey.length);
-    fullKey.set(ED25519_PKCS8_DER_HEADER);
-    fullKey.set(rawKey, ED25519_PKCS8_DER_HEADER.length);
-
-    const base64Key = bytesToBase64(fullKey);
-    const formattedKey = base64Key.match(/.{1,64}/g)?.join('\n') ?? base64Key;
-
-    return (
-      '-----BEGIN PRIVATE KEY-----\n' +
-      formattedKey +
-      '\n-----END PRIVATE KEY-----'
-    );
   }
 
   /**

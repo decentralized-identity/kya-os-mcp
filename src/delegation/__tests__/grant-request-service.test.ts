@@ -1,0 +1,71 @@
+/**
+ * The wallet's `KyaOsGrantRequests` service (REFERENCE-IMPLEMENTATION.md, "A grant request a server
+ * signs"): the two addresses a wallet's DID document names, and the link a request rides in.
+ */
+import { describe, expect, it } from 'vitest';
+import { grantRequestLink, readGrantRequestService } from '../grant-request-service.js';
+import { documentOf } from '../../__tests__/utils/did-documents.js';
+import { WALLET } from './helpers/grant-requests.js';
+
+const ADDRESSES = { requests: 'https://wallet.example/agent-requests', sheet: 'https://wallet.example/approve/' };
+const service = (changed: Record<string, unknown> = {}) => ({
+  id: '#grant-requests', type: 'KyaOsGrantRequests', serviceEndpoint: ADDRESSES, ...changed,
+});
+const read = (services: unknown, options?: { development?: boolean }) =>
+  readGrantRequestService(documentOf({ service: services }, WALLET), WALLET, options);
+
+describe('readGrantRequestService', () => {
+  it('reads the two addresses, under a relative id or the absolute one, among other services', () => {
+    expect(read([service()])).toEqual(ADDRESSES);
+    expect(read([{ id: '#other', type: 'Other', serviceEndpoint: 'https://other.example/' }, service({ id: `${WALLET}#grant-requests` })])).toEqual(ADDRESSES);
+  });
+
+  it('passes over a member it does not know, so a wallet may add one', () => {
+    expect(read([service({ serviceEndpoint: { ...ADDRESSES, help: 'https://wallet.example/help' } })])).toEqual(ADDRESSES);
+  });
+
+  it.each<[string, unknown]>([
+    ['no services', undefined],
+    ['a service that is no list', service()],
+    ['no service of the id', [service({ id: '#grants' })]],
+    ["one under another DID's id", [service({ id: 'did:web:other.example#grant-requests' })]],
+    ['two of the id', [service(), service({ id: `${WALLET}#grant-requests` })]],
+    ['another type', [service({ type: 'LinkedDomains' })]],
+    ['one address alone', [service({ serviceEndpoint: 'https://wallet.example/agent-requests' })]],
+    ['no address', [service({ serviceEndpoint: null })]],
+    ['no sheet', [service({ serviceEndpoint: { requests: ADDRESSES.requests } })]],
+    ['two origins', [service({ serviceEndpoint: { ...ADDRESSES, sheet: 'https://sheet.example/approve/' } })]],
+    ['two ports', [service({ serviceEndpoint: { ...ADDRESSES, sheet: 'https://wallet.example:8443/approve/' } })]],
+    ['http', [service({ serviceEndpoint: { requests: 'http://wallet.example/a', sheet: 'http://wallet.example/b' } })]],
+    ['a user', [service({ serviceEndpoint: { ...ADDRESSES, requests: 'https://a@wallet.example/agent-requests' } })]],
+    ['a password', [service({ serviceEndpoint: { ...ADDRESSES, requests: 'https://:b@wallet.example/agent-requests' } })]],
+    ['a query', [service({ serviceEndpoint: { ...ADDRESSES, sheet: 'https://wallet.example/approve/?a=1' } })]],
+    ['an empty query', [service({ serviceEndpoint: { ...ADDRESSES, sheet: 'https://wallet.example/approve/?' } })]],
+    ['a fragment', [service({ serviceEndpoint: { ...ADDRESSES, sheet: 'https://wallet.example/approve/#a' } })]],
+    ['an address spelled another way', [service({ serviceEndpoint: { ...ADDRESSES, requests: 'https://Wallet.example/agent-requests' } })]],
+    ['a script', [service({ serviceEndpoint: { requests: 'javascript:alert(1)', sheet: 'javascript:alert(1)' } })]],
+    ['a private host', [service({ serviceEndpoint: { requests: 'https://10.0.0.7/a', sheet: 'https://10.0.0.7/b' } })]],
+  ])('reads none from %s', (_what, services) => {
+    expect(read(services)).toBeUndefined();
+  });
+
+  it('reads http of a local host in development, and of no other', () => {
+    const at = (origin: string) => ({ requests: `${origin}/a`, sheet: `${origin}/b` });
+    const local = [service({ serviceEndpoint: at('http://wallet.localhost:4430') })];
+    expect(read(local)).toBeUndefined();
+    expect(read(local, { development: true })).toEqual(at('http://wallet.localhost:4430'));
+    expect(read([service({ serviceEndpoint: at('http://wallet.example') })], { development: true })).toBeUndefined();
+    expect(read([service({ serviceEndpoint: at('ftp://wallet.localhost') })], { development: true })).toBeUndefined();
+  });
+});
+
+describe('grantRequestLink', () => {
+  it('puts the request in the fragment, which no server is sent', () => {
+    expect(grantRequestLink('https://wallet.example/approve/', 'a.b.c')).toBe('https://wallet.example/approve/#request=a.b.c');
+    expect(grantRequestLink('https://shop.example/consent?tool=save', 'a.b.c')).toBe('https://shop.example/consent?tool=save#request=a.b.c');
+  });
+
+  it('leaves an address that has a fragment of its own as it is', () => {
+    expect(grantRequestLink('https://shop.example/#/consent', 'a.b.c')).toBe('https://shop.example/#/consent');
+  });
+});

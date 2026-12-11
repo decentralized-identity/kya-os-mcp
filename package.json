@@ -33,6 +33,10 @@
       "types": "./dist/auth/index.d.ts",
       "default": "./dist/auth/index.js"
     },
+    "./agent": {
+      "types": "./dist/agent/index.d.ts",
+      "default": "./dist/agent/index.js"
+    },
     "./proof": {
       "types": "./dist/proof/index.d.ts",
       "default": "./dist/proof/index.js"

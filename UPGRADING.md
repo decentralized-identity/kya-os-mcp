@@ -12,6 +12,7 @@ Most apps need nothing.
 Check these, where they apply to you:
 
 - You set `delegation.trustedRootWallets`, pass `trustedRootWallets` to `validateDelegationChain`, or write a wallet whose entry notes such a server takes: [A root a note admits states its audience and its end](#a-root-a-note-admits-states-its-audience-and-its-end), and [A grant a wallet admits needs its agent's proof](#a-grant-a-wallet-admits-needs-its-agents-proof).
+- You set `delegation.trustedRootWallets`, and something of yours reads the `needs_authorization` answer or its link: [A server that lists wallets signs what it asks](#a-server-that-lists-wallets-signs-what-it-asks).
 - You issue delegations with code of your own, or take them from such an issuer: [A credential that states a fact twice states it the same](#a-credential-that-states-a-fact-twice-states-it-the-same), and [A VC-JWT's aud names the server](#a-vc-jwts-aud-names-the-server).
 - You verify X.509-SVIDs for a trust domain whose root or intermediates another CA signs: [A CA limited by its extended key usages issues no X.509-SVID](#a-ca-limited-by-its-extended-key-usages-issues-no-x509-svid).
 
@@ -83,6 +84,20 @@ Have it write the server's DID there, beside the other value in a list if anothe
 
 `validateDelegationChain` reads `aud` from the VC-JWT you pass as the new `presentedJwt`.
 Pass it if you walk a chain yourself and take VC-JWTs; without it, only `constraints.audience` is compared.
+
+### A server that lists wallets signs what it asks
+
+Under `delegation.trustedRootWallets`, the `needs_authorization` answer of a tool wrapped with `wrapWithDelegation` now also has `audience`, the server's DID, and `wallets`, the DIDs it lists.
+To a call that carries the agent's holder proof, it also has `signedRequest`, a grant request the server signed for that agent, and its `authorizationUrl` ends in `#request=` and that request.
+A server that lists no wallet answers as before.
+
+| You | Do this |
+| --- | --- |
+| Compare the answer, or its link, with one you wrote down | Expect the new members, and a fragment on the link. A `consentUrl` with a fragment of its own is left as it is. |
+| See the warning `this server signs no grant request` at start | Give the server a did:web or a did:webvh, if you want it to ask. A person is shown the host that asks, and the server's DID names none, so it answers as before. |
+| See the warning that a scope `is not one a person can be asked for`, as the tool is wrapped | Nothing, or rename the scope. A person is asked for `resource:action`, each half 1 to 128 of `A-Z`, `a-z`, `0-9`, `_`, `.` and `-`, and no request is signed for another scope, such as one with a wildcard. |
+
+`consentUrl` may now be left out of `wrapWithDelegation`'s config, so `consentUrl` has the type `string | undefined` where your code reads one from that config's type.
 
 ### A CA limited by its extended key usages issues no X.509-SVID
 

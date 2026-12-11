@@ -7,6 +7,7 @@
  */
 
 import { DelegationCredentialVerifier } from "../delegation/vc-verifier.js";
+import type { DIDResolver } from "../delegation/vc-verifier.types.js";
 import {
   validateDelegationChain as validateDelegationChainCore,
   type ChainValidationResult,
@@ -63,6 +64,10 @@ export interface PresentationCheck {
   verifyDelegation(delegationArg: unknown, entryNote: unknown, trust: CallTrust): Promise<DelegationCheck>;
   /** See `DelegationVerification.verifyEncodableDelegation`. */
   verifyEncodableDelegation(delegationArg: unknown, entryNote: unknown, trust: CallTrust): Promise<DelegationCheck>;
+  /** The resolver delegations are verified with, for the gate's other reads of a DID the operator names. */
+  readonly didResolver: DIDResolver;
+  /** How long one resolution may take. */
+  readonly dependencyTimeoutMs: number;
 }
 
 /** The JWT a delegation `check` verified arrived as, or `undefined` for one with a Data Integrity proof. */
@@ -309,5 +314,5 @@ export function createPresentationCheck(deps: PresentationDeps, reading: Present
     };
   }
 
-  return { verifyDelegation, verifyEncodableDelegation };
+  return { verifyDelegation, verifyEncodableDelegation, didResolver, dependencyTimeoutMs };
 }

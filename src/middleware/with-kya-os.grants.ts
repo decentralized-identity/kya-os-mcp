@@ -46,14 +46,21 @@ export interface ResolvedGrant extends DelegationRecords {
   holderProofBound?: true;
 }
 
+/** What a call that presents no delegation came to: the grant that authorizes it, if one does, and who proved to make it. */
+export interface GrantLookup {
+  readonly resolved?: ResolvedGrant;
+  /** The agent whose holder proof over this call verified. Its nonce is spent, so nothing after this can check it again. */
+  readonly provenAgent?: string;
+}
+
 export interface GrantResolution {
   /**
    * Resolve an existing durable grant for a no-delegation (retry) call, so a
    * fresh instance with empty memory authorizes the retry from the shared store.
    * Fail-closed, holder-of-key first (agent-anchored, portable), then session
    * reuse only where the configured binding policy permits it. Every path
-   * revalidates the retained delegation. Returns undefined to fall through to the
-   * needs_authorization challenge.
+   * revalidates the retained delegation. Without a grant the call falls through to
+   * the needs_authorization challenge, which is made for the agent it proved, if any.
    */
   resolveExistingGrant(
     toolName: string,
@@ -61,7 +68,7 @@ export interface GrantResolution {
     sessionId: string | undefined,
     scopeId: string,
     requestMeta?: Readonly<Record<string, unknown>>,
-  ): Promise<ResolvedGrant | undefined>;
+  ): Promise<GrantLookup>;
   /**
    * Mint a durable grant from a freshly-verified delegation so the NEXT call —
    * on any instance — resolves via {@link resolveExistingGrant} without
@@ -288,8 +295,9 @@ export function createGrantResolution(
     sessionId: string | undefined,
     scopeId: string,
     requestMeta?: Readonly<Record<string, unknown>>,
-  ): Promise<ResolvedGrant | undefined> {
+  ): Promise<GrantLookup> {
     const holder = await provenHolder(toolName, args, requestMeta);
+    const proven = holder === undefined ? {} : { provenAgent: holder.agentDid };
     if (holder !== undefined) {
       // A session-bound grant is usable only from its own session; an
       // agent-anchored (session-less) grant is portable across transports.
@@ -300,7 +308,7 @@ export function createGrantResolution(
       // With holderBinding off a proof decides only for a root a wallet admitted: any other grant is
       // resolved by its session below, as a call that carries no proof is.
       if (agentGrant && (holderBindingMode !== "off" || agentGrant.rootWallet !== undefined)) {
-        return { ...agentGrant, holderProofBound: true };
+        return { ...proven, resolved: { ...agentGrant, holderProofBound: true } };
       }
     }
 
@@ -322,10 +330,10 @@ export function createGrantResolution(
           holderBindingMode !== "off" && holder !== undefined && holder.agentDid === grant.agentDid ? holder.claims : undefined,
           false,
         );
-        if (resolved) return resolved;
+        if (resolved) return { ...proven, resolved };
       }
     }
-    return undefined;
+    return proven;
   }
 
   async function bindGrantOnSuccess(

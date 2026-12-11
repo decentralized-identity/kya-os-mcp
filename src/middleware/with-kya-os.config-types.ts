@@ -116,8 +116,10 @@ export interface KyaOsDelegationConfig {
    */
   didWebvh?: DidWebvhPolicy;
   /**
-   * Resolver for StatusList2021 checks. Credentials with credentialStatus are
-   * rejected when no resolver is configured.
+   * Resolver for StatusList2021 checks. With none, credentials with
+   * credentialStatus are rejected, unless `trustedRootWallets` is set: the gate
+   * then reads each list itself for each call, through `fetchProvider`, and
+   * checks the list's proof, since every grant a wallet admits names one.
    */
   statusListResolver?: StatusListResolver;
   /**

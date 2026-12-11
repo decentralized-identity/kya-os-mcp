@@ -228,6 +228,160 @@ A `statusListIssuers` binding of that URL, or of its origin, to the same wallet 
 
 `validateDelegationChain` takes the same list as `trustedRootWallets`, and the note as `entryNote`: the note as the call carried it, the VC-JWT as presented, and the resolver to read both documents with.
 
+### A grant request a server signs
+
+SPEC.md §9.2 has a server answer a call that needs a grant with `needs_authorization` and a link.
+The server's response proof covers that answer for the agent alone, so the agent, or a page between it and the person, could change what the person is asked.
+On a server that sets `delegation.trustedRootWallets`, `@kya-os/mcp` also signs what it asks, and the person's wallet shows them that and nothing else.
+The grant request, the wallet's service and the agent's two calls below are the library's own, as the entry note is: no specification defines them, and another implementation need not offer them.
+
+#### The answer
+
+Such a server adds three members to its `needs_authorization` answer:
+
+| Member | Value |
+| --- | --- |
+| `audience` | The server's DID, which the agent addresses its holder proofs to |
+| `wallets` | The DIDs of the first eight wallets `trustedRootWallets` lists |
+| `signedRequest` | The grant request, where the call carried the agent's holder proof (SPEC.md §14) and it verified |
+
+With `signedRequest`, the answer's `authorizationUrl` has `#request=` and the request as its fragment, unless it has a fragment of its own.
+A browser sends a fragment to no server, so no server's log holds the request.
+
+The server answers without `signedRequest`, and its log says why, in these cases:
+
+- The server's DID is not a did:web or a did:webvh, so a person could be shown no host. The answer then has no `audience` and no `wallets` either.
+- The tool's `scopeId` is not a scope the format takes.
+- The request would have more characters than the format takes. It is never cut short.
+
+`wrapWithDelegation` takes `maxGrantSeconds`, `assurance` and `returnTo` beside `scopeId`, and throws a `TypeError` as the tool is wrapped for a value the format does not take.
+Its `consentUrl` may be left out where the first listed wallet is a did:web or a did:webvh: the link is then that wallet's sheet, or its host while its DID document names no sheet.
+A server with a gate of its own adds the same members with `offerGrantRequest`, for the agent that `provenAgent` of `createPresentedGrantCheck` names, and `verifyOrHints` adds them where its `grantRequest` is set.
+
+A request has no member for a budget or an amount limit, so a person asked for a scope that has one would not be told of it.
+The library does not see a limit that a server's own policy sets: a server that sets one on a scope answers for that scope from a gate of its own, and signs no request for it.
+
+#### The format
+
+A grant request is a compact JWS of at most 8,192 characters, each of its three segments base64url as RFC 7515 writes it, with a signature of 64 bytes.
+Its header is exactly `{ "alg": "EdDSA", "typ": "kya-grant-request+jwt", "kid": "<server>#<method>" }`, where `<server>` is the payload's `iss`.
+Its payload has exactly these members, each named once:
+
+| Member | Value |
+| --- | --- |
+| `iss` | The server's DID, a did:web or a did:webvh. The grant's `constraints.audience` is this string |
+| `aud` | 1 to 8 wallet DIDs, each once, with no path, query or fragment: the wallets whose entry note the server takes, in its order of preference |
+| `sub` | The agent the grant is for, an Ed25519 did:key |
+| `jti` | 18 random bytes, as 24 characters of base64url |
+| `iat` | When the server signed, a whole number of seconds since the epoch |
+| `exp` | When the request ends, after `iat` and at most 600 seconds after it. The library gives 300 |
+| `scopes` | 1 to 16 scopes, in ascending order, each once |
+| `maxGrantSeconds` | The longest the grant may last, a whole number of seconds from 1. The library's default is 2,592,000, 30 days |
+| `assurance` | The words the approval must meet, each once, empty for none. `passkey:webauthn` is a passkey touch for this approval |
+| `rules` | The name of the rules the server holds the grant to. `kya-person-grant-1` is below |
+| `returnTo` | Optional. Where the wallet sends the person's browser once they answered: an https URL in the one spelling the URL Standard gives it, on the host and port `iss` names, with no user, password or fragment |
+
+A name is at most 2,048 characters.
+A scope is `resource:action`, with one colon, and each half is 1 to 128 of `A-Z`, `a-z`, `0-9`, `_`, `.` and `-`: the characters MCP allows in a tool's name, so `place_order:execute` is one.
+It has no wildcard, and a grant for `a:b` covers neither `a:b.c` nor `A:b`.
+`isGrantScope`, from `@kya-os/mcp/delegation`, says whether a text is a scope; a gateway, a runtime or a wallet that has to know calls it.
+Scopes are ordered by the codes of their characters, each scope compared as one text: capitals come before small letters, and `a-b:c` before `a:b`.
+A word of `assurance` is stricter: two names with one colon, each a lower-case letter followed by lower-case letters, digits and inner hyphens, at most 32 characters in all.
+The name of the rules is one such name.
+
+The signature is Ed25519, over `header.payload`, by the key of the method `kid` names, which the server's DID document lists under `assertionMethod`.
+It is the server's identity key, the one its response proofs are signed with.
+A member the format does not name refuses the request, because the wallet shows the person everything the server signed.
+A later version that adds one has a `typ` of its own.
+
+A server states `kya-person-grant-1` while its own configuration makes all of these true:
+
+- it takes a person's grant only with an audience, an end and the entry note of a wallet it lists;
+- every call under the grant carries the agent's own proof, and an atomic store takes each proof once;
+- it reads the status list the grant names, and refuses the call where the list cannot be read.
+
+#### The wallet's service
+
+A wallet names where it takes grant requests in its DID document, with exactly one service of the id `#grant-requests`, relative or under the wallet's DID:
+
+```json
+{
+  "id": "#grant-requests",
+  "type": "KyaOsGrantRequests",
+  "serviceEndpoint": {
+    "requests": "https://wallet.example/agent-requests",
+    "sheet": "https://wallet.example/approve/"
+  }
+}
+```
+
+`requests` is where an agent hands in a request, and `sheet` is the page where the person answers it.
+Both are https URLs of one origin, in the one spelling the URL Standard gives them, with no user, password, query or fragment.
+Under `development: true` an address on a private or local host is taken too, over http or https; anywhere else it is not.
+
+#### The agent's two calls
+
+Each is a POST of JSON with the agent's proof of the call as `proof`: a holder proof as a tool call carries one, for the tool name and arguments below, stating no delegation (SPEC.md §7.8).
+The proof's audience is the did:web of the origin the agent sends to, so a proof sent to one wallet is refused at any other.
+
+| Call | Body, beside `proof` | The proof's tool name and arguments | Answer |
+| --- | --- | --- | --- |
+| `POST <requests>` | `request`, and `name` and `loopback` where the agent has them | `agent-request`, with the same members | 201, `{ id, created, expires, url }` |
+| `POST <requests>/<id>/grant` | `agentDid`, and `code` once the person has it | `agent-request-collect`, with `requestId` and the same `code` | 200, `{ grant, entryNote }` |
+
+`request` is the JWS as the server gave it.
+`name` is the agent's own word for itself, which the wallet shows as that: 1 to 64 code points in NFC, with no space at either end and no control, format, private-use or surrogate character, and no space but U+0020. `asAgentName` makes one of any text.
+`loopback` is `http://127.0.0.1:<port>/<path>` or `http://[::1]:<port>/<path>`, at most 512 characters, with no user, query or fragment.
+`url` is the wallet's page for this request: its `sheet`, then a fragment.
+
+The wallet gives the grant only for a one-time code, which the person gets on the sheet after they approved: 8 characters of Crockford's base32, sent in upper case.
+The person types it into the agent, or the sheet sends their browser to `loopback` with `?request=<id>&code=<code>`.
+Nothing is sent there when the person declines: the agent learns of it at its next collect.
+So whoever approves holds the agent that asked, and a link sent to someone else gets its sender no grant.
+
+A refusal is `{ error: { code, message } }`.
+A request ends at its `exp` while the person has not answered.
+Once they approved, the agent has 300 seconds from the approval to collect, even past `exp`: the server's signature covers the asking, and the grant has its own end.
+To a collect the wallet answers the state of the request:
+
+| Answer | State |
+| --- | --- |
+| 202 | The person has not answered |
+| 403 `agent_code_required` | They approved, and the call carries no code |
+| 403 `agent_code_wrong` | The code is wrong. The fifth ends the request |
+| 410 `agent_request_declined`, `agent_request_expired` or `agent_request_ended` | The request is over. So it is with a 410 of any other code |
+| 404 `agent_request_not_found` | The wallet has no such request of this agent |
+
+#### What the agent checks
+
+`createGrantAgent`, of `@kya-os/mcp/agent`, makes these checks, and any agent that shows a person a wallet's page needs them.
+Text that a tool returns can be a stranger's, so an agent that skipped them could be given a request that names a stranger's wallet.
+
+1. The server's DID is one whoever runs the agent named, or it names the host and port the agent called.
+   The agent sends a server that fails this no proof: a server that names another server's DID could pass the proof, and the grant, on to it.
+2. The request is in the format, its `iss` is that DID, its `sub` is the agent, and it has not ended.
+3. The signature verifies by the server's DID document.
+4. The wallet is the first of `aud` that the agent may go to, and its address is the one its DID document names.
+5. The grant's subject is the agent, its audience is the request's `iss`, its scopes are exactly the request's, and its entry note names it and is by the wallet the agent asked.
+
+A server whose transport refuses the call itself, such as a gateway that answers HTTP 401, carries the same members as `data.needs_authorization` of the JSON-RPC error, whose place says what it is, so it needs no `error` member.
+Its answer to a request that names no tool, such as `tools/list`, has no `signedRequest`, since it knows no scope yet.
+The agent reads that as an answer and not as a failure: it calls the tool it wants, and is asked then.
+
+#### What the wallet checks
+
+A wallet makes its checks in this order, so that it reads a DID document a stranger chose only for a request that has passed every other check:
+
+1. The request is in the format and names the wallet in `aud`; its `iat` is at most 30 seconds ahead and its `exp` has not passed; and the wallet knows its `rules` and can meet every word of its `assurance` (`readGrantRequest`, then `grantRequestFault`).
+2. The agent's proof verifies by the key of `sub` (`assertHolderBinding`).
+3. The wallet has taken no request with this `iss` and `jti`.
+4. The signature verifies by the server's DID document, read under the private-network rule ([SPEC.md §4.4.2 Resource limits](#specmd-442-resource-limits)) (`verifyGrantRequestSignature`).
+
+A document that cannot be read in time is a transient refusal, and the same request may verify later.
+Where the wallet keeps documents, it reads one anew before it refuses a signature, since the server may have replaced its key.
+
+Neither the grant nor the entry note says that a passkey was touched, so a server that asks for `passkey:webauthn` takes the listed wallet's word that the approval met it.
+
 ## SPEC.md §6.6 Status lists
 
 Annotates [SPEC.md §6.6](./SPEC.md#66-status-list-revocation).

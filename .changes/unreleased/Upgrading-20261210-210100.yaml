@@ -1,0 +1,8 @@
+kind: Upgrading
+body: |-
+    **The answer of a server that lists wallets has new members.** Under
+    `delegation.trustedRootWallets`, a `needs_authorization` answer also has
+    `audience` and `wallets`, and, to a call that carries the agent's holder
+    proof, `signedRequest` and a link that ends in `#request=`. A server that
+    lists no wallet answers as before. See UPGRADING.md, "From 1.28.0".
+time: 2026-12-10T21:01:00.000000-06:00

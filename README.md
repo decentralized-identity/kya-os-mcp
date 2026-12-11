@@ -146,6 +146,61 @@ When an agent calls `checkout` without a delegation credential, it gets back a `
 
 > Try it yourself: [examples/consent-basic](./examples/consent-basic/) walks through the full consent flow end-to-end.
 
+### Take grants people make in their own wallets
+
+List the wallets you take grants from, and your server asks the person itself: it signs what it asks, and their wallet shows them that.
+
+```typescript
+const kyaos = await withKyaOs(server, {
+  crypto,
+  identity, // a did:web or did:webvh, so the person is shown your host
+  delegation: { trustedRootWallets: ['did:web:wallet.example'] },
+});
+
+server.registerTool(
+  'save_note',
+  { inputSchema: { text: z.string() } },
+  toMcpToolCallback(kyaos.wrapWithDelegation('save_note', { scopeId: 'notes:write' }, saveNote)),
+);
+```
+
+No `consentUrl` is needed: the link is the wallet's own page.
+For each call under a grant the server reads the wallet's status list, so a grant the person stops is refused from then on; to keep lists for a while, give a `delegation.statusListResolver` of your own.
+A person can be asked for a scope written `resource:action`, where each half may be any tool's name, such as `save_note:execute`.
+Beside `scopeId` you may set `maxGrantSeconds`, the longest grant you ask for (30 days by default), `assurance: ['passkey:webauthn']` to ask for a passkey touch, and `returnTo`, a page of yours the person goes back to.
+
+An agent answers such a server with `createGrantAgent`, over whatever MCP client it has.
+Name the wallets it may go to with the `wallets` option where you know them, since a server chooses which wallet a person is sent to:
+
+```typescript
+import { createGrantAgent, refusalReadingFetch } from '@kya-os/mcp/agent';
+
+const transport = new StreamableHTTPClientTransport(new URL(serverUrl), { fetch: refusalReadingFetch() });
+await client.connect(transport);
+
+const agent = createGrantAgent({
+  identity, // the agent's own Ed25519 did:key
+  crypto,
+  serverUrl,
+  name: 'Notes helper',
+  wallets: ['did:web:wallet.example'],
+  send: (request) => client.request(request, ResultSchema),
+});
+
+const save = { method: 'tools/call', params: { name: 'save_note', arguments: { text: 'hello' } } };
+const outcome = await agent.request(save);
+if (outcome.state === 'approval-needed') {
+  show(`Open ${outcome.approval.url}, check what it asks for, and type the code it gives you.`);
+  await outcome.approval.collect(await typedCode()); // { state: 'held' }
+  await agent.request(save); // runs, and so do later calls the grant covers
+}
+```
+
+`request` never waits for the person, so a harness can show the link and go on.
+An agent on the person's own machine can take the code with `openLoopback`, and then nothing is typed.
+Nothing comes there when the person declines, so call `collect()` with no code now and then while you wait: it says what the request has come to.
+The format, the wallet's side and every check are in [REFERENCE-IMPLEMENTATION.md](./REFERENCE-IMPLEMENTATION.md#a-grant-request-a-server-signs), which is non-normative.
+
 ### Check which delegation a call was decided under
 
 SPEC.md §7.8 defines two claims a response proof may carry about a delegated call: `delegationRef`, the reference of the credential the caller presented, and `delegationChainDigest`, a digest of the whole chain, root to leaf.
@@ -447,7 +502,7 @@ The agent must be a did:key, and your `nonceCache` must have an atomic `consume(
 A wallet's DID is read as a pinned root's is; the person's, whose root a note admits, is not pinned and is read under the private-network rule.
 The note's format and the order of its checks are in [REFERENCE-IMPLEMENTATION.md](./REFERENCE-IMPLEMENTATION.md#a-root-admitted-by-a-wallets-entry-note), which is non-normative: no specification requires a verifier to take a note.
 Only the credential the call presents can be admitted so: a root that `resolveDelegationChain` returns needs `trustedRootIssuers`.
-The status list the root's own entry names is kept by the wallet, so a list the wallet signed is read with no `statusListIssuers` entry.
+The status list the root's own entry names is kept by the wallet, so a list the wallet signed is read with no `statusListIssuers` entry, and with no `statusListResolver` the gate of a server that lists wallets reads it itself.
 Before it reads any status list or checks any credential's signature, the gate checks every link of the chain and then that the root is admitted, for object credentials and VC-JWTs alike; only an entry note's check reads a DID before then, the wallet's and the person's.
 It then verifies each credential root first, with a key from its issuer's DID document, and reads a credential's status list only after that signature verifies, so a listed issuer still needs a valid signature.
 For a re-delegation, the chain comes from `resolveDelegationChain`, which runs before these checks and must bound its own I/O.
@@ -479,6 +534,10 @@ const covered =
 Run the tool only where `covered` is `true`.
 `scopeSatisfies` answers with an object, so read its `satisfied`: the object itself is never falsy.
 `verdict.stage` says whether the `grant` or its `holder-proof` was refused, and `verdict.reason` is fit to show the caller.
+
+For a call that carries no grant, `grants.provenAgent({ toolName, args, holderProof }, { serverDid })` gives the DID of the agent that proved it made the call, or `undefined`.
+Give it to `offerGrantRequest`, so your answer holds a request signed for that agent ([what the answer holds](./REFERENCE-IMPLEMENTATION.md#a-grant-request-a-server-signs)).
+Each proof is good for one call: a proof that names a grant gives no agent here and is still good for `check`, and one that gave an agent is spent.
 
 **The operator's list:** to refuse grants your server has denied, beside the status lists their issuers keep, pass `delegation.operatorList`, an object whose `isDenied({ grantId, agentDid })` answers whether the list denies a grant or the agent it was granted to.
 The gate asks it about every credential of a verified chain, root first, after `revocationChecker`, for a presented delegation and a reused grant alike.

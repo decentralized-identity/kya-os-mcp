@@ -165,6 +165,7 @@ server.registerTool(
 ```
 
 No `consentUrl` is needed: the link is the wallet's own page.
+For each call under a grant the server reads the wallet's status list, so a grant the person stops is refused from then on; to keep lists for a while, give a `delegation.statusListResolver` of your own.
 Beside `scopeId` you may set `maxGrantSeconds`, the longest grant you ask for (30 days by default), `assurance: ['passkey:webauthn']` to ask for a passkey touch, and `returnTo`, a page of yours the person goes back to.
 
 An agent answers such a server with `createGrantAgent`, over whatever MCP client it has.
@@ -499,7 +500,7 @@ The agent must be a did:key, and your `nonceCache` must have an atomic `consume(
 A wallet's DID is read as a pinned root's is; the person's, whose root a note admits, is not pinned and is read under the private-network rule.
 The note's format and the order of its checks are in [REFERENCE-IMPLEMENTATION.md](./REFERENCE-IMPLEMENTATION.md#a-root-admitted-by-a-wallets-entry-note), which is non-normative: no specification requires a verifier to take a note.
 Only the credential the call presents can be admitted so: a root that `resolveDelegationChain` returns needs `trustedRootIssuers`.
-The status list the root's own entry names is kept by the wallet, so a list the wallet signed is read with no `statusListIssuers` entry.
+The status list the root's own entry names is kept by the wallet, so a list the wallet signed is read with no `statusListIssuers` entry, and with no `statusListResolver` the gate of a server that lists wallets reads it itself.
 Before it reads any status list or checks any credential's signature, the gate checks every link of the chain and then that the root is admitted, for object credentials and VC-JWTs alike; only an entry note's check reads a DID before then, the wallet's and the person's.
 It then verifies each credential root first, with a key from its issuer's DID document, and reads a credential's status list only after that signature verifies, so a listed issuer still needs a valid signature.
 For a re-delegation, the chain comes from `resolveDelegationChain`, which runs before these checks and must bound its own I/O.

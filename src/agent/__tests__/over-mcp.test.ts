@@ -27,10 +27,10 @@ async function listOf({ wallet: { wallet } }: World, stopped: readonly number[])
   return signedStatusList({ did: wallet.did, key: wallet.key, document: { id: wallet.did }, signer }, LIST, stopped);
 }
 
-/** The network the server reads: each party's DID document at its own host, and the wallet's list, with `stopped` read anew each time. */
-const networkOf = (world: World, stopped: readonly number[]) =>
+/** The network the server reads: each party's DID document at its own host, and the wallet's list as `list` gives it each time. */
+const networkOf = (world: World, list: () => Promise<Response>) =>
   new AnsweringFetchProvider(async (url) => {
-    if (url === LIST) return Response.json(await listOf(world, stopped));
+    if (url === LIST) return list();
     const host = /^https:\/\/([a-z.]+)\/\.well-known\/did\.json$/.exec(url)?.[1];
     const document = world.documents.get(`did:web:${host}`);
     return document === undefined ? new Response('not found', { status: 404 }) : Response.json(document);
@@ -38,12 +38,12 @@ const networkOf = (world: World, stopped: readonly number[]) =>
 
 it('has the person asked, takes the code at the loopback address, and runs the call until the person stops the grant', async () => {
   const world = await aWorld();
-  const stopped: number[] = [];
+  let list = async (): Promise<Response> => Response.json(await listOf(world, []));
   const server = new McpServer({ name: 'notes', version: '1.0.0' });
   const kyaos = await withKyaOs(server, {
     crypto: world.crypto,
     identity: world.shopKey,
-    delegation: { trustedRootWallets: [WALLET], fetchProvider: networkOf(world, stopped) },
+    delegation: { trustedRootWallets: [WALLET], fetchProvider: networkOf(world, () => list()) },
   });
   const notes: string[] = [];
   server.registerTool(
@@ -81,9 +81,20 @@ it('has the person asked, takes the code at the loopback address, and runs the c
     expect(await approval.collect(code)).toEqual({ state: 'held' });
 
     expect(await agent.request(callOf('save_note'))).toMatchObject({ state: 'answered', result: { content: [{ type: 'text', text: 'Saved.' }] } });
-    stopped.push(7);
-    expect(await agent.request(callOf('save_note'))).toMatchObject({ state: 'refused', error: 'delegation_invalid' });
-    expect(notes).toEqual(['hello']);
+    const unread = async () => new Response('down', { status: 503 });
+    const forged = async () => {
+      const { credentialSubject, ...signed } = await listOf(world, [7]);
+      return Response.json({ ...signed, credentialSubject: { ...credentialSubject, encodedList: (await listOf(world, [])).credentialSubject.encodedList } });
+    };
+    const clear = list;
+    const said: unknown[] = [];
+    for (const now of [unread, clear, forged, clear, async () => Response.json(await listOf(world, [7]))]) {
+      list = now;
+      const outcome = await agent.request(callOf('save_note'));
+      said.push(outcome.state === 'refused' ? outcome.error : outcome.state);
+    }
+    expect(said).toEqual(['delegation_invalid', 'answered', 'delegation_invalid', 'answered', 'delegation_invalid']);
+    expect(notes).toEqual(['hello', 'hello', 'hello']);
   } finally {
     await loopback.close();
     await client.close();

@@ -8,7 +8,9 @@ body: |-
     assurance it asks for, so nothing between the server and the wallet can
     change what the person is shown. `wrapWithDelegation` takes
     `maxGrantSeconds`, `assurance` and `returnTo`, and its `consentUrl` may be
-    left out, as the wallet's own page stands in. `verifyOrHints` takes
+    left out, as the wallet's own page stands in. Such a server needs no
+    `delegation.statusListResolver`: its gate reads the status list a grant
+    names, and checks its proof, for each call. `verifyOrHints` takes
     `grantRequest`, and `offerGrantRequest` serves a gate of your own, with
     `provenAgent` of `createPresentedGrantCheck` to say which agent's proof a
     call without a grant carries. A wallet

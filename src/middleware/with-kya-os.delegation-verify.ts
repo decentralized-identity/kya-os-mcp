@@ -69,7 +69,9 @@ export function createDelegationVerification(
     ...(trustedRootWallets === undefined ? {} : { trustedRootWallets }),
     ...(operatorList === undefined ? {} : { operatorList }),
   };
-  const presentation = createPresentationCheck(deps);
+  // Every grant a wallet's note admits names a status list, so a server that lists wallets can always
+  // read one: through the host's resolver, or here, anew for each call.
+  const presentation = createPresentationCheck(deps, trustedRootWallets === undefined ? {} : { statusLists: { cacheTtlMs: 0 } });
 
   const buildDelegationErrorResponse = (
     error: string,

@@ -27,3 +27,11 @@ export function verifyDelegationAudience(
 
   return Array.isArray(audience) && audience.includes(serverDid);
 }
+
+/**
+ * Whether `aud`, a JWT's claim as it came, admits `serverDid` (RFC 7519 §4.1.3): the JWT states none,
+ * it is that DID, or it is a list that holds it. One of any other kind admits no server.
+ */
+export function jwtAudienceAdmits(aud: unknown, serverDid: string): boolean {
+  return aud === undefined || aud === serverDid || (Array.isArray(aud) && aud.includes(serverDid));
+}

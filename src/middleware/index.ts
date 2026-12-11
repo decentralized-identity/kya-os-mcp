@@ -45,6 +45,17 @@ export {
 } from './request-meta.js';
 
 export {
+  createPresentedGrantCheck,
+  type ClaimedGrant,
+  type PresentedGrantCall,
+  type PresentedGrantCheck,
+  type PresentedGrantCheckOptions,
+  type PresentedGrantServer,
+  type PresentedGrantVerdict,
+  type VerifiedGrant,
+} from './presented-grant-check.js';
+
+export {
   createKyaOsTransport,
   type Transport,
   type JSONRPCMessage,

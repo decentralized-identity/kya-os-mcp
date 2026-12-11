@@ -29,13 +29,14 @@ export const proofVerifier = (): ProofVerifier =>
  * A request proof of `holder`'s over {@link TOOL} and {@link ARGS} whose protected header states
  * `statement` as it is given, well formed or not, or states nothing for `undefined`, as a proof made
  * before the parameter existed does. `payload` adds the signed members a proof may also name its
- * delegation by.
+ * delegation by, and `call` makes it over another call.
  */
 export async function proofStating(
   holder: ProofAgentIdentity,
   statement: string | undefined,
   payload: { delegationRef?: string | undefined; delegationChainDigest?: string | undefined } = {},
   audience: string = AUDIENCE,
+  call: { readonly toolName: string; readonly args: Record<string, unknown> } = { toolName: TOOL, args: ARGS },
 ): Promise<DetachedProof> {
   const now = Math.floor(Date.now() / 1000);
   const options: InternalProofOptions = {
@@ -44,7 +45,7 @@ export async function proofStating(
     [PROTECTED_HEADER_PARAMETERS]: statement === undefined ? {} : { [DELEGATION_HEADER_PARAMETER]: statement },
   };
   return new ProofGenerator(holder, crypto).generateProof(
-    toHolderBindingRequest(TOOL, ARGS),
+    toHolderBindingRequest(call.toolName, call.args),
     undefined,
     {
       sessionId: `req-${Math.random().toString(36).slice(2)}`,

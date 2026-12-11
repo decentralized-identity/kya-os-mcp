@@ -161,7 +161,7 @@ describe('the refusals the library builds', () => {
       'src/card/delegation.ts',
       'src/card/request-delegation.ts',
       'src/middleware/with-kya-os.delegation-check.ts',
-      'src/middleware/with-kya-os.delegation-verify.ts',
+      'src/middleware/with-kya-os.presentation.ts',
       'src/card/revocation.ts',
       'src/card/revocation-chain.ts',
       'src/card/verify-revocation.ts',

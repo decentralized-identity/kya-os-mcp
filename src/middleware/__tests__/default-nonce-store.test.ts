@@ -180,6 +180,12 @@ describe('the default store of every middleware and session manager', () => {
     expect(outcomes).toEqual(['taken', 'taken', 'nonce_replay']);
   });
 
+  it('takes a handshake once over two session managers given no DID', async () => {
+    const request = handshakeWith(shop.did, 'a nonce for managers with no DID');
+    const send = async () => (await new SessionManager(crypto).validateHandshake(request)).error?.code ?? 'taken';
+    expect([await send(), await send()]).toEqual(['taken', 'nonce_replay']);
+  });
+
   it('is one for every copy of the package the process loads', async () => {
     const request = handshakeWith(shop.did, 'a nonce for two copies of the package');
     const first = await shake(shop, request);
@@ -230,6 +236,7 @@ describe('the memory of the default store', () => {
     // An hour on, every nonce before it has passed its time.
     vi.setSystemTime(Date.now() + 3_600_000);
     for (let i = 0; i < 2_500; i += 1) await send(`first ${i}`);
+    await manager.cleanup();
     expect({ kept: kept(), timers: vi.getTimerCount() }).toEqual({ kept: 2_500, timers: 0 });
     vi.setSystemTime(Date.now() + 3_600_000);
     await send('second');

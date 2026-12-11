@@ -13,6 +13,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createKyaOsMiddleware, type KyaOsMiddleware } from '../with-kya-os.js';
 import { createKyaOsTransport, type JSONRPCMessage, type Transport } from '../kya-os-transport.js';
 import { NodeCryptoProvider } from '../../__tests__/utils/node-crypto-provider.js';
+import { MemoryNonceCacheProvider } from '../../providers/memory.js';
 import { generateDidKeyFromBase64, didKeyFragment } from '../../utils/did-helpers.js';
 import {
   RESPONSE_PROOF_PROFILE_ENVELOPE,
@@ -77,6 +78,8 @@ async function setup(responseProofProfile?: ResponseProofProfile): Promise<{
       identity,
       session: { sessionTtlMinutes: 60 },
       delegation: anyRootUnlessListed(),
+      // Each case sends the same handshake, so each has a store of its own: the default one takes it once.
+      nonceCache: new MemoryNonceCacheProvider(),
       ...(responseProofProfile === undefined ? {} : { responseProofProfile }),
     },
     new SeededCryptoProvider(),

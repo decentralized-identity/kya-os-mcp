@@ -36,7 +36,7 @@ it('shows what the terminal says, line by line', async () => {
   const asWritten = at.said.map((line) => line
     .replace(/did:key:\w+/, 'did:key:z6Mk...')
     .replace(here.server.url, 'http://localhost:3005/mcp')
-    .replace(/#request=.+$/, '#request=...')
+    .replace(/(\/approve\/#).+$/, '$1...')
     .replace(/until .+?\. If/, 'until 14:05:09. If'));
   expect(blocksOf('text')).toEqual([`${asWritten.join('\n')}\n`]);
 });

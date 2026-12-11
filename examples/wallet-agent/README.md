@@ -48,7 +48,7 @@ Type a tool's name, then its arguments as JSON: add_note {"text":"hello"}
 count_notes answered: Notes: 0
 add_note needs your approval. The server asks for: notes:write
 Open this link, read what it asks for, and approve it with your passkey:
-  https://wallet.example/approve/#request=...
+  https://wallet.example/approve/#...
 The link is open until 14:05:09. If the page shows you a code, type it here.
 You approved it. Calling add_note again, with your grant.
 add_note answered: Saved. Notes: 1

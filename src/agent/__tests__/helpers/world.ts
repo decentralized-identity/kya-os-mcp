@@ -123,7 +123,7 @@ export class WalletServer {
     if (!signed.valid) return refusalOf(403, 'agent_request_unsigned');
     const id = randomBytes(18).toString('base64url');
     this.kept.set(id, { request: read, name: name as string, loopback: loopback as string, state: 'asking', wrong: 0 });
-    return answerOf(201, { id, created: read.iat, expires: read.iat + 300, url: `${SHEET}#request=${id}` });
+    return answerOf(201, { id, created: read.iat, expires: read.iat + 300, url: `${SHEET}#${id}` });
   }
 
   private async collect(id: string, { agentDid, code, ...body }: Record<string, unknown>): Promise<Response> {

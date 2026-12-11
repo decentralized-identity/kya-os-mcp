@@ -59,7 +59,7 @@ describe('an agent with no grant', () => {
     const { request } = world.wallet.only;
     expect(request).toMatchObject({ iss: SHOP, aud: [WALLET], sub: world.agent.did, scopes: ['notes:write'] });
     expect(approval).toMatchObject({
-      id: [...world.wallet.kept.keys()][0], url: `${SHEET}#request=${approval.id}`,
+      id: [...world.wallet.kept.keys()][0], url: `${SHEET}#${approval.id}`,
       wallet: WALLET, server: SHOP, scopes: ['notes:write'], expires: request.iat + 300,
     });
     // Called bare, to learn the server's DID, then with a proof, which the server signs the request for.
@@ -497,13 +497,13 @@ describe('the wallet', () => {
   });
 
   it.each<[string, Record<string, unknown>]>([
-    ['a page elsewhere', { url: 'https://bank.example/approve/#request=AAAAAAAAAAAAAAAAAAAAAAAA' }],
-    ['another page of its own', { url: 'https://wallet.example/recover/#request=AAAAAAAAAAAAAAAAAAAAAAAA' }],
+    ['a page elsewhere', { url: 'https://bank.example/approve/#AAAAAAAAAAAAAAAAAAAAAAAA' }],
+    ['another page of its own', { url: 'https://wallet.example/recover/#AAAAAAAAAAAAAAAAAAAAAAAA' }],
     ['no id', { id: undefined }],
     ['an id that is a path', { id: '../../x' }],
     ['no end', { expires: 'soon' }],
   ])('is not followed to %s', async (_what, changed) => {
-    const body = { id: 'AAAAAAAAAAAAAAAAAAAAAAAA', created: 1, expires: 301, url: `${SHEET}#request=AAAAAAAAAAAAAAAAAAAAAAAA`, ...changed };
+    const body = { id: 'AAAAAAAAAAAAAAAAAAAAAAAA', created: 1, expires: 301, url: `${SHEET}#AAAAAAAAAAAAAAAAAAAAAAAA`, ...changed };
     world.wallet.instead.set('ask', () => Response.json(body, { status: 201 }));
     expect(await faultOf(world.agentWith().request(SAVE))).toBe('wallet_unavailable');
   });

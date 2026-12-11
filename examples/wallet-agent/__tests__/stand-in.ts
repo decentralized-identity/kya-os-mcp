@@ -95,4 +95,4 @@ export async function aTerminal(world: World, { serverUrl = world.server.url, wa
 }
 
 /** The id the wallet gave the request whose link `line` shows. */
-export const requestIn = (line: string): string => line.split('#request=')[1]!;
+export const requestIn = (line: string): string => line.split('/approve/#')[1]!;

@@ -51,6 +51,12 @@ export interface RootAdmission {
   trustedRootWallets?: TrustedRootWallets;
   /** The entry note the call carries, what it was carried beside, and the resolver to check it with. Read only under `trustedRootWallets`. */
   entryNote?: EntryNoteCheck;
+  /**
+   * The VC-JWT the presented credential arrived as, for a verifier that takes one. When it states an
+   * `aud`, that must be `serverDid` or a list that holds it (RFC 7519 section 4.1.3), as the
+   * credential's `constraints.audience` must. Default: `entryNote`'s.
+   */
+  presentedJwt?: string;
 }
 
 /**
@@ -143,8 +149,8 @@ function isListedDid(entry: unknown): boolean {
  *
  * A presented credential for another server is refused here as `chain_invalid`, whatever admits its
  * root, before any DID is resolved and before the wallets are asked for: by its
- * `constraints.audience`, and, where only a note could admit it, by the `aud` of its JWT too, when it
- * states one. So what a caller presents to the wrong server costs that server nothing to refuse.
+ * `constraints.audience`, and by the `aud` of the JWT it arrived as, when it states one. So what a
+ * caller presents to the wrong server costs that server nothing to refuse.
  */
 export async function chainRootAdmission(
   chain: readonly DelegationCredential[],
@@ -152,18 +158,18 @@ export async function chainRootAdmission(
   ask: Ask,
   timeoutMs: number,
 ): Promise<{ readonly noted?: NotedRoot } | Refusal> {
-  const { trustedRootIssuers, trustedRootWallets, entryNote, serverDid } = admission;
+  const { trustedRootIssuers, trustedRootWallets, entryNote, presentedJwt = entryNote?.presentedJwt, serverDid } = admission;
   const root = chain[0]!;
   const refused = rootAdmissionRefusal(root, trustedRootIssuers, trustedRootWallets);
-  const elsewhere = audienceRefusal(chain[chain.length - 1]!, serverDid);
+  const presented = chain[chain.length - 1]!;
+  const elsewhere = audienceRefusal(presented, serverDid) ?? jwtAudienceRefusal(presented, presentedJwt, serverDid);
   if (refused === undefined) return elsewhere ?? {};
   const issuer = credentialIssuerDid(root);
   if (refused.code !== 'untrusted_root' || trustedRootWallets === undefined || issuer === undefined) return toPresenter(chain, refused);
   if (chain.length > 1) {
     return toPresenter(chain, refusal('untrusted_root', `${refused.reason}, and an entry note admits only the credential a call presents`));
   }
-  const misaddressed = elsewhere ?? jwtAudienceRefusal(root, entryNote?.presentedJwt, serverDid);
-  if (misaddressed !== undefined) return misaddressed;
+  if (elsewhere !== undefined) return elsewhere;
   const noted = await walletAdmission(root, issuer, () => listedWallets(trustedRootWallets, ask), entryNote, ask, timeoutMs);
   return 'valid' in noted ? noted : { noted };
 }
@@ -175,10 +181,10 @@ export function audienceRefusal(credential: DelegationCredential, serverDid: str
   return refusal('chain_invalid', `Delegation ${delegation.id} audience does not include server DID ${serverDid}`);
 }
 
-/** Why `root`, presented as the VC-JWT `jwt`, is refused for the servers the JWT's `aud` names, as {@link audienceRefusal} reads the credential's own. */
-function jwtAudienceRefusal(root: DelegationCredential, jwt: string | undefined, serverDid: string): Refusal | undefined {
-  if (jwt === undefined || jwtAudienceAdmits(parseVCJWT(jwt)?.payload.aud, serverDid)) return undefined;
-  return refusal('chain_invalid', `Delegation ${root.credentialSubject.delegation.id} JWT aud does not include server DID ${serverDid}`);
+/** Why `presented`, which arrived as the VC-JWT `jwt`, is refused for the servers the JWT's `aud` names, as {@link audienceRefusal} reads the credential's own. */
+function jwtAudienceRefusal(presented: DelegationCredential, jwt: string | undefined, serverDid: string): Refusal | undefined {
+  if (jwt === undefined || jwtAudienceAdmits(parseVCJWT(jwt)?.payload?.aud, serverDid)) return undefined;
+  return refusal('chain_invalid', `Delegation ${extractDelegationFromVC(presented).id} JWT aud does not include server DID ${serverDid}`);
 }
 
 /** The wallets `given` lists now, asked through `ask` where it is a function, or why the call is refused when they cannot be had. */

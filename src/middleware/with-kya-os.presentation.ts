@@ -167,6 +167,7 @@ export function createPresentationCheck(deps: PresentationDeps, reading: Present
         revocationChecker: delegationConfig?.revocationChecker,
         ...(operatorList !== undefined ? { operatorList } : {}),
         ...(trustedRootIssuers !== undefined ? { trustedRootIssuers } : {}),
+        ...(jwt === undefined ? {} : { presentedJwt: jwt }),
         ...(trustedRootWallets !== undefined
           ? { trustedRootWallets, entryNote: { note: entryNote, ...(jwt === undefined ? {} : { presentedJwt: jwt }), didResolver } }
           : {}),

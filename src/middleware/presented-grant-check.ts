@@ -31,6 +31,7 @@ import type { DelegationCredential } from "../types/protocol.js";
 import { audienceOption } from "../utils/audience.js";
 import { cacheTtlOption, requiredCacheTtlOption } from "../utils/cache-options.js";
 import { developmentMode } from "../utils/development-mode.js";
+import { describeValue } from "../utils/describe-value.js";
 import { isRecord } from "../utils/guards.js";
 import { coded } from "../utils/refusal.js";
 import { OPERATOR_REASON_LENGTH } from "../utils/revocation-answer.js";
@@ -38,7 +39,7 @@ import { loggedWords } from "../utils/thrown-words.js";
 import type { KyaOsDelegationConfig } from "./with-kya-os.config-types.js";
 import type { DelegationCheck } from "./with-kya-os.delegation-check.js";
 import { sanitizeForMessage } from "./with-kya-os.helpers.js";
-import { assertAtomicNonces, checkHolder } from "./with-kya-os.holder.js";
+import { assertAtomicNonces, checkHolder, proveBareCall } from "./with-kya-os.holder.js";
 import { createPresentationCheck, type CallTrust } from "./with-kya-os.presentation.js";
 
 /** What {@link createPresentedGrantCheck} is built from: how grants are read, and nothing of whose roots are taken. */
@@ -109,6 +110,9 @@ export interface PresentedGrantCall {
   /** The entry note a wallet gave for the grant, which may admit its root under `trustedRootWallets`. */
   entryNote?: unknown;
 }
+
+/** A call that presents no grant, as its host read it. */
+export type UngrantedCall = Pick<PresentedGrantCall, "toolName" | "args" | "holderProof">;
 
 /** A grant whose signatures, chain, root, times and status all held. */
 export interface VerifiedGrant {
@@ -191,7 +195,23 @@ export type PresentedGrantVerdict =
 export interface PresentedGrantCheck {
   /** Check one call to `server`. It never throws: a `server` that is not one refuses the call as `configuration_error`. */
   check(call: PresentedGrantCall, server: PresentedGrantServer): Promise<PresentedGrantVerdict>;
-  provenAgent(call: Pick<PresentedGrantCall, "toolName" | "args" | "holderProof">, server: Pick<PresentedGrantServer, "serverDid">): Promise<string | undefined>;
+  /**
+   * Whose proof a call to `server` that presents no grant carries: the DID of the agent whose holder
+   * proof over this call verified for this server, or `undefined`. It is what `offerGrantRequest` is
+   * given as `agentDid`, to answer the call with a request signed for that agent.
+   *
+   * Ask it of a call that carries no grant, and {@link check} of one that does. A proof states which
+   * of the two its call is, and each question takes the nonce of a proof made for it, so one proof
+   * answers one call:
+   * - a proof that names a grant gives `undefined` here and keeps its nonce, so a host that asks this
+   *   first may still check that grant with the same proof;
+   * - a proof that names an agent here is spent, and {@link check} then refuses it as used;
+   * - a proof {@link check} has verified is spent, and names nobody here.
+   *
+   * It never throws. A call with no proof, as an agent's first one, is not logged. A proof that does
+   * not hold is, with why, and one that names a grant is logged at the `debug` level.
+   */
+  provenAgent(call: UngrantedCall, server: Pick<PresentedGrantServer, "serverDid">): Promise<string | undefined>;
 }
 
 /** The options of `delegation` that say whose roots are taken, or keep an answer, which no instance does. */
@@ -317,8 +337,35 @@ export function createPresentedGrantCheck(options: PresentedGrantCheckOptions): 
   );
   const hash = (bytes: Uint8Array): Promise<string> => cryptoProvider.hash(bytes);
 
+  /** What checks a proof addressed to `serverDid`, over the one store of used proofs. */
+  const proofVerifierFor = (serverDid: string): ProofVerifier =>
+    new ProofVerifier({
+      cryptoProvider,
+      clockProvider: new SystemClockProvider(),
+      nonceCacheProvider: new ServerNonces(nonceCache, serverDid),
+      requireAtomicNonce: true,
+      // A did:key holds its own key, so checking its proof reads nothing.
+      fetchProvider: new NoopFetchProvider(),
+    });
+
   return {
-    provenAgent: async () => undefined,
+    async provenAgent({ toolName, args, holderProof }, server) {
+      if (holderProof === undefined) return undefined;
+      const call = `A call of ${describeValue(toolName)} without a grant`;
+      try {
+        const serverDid = audienceOption("[kya-os] server.serverDid", server.serverDid);
+        const prover = await proveBareCall(
+          { toolName, args, proof: holderProof },
+          { serverDid, proofVerifier: proofVerifierFor(serverDid), hash },
+        );
+        if ("agentDid" in prover) return prover.agentDid;
+        if ("namesDelegation" in prover) logger.debug(`[kya-os] ${call} carries a proof that names a grant, so it is taken as nobody's`);
+        else logger.warn(`[kya-os] ${call} carries a holder proof that does not hold: ${sanitizeForMessage(prover.refused, OPERATOR_REASON_LENGTH)}`);
+      } catch (error) {
+        logger.error(`[kya-os] ${call} carries a holder proof that could not be checked: ${loggedWords(error)}`);
+      }
+      return undefined;
+    },
     async check(call, server) {
       let trust: CallTrust;
       try {
@@ -332,18 +379,10 @@ export function createPresentedGrantCheck(options: PresentedGrantCheckOptions): 
         if (!check.valid) return refusedGrant(check.code, check.reason, claimedBy(check.vc));
         const grant = verifiedBy(check);
         const { serverDid } = trust;
-        const proofVerifier = new ProofVerifier({
-          cryptoProvider,
-          clockProvider: new SystemClockProvider(),
-          nonceCacheProvider: new ServerNonces(nonceCache, serverDid),
-          requireAtomicNonce: true,
-          // A did:key holds its own key, so checking its proof reads nothing.
-          fetchProvider: new NoopFetchProvider(),
-        });
         const holder = await checkHolder(
           check,
           { toolName: call.toolName, args: call.args, proof: call.holderProof },
-          { serverDid, holderBinding, requestBinding, proofVerifier, hash },
+          { serverDid, holderBinding, requestBinding, proofVerifier: proofVerifierFor(serverDid), hash },
         );
         if (holder.proved) return { valid: true, holder: "bound", grant };
         if (holder.refused === undefined) return { valid: true, holder: "unproved", grant };

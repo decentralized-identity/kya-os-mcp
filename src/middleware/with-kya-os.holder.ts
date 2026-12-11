@@ -13,12 +13,14 @@
 
 import { isHolderBindingApplicable, toHolderBindingRequest } from "../delegation/holder-binding.js";
 import { verifyDelegatedCallProof } from "../delegation/delegated-call-proof.js";
-import type { RequestBindingMode } from "../delegation/stated-delegation.js";
+import { statedDelegationOf, type RequestBindingMode, type StatedDelegation } from "../delegation/stated-delegation.js";
 import { warnOfUnnamedProof } from "../delegation/unnamed-proof-warning.js";
 import { logger } from "../logging/index.js";
 import type { ProofVerifier } from "../proof/verifier.js";
 import type { DetachedProof } from "../types/protocol.js";
+import { jwsProtectedHeader } from "../utils/crypto-service.js";
 import { describeValue } from "../utils/describe-value.js";
+import { isRecord } from "../utils/guards.js";
 import { coded } from "../utils/refusal.js";
 import { CHECKER_REASON_LENGTH } from "../utils/revocation-answer.js";
 import type { DelegationCheck } from "./with-kya-os.delegation-check.js";
@@ -128,4 +130,51 @@ export async function checkHolder(
   if (holder.status === "bound") return { proved: true };
   const reason = holder.reason ?? "Holder-of-key proof did not bind the delegation subject";
   return unproved(` ${holder.status} for "${toolName}"`, reason, reason);
+}
+
+/** Whose proof a call that presents no delegation carries, or why it is taken as nobody's. */
+export type BareCallProver =
+  | { readonly agentDid: string }
+  /** The proof names a delegation, so it is one for a call that presents it, and is left unspent for the check of that call. */
+  | { readonly namesDelegation: true }
+  | { readonly refused: string };
+
+/** What `proof` states of its call's delegation, or `undefined` where it is no proof to read. Nothing of it is verified. */
+function statementIn(proof: DetachedProof): StatedDelegation | undefined {
+  try {
+    return statedDelegationOf(jwsProtectedHeader(proof.jws));
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * Whose proof the call `request`, which presents no delegation, carries: the did:key that signed it
+ * for this call and this server, stating that the call presents none. Its nonce is then spent.
+ *
+ * What the proof states is read before it is verified, and only to refuse it: one that names a
+ * delegation must reach the check of that delegation unspent. The signature then covers what was read.
+ */
+export async function proveBareCall(
+  { toolName, args, proof }: ProvedRequest,
+  { serverDid, proofVerifier, hash }: Pick<HolderRule, "serverDid" | "hash"> & { readonly proofVerifier: ProofVerifier },
+): Promise<BareCallProver> {
+  const read = readProof(proof);
+  const stated = statementIn(read);
+  if (stated === undefined) return { refused: "what it carries is no proof" };
+  const meta: unknown = read.meta;
+  const { did, delegationRef, delegationChainDigest } = isRecord(meta) ? meta : {};
+  if (stated.kind === "credential" || delegationRef !== undefined || delegationChainDigest !== undefined) return { namesDelegation: true };
+  if (typeof did !== "string") return { refused: "it names no agent" };
+  const holder = await verifyDelegatedCallProof({
+    proof: read,
+    subjectDid: did,
+    request: toHolderBindingRequest(toolName, args),
+    expectedAudience: serverDid,
+    proofVerifier,
+    presented: null,
+    mode: "require",
+    hash,
+  });
+  return holder.status === "bound" ? { agentDid: did } : { refused: holder.reason ?? "it did not bind its agent" };
 }

@@ -99,8 +99,10 @@ describe('whose proof a call without a grant carries', () => {
       const made = await bareProof();
       return { ...made, meta: { ...made.meta, did: 'did:web:agent.example' } };
     }, /did:key/],
-    ['with no agent', async () => ({ ...(await bareProof()), meta: {} }), /did:key/],
-    ['with no meta', async () => ({ jws: (await bareProof()).jws }), /did:key/],
+    ['with no agent', async () => ({ ...(await bareProof()), meta: {} }), /names no agent/],
+    ['whose agent is a number', async () => ({ ...(await bareProof()), meta: { did: 7 } }), /names no agent/],
+    ['with no meta', async () => ({ jws: (await bareProof()).jws }), /names no agent/],
+    ['with no signature', async () => ({ meta: (await bareProof()).meta }), /no proof/],
     ['that says nothing of a grant', () => proofStating(agent.key, undefined, {}, SHOP, CALL), /does not state/],
     ['that says neither', () => proofStating(agent.key, 'some', {}, SHOP, CALL), /neither/],
     ['whose header is no JSON', async () => ({ ...(await bareProof()), jws: 'e.e.e' }), /no proof/],
@@ -115,20 +117,25 @@ describe('whose proof a call without a grant carries', () => {
 
   it('writes what a caller sent in one line of the log', async () => {
     const made = await bareProof();
-    await host().provenAgent({ ...made, meta: { ...made.meta, did: 'did:web:agent\nwarn: forged' } });
+    await host().provenAgent({ ...made, meta: { ...made.meta, did: 'did:we\nwarn forged:agent' } });
     expect(logged).toHaveLength(1);
     expect(logged[0]).not.toContain('\n');
   });
 
-  it('is nobody where the server is not one, or the store of used proofs fails, and throws for neither', async () => {
-    expect(await host().provenAgent(await bareProof(), 'shop.example')).toBeUndefined();
+  it.each([undefined, null, {}, { serverDid: ' ' }])('is nobody where the server is %j, which is logged and thrown for nothing', async (server) => {
+    const grants = createPresentedGrantCheck({ cryptoProvider: new NodeCryptoProvider(), nonceCache: new MemoryNonceCacheProvider() });
+    expect(await grants.provenAgent({ ...CALL, holderProof: await bareProof() }, server as unknown as { serverDid: string })).toBeUndefined();
+    expect(logged).toEqual([expect.stringMatching(/^error: .*orders\.place/)]);
+  });
+
+  it('is nobody where the store of used proofs fails, which is logged', async () => {
     class Down extends MemoryNonceCacheProvider {
       override consume(): Promise<boolean> {
         return Promise.reject(new Error('the store is down'));
       }
     }
     expect(await host(new Down()).provenAgent(await bareProof())).toBeUndefined();
-    expect(logged).toEqual([expect.stringMatching(/^error: .*serverDid/), expect.stringMatching(/^(warn|error): /)]);
+    expect(logged.filter((line) => line.includes('orders.place'))).toHaveLength(1);
   });
 });
 

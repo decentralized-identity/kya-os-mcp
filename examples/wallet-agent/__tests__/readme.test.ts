@@ -45,7 +45,7 @@ it('names in its last table only words the agent says', () => {
   const library = readdirSync(new URL('../../../src/agent/', import.meta.url)).filter((name) => name.endsWith('.ts')).map((name) => read(`../../../src/agent/${name}`));
   const said = [...sources, ...library].join('\n');
   const rows = readme.slice(readme.indexOf('## If something goes wrong')).split('\n').filter((line) => line.startsWith('| `'));
-  expect(rows).toHaveLength(9);
+  expect(rows).toHaveLength(10);
   for (const row of rows) {
     for (const words of /^\| `([^`]+)`/.exec(row)![1]!.split(/\.\.\.|: /)) expect(said, row).toContain(words.trim());
   }

@@ -264,6 +264,7 @@ The server then refuses the next call, and the agent says so.
 | `signed no request for this agent` | The server did not sign a request for a wallet. | Its own log says why. |
 | `takes grants of no wallet this agent may go to` | The server accepts other wallets than the one in `src/wallet.ts`. | Nobody was asked. Use a server that accepts your wallet. |
 | `cannot be asked: its DID document names no address for grant requests` | The wallet does not take such requests. | Check the DID in `src/wallet.ts`. |
+| `cannot be asked: its DID document could not be read` | The wallet's DID document did not come within five seconds, or did not hold. | Type the line again in a moment. If it stays, check the DID in `src/wallet.ts`. |
 | `cannot be asked: it could not be reached` | The wallet did not answer. | Type the line again in a moment. |
 | `is not a JSON object` | The arguments were not JSON, so nothing was called. | Type them as in `add_note {"text":"hello"}`. |
 | `The server refused the grant` | The grant was stopped or has ended, or the server could not check it just then. | Type the line again. If the server refuses again, you get a new link. |

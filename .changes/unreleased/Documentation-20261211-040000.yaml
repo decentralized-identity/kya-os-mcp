@@ -1,0 +1,8 @@
+kind: Documentation
+body: |-
+    **An example of an agent that has a person approve.** `examples/wallet-agent`
+    has an agent on `@kya-os/mcp/agent` and a small server for it to call, and
+    its README is a guide to an agent of your own. The text of `codeFor`, of an
+    `openLoopback` address, now says what to do after `code-wrong`: drop the
+    code and call it again, since the wallet's page may have made a new one.
+time: 2026-12-11T04:00:00.000000-06:00

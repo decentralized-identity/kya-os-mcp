@@ -15,6 +15,7 @@ import type {
   AuthorizationDisplay,
 } from '../types/protocol.js';
 import { createNeedsAuthorizationError } from '../types/protocol.js';
+import { offerGrantRequest, type GrantRequestOffer } from '../delegation/grant-request-offer.js';
 import { logger } from '../logging/index.js';
 import { isTransientRefusal } from '../refusal-codes.js';
 import { refusalCodeOf } from '../utils/refusal.js';
@@ -61,6 +62,14 @@ export interface AuthHandshakeConfig {
     unknownAgentPolicy?: UnknownAgentPolicy;
     minReputationScore?: number;
   };
+  /**
+   * For a server that takes grants from people's wallets: the challenge then names the server and the
+   * wallets, and holds the grant request the server signed for the agent, also in the fragment of its
+   * `authorizationUrl`. Set it only where the host has checked the agent's own proof before it asks
+   * {@link verifyOrHints} about the agent, and holds a person's grant to the rules the request states
+   * (`PERSON_GRANT_RULES`). A scope that is no `resource:action` word is not signed for.
+   */
+  grantRequest?: GrantRequestOffer;
   debug?: boolean;
 }
 
@@ -464,7 +473,7 @@ async function buildNeedsAuthorizationError(
     qrUrl: authUrl.toString(),
   };
 
-  return createNeedsAuthorizationError({
+  const authError = createNeedsAuthorizationError({
     message,
     authorizationUrl: authUrl.toString(),
     resumeToken,
@@ -472,6 +481,7 @@ async function buildNeedsAuthorizationError(
     scopes,
     display,
   });
+  return config.grantRequest === undefined ? authError : offerGrantRequest(authError, config.grantRequest, agentDid);
 }
 
 export function hasSensitiveScopes(scopes: string[]): boolean {

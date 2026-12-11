@@ -9,6 +9,7 @@
  *   format's order;
  * - each of the two as its JSON text in base64url, and the Ed25519 signature of `header.payload` by
  *   the wallet's `#entry-note` key.
+ * A grant is made to an agent, whose proof of a call is made as an agent makes one (`proofBy`).
  * A case may change the header or the payload before the wallet signs, so the note it gets is signed
  * and wrong in that one member alone, or have another key sign it. Every key is made at run time.
  */
@@ -16,9 +17,11 @@ import { createHash, randomUUID } from 'node:crypto';
 import { delegationRecord, keyOf, signedJwt } from '../../../__tests__/utils/delegation-credentials.js';
 import { methodOf } from '../../../__tests__/utils/did-documents.js';
 import { NodeCryptoProvider } from '../../../__tests__/utils/node-crypto-provider.js';
+import { generateRequestProof } from '../../../delegation/holder-binding.js';
 import type { DIDDocument } from '../../../delegation/vc-verifier.types.js';
 import type { AgentIdentity } from '../../../providers/base.js';
-import type { CredentialStatus } from '../../../types/protocol.js';
+import type { CredentialStatus, DetachedProof } from '../../../types/protocol.js';
+import { didKeyFragment, generateDidKeyFromBase64 } from '../../../utils/did-helpers.js';
 
 const crypto = new NodeCryptoProvider();
 const encoder = new TextEncoder();
@@ -62,6 +65,32 @@ export async function personAt(did: string): Promise<Person> {
   };
 }
 
+/** An agent: the did:key its key is, and that key, which a grant made to it is used with. */
+export interface Agent {
+  readonly did: string;
+  readonly key: AgentIdentity;
+}
+
+/** A fresh agent. */
+export async function anAgent(): Promise<Agent> {
+  const keys = await crypto.generateKeyPair();
+  const did = generateDidKeyFromBase64(keys.publicKey);
+  return { did, key: { did, kid: `${did}#${didKeyFragment(did)}`, ...keys, type: 'development', createdAt: new Date().toISOString() } };
+}
+
+/** The call a holder proof is made for: the tool, its arguments, the server, and the grant it names (`none` for no grant). */
+export interface ProvedCall {
+  readonly toolName?: string;
+  readonly args?: Record<string, unknown>;
+  readonly audience: string;
+  readonly grant: string;
+}
+
+/** The proof `agent` makes for a call, by default one of `orders.place` with no arguments. Each is good once. */
+export function proofBy(agent: Agent, { toolName = 'orders.place', args = {}, audience, grant }: ProvedCall): Promise<DetachedProof> {
+  return generateRequestProof({ identity: agent.key, crypto, toolName, args, audience, delegation: grant });
+}
+
 /** The status entry of a grant, on a list at `list`, at index 7, as a wallet writes one. */
 export function entryOn(list: string): CredentialStatus {
   return { id: `${list}#7`, type: 'BitstringStatusListEntry', statusPurpose: 'revocation', statusListIndex: '7', statusListCredential: list };
@@ -73,30 +102,32 @@ export interface Grant {
   readonly payload: { readonly jti: string; readonly iss: string; readonly vc: { readonly credentialStatus: CredentialStatus } };
 }
 
-/** A grant's payload as a case changes it before the person signs: the JWT's `exp`, and what the credential states of its audience and its end. */
+/** A grant's payload as a case changes it before the person signs: the JWT's `aud` and `exp`, and what the credential states of its audience, its end and its scopes. */
 export interface GrantPayload {
+  aud?: unknown;
   exp?: unknown;
   readonly vc: {
     expirationDate?: unknown;
-    readonly credentialSubject: { readonly delegation: { readonly constraints: { audience?: unknown; notAfter?: unknown } } };
+    readonly credentialSubject: { readonly delegation: { readonly constraints: { audience?: unknown; notAfter?: unknown; scopes?: unknown } } };
   };
 }
 
 /**
- * A grant `person` signs to `did:web:agent.example` for `orders:place` on the server `audience`, for
- * an hour, as a VC-JWT whose status entry is `credentialStatus`. It states its audience as
- * `constraints.audience`, and its end three times, as a wallet writes one: the JWT's `exp`, the
- * credential's `expirationDate` and `constraints.notAfter`. A case may have `change` take any of them
- * out, or state another, before the person signs.
+ * A grant `person` signs to `agentDid` for `orders:place` on the server `audience`, for an hour, as a
+ * VC-JWT whose status entry is `credentialStatus`. It states its audience as `constraints.audience`,
+ * and its end three times, as a wallet writes one: the JWT's `exp`, the credential's `expirationDate`
+ * and `constraints.notAfter`. A case may have `change` take any of them out, or state another, before
+ * the person signs.
  */
 export async function grantBy(
   person: Person,
+  agentDid: string,
   credentialStatus: CredentialStatus,
   audience: string,
   change: (payload: GrantPayload) => void = () => undefined,
 ): Promise<Grant> {
   const constraints = { scopes: ['orders:place'], notAfter: Math.floor(Date.now() / 1000) + 3600, audience };
-  const record = delegationRecord(person.did, { vcId: `urn:uuid:${randomUUID()}`, constraints });
+  const record = delegationRecord(person.did, { vcId: `urn:uuid:${randomUUID()}`, subjectDid: agentDid, constraints });
   const edit = (json: string): string => {
     const payload = JSON.parse(json) as GrantPayload;
     change(payload);

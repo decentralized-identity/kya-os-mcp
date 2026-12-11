@@ -4,8 +4,8 @@
  * names its grant by the SHA-256 of the exact JWT, and a credential the chain resolver returns comes
  * with no JWT the verifier authenticates. The checks run in this order, so a note that does not hold
  * costs as little as it can:
- * 1. the note's form, its wallet against the list, and its members against the presented root,
- *    reading nothing;
+ * 1. the note's form, its wallet against the list, its members against the presented root, and that
+ *    the root states an audience and an end ({@link unstatedBounds}), reading nothing;
  * 2. the wallet's DID document, read as a pinned root's is, and the note's signature by the key of the
  *    `#entry-note` method the document lists under `assertionMethod`;
  * 3. the person's DID document, the root's issuer's, read under the private-network rule, which must
@@ -25,6 +25,7 @@ import { refusal, refusalCodeOf, type Refusal } from '../utils/refusal.js';
 import { thrownReason } from '../utils/thrown-words.js';
 import { resolveExplained, type ExplainedResolution } from './did-resolution-failure.js';
 import { entryNoteMismatch, readEntryNote, type EntryNote, type EntryNoteMismatch } from './entry-note.js';
+import { parseVCJWT } from './utils.js';
 import type { DIDDocument, DIDResolver } from './vc-verifier.types.js';
 import { verificationMethodJwk } from './verification-method-key.js';
 import { selectAssertionMethod } from './verification-relationship.js';
@@ -81,6 +82,8 @@ export async function walletAdmission(
   if (!wallets.includes(note.wallet)) return untrusted(`its entry note is ${describeValue(note.wallet)}'s, a wallet this server does not list`);
   const mismatch = await entryNoteMismatch(note, root, check.presentedJwt);
   if (mismatch !== undefined) return untrusted(`its entry note names another ${NAMES_ANOTHER[mismatch]}`);
+  const unstated = unstatedBounds(root, check.presentedJwt);
+  if (unstated.length > 0) return untrusted(`it states no ${unstated.join(' and no ')}, which a root an entry note admits must`);
 
   const unread = (did: string): string => `The entry note of root delegation ${id} could not be checked: could not resolve ${describeValue(did)}`;
   // A document is wrapped, never told from a refusal by its own members, which its DID's author wrote.
@@ -108,6 +111,27 @@ export async function walletAdmission(
   }
   const list = root.credentialStatus?.statusListCredential;
   return { wallet: note.wallet, ...(typeof list === 'string' ? { list } : {}) };
+}
+
+/**
+ * What `root`, presented as the VC-JWT `jwt`, leaves unstated of the two bounds a root an entry note
+ * admits must state, as a refusal names each: the server it is for, as `constraints.audience`, and an
+ * end, as the JWT's `exp`, the credential's `expirationDate` or its `constraints.notAfter`. A wallet
+ * list pins no root, so a note admits any person of a listed wallet: a grant with no audience would
+ * be one for every server that lists the wallet, and one with no end would be one for good. Each
+ * bound is read here as the gate holds a grant to it. An audience `verifyDelegationAudience` takes as
+ * none is none. An end is any of the three the gate refuses a grant past and keeps a grant until,
+ * stated in a form it can read or not. So a stated bound the gate refuses, an audience without this
+ * server or an end that has passed or cannot be read, is refused where it is read, with its own code.
+ */
+function unstatedBounds(root: DelegationCredential, jwt: string): string[] {
+  // The root is not yet verified, so its constraints are read as they came, present or not.
+  const constraints = root.credentialSubject.delegation.constraints as Partial<DelegationCredential['credentialSubject']['delegation']['constraints']> | null | undefined;
+  const ends = [parseVCJWT(jwt)?.payload.exp, root.expirationDate, constraints?.notAfter];
+  return [
+    ...(constraints?.audience ? [] : ['constraints.audience']),
+    ...(ends.some((end) => end !== undefined) ? [] : ['end (exp, expirationDate or constraints.notAfter)']),
+  ];
 }
 
 /** Whether `jws`, read as `note`, is signed by the key of the method `note.kid` names, which `document` lists under `assertionMethod`. */

@@ -434,8 +434,12 @@ The list must be an array of DIDs, each a string that starts with `did:` and has
 To accept grants people make in a wallet you trust, set `delegation.trustedRootWallets` to the wallets' DIDs.
 A root that `trustedRootIssuers` does not name is then admitted when the call carries an entry note for it from a listed wallet, in `params._meta` under `org.kya-os/entry-note` or as the `_kyaos_entry_note` argument.
 The note is a compact JWS, typed `kya-entry-note+jwt`, that the wallet signs with the `#entry-note` key its DID document lists under `assertionMethod`; it names the presented VC-JWT by its `jti`, its issuer, its status entry and the SHA-256 of the JWT as presented, and the person's DID document must name the wallet as its one `#list-signer` service.
-Either list pins the root, and a grant the gate binds keeps its note, which each reuse checks again.
+Either list meets the gate's rule that a server names whose roots it takes, and only `trustedRootIssuers` pins a root: the wallet list admits any person whose DID document names a listed wallet as its list signer.
+A note says that the grant is that person's own, made in that wallet, and nothing of what the person may do on your server: decide that yourself from the person's DID, which a tool handler is given as `context.principal.responsibleParty`.
+A root a note admits must state the server it is for, as `constraints.audience`, and an end, as the JWT's `exp`, `expirationDate` or `constraints.notAfter`; one that states either not at all is refused as `untrusted_root` before any DID is read, with a reason that says which.
+A grant the gate binds keeps its note, which each reuse checks again.
 A wallet's DID is read as a pinned root's is; the person's, whose root a note admits, is not pinned and is read under the private-network rule.
+The note's format and the order of its checks are in [REFERENCE-IMPLEMENTATION.md](./REFERENCE-IMPLEMENTATION.md#a-root-admitted-by-a-wallets-entry-note), which is non-normative: no specification requires a verifier to take a note.
 Only the credential the call presents can be admitted so: a root that `resolveDelegationChain` returns needs `trustedRootIssuers`.
 The status list the root's own entry names is kept by the wallet, so a list the wallet signed is read with no `statusListIssuers` entry.
 Before it reads any status list or checks any credential's signature, the gate checks every link of the chain and then that the root is admitted, for object credentials and VC-JWTs alike; only an entry note's check reads a DID before then, the wallet's and the person's.

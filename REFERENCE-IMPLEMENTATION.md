@@ -159,6 +159,69 @@ What it bounds by default is the time of one check, since a chain of any length 
 
 Each tool wrapped with `wrapWithDelegation` is registered with a fixed `scopeId`; invocations carry the wrapped tool's name, and the verifier requires the delegation's scopes to contain that exact `scopeId` before the handler runs.
 
+### A root admitted by a wallet's entry note
+
+SPEC.md §6.4 has every chain end at a Responsible Party, and which roots a verifier takes is the verifier's own policy.
+`@kya-os/mcp` takes the roots its `delegation.trustedRootIssuers` option names, and, with `delegation.trustedRootWallets`, a root that a listed wallet's entry note admits.
+The entry note, the `params._meta` key it rides under, its JOSE type and the DID service it reads are the library's own: no specification defines them, the normative conformance suite holds no implementation to them, and another implementation need not offer them.
+
+`trustedRootWallets` lists the DIDs of wallets.
+It pins no root: it admits any person whose DID document names a listed wallet as its list signer, for a grant that the wallet's note says is that person's own.
+A note says nothing of what the person may do on the server.
+The host decides that from the person's DID, which a tool handler is given as `context.principal.responsibleParty`.
+The list does meet the gate's rule that a server names whose roots it takes, so `wrapWithDelegation` needs no `trustedRootIssuers` beside it, and `allowAnyRootIssuer: true` beside it throws a `TypeError`.
+
+A call carries the note beside the credential it presents, in `params._meta` under `org.kya-os/entry-note`, or as the `_kyaos_entry_note` argument.
+Where a call carries both, `params._meta` is read.
+
+A note is a compact JWS of at most 8,192 characters, each of its three segments base64url as RFC 7515 writes it, with a signature of 64 bytes.
+Its header is exactly `{ "alg": "EdDSA", "typ": "kya-entry-note+jwt", "kid": "<wallet>#entry-note" }`, where `<wallet>` is the payload's `iss`.
+Its payload has exactly these members:
+
+| Member | Value |
+| --- | --- |
+| `iss` | The wallet's DID, which `trustedRootWallets` lists, compared whole |
+| `sub` | The `jti` of the presented VC-JWT |
+| `iat` | When the wallet gave the note: a whole number of seconds since the epoch, 0 or more, which no check reads further |
+| `grantIssuer` | The VC-JWT's `iss`, which is its credential's `issuer` |
+| `grantSha256` | The SHA-256 of the VC-JWT exactly as presented, in base64url |
+| `credentialStatus` | The credential's status entry, member for member: the two are equal in the canonical form of RFC 8785 |
+
+The signature is Ed25519, over `header.payload`, by the key of the wallet's `#entry-note` verification method.
+A note carries no audience and no end of its own: it names one credential by the SHA-256 of its exact JWT, and that credential's audience, its window and its status entry are checked as any credential's are.
+So a root a note admits must state both itself: the server it is for, as `constraints.audience`, and an end, as the JWT's `exp`, the credential's `expirationDate` or its `constraints.notAfter`, each of which the gate refuses a grant past and keeps a grant until.
+Without them, a grant by any person of a listed wallet would be one for every server that lists the wallet, for good.
+
+A note admits only the credential the call presents, presented as a VC-JWT, a chain of one.
+A root that `resolveDelegationChain` returns for a re-delegation is admitted only by `trustedRootIssuers`, so a re-delegated chain under a person's root is refused as `untrusted_root`.
+
+For a root that `trustedRootIssuers` does not name, the gate makes these checks in order, before it verifies any credential's signature or reads any status list, and stops at the first that fails:
+
+1. With nothing read: the call carries a note, the credential was presented as a VC-JWT, the note is in the format above, its `iss` is a listed wallet, and it names the credential's `jti`, its issuer, its status entry and its SHA-256, asked in that order; then the credential states an audience and an end.
+   A credential that states no status entry has none for a note to name, and is refused here.
+   An audience that is absent or an empty string is none, and the refusal's reason says which of the two the credential does not state.
+   A stated audience that leaves this server out is refused later, as `chain_invalid`, and a stated end that has passed as `delegation_expired`.
+2. The wallet's DID document resolves, and the note's signature verifies under the key of the `#entry-note` method that the document lists under `assertionMethod`.
+   The middleware names the listed wallets to its resolvers with the roots it pins, so a wallet's document is read wherever its host is.
+   A key of small order verifies no note.
+3. The person's DID document, the root issuer's, resolves, and holds exactly one service whose `id` is `#list-signer`, relative or under the person's DID.
+   That service is of type `KyaOsStatusListSigner`, and its `serviceEndpoint` is the wallet's DID.
+   The person is no party the server named, so the document is read under the private-network rule ([SPEC.md §4.4.2 Resource limits](#specmd-442-resource-limits)), and one on a private or local host is refused outside development.
+
+A note that fails a check is refused as `untrusted_root`.
+One that cannot be checked because a DID document does not resolve is refused with the code of the resolution, `did_unavailable` or `deadline_exceeded` among them, each resolution within `dependencyTimeoutMs`.
+The root is then verified as any root is, with a key of the person's own DID document.
+
+A grant the gate binds from a VC-JWT keeps the note as `Grant.entryNote`, and each reuse checks it again, reading both DID documents anew.
+A person's document that no longer names the wallet as its list signer ends the grant's reuse.
+
+The status list that the root's own status entry names, byte for byte, is kept by the note's wallet, which the person's DID document names as its list signer.
+SPEC.md §6.6 lists no such keeper: the library asks it after the pinned root and before the credential's own issuer.
+A list there that the wallet signed is read with no `statusListIssuers` entry, and must state that URL as its `id`; one that any other issuer signed, the person included, is refused.
+A `statusListIssuers` binding of that URL, or of its origin, to the same wallet changes nothing, and one to another issuer refuses the call as `configuration_error`.
+
+`validateDelegationChain` takes the same list as `trustedRootWallets`, and the note as `entryNote`: the note as the call carried it, the VC-JWT as presented, and the resolver to read both documents with.
+
 ## SPEC.md §6.6 Status lists
 
 Annotates [SPEC.md §6.6](./SPEC.md#66-status-list-revocation).

@@ -478,6 +478,8 @@ Annotates [SPEC.md §7.8](./SPEC.md#78-delegation-binding).
 `generateRequestProof` makes the delegation statement from the `delegation` it is given, which a call that carries its credential in `params._meta` (SPEC.md §14) passes, or else from the `_kyaos_delegation` argument a 1.x call sends, and `verifyDelegatedCallProof` holds a proof to the credential a call presented, which it takes as a required input.
 The server accepts a proof that names no credential by default, with a warning, through 1.x (`delegation.requestBinding: 'prefer'`), refuses one under `'require'`, and refuses one by default from 2.0.0.
 
+To sign any other detached proof, take `generateDetachedProof` where proofs are only made, as in a browser, and `ProofGenerator` where the same code also checks its own proofs with `verifyProof`, since a bundler keeps both methods of the class.
+
 `requestProofDigest` computes the digest of either form, `ProofVerifier.verifyProof` holds a proof to the request proof a caller passes as `requestProof`, refusing it with `REQUEST_PROOF_BINDING_MISMATCH`, and `createResponseProofSigner` signs an Entity Card response proof.
 
 The verifier checks all three members, `requestProofDigest`, `delegationRef` and `delegationChainDigest`, against the chain and the request proof it is given.

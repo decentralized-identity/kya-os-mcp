@@ -8,14 +8,12 @@
  * (Node.js, Cloudflare Workers) inject a CryptoProvider and delegate here.
  */
 
-import { CompactSign } from 'jose';
 import { canonicalizeJson } from '../utils/canonical-json.js';
 import {
   RESPONSE_PROOF_PROFILE_BODY,
   RESPONSE_PROOF_PROFILE_ENVELOPE,
   validateDetachedProof,
   type DetachedProof,
-  type ProofMeta,
   type ResponseProofProfile,
   type SessionContext,
 } from '../types/protocol.js';
@@ -27,7 +25,7 @@ import {
   findContentBindingMismatch,
   signedProofMeta,
 } from './payload.js';
-import { ed25519SigningKey } from './signing-key.js';
+import { generateDetachedProof } from './generate-detached-proof.js';
 import { base64ToBytes, base64urlEncodeFromBytes } from '../utils/base64.js';
 import { ED25519_KEY_SIZE } from '../utils/ed25519-constants.js';
 
@@ -128,49 +126,22 @@ export interface ProofOptions {
 }
 
 /**
- * Internal option key: a `requestHash` already computed over the request, so
- * a proof can be minted later without keeping the request itself. A symbol,
- * so it is not part of {@link ProofOptions} and never rides a string-keyed
- * options object; exported from this module only, not from the package
- * entry points. The value must be what {@link ProofGenerator.hashRequest}
- * returns for the request the proof is about.
- */
-export const PRECOMPUTED_REQUEST_HASH: unique symbol = Symbol('kya-os.precomputed-request-hash');
-
-/**
- * The members of a proof's meta the generator sets itself, from its identity, the session, the
- * request and response, and `profile`: never from an option of the same name.
- */
-const GENERATOR_SET_MEMBERS = [
-  'did', 'kid', 'ts', 'nonce', 'audience', 'sessionId', 'requestHash', 'responseHash', 'prf',
-] as const satisfies ReadonlyArray<keyof ProofMeta>;
-
-/**
- * Internal option key: parameters the proof's JWS protected header carries beside `alg` and `kid`,
- * which they never replace. The header is part of the signing input, so the signature covers them,
- * and a verifier that does not know one ignores it (RFC 7515 §4). A symbol, as
- * {@link PRECOMPUTED_REQUEST_HASH} is, and exported from this module only: a request proof states
- * its delegation this way (`../delegation/stated-delegation.ts`).
- */
-export const PROTECTED_HEADER_PARAMETERS: unique symbol = Symbol('kya-os.protected-header-parameters');
-
-/**
  * Whom a response proof is for: the session it belongs to, or the audience alone. A proof made
  * without a session names the request proof it answers instead ({@link ProofOptions.requestProofDigest}),
  * as an Entity Card response proof does (SPEC §7.2).
  */
 export type ProofSession = SessionContext | { audience: string; sessionId?: string };
 
-/** {@link ProofOptions} with the internal precomputed request hash and protected header parameters. */
-export interface InternalProofOptions extends ProofOptions {
-  [PRECOMPUTED_REQUEST_HASH]?: string;
-  [PROTECTED_HEADER_PARAMETERS]?: Readonly<Record<string, string>>;
-}
-
 // Re-exported so proof consumers can import the profile vocabulary from the
 // module that mints and hashes proofs, without reaching into types/protocol.
 export { RESPONSE_PROOF_PROFILE_BODY, RESPONSE_PROOF_PROFILE_ENVELOPE };
 export type { ResponseProofProfile };
+
+export {
+  PRECOMPUTED_REQUEST_HASH,
+  PROTECTED_HEADER_PARAMETERS,
+  type InternalProofOptions,
+} from './generate-detached-proof.js';
 
 export {
   acceptedRequestHashes,
@@ -209,55 +180,7 @@ export class ProofGenerator {
     session: ProofSession,
     options: ProofOptions = {}
   ): Promise<DetachedProof> {
-    // `profile` is a minting option, not a proof claim — destructure it out so
-    // the spread below can never leak a `profile` key into the signed meta. The
-    // claim form is `prf`, set only for the envelope profile (the body profile stays byte-identical on the wire).
-    const { profile = RESPONSE_PROOF_PROFILE_BODY, ...metaOptions } = options;
-    // The members the generator sets, `prf` among them, which derives ONLY from
-    // `profile`, always win. TypeScript keeps them out of ProofOptions, but a
-    // plain-JS caller could still pass one: strip each, so no value of the
-    // caller's can ride the spread into the signed payload in its place, and no
-    // `responseHash` binds a response the generator was not given.
-    for (const member of GENERATOR_SET_MEMBERS) Reflect.deleteProperty(metaOptions, member);
-    // A request hash computed earlier, when the caller no longer holds the
-    // request; never copied into the meta.
-    const precomputed = (options as InternalProofOptions)[PRECOMPUTED_REQUEST_HASH];
-    Reflect.deleteProperty(metaOptions, PRECOMPUTED_REQUEST_HASH);
-    // Parameters for the protected header, which is signed; never copied into the meta either.
-    const headerParameters = (options as InternalProofOptions)[PROTECTED_HEADER_PARAMETERS];
-    Reflect.deleteProperty(metaOptions, PROTECTED_HEADER_PARAMETERS);
-    // A proof names its session, or the request proof it answers (SPEC §7.2).
-    if (session.sessionId === undefined && !metaOptions.requestProofDigest) {
-      throw new TypeError('A response proof names its session, or the request proof it answers (requestProofDigest)');
-    }
-    const hashes = await this.generateCanonicalHashes(request, response, profile);
-    if (precomputed !== undefined) hashes.requestHash = precomputed;
-    const proofNonce = base64urlEncodeFromBytes(
-      await this.cryptoProvider.randomBytes(16),
-    );
-
-    // Only what the signature covers goes into the meta (`signedProofMeta`): an option the
-    // schema does not name, or an optional claim given as "", never reaches it.
-    const meta: ProofMeta = signedProofMeta({
-      did: this.identity.did,
-      kid: this.identity.kid,
-      ts: Math.floor(Date.now() / 1000),
-      nonce: proofNonce,
-      audience: session.audience,
-      ...(session.sessionId === undefined ? {} : { sessionId: session.sessionId }),
-      requestHash: hashes.requestHash,
-      ...(hashes.responseHash !== undefined
-        ? { responseHash: hashes.responseHash }
-        : {}),
-      ...(profile === RESPONSE_PROOF_PROFILE_ENVELOPE
-        ? { prf: RESPONSE_PROOF_PROFILE_ENVELOPE }
-        : {}),
-      ...metaOptions,
-    });
-
-    const jws = await this.generateJWS(meta, headerParameters);
-
-    return { jws, meta };
+    return generateDetachedProof({ identity: this.identity, crypto: this.cryptoProvider, request, response, session, options });
   }
 
   /**
@@ -265,50 +188,7 @@ export class ProofGenerator {
    * response. Used to bind step-up approval grants to a specific action.
    */
   async hashRequest(request: ToolRequest): Promise<string> {
-    return (await this.generateCanonicalHashes(request)).requestHash;
-  }
-
-  private async generateCanonicalHashes(
-    request: ToolRequest,
-    response?: ToolResponse,
-    profile?: ResponseProofProfile,
-  ): Promise<{ requestHash: string; responseHash?: string }> {
-    return computeCanonicalHashes(
-      request,
-      response,
-      (bytes) => this.cryptoProvider.hash(bytes),
-      profile,
-    );
-  }
-
-  private async generateJWS(meta: ProofMeta, headerParameters: Readonly<Record<string, string>> = {}): Promise<string> {
-    try {
-      // jose's CompactSign owns the JWS signing-input construction, so
-      // canonicalization stays inside the library and the signing input is the
-      // same regardless of how the signing key was supplied.
-      const privateKey = await ed25519SigningKey(this.identity.privateKey);
-
-      // Shared payload shape (buildProofJwsPayload) — the verifier reconstructs
-      // this exact object from received meta, so the two cannot drift.
-      const payload = buildProofJwsPayload(meta);
-
-      // Use canonicalized JSON (RFC 8785) for deterministic payload serialization.
-      // This ensures signature verification succeeds regardless of JSON key ordering.
-      const canonicalPayload = canonicalizeJson(payload);
-      const payloadBytes = new TextEncoder().encode(canonicalPayload);
-
-      // `alg` and `kid` come first and are the generator's own, whatever else the header is given.
-      const own = { alg: 'EdDSA', kid: this.identity.kid };
-      const jws = await new CompactSign(payloadBytes)
-        .setProtectedHeader({ ...own, ...headerParameters, ...own })
-        .sign(privateKey);
-
-      return jws;
-    } catch (error) {
-      throw new Error(
-        `Failed to generate JWS: ${error instanceof Error ? error.message : 'Unknown error'}`
-      );
-    }
+    return (await computeCanonicalHashes(request, undefined, (bytes) => this.cryptoProvider.hash(bytes))).requestHash;
   }
 
   /**

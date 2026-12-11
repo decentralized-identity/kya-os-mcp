@@ -391,6 +391,7 @@ export {
 // Proof module
 export {
   ProofGenerator,
+  generateDetachedProof,
   createProofResponse,
   extractCanonicalData,
   computeCanonicalHashes,

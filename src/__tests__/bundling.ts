@@ -59,7 +59,9 @@ export function useConsumerDir(prefix: string): () => string {
 export function packageModules(inputs: Record<string, { bytesInOutput: number }>): string[] {
   return Object.entries(inputs)
     .filter(([, input]) => input.bytesInOutput > 0)
-    .map(([path]) => /(?:^|\/)dist\/(.+)$/.exec(path.replaceAll('\\', '/'))?.[1])
+    .map(([path]) => path.replaceAll('\\', '/'))
+    .filter((path) => !path.includes('node_modules/')) // a dependency's, which may have a dist/ of its own
+    .map((path) => /(?:^|\/)dist\/(.+)$/.exec(path)?.[1])
     .filter((path): path is string => path !== undefined)
     .sort();
 }

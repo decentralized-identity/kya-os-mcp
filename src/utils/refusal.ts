@@ -6,9 +6,10 @@
  * refusal. The code is chosen where the refusal is decided, never read back out of its reason.
  */
 
-import { isRefusalCode, isTransientRefusal, type RefusalCode } from '../refusal-codes.js';
+import { isRefusalCode, type RefusalCode } from '../refusal-codes.js';
 import { DeadlineExceededError } from './deadline.js';
 import { readFailureKind } from './read-failure.js';
+import { isTransientRefusal } from './transient-refusal.js';
 
 /** The catalog's code type, for the modules that build a refusal with {@link coded}. */
 export type { RefusalCode } from '../refusal-codes.js';

@@ -32,11 +32,13 @@ describe('readGrantRequestService', () => {
     ['two of the id', [service(), service({ id: `${WALLET}#grant-requests` })]],
     ['another type', [service({ type: 'LinkedDomains' })]],
     ['one address alone', [service({ serviceEndpoint: 'https://wallet.example/agent-requests' })]],
+    ['no address', [service({ serviceEndpoint: null })]],
     ['no sheet', [service({ serviceEndpoint: { requests: ADDRESSES.requests } })]],
     ['two origins', [service({ serviceEndpoint: { ...ADDRESSES, sheet: 'https://sheet.example/approve/' } })]],
     ['two ports', [service({ serviceEndpoint: { ...ADDRESSES, sheet: 'https://wallet.example:8443/approve/' } })]],
     ['http', [service({ serviceEndpoint: { requests: 'http://wallet.example/a', sheet: 'http://wallet.example/b' } })]],
     ['a user', [service({ serviceEndpoint: { ...ADDRESSES, requests: 'https://a@wallet.example/agent-requests' } })]],
+    ['a password', [service({ serviceEndpoint: { ...ADDRESSES, requests: 'https://:b@wallet.example/agent-requests' } })]],
     ['a query', [service({ serviceEndpoint: { ...ADDRESSES, sheet: 'https://wallet.example/approve/?a=1' } })]],
     ['an empty query', [service({ serviceEndpoint: { ...ADDRESSES, sheet: 'https://wallet.example/approve/?' } })]],
     ['a fragment', [service({ serviceEndpoint: { ...ADDRESSES, sheet: 'https://wallet.example/approve/#a' } })]],
@@ -53,6 +55,7 @@ describe('readGrantRequestService', () => {
     expect(read(local)).toBeUndefined();
     expect(read(local, { development: true })).toEqual(at('http://wallet.localhost:4430'));
     expect(read([service({ serviceEndpoint: at('http://wallet.example') })], { development: true })).toBeUndefined();
+    expect(read([service({ serviceEndpoint: at('ftp://wallet.localhost') })], { development: true })).toBeUndefined();
   });
 });
 

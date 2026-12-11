@@ -194,6 +194,25 @@ function refusedMember(payload: Readonly<Record<string, unknown>>): string | und
   return unknown ?? Object.entries(PAYLOAD_RULES).find(([member, holds]) => !holds(payload[member], payload))?.[0];
 }
 
+/** `returnTo` in the one spelling the format takes, so a server may write its address as it likes. */
+function spelled(returnTo: string): string {
+  return urlOf(returnTo)?.href ?? returnTo;
+}
+
+/**
+ * Check the terms a server sets, as it starts, for the requests `server`, its DID, will sign.
+ *
+ * @throws {TypeError} naming the first the format does not take.
+ */
+export function assertGrantRequestTerms(server: string, terms: GrantRequestTerms): void {
+  const returnTo = terms.returnTo === undefined ? undefined : spelled(terms.returnTo);
+  for (const [term, value] of Object.entries({ ...terms, returnTo })) {
+    if (value !== undefined && !PAYLOAD_RULES[term as keyof GrantRequestTerms](value, { iss: server })) {
+      throw new TypeError(`[kya-os] ${term} is ${describeValue(value)}, which a grant request by ${describeValue(server)} does not take`);
+    }
+  }
+}
+
 /** Whether `kid` names a method of the DID `did` by its absolute name. */
 function isMethodOf(did: unknown, kid: unknown): kid is string {
   return typeof did === 'string' && isName(kid) && kid.startsWith(`${did}#`) && kid.length > did.length + 1;
@@ -222,8 +241,7 @@ export async function signGrantRequest(input: GrantRequestInput): Promise<string
     maxGrantSeconds: input.maxGrantSeconds ?? DEFAULT_MAX_GRANT_SECONDS,
     assurance: input.assurance ?? [],
     rules: PERSON_GRANT_RULES,
-    // The one spelling the format takes, so a server may write its address as it likes.
-    ...(returnTo === undefined ? {} : { returnTo: urlOf(returnTo)?.href ?? returnTo }),
+    ...(returnTo === undefined ? {} : { returnTo: spelled(returnTo) }),
   };
   const refuse = (what: string): TypeError => new TypeError(`[kya-os] A grant request cannot be signed: ${what}`);
   if (!isMethodOf(identity.did, identity.kid)) throw refuse(`its kid, ${describeValue(identity.kid)}, is no method of ${describeValue(identity.did)}`);

@@ -251,7 +251,9 @@ export interface KyaOsDelegationGate {
    * `org.kya-os/delegation-credential` (SPEC.md §14), which the MCP tool
    * adapter hands the gate as the call context's `requestMeta`; a 1.x client
    * may pass it as the `_kyaos_delegation` argument instead.
-   * - If absent: returns a `needs_authorization` response with the consentUrl.
+   * - If absent: returns a `needs_authorization` response with the consentUrl. On a server that
+   *   lists wallets it also names the server's DID and those wallets, and for an agent whose
+   *   holder proof the call carries it holds the grant request the server signed for it.
    * - If present but invalid: returns a structured error with reason.
    * - If valid with correct scope: strips every `_kyaos*` argument and calls the handler.
    */
@@ -259,7 +261,21 @@ export interface KyaOsDelegationGate {
     toolName: string,
     config: {
       scopeId: string;
-      consentUrl: string;
+      /**
+       * The page the challenge links to, where the server explains what it asks. May be left out
+       * where `delegation.trustedRootWallets` lists a wallet: the link is then the first one's sheet.
+       */
+      consentUrl?: string;
+      /**
+       * The longest grant a person's wallet is asked for, in whole seconds (default 30 days). This
+       * and the next two are what the server asks of a grant beside `scopeId`, in the grant request it
+       * signs, so they need `delegation.trustedRootWallets`.
+       */
+      maxGrantSeconds?: number;
+      /** What the person's approval must meet: `["passkey:webauthn"]` for a passkey touch (default nothing). */
+      assurance?: readonly string[];
+      /** Where the wallet sends the person's browser once they answered: an https address on the host of the server's DID. */
+      returnTo?: string;
       /**
        * Optional presentation hook for the `needs_authorization` challenge.
        * Given the structured challenge, return the tool-response content to emit

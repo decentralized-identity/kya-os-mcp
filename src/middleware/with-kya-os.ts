@@ -40,6 +40,7 @@ import {
 } from "./with-kya-os.types.js";
 import type { MiddlewareDeps } from "./with-kya-os.deps.js";
 import { createDelegationVerification } from "./with-kya-os.delegation-verify.js";
+import { createChallengeBuilder } from "./with-kya-os.challenge.js";
 import { createGrantResolution } from "./with-kya-os.grants.js";
 import { createPolicyGate } from "./with-kya-os.policy-gate.js";
 import { createDelegationGate } from "./with-kya-os.delegation-gate.js";
@@ -248,6 +249,7 @@ export function createKyaOsMiddleware(
   const { wrapWithDelegation } = requiringRootIssuers(
     createDelegationGate(deps, {
       delegationVerification,
+      challenges: createChallengeBuilder(deps, delegationVerification),
       attachOutcomeProof: session.attachOutcomeProof,
       requireProofLayer: session.requireProofLayer,
       resolveExistingGrant,

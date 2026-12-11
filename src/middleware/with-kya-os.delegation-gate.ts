@@ -26,6 +26,7 @@ import type {
 } from "./with-kya-os.types.js";
 import type { MiddlewareDeps, AttachOutcomeProof, RequireProofLayer } from "./with-kya-os.deps.js";
 import type { GrantResolution } from "./with-kya-os.grants.js";
+import type { ChallengeBuilder, DelegationGateConfig } from "./with-kya-os.challenge.js";
 import { sanitizeForMessage, withoutControlArgs } from "./with-kya-os.helpers.js";
 import {
   carried,
@@ -37,7 +38,6 @@ import {
 import {
   type DelegationRecords,
   type DelegationVerification,
-  type DelegationGateConfig,
 } from "./with-kya-os.delegation-verify.js";
 import type { AuthorizationEvidence } from "../audit/types.js";
 import { carriedRequestProofDigest, withCallBinding, type CallBinding } from "./with-kya-os.call-binding.js";
@@ -86,6 +86,7 @@ function chainOf(
 /** Collaborators the delegation gate borrows from its sibling sub-factories. */
 export interface DelegationGateWiring {
   delegationVerification: DelegationVerification;
+  challenges: ChallengeBuilder;
   attachOutcomeProof: AttachOutcomeProof;
   requireProofLayer: RequireProofLayer;
   resolveExistingGrant: GrantResolution["resolveExistingGrant"];
@@ -117,7 +118,6 @@ export function createDelegationGate(
   const {
     verifyEncodableDelegation,
     buildDelegationErrorResponse,
-    buildNeedsAuthorizationChallenge,
   } = wiring.delegationVerification;
 
   function wrapWithDelegation(
@@ -125,6 +125,7 @@ export function createDelegationGate(
     config: DelegationGateConfig,
     handler: KyaOsToolHandler,
   ): KyaOsToolHandler {
+    const buildChallenge = wiring.challenges.forTool(toolName, config);
     return async (args: Record<string, unknown>, sessionId?: string, incoming?: KyaOsCallContext) => {
       requireProofLayer();
       // What the call carries in its params._meta, or in the _kyaos_* arguments of a 1.x client (SPEC.md §14).
@@ -153,7 +154,7 @@ export function createDelegationGate(
         // Holder-of-key first, then policy-permitted session reuse. The resolver
         // revalidates signed evidence on both paths. On a hit, run the handler
         // with exactly the call shape a verified delegation would have produced.
-        const resolvedGrant = await resolveExistingGrant(
+        const { resolved: resolvedGrant, provenAgent } = await resolveExistingGrant(
           toolName,
           args,
           sessionId,
@@ -204,8 +205,7 @@ export function createDelegationGate(
         // so a verifier that recomputes it over what it received detects a
         // tampered/MITM-swapped consent URL. Best-effort: attachOutcomeProof
         // no-ops if no session resolves.
-        const { challenge, message } =
-          await buildNeedsAuthorizationChallenge(toolName, config);
+        const { challenge, message } = await buildChallenge(provenAgent);
         return attachOutcomeProof(
           challenge,
           toolName,

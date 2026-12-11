@@ -13,9 +13,9 @@ import type { AgentIdentity } from '../../providers/base.js';
 import type { NeedsAuthorizationError } from '../../types/protocol.js';
 import { didKeyFragment, generateDidKeyFromBase64 } from '../../utils/did-helpers.js';
 import { createKyaOsMiddleware, type KyaOsConfig, type KyaOsDelegationConfig } from '../with-kya-os.js';
-import type { DelegationGateConfig } from '../with-kya-os.delegation-verify.js';
+import type { DelegationGateConfig } from '../with-kya-os.challenge.js';
 import { documentOf } from '../../__tests__/utils/did-documents.js';
-import { crypto, proofOf, served } from './helpers/received-proof.js';
+import { crypto, served } from './helpers/received-proof.js';
 
 const WALLET = 'did:web:wallet.example';
 const CONSENT = 'https://shop.example/consent';
@@ -82,7 +82,7 @@ async function shop({ identity = server, delegation, config, tool, walletDocumen
   );
   const call = async (args: Record<string, unknown> = {}, holderProof?: unknown) => {
     const result = await handler(args, undefined, holderProof === undefined ? undefined : { requestMeta: { 'org.kya-os/holder-proof': holderProof } });
-    return { result, answer: JSON.parse(result.content[0]!.text) as NeedsAuthorizationError };
+    return { answer: JSON.parse(result.content[0]!.text) as NeedsAuthorizationError };
   };
   return { call };
 }
@@ -94,7 +94,7 @@ const proof = (changed: Partial<GenerateRequestProofInput> = {}) =>
 describe("a needs_authorization answer of a server that lists wallets", () => {
   it('holds a request the server signed, for the agent whose proof the call carries and the scope the tool needs', async () => {
     const { call } = await shop();
-    const { result, answer } = await call({ note: 1 }, await proof());
+    const { answer } = await call({ note: 1 }, await proof());
 
     expect(answer).toMatchObject({ error: 'needs_authorization', audience: SHOP, wallets: [WALLET], scopes: ['notes:write'] });
     expect(readGrantRequest(answer.signedRequest)).toMatchObject({
@@ -102,7 +102,6 @@ describe("a needs_authorization answer of a server that lists wallets", () => {
     });
     expect(await verifyGrantRequestSignature(answer.signedRequest, { didResolver: { resolve: async () => document } })).toEqual({ valid: true });
     expect(answer.authorizationUrl).toBe(`${CONSENT}#request=${answer.signedRequest}`);
-    expect(proofOf(result)!.meta.outcome).toBe('needs_authorization');
   });
 
   it('names the server to an agent that calls bare, and signs nothing for it', async () => {

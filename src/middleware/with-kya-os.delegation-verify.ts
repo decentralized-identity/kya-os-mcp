@@ -15,7 +15,7 @@ import { dependencyTimeout, totalTimeout } from "../utils/deadline.js";
 import {
   buildDidResolverRegistry,
 } from "../delegation/did-resolver-registry.js";
-import { DelegationCredentialVerifier } from "../delegation/vc-verifier.js";
+import { DelegationCredentialVerifier, type DIDResolver } from "../delegation/vc-verifier.js";
 import {
   validateDelegationChain as validateDelegationChainCore,
   type ChainValidationResult,
@@ -37,51 +37,16 @@ import {
   type Authenticated,
   type DelegationCheck,
 } from "./with-kya-os.delegation-check.js";
-import {
-  createNeedsAuthorizationError,
-  type DelegationCredential,
-} from "../types/protocol.js";
+import type { DelegationCredential } from "../types/protocol.js";
 import { logger } from "../logging/index.js";
 import { TtlCache } from "../utils/ttl-cache.js";
 import { cacheTtlOption } from "../utils/cache-options.js";
 import { wholeNumberOption } from "../utils/whole-number-option.js";
-import { isRecord } from "../utils/guards.js";
 import { coded } from "../utils/refusal.js";
-import type {
-  KyaOsChallengeFormatter,
-  KyaOsToolHandler,
-  KyaOsToolResult,
-} from "./with-kya-os.types.js";
+import type { KyaOsToolHandler } from "./with-kya-os.types.js";
 import type { MiddlewareDeps } from "./with-kya-os.deps.js";
 import { sanitizeForMessage } from "./with-kya-os.helpers.js";
-import { withoutOutcomeMeta } from "./with-kya-os.session.js";
 import { isEncodableDelegation, UNENCODABLE_DELEGATION_REASON } from "./with-kya-os.delegation-encoding.js";
-
-/** Per-tool delegation-gate config shared by the gate + its challenge builder. */
-export interface DelegationGateConfig {
-  scopeId: string;
-  consentUrl: string;
-  formatChallenge?: KyaOsChallengeFormatter;
-}
-
-/**
- * The challenge result a `formatChallenge` hook returned, in either form: its
- * content alone (an array), or content with `structuredContent`, `isError` and
- * `_meta`. All of it is set before the challenge is signed. The `_meta`
- * members only the middleware may set are dropped, never trusted. Undefined
- * for a value of neither form.
- */
-function toChallengeResult(formatted: unknown): KyaOsToolResult | undefined {
-  if (Array.isArray(formatted)) return { content: formatted };
-  if (!isRecord(formatted) || !Array.isArray(formatted.content)) return undefined;
-  const { content, structuredContent, isError, _meta } = formatted;
-  return withoutOutcomeMeta({
-    content,
-    ...(isRecord(structuredContent) ? { structuredContent } : {}),
-    ...(typeof isError === "boolean" ? { isError } : {}),
-    ...(isRecord(_meta) ? { _meta } : {}),
-  });
-}
 
 export type { DelegationCheck, DelegationRecords };
 
@@ -115,20 +80,10 @@ export interface DelegationVerification {
     error: string,
     reason: string,
   ): Awaited<ReturnType<KyaOsToolHandler>>;
-  /**
-   * Build the signed-later `needs_authorization` challenge for a call that
-   * arrived without a delegation or resolvable grant: a fresh resume token, a
-   * 5-minute expiry, and the result to emit (respecting `config.formatChallenge`,
-   * which falls back to the default JSON challenge if it throws or returns
-   * neither content nor a challenge result).
-   */
-  buildNeedsAuthorizationChallenge(
-    toolName: string,
-    config: DelegationGateConfig,
-  ): Promise<{
-    challenge: KyaOsToolResult;
-    message: string;
-  }>;
+  /** The resolver delegations are verified with, for the gate's other reads of a DID the operator names. */
+  didResolver: DIDResolver;
+  /** How long one resolution may take. */
+  dependencyTimeoutMs: number;
 }
 
 export function createDelegationVerification(
@@ -415,67 +370,11 @@ export function createDelegationVerification(
     };
   }
 
-  async function buildNeedsAuthorizationChallenge(
-    toolName: string,
-    config: DelegationGateConfig,
-  ): Promise<{
-    challenge: KyaOsToolResult;
-    message: string;
-  }> {
-    const tokenBytes = await cryptoProvider.randomBytes(16);
-    const hex = Array.from(tokenBytes)
-      .map((b) => b.toString(16).padStart(2, "0"))
-      .join("");
-    const resumeToken = [
-      hex.slice(0, 8),
-      hex.slice(8, 12),
-      hex.slice(12, 16),
-      hex.slice(16, 20),
-      hex.slice(20),
-    ].join("-");
-    const expiresAt = Math.floor(Date.now() / 1000) + 300;
-
-    const authError = createNeedsAuthorizationError({
-      message: `Tool "${toolName}" requires delegation with scope: ${config.scopeId}`,
-      authorizationUrl: config.consentUrl,
-      resumeToken,
-      expiresAt,
-      scopes: [config.scopeId],
-    });
-
-    // config.formatChallenge lets a server render the challenge (e.g. a markdown
-    // link for LLM clients, or an error result with structuredContent) BEFORE
-    // it is signed, so the proof binds exactly what the client receives. A
-    // throwing hook, or one returning neither form, gets the default challenge.
-    const defaultChallenge = (): KyaOsToolResult => ({
-      content: [{ type: "text", text: JSON.stringify(authError) }],
-    });
-    let challenge = defaultChallenge();
-    if (config.formatChallenge) {
-      try {
-        const formatted = toChallengeResult(config.formatChallenge(authError));
-        if (formatted) {
-          challenge = formatted;
-        } else {
-          logger.error(
-            "[kya-os] formatChallenge returned neither content nor a challenge result; using the default challenge",
-            { tool: toolName },
-          );
-        }
-      } catch (error) {
-        logger.error("[kya-os] formatChallenge threw; using the default challenge", {
-          tool: toolName,
-          error: error instanceof Error ? error.message : String(error),
-        });
-      }
-    }
-    return { challenge, message: authError.message };
-  }
-
   return {
     verifyDelegation,
     verifyEncodableDelegation,
     buildDelegationErrorResponse,
-    buildNeedsAuthorizationChallenge,
+    didResolver,
+    dependencyTimeoutMs,
   };
 }

@@ -505,6 +505,7 @@ export {
   type KyaOsMiddleware,
   type KyaOsToolDefinition,
   type KyaOsToolHandler,
+  type KyaOsCallContext,
   type KyaOsToolResult,
   type KyaOsServer,
   type KyaOsAuthorizationOutcome,

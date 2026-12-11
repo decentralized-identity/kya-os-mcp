@@ -635,6 +635,26 @@ The full reference (the calls, how each one waits, what the operator reads, and 
 [SPEC-WORKLOAD.md](./SPEC-WORKLOAD.md) specifies that credential, whose word a relying party believes about it, and the `_meta` key `org.kya-os/deployment` a request carries it under.
 Every refusal of a workload's identity or of a deployment credential carries a refusal code from SPEC-WORKLOAD.md Appendix A, such as `workload_expired`, `audience_mismatch` or `deployment_mismatch`, and `transient` is true only for a code that says a dependency failed, such as `bundle_unavailable` for a trust bundle that could not be read.
 
+### Post-quantum signatures (experimental)
+
+`@kya-os/mcp/post-quantum` reads an ML-DSA (FIPS 204) or SLH-DSA-SHA2-128s (FIPS 205) public key as a DID document publishes it, as an `AKP` JWK (RFC 9964) or a `Multikey`, and verifies a JWS signed with it.
+It checks signatures with `node:crypto` where the runtime supports the suite: Node 24, and Node 22 releases built with OpenSSL 3.5, such as 22.23.
+It decides that by testing the runtime, not by reading the Node version.
+Node 20 cannot check these signatures; on Workers or in a browser, pass a `PostQuantumVerifier` of your own.
+
+```typescript
+import { readPostQuantumMethodKey, verifyPostQuantumJws } from '@kya-os/mcp/post-quantum';
+
+const reading = readPostQuantumMethodKey(method); // a verification method of the signer's DID document
+if ('key' in reading) {
+  const result = await verifyPostQuantumJws(jws, reading.key, { detachedPayload });
+  // 'verified', 'refused', or 'unsupported' where this runtime cannot check the suite
+  console.log(result.status);
+}
+```
+
+Nothing else in the package reads a post-quantum signature yet, and these exports may change in a minor release while the post-quantum profile is a draft.
+
 ## Links
 
 - [Spec](./SPEC.md) | [Card Profile](./SPEC-ENTITY-CARD.md) | [Post-Quantum Profile (draft)](./SPEC-PQ.md) | [Spec changes](./SPEC-CHANGES.md) | [Reference implementation notes](./REFERENCE-IMPLEMENTATION.md) | [Changelog](./CHANGELOG.md) | [DIF TAAWG](https://identity.foundation/working-groups/trusted-agents.html) | [npm](https://www.npmjs.com/package/@kya-os/mcp)

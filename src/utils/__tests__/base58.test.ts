@@ -9,6 +9,7 @@ import {
   isValidBase58,
   MAX_BASE58_DECODE_LENGTH,
 } from "../base58.js";
+import { codePointName } from "../quote-text.js";
 import { extractPublicKeyFromDidKey } from "../../delegation/did-key-resolver.js";
 import { verificationMethodJwk } from "../../delegation/verification-method-key.js";
 import { DelegationCredentialIssuer } from "../../delegation/vc-issuer.js";
@@ -18,6 +19,16 @@ import { base64urlEncodeFromBytes } from "../base64.js";
 import { generateDidKeyFromBase64, generateDidKeyFromBytes } from "../did-helpers.js";
 import { served } from '../../middleware/__tests__/helpers/received-proof.js';
 import { anyRootUnlessListed } from '../../middleware/__tests__/helpers/root-issuers.js';
+
+/** The message `base58Decode` refuses `encoded` with, or `decoded` when it decodes it. */
+function refusalOf(encoded: string): string {
+  try {
+    base58Decode(encoded);
+    return "decoded";
+  } catch (error) {
+    return (error as Error).message;
+  }
+}
 
 describe("Base58 Utilities", () => {
   describe("base58Encode", () => {
@@ -142,9 +153,37 @@ describe("Base58 Utilities", () => {
       }).toThrow("Invalid base58 character");
     });
 
-    it("quotes the character it refuses, so a control character reaches no message raw", () => {
-      expect(() => base58Decode("ABC\u001bDEF")).toThrow(new Error('Invalid base58 character "\\u001b"'));
-      expect(() => base58Decode("ABC\nDEF")).toThrow(new Error('Invalid base58 character "\\n"'));
+    it("names the character it refuses as a code point, so a control character reaches no message raw", () => {
+      expect(() => base58Decode("ABC\u001bDEF")).toThrow(new Error("Invalid base58 character U+001b"));
+      expect(() => base58Decode("ABC\nDEF")).toThrow(new Error("Invalid base58 character U+000a"));
+    });
+
+    it("names any refused character by its code point, a surrogate pair as one, so every message is printable ASCII", () => {
+      const encoded = ["ABC0DEF", "ABC DEF", "ABC+DEF", 'ABC"DEF', "ABC\\DEF", "ABC\u00e9DEF", "ABC\u007fDEF", "ABC\u200bDEF", "ABC\u202eDEF", "ABC\u{1F600}DEF", "ABC\ud800DEF"];
+      expect(encoded.map(refusalOf)).toEqual([
+        "Invalid base58 character U+0030",
+        "Invalid base58 character U+0020",
+        "Invalid base58 character U+002b",
+        "Invalid base58 character U+0022",
+        "Invalid base58 character U+005c",
+        "Invalid base58 character U+00e9",
+        "Invalid base58 character U+007f",
+        "Invalid base58 character U+200b",
+        "Invalid base58 character U+202e",
+        "Invalid base58 character U+1f600",
+        "Invalid base58 character U+d800",
+      ]);
+    });
+
+    it("names each character it refuses as codePointName does, the name quoteText gives a character it does not keep", () => {
+      const refused: number[] = [];
+      for (let codePoint = 0; codePoint < 0x80; codePoint += 1) {
+        if (!isValidBase58(String.fromCodePoint(codePoint))) refused.push(codePoint);
+      }
+      refused.push(0x80, 0xa0, 0xe9, 0x2028, 0x202e, 0xfeff, 0xd800, 0xdfff, 0x1f600, 0xe0001, 0x10ffff);
+      expect(refused).toHaveLength(81);
+      const drifted = refused.filter((codePoint) => refusalOf(`ABC${String.fromCodePoint(codePoint)}DEF`) !== `Invalid base58 character ${codePointName(codePoint)}`);
+      expect(drifted).toEqual([]);
     });
   });
 

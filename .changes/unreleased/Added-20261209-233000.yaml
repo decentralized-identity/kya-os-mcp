@@ -1,0 +1,15 @@
+kind: Added
+body: |-
+    **`@kya-os/mcp/post-quantum` verifies ML-DSA and SLH-DSA signatures.**
+    It reads an ML-DSA-44, ML-DSA-65, ML-DSA-87 or SLH-DSA-SHA2-128s public
+    key as a DID document publishes it, as an `AKP` JWK (RFC 9964) or a
+    `Multikey`, gives its RFC 7638 thumbprint, and verifies a JWS, its
+    payload carried or detached, under it. `nodePostQuantumVerifier` checks
+    the signatures with `node:crypto` where the runtime can, decided by
+    testing the runtime: Node 24, and Node 22 releases built with OpenSSL
+    3.5. Node 20 cannot. On Workers or in a browser, pass a
+    `PostQuantumVerifier` of your own. Nothing else in the package reads a
+    post-quantum signature yet, and these exports are experimental: they
+    may change in a minor release while the post-quantum profile is a
+    draft.
+time: 2026-12-09T23:30:00.000000-06:00

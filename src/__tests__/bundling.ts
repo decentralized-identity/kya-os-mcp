@@ -54,3 +54,12 @@ export function useConsumerDir(prefix: string): () => string {
     return dir;
   };
 }
+
+/** The package's own modules a bundle holds, by their path under `dist/`: those that put any bytes into the output. */
+export function packageModules(inputs: Record<string, { bytesInOutput: number }>): string[] {
+  return Object.entries(inputs)
+    .filter(([, input]) => input.bytesInOutput > 0)
+    .map(([path]) => /(?:^|\/)dist\/(.+)$/.exec(path.replaceAll('\\', '/'))?.[1])
+    .filter((path): path is string => path !== undefined)
+    .sort();
+}

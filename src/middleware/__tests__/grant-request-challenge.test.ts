@@ -62,16 +62,15 @@ interface Setup {
   readonly walletDocument?: DIDDocument | null;
 }
 
-/** A server that lists {@link WALLET}, holds callers to their proof, and has one tool that needs `notes:write`. */
+/** A server that lists {@link WALLET}, with no setting beside it, and has one tool that needs `notes:write`. */
 async function shop({ identity = server, delegation, config, tool, walletDocument = WALLET_DOCUMENT }: Setup = {}) {
   const didResolver: DIDResolver = { resolve: async (did) => (did === WALLET ? walletDocument : null) };
   const kyaos = await served(createKyaOsMiddleware(
     {
       identity,
-      requireAtomicNonce: true,
       session: { sessionTtlMinutes: 60 },
       ...config,
-      delegation: delegation ?? { trustedRootWallets: [WALLET], holderBinding: 'enforce', didResolver },
+      delegation: delegation ?? { trustedRootWallets: [WALLET], didResolver },
     },
     crypto,
   ));
@@ -134,6 +133,12 @@ describe("a needs_authorization answer of a server that lists wallets", () => {
     expect((await call({ note: 1 }, made)).answer).not.toHaveProperty('signedRequest');
   });
 
+  it.each(['off', 'warn', 'enforce'] as const)('is signed whatever holderBinding says, here "%s", since a listed wallet\'s grant needs its agent\'s proof under each', async (holderBinding) => {
+    const { call } = await shop({ delegation: { trustedRootWallets: [WALLET], holderBinding } });
+    expect((await call({ note: 1 }, await proof())).answer).toHaveProperty('signedRequest');
+    expect(told()).toEqual([]);
+  });
+
   it('signs the terms the tool sets', async () => {
     const terms = { maxGrantSeconds: 3600, assurance: ['passkey:webauthn'], returnTo: 'https://shop.example/done' };
     const { call } = await shop({ tool: terms });
@@ -190,17 +195,6 @@ describe('a server that lists wallets and cannot sign a request', () => {
     await shop();
     await shop({ identity: await keyed(), delegation: { trustedRootIssuers: [SHOP] } });
     expect(told()).toEqual([]);
-  });
-
-  it.each<[string, Setup, RegExp]>([
-    ['holderBinding is not "enforce"', { delegation: { trustedRootWallets: [WALLET], holderBinding: 'warn' } }, /holderBinding/],
-    ['requireAtomicNonce is off', { config: { requireAtomicNonce: false } }, /requireAtomicNonce/],
-  ])('signs none while %s, since its rules would not be true', async (_what, setup, setting) => {
-    const { call } = await shop(setup);
-    expect(told()).toEqual([expect.stringMatching(setting)]);
-    const { answer } = await call({ note: 1 }, await proof());
-    expect(answer).toMatchObject({ audience: SHOP });
-    expect(answer).not.toHaveProperty('signedRequest');
   });
 
   it.each<[string, Partial<DelegationGateConfig>, RegExp]>([

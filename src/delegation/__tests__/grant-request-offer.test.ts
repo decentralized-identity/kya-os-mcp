@@ -77,6 +77,19 @@ describe('offerGrantRequest', () => {
     expect(String(warn.mock.calls[0])).toContain('scopes');
   });
 
+  it('answers without a request too long for the format, never with a part of one, and tells the operator once', async () => {
+    const warn = vi.spyOn(logger, 'warn').mockImplementation(() => undefined);
+    const scopes = Array.from({ length: 16 }, (_, n) => `${String.fromCharCode(97 + n)}${'a'.repeat(127)}:${'a'.repeat(128)}`);
+    const short = await offerGrantRequest(answer({ scopes }), offer(), agent);
+    expect(readGrantRequest(short.signedRequest)).toMatchObject({ scopes });
+    expect(warn).not.toHaveBeenCalled();
+
+    const wallets = [1, 2].map((n) => `did:web:w${n}.example:${'a'.repeat(1000)}`);
+    expect(await offerGrantRequest(answer({ scopes }), offer({ wallets }), agent)).toEqual({ ...answer({ scopes }), audience: SHOP, wallets });
+    expect(warn).toHaveBeenCalledTimes(1);
+    expect(String(warn.mock.calls[0])).toContain('8192');
+  });
+
   it('changes nothing in the answer it was given', async () => {
     const given = Object.freeze(answer({ display: Object.freeze({ qrUrl: CONSENT }) }));
     await offerGrantRequest(given, offer(), agent);

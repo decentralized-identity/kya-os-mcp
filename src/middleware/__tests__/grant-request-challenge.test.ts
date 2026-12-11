@@ -182,6 +182,13 @@ describe('a server that lists wallets and cannot sign a request', () => {
     expect(answer).not.toHaveProperty('audience');
   });
 
+  it('asks for the scope a tool has by default, its name and execute', async () => {
+    const { call } = await shop({ tool: { scopeId: `${TOOL}:execute` } });
+    const { answer } = await call({ note: 1 }, await proof());
+    expect(readGrantRequest(answer.signedRequest)).toMatchObject({ scopes: ['save_note:execute'] });
+    expect(told()).toEqual([]);
+  });
+
   it('is told, as it wraps the tool, of a scope a person cannot be asked for', async () => {
     const { call } = await shop({ tool: { scopeId: 'notes:*' } });
     expect(told()).toEqual([expect.stringMatching(/save_note.*notes:\*/)]);

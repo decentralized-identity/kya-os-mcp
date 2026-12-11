@@ -7,6 +7,7 @@ import { beforeAll, describe, expect, it } from 'vitest';
 import type { AgentIdentity } from '../../providers/base.js';
 import {
   grantRequestFault,
+  isGrantScope,
   readGrantRequest,
   signGrantRequest,
   verifyGrantRequestSignature,
@@ -40,6 +41,42 @@ const input = (changed: Partial<GrantRequestInput> = {}): GrantRequestInput => (
   ...changed,
 });
 
+/** The longest half a scope has. */
+const LONGEST = 'a'.repeat(128);
+
+describe('isGrantScope', () => {
+  it.each([
+    'notes:read', 'place_order:execute', 'getUser:execute', 'notes.write:execute', 'a-b:c-d', 'A:Z', '0:9', '_:.', `${LONGEST}:${LONGEST}`,
+  ])('takes %s', (scope) => {
+    expect(isGrantScope(scope)).toBe(true);
+  });
+
+  it.each<[string, unknown]>([
+    ['a wildcard resource', '*:x'],
+    ['a wildcard action', 'x:*'],
+    ['two colons', 'a:b:c'],
+    ['no colon', 'notes'],
+    ['no resource', ':x'],
+    ['no action', 'x:'],
+    ['nothing', ''],
+    ['a colon alone', ':'],
+    ['a resource of 129 characters', `${LONGEST}a:x`],
+    ['an action of 129 characters', `x:${LONGEST}a`],
+    ['a space inside', 'place order:execute'],
+    ['a space before', ' a:b'],
+    ['a line end after', 'a:b\n'],
+    ['a slash', 'notes/a:read'],
+    ['a Cyrillic letter that looks like a', `${String.fromCodePoint(0x430)}:b`],
+    ['the Kelvin sign, whose small letter is k', `${String.fromCodePoint(0x212a)}:b`],
+    ['a full-width colon', `a${String.fromCodePoint(0xff1a)}b`],
+    ['a letter with an accent', `${String.fromCodePoint(0xe9)}:b`],
+    ['a list of one', ['a:b']],
+    ['no value', undefined],
+  ])('refuses %s', (_what, scope) => {
+    expect(isGrantScope(scope)).toBe(false);
+  });
+});
+
 describe('signGrantRequest', () => {
   it('writes exactly the header and the payload of the format, for five minutes and a grant of at most thirty days', async () => {
     const [header, payload] = decoded(await signGrantRequest(input()));
@@ -68,6 +105,13 @@ describe('signGrantRequest', () => {
   it('asks each scope once, in ascending order, whatever order the server names them in', async () => {
     const [, payload] = decoded(await signGrantRequest(input({ scopes: ['b:b', 'a:z', 'b:b', 'a:a'] })));
     expect(payload).toMatchObject({ scopes: ['a:a', 'a:z', 'b:b'] });
+  });
+
+  it('asks for the scope a tool has by default, its name and execute, and orders scopes by their character codes', async () => {
+    const jws = await signGrantRequest(input({ scopes: ['place_order:execute', 'a:b', 'notes.write:execute', 'getUser:execute', 'a-b:c', 'Z:a'] }));
+    const scopes = ['Z:a', 'a-b:c', 'a:b', 'getUser:execute', 'notes.write:execute', 'place_order:execute'];
+    expect(decoded(jws)[1]).toMatchObject({ scopes });
+    expect(readGrantRequest(jws)).toMatchObject({ scopes });
   });
 
   it('writes a return in the one spelling a URL has', async () => {
@@ -100,7 +144,7 @@ describe('signGrantRequest', () => {
     ['no wallet', () => ({ wallets: [] }), /aud/],
     ['an agent that is no did:key', () => ({ agentDid: 'did:web:agent.example' }), /sub/],
     ['no scope', () => ({ scopes: [] }), /scopes/],
-    ['a scope that is no resource:action word', () => ({ scopes: ['notes'] }), /scopes/],
+    ['a scope with no action', () => ({ scopes: ['notes'] }), /scopes/],
     ['seventeen scopes', () => ({ scopes: Array.from({ length: 17 }, (_, n) => `notes:a${n}`) }), /scopes/],
     ['a grant of no time', () => ({ maxGrantSeconds: 0 }), /maxGrantSeconds/],
     ['a return to another host', () => ({ returnTo: 'https://other.example/' }), /returnTo/],
@@ -152,13 +196,20 @@ describe('readGrantRequest', () => {
     ['scopes out of order', { scopes: ['notes:write', 'notes:read'] }],
     ['a scope twice', { scopes: ['notes:read', 'notes:read'] }],
     ['a scope with a wildcard', { scopes: ['notes:*'] }],
-    ['a scope in upper case', { scopes: ['Notes:read'] }],
+    ['a small letter before a capital', { scopes: ['a:b', 'B:a'] }],
     ['seventeen scopes', { scopes: Array.from({ length: 17 }, (_, n) => `notes:${String.fromCharCode(97 + n)}`) }],
     ['a grant of no time', { maxGrantSeconds: 0 }],
     ['a grant time that is text', { maxGrantSeconds: '3600' }],
     ['an assurance that is no list', { assurance: 'passkey:webauthn' }],
     ['an assurance twice', { assurance: ['passkey:webauthn', 'passkey:webauthn'] }],
+    ['an assurance with a capital', { assurance: ['Passkey:webauthn'] }],
+    ['an assurance with an underscore', { assurance: ['pass_key:webauthn'] }],
+    ['an assurance with a dot', { assurance: ['passkey:web.authn'] }],
+    ['an assurance of 33 characters', { assurance: [`${'a'.repeat(33)}:webauthn`] }],
     ['rules that are no name', { rules: '' }],
+    ['rules with a capital', { rules: 'Kya-person-grant-1' }],
+    ['rules with an underscore', { rules: 'kya_person-grant-1' }],
+    ['rules with a dot', { rules: 'kya-person-grant-1.1' }],
     ['an http return', { returnTo: 'http://shop.example/' }],
     ['a return to another host', { returnTo: 'https://other.example/' }],
     ['a return to another port', { returnTo: 'https://shop.example:8443/' }],
@@ -176,6 +227,8 @@ describe('readGrantRequest', () => {
   it.each<[string, Record<string, unknown>]>([
     ['eight wallets', { aud: Array.from({ length: 8 }, (_, n) => `did:web:w${n}.example`) }],
     ['sixteen scopes', { scopes: Array.from({ length: 16 }, (_, n) => `notes:${String.fromCharCode(97 + n)}`) }],
+    ['sixteen scopes of the longest form', { scopes: Array.from({ length: 16 }, (_, n) => `${String.fromCharCode(97 + n)}${'a'.repeat(127)}:${LONGEST}`) }],
+    ['a capital before a small letter', { scopes: ['B:a', 'a:b'] }],
     ['an end 600 seconds after its start', { exp: NOW + 600 }],
     ['a grant of one second', { maxGrantSeconds: 1 }],
     ['an assurance word this library does not know', { assurance: ['hardware:key'] }],

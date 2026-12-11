@@ -13,19 +13,9 @@ import { z } from 'zod';
 import { toMcpToolCallback } from '../../middleware/mcp-tool-callback.js';
 import { withKyaOs } from '../../middleware/with-kya-os-server.js';
 import { AnsweringFetchProvider } from '../../__tests__/utils/adopter-providers.js';
-import { signedStatusList } from '../../__tests__/utils/adopter-issuers.js';
-import { ed25519SignerFromJwk } from '../../card/index.js';
 import { createGrantAgent } from '../grant-agent.js';
 import { openLoopback } from '../loopback.js';
-import { aWorld, callOf, LIST, SHEET, SHOP_URL, WALLET, type World } from './helpers/world.js';
-
-/** The wallet's status list as it signs one, with each index of `stopped` set. */
-async function listOf({ wallet: { wallet } }: World, stopped: readonly number[]) {
-  const base64url = (base64: string): string => Buffer.from(base64, 'base64').toString('base64url');
-  const privateJwk = { kty: 'OKP' as const, crv: 'Ed25519' as const, x: base64url(wallet.key.publicKey), d: base64url(wallet.key.privateKey) };
-  const signer = await ed25519SignerFromJwk({ did: wallet.did, kid: wallet.key.kid, privateJwk });
-  return signedStatusList({ did: wallet.did, key: wallet.key, document: { id: wallet.did }, signer }, LIST, stopped);
-}
+import { aWorld, callOf, LIST, SHEET, SHOP_URL, statusListOf, WALLET, type World } from './helpers/world.js';
 
 /** The network the server reads: each party's DID document at its own host, and the wallet's list as `list` gives it each time. */
 const networkOf = (world: World, list: () => Promise<Response>) =>
@@ -38,7 +28,7 @@ const networkOf = (world: World, list: () => Promise<Response>) =>
 
 it('has the person asked, takes the code at the loopback address, and runs the call until the person stops the grant', async () => {
   const world = await aWorld();
-  let list = async (): Promise<Response> => Response.json(await listOf(world, []));
+  let list = async (): Promise<Response> => Response.json(await statusListOf(world.wallet.wallet, []));
   const server = new McpServer({ name: 'notes', version: '1.0.0' });
   const kyaos = await withKyaOs(server, {
     crypto: world.crypto,
@@ -82,12 +72,12 @@ it('has the person asked, takes the code at the loopback address, and runs the c
     expect(await agent.request(callOf('save_note'))).toMatchObject({ state: 'answered', result: { content: [{ type: 'text', text: 'Saved.' }] } });
     const unread = async () => new Response('down', { status: 503 });
     const forged = async () => {
-      const { credentialSubject, ...signed } = await listOf(world, [7]);
-      return Response.json({ ...signed, credentialSubject: { ...credentialSubject, encodedList: (await listOf(world, [])).credentialSubject.encodedList } });
+      const { credentialSubject, ...signed } = await statusListOf(world.wallet.wallet, [7]);
+      return Response.json({ ...signed, credentialSubject: { ...credentialSubject, encodedList: (await statusListOf(world.wallet.wallet, [])).credentialSubject.encodedList } });
     };
     const clear = list;
     const said: unknown[] = [];
-    for (const now of [unread, clear, forged, clear, async () => Response.json(await listOf(world, [7]))]) {
+    for (const now of [unread, clear, forged, clear, async () => Response.json(await statusListOf(world.wallet.wallet, [7]))]) {
       list = now;
       const outcome = await agent.request(callOf('save_note'));
       said.push(outcome.state === 'refused' ? outcome.error : outcome.state);

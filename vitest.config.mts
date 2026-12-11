@@ -10,6 +10,10 @@ export default defineConfig({
       // points; this also keeps example tests exercising src/ instead of a
       // possibly stale dist/ build.
       {
+        find: /^@kya-os\/mcp\/agent$/,
+        replacement: fileURLToPath(new URL('./src/agent/index.ts', import.meta.url)),
+      },
+      {
         find: /^@kya-os\/mcp\/authz$/,
         replacement: fileURLToPath(new URL('./src/authz/index.ts', import.meta.url)),
       },

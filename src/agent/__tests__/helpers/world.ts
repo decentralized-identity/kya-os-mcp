@@ -21,6 +21,8 @@ import { SystemClockProvider } from '../../../providers/system-clock.js';
 import type { DetachedProof } from '../../../types/protocol.js';
 import { delegationRecord, signedJwt } from '../../../__tests__/utils/delegation-credentials.js';
 import { didKeyFragment, generateDidKeyFromBase64 } from '../../../utils/did-helpers.js';
+import { signedStatusList } from '../../../__tests__/utils/adopter-issuers.js';
+import { ed25519SignerFromJwk } from '../../../card/index.js';
 import { createGrantAgent, type AgentRequest, type GrantAgentOptions } from '../../grant-agent.js';
 
 export const SHOP = 'did:web:shop.example';
@@ -28,9 +30,12 @@ export const SHOP_URL = 'https://shop.example/mcp';
 export const WALLET = 'did:web:wallet.example';
 export const REQUESTS = 'https://wallet.example/agent-requests';
 export const SHEET = 'https://wallet.example/approve/';
-const PERSON = 'did:web:person.example';
+export const PERSON = 'did:web:person.example';
 /** The status list the wallet keeps of its people's grants. */
 export const LIST = 'https://lists.wallet.example/1';
+
+/** Where the wallet takes grant requests, as its DID document says it. */
+export const WALLET_SERVICE = { id: '#grant-requests', type: 'KyaOsGrantRequests', serviceEndpoint: { requests: REQUESTS, sheet: SHEET } };
 
 /** What the shop's tools answer: their name and the text each was given. */
 export interface ToolResult {
@@ -74,7 +79,7 @@ const proofVerifier = (): ProofVerifier =>
   });
 
 /** The wallet's two routes, as REFERENCE-IMPLEMENTATION.md states them. */
-class WalletServer {
+export class WalletServer {
   readonly kept = new Map<string, Kept>();
   /** What a case has the wallet do to the grant it gives, before the note is made. */
   grantFor: (request: GrantRequest) => Partial<{ audience: string; scopes: string[]; subject: string; seconds: number }> = () => ({});
@@ -168,16 +173,23 @@ class WalletServer {
   }
 }
 
+/** The status list of `wallet` as it signs one, with each index of `stopped` set. */
+export async function statusListOf(wallet: Wallet, stopped: readonly number[]) {
+  const base64url = (base64: string): string => Buffer.from(base64, 'base64').toString('base64url');
+  const privateJwk = { kty: 'OKP' as const, crv: 'Ed25519' as const, x: base64url(wallet.key.publicKey), d: base64url(wallet.key.privateKey) };
+  const signer = await ed25519SignerFromJwk({ did: wallet.did, kid: wallet.key.kid, privateJwk });
+  return signedStatusList({ did: wallet.did, key: wallet.key, document: { id: wallet.did }, signer }, LIST, stopped);
+}
+
 /** The world a case runs in. Its shop lists the wallet and sets nothing beside that, but for what `shopSets`. */
 export async function aWorld(shopSets: Pick<KyaOsDelegationConfig, 'holderBinding'> = {}) {
   const [{ key: shopKey, document: shopDocument }, wallet, person, agent] = await Promise.all([
     serverAt(SHOP), walletAt(WALLET), personAt(PERSON), agentKey(),
   ]);
-  const walletService = { id: '#grant-requests', type: 'KyaOsGrantRequests', serviceEndpoint: { requests: REQUESTS, sheet: SHEET } };
   /** The DID documents of the world, by DID. A case may take one out. */
   const documents = new Map<string, DIDDocument>([
     [SHOP, shopDocument],
-    [WALLET, { ...wallet.document, service: [walletService] } as DIDDocument],
+    [WALLET, { ...wallet.document, service: [WALLET_SERVICE] } as DIDDocument],
     [PERSON, person.document([listSignerService(WALLET)])],
   ]);
   const walletServer = new WalletServer(wallet, person, () => documents.get(SHOP)!);

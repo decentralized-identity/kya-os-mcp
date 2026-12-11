@@ -54,6 +54,8 @@ A grant the gate kept is held to the same: a later call with no delegation reuse
 | Pin your roots with `trustedRootIssuers` alone | Nothing: `holderBinding` decides for them, as before. |
 
 A gateway or a runtime that authorizes calls itself, with no gate, makes the same check with the new `createPresentedGrantCheck`.
+**A valid verdict of it says nothing about the tool: a host that does not then call `scopeSatisfies` for every scope the tool needs lets the grant run anything.**
+The gate, `wrapWithDelegation`, makes that comparison itself.
 
 ### A credential that states a fact twice states it the same
 

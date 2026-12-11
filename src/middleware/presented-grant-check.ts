@@ -11,7 +11,9 @@
  * may carry the grant, its entry note and the proof where it likes, and may check a request that
  * calls no tool by giving it a name and its arguments.
  *
- * It does not decide the scope a tool needs. The host does, with `scopeSatisfies`, as the gate does.
+ * IT DOES NOT COMPARE THE GRANT WITH THE TOOL. A valid verdict says that the grant is real and is this
+ * caller's, not that it covers the call: a host that does not then ask `scopeSatisfies` for every scope
+ * the tool needs lets any grant run any tool. See {@link PresentedGrantVerdict}.
  */
 
 import { getDelegationScopes } from "../delegation/chain-enforcement.js";
@@ -154,9 +156,20 @@ interface PresentedGrantRefusal {
  * The answer of a {@link PresentedGrantCheck}. A denial by the server's `operatorList` comes as stage
  * `grant` with the code `delegation_revoked`, as a status list's revocation does, so a host that must
  * tell the two apart does it by what its own list answered.
+ *
+ * `valid: true` says nothing about the tool. Run it only where the grant covers every scope the tool
+ * needs, and refuse a tool that names none, as no grant can be said to cover it:
+ *
+ * ```ts
+ * const covered =
+ *   verdict.valid && needed.length > 0 && needed.every((scope) => scopeSatisfies(scope, verdict.grant.credential).satisfied);
+ * ```
+ *
+ * `scopeSatisfies` answers with an object, which is never falsy: read its `satisfied`.
  */
 export type PresentedGrantVerdict =
   | {
+      /** The grant is real and the caller's. Whether it covers the tool is still to be asked, with `scopeSatisfies`. */
       valid: true;
       grant: VerifiedGrant;
       /**

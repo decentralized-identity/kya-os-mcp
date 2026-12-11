@@ -459,6 +459,7 @@ A VC-JWT that states `aud` must name this server there, as a string or as one of
 A root whose `issuerDid` is not the `issuer` of its credential is refused, with or without the list and before any DID is resolved, so the `issuerDid` of an accepted root is the DID that signed it.
 
 **Checking a grant outside the gate:** a gateway or a runtime that authorizes calls itself makes the same check with `createPresentedGrantCheck`.
+**It does not compare the grant with the tool: a valid verdict says nothing about the tool, and a host that does not then call `scopeSatisfies` lets the grant run anything.**
 It takes with each call the server it is for, so one instance serves many servers and keeps the DID documents and status lists it read between their calls, and no answer.
 
 ```ts
@@ -468,9 +469,15 @@ const verdict = await grants.check(
   { toolName, args, grant, entryNote, holderProof },
   { serverDid, trustedRootWallets: ['did:web:wallet.example'] },
 );
+
+// Every scope the tool needs, and a tool that names none is refused.
+const needed = scopesOf(toolName);
+const covered =
+  verdict.valid && needed.length > 0 && needed.every((scope) => scopeSatisfies(scope, verdict.grant.credential).satisfied);
 ```
 
-Use the grant only where `verdict.valid` is `true`.
+Run the tool only where `covered` is `true`.
+`scopeSatisfies` answers with an object, so read its `satisfied`: the object itself is never falsy.
 `verdict.stage` says whether the `grant` or its `holder-proof` was refused, and `verdict.reason` is fit to show the caller.
 
 **The operator's list:** to refuse grants your server has denied, beside the status lists their issuers keep, pass `delegation.operatorList`, an object whose `isDenied({ grantId, agentDid })` answers whether the list denies a grant or the agent it was granted to.

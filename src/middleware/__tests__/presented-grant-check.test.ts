@@ -21,7 +21,7 @@ import { NodeCryptoProvider } from '../../__tests__/utils/node-crypto-provider.j
 import type { DIDDocument, DIDResolver, StatusListResolver } from '../../delegation/vc-verifier.types.js';
 import type { FetchProvider, NonceCacheProvider } from '../../providers/base.js';
 import { MemoryNonceCacheProvider } from '../../providers/memory.js';
-import { createPresentedGrantCheck, type PresentedGrantVerdict } from '../presented-grant-check.js';
+import { createPresentedGrantCheck, type PresentedGrantCall, type PresentedGrantServer, type PresentedGrantVerdict } from '../presented-grant-check.js';
 import { KYA_OS_ENTRY_NOTE_META_KEY, KYA_OS_HOLDER_PROOF_META_KEY } from '../request-meta.js';
 import type { KyaOsDelegationConfig } from '../with-kya-os.config-types.js';
 
@@ -68,9 +68,21 @@ const proof = (instead: Partial<Parameters<typeof proofBy>[1]> = {}, by: Agent =
 const options = (delegation: KyaOsDelegationConfig): KyaOsDelegationConfig =>
   ({ statusListResolver: clear, fetchProvider: nothingServed, didResolver: resolver, ...delegation });
 
-/** The exported check under `delegation`, with a store of used proofs of its own. */
-const checkOf = (delegation: KyaOsDelegationConfig = WALLETS, nonceCache: NonceCacheProvider = new MemoryNonceCacheProvider()) =>
-  createPresentedGrantCheck({ serverDid: server.did, cryptoProvider: new NodeCryptoProvider(), delegation: options(delegation), nonceCache });
+/**
+ * The exported check for this server under `delegation`, with a store of used proofs of its own. What
+ * `delegation` says of whose roots are taken goes with each call, and the rest to the instance.
+ */
+const checkOf = (delegation: KyaOsDelegationConfig = WALLETS, nonceCache: NonceCacheProvider = new MemoryNonceCacheProvider(), serverDid = server.did) => {
+  const { trustedRootIssuers, trustedRootWallets, operatorList, ...reading } = options(delegation);
+  const check = createPresentedGrantCheck({ cryptoProvider: new NodeCryptoProvider(), delegation: reading, nonceCache });
+  const mine: PresentedGrantServer = {
+    serverDid,
+    ...(trustedRootIssuers === undefined ? {} : { trustedRootIssuers }),
+    ...(trustedRootWallets === undefined ? {} : { trustedRootWallets }),
+    ...(operatorList === undefined ? {} : { operatorList }),
+  };
+  return { check: (call: PresentedGrantCall) => check.check(call, mine) };
+};
 
 /** What an answer comes to: `valid` and how the holder stands, or the stage that refused and its code. */
 const inShort = (verdict: PresentedGrantVerdict): string =>
@@ -195,7 +207,7 @@ describe('each proof is good once', () => {
     expect({ answers, ran, runs: gate.runs() }).toEqual({ answers: [REFUSED.check, TAKEN.check], ran: [REFUSED.gate, TAKEN.gate], runs: 1 });
   });
 
-  it('is not built with trustedRootWallets over a store that has no atomic consume(), and says which setting and what to do', async () => {
+  it('is not built over a store that has no atomic consume(), the gate only with trustedRootWallets, and says which setting and what to do', async () => {
     const seen = new Set<string>();
     const store = { has: async (nonce: string) => seen.has(nonce), add: async (nonce: string) => void seen.add(nonce) } as unknown as NonceCacheProvider;
     const thrown = async (build: () => unknown) => {
@@ -206,15 +218,20 @@ describe('each proof is good once', () => {
         return `${(error as Error).name}: ${(error as Error).message}`;
       }
     };
-    const why =
-      'TypeError: [kya-os] delegation.trustedRootWallets is set and nonceCache has no atomic consume(), so two copies of one holder proof ' +
+    const why = (opening: string) =>
+      `TypeError: [kya-os] ${opening} nonceCache has no atomic consume(), so two copies of one holder proof ` +
       'sent together could both pass. Give your nonceCache a consume() that takes each nonce once, or use a MemoryNonceCacheProvider on a single instance.';
     expect({
       check: await thrown(() => checkOf(WALLETS, store)),
       gate: await thrown(() => delegationGate({ server, config: options(WALLETS), nonceCache: store })),
       checkWithout: await thrown(() => checkOf({ trustedRootIssuers: [PERSON] }, store)),
       gateWithout: await thrown(() => delegationGate({ server, config: options({ trustedRootIssuers: [PERSON] }), nonceCache: store })),
-    }).toEqual({ check: why, gate: why, checkWithout: 'built', gateWithout: 'built' });
+    }).toEqual({
+      check: why('createPresentedGrantCheck:'),
+      gate: why('delegation.trustedRootWallets is set and'),
+      checkWithout: why('createPresentedGrantCheck:'),
+      gateWithout: 'built',
+    });
   });
 });
 
@@ -258,8 +275,8 @@ describe('what is read, and when', () => {
     const statusListResolver: StatusListResolver = { checkStatus: async (status) => { asked.push(String(status.statusListCredential)); return false; } };
     const delegation: KyaOsDelegationConfig = { ...WALLETS, statusListResolver, fetchProvider };
     const call = { ...CALL, grant: forged.jwt, holderProof: await proof({ grant: forged.jwt }), entryNote: await entryNoteOf(wallet, forged, { signer: forger.key }) };
-    const check = createPresentedGrantCheck({ serverDid: server.did, cryptoProvider: new NodeCryptoProvider(), delegation, nonceCache: new MemoryNonceCacheProvider() });
-    const answer = inShort(await check.check(call));
+    const check = createPresentedGrantCheck({ cryptoProvider: new NodeCryptoProvider(), delegation: { statusListResolver, fetchProvider }, nonceCache: new MemoryNonceCacheProvider() });
+    const answer = inShort(await check.check(call, { serverDid: server.did, trustedRootWallets: [WALLET] }));
     const askedByCheck = asked.splice(0);
     const gate = await delegationGate({ server, config: delegation });
     const outcome = await gate.logged(forged.jwt, { args: CALL.args, requestMeta: { [KYA_OS_ENTRY_NOTE_META_KEY]: call.entryNote, [KYA_OS_HOLDER_PROOF_META_KEY]: call.holderProof } });
@@ -325,20 +342,16 @@ describe('the answer of the exported check', () => {
     expect([await check(listing, listing), await check(CALL, listing), await check(listing, CALL)]).toEqual([TAKEN.check, REFUSED.check, REFUSED.check]);
   });
 
-  it('is not built for a server with no DID, nor with no word of whose roots it takes', () => {
-    const build = (serverDid: unknown, delegation: KyaOsDelegationConfig) => {
-      try {
-        createPresentedGrantCheck({ serverDid: serverDid as string, cryptoProvider: new NodeCryptoProvider(), delegation, nonceCache: new MemoryNonceCacheProvider() });
-        return 'built';
-      } catch (error) {
-        return `${(error as Error).name}: ${(error as Error).message}`;
-      }
-    };
-    expect([build(undefined, WALLETS), build(' ', WALLETS), build(server.did, {}), build(server.did, { allowAnyRootIssuer: true })]).toEqual([
-      expect.stringMatching(/^TypeError: .*serverDid must be/),
-      expect.stringMatching(/^TypeError: .*serverDid must be/),
-      expect.stringMatching(/^Error: .*delegation\.trustedRootIssuers is not set/),
-      'built',
-    ]);
+  it('refuses a call for a server with no DID, with no word of whose roots it takes, or with a list that is none, and throws for none of them', async () => {
+    const check = createPresentedGrantCheck({ cryptoProvider: new NodeCryptoProvider(), delegation: options({}), nonceCache: new MemoryNonceCacheProvider() });
+    const answers = [];
+    for (const given of [
+      undefined, null, {}, { serverDid: server.did }, { trustedRootWallets: [WALLET] }, { serverDid: ' ', trustedRootWallets: [WALLET] },
+      { serverDid: server.did, trustedRootWallets: WALLET }, { serverDid: server.did, trustedRootWallets: [WALLET], operatorList: {} },
+    ]) {
+      const call = { ...CALL, grant: grant.jwt, entryNote: note, holderProof: await proof() };
+      answers.push(inShort(await check.check(call, given as unknown as PresentedGrantServer)));
+    }
+    expect({ answers, resolved }).toEqual({ answers: Array.from({ length: 8 }, () => 'grant, configuration_error'), resolved: [] });
   });
 });

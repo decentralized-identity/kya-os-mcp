@@ -1,9 +1,11 @@
 /**
  * The check of a presented grant, for a host that authorizes a call itself: a runtime or a gateway
- * that does not wrap its tools with `wrapWithDelegation`. {@link createPresentedGrantCheck} takes the
- * gate's own options and makes the gate's own check, by the same code: the grant as it was received,
- * its chain, its root, its status, the operator's list, and the proof that the caller holds the key
- * of the agent the grant was made to.
+ * that does not wrap its tools with `wrapWithDelegation`. {@link createPresentedGrantCheck} makes the
+ * gate's own check, by the same code: the grant as it was received, its chain, its root, its status,
+ * the operator's list, and the proof that the caller holds the key of the agent the grant was made to.
+ *
+ * One instance may answer for many servers. Each call says which it is for and whose roots that server
+ * takes, and the instance keeps between calls the DID documents and status lists it read, never an answer.
  *
  * The host passes in everything the check reads of a call. It never reads an MCP request, so a host
  * may carry the grant, its entry note and the proof where it likes, and may check a request that
@@ -14,25 +16,58 @@
 
 import type { CryptoProvider, NonceCacheProvider } from "../providers/base.js";
 import type { DelegationCredential } from "../types/protocol.js";
+import type { OperatorList } from "../delegation/operator-list.js";
 import type { RefusalCode } from "../refusal-codes.js";
 import type { KyaOsDelegationConfig } from "./with-kya-os.config-types.js";
 
-/** What {@link createPresentedGrantCheck} is built from. */
+/** What {@link createPresentedGrantCheck} is built from: how grants are read, and nothing of whose roots are taken. */
 export interface PresentedGrantCheckOptions {
-  /** The DID of this server: a grant must name it as its audience, and a holder proof be addressed to it. */
-  serverDid: string;
   cryptoProvider: CryptoProvider;
-  /** The gate's own `delegation` options, read, and refused when they are wrong, as `withKyaOs` does. */
-  delegation: KyaOsDelegationConfig;
   /**
-   * Where used holder proofs are kept, so that each is taken once. Every instance of a server shares
-   * one. With `delegation.trustedRootWallets` it must have an atomic `consume()`.
+   * Where used holder proofs are kept, apart for each server DID, so that each is taken once. Every
+   * instance that answers for a server shares one, and it must have an atomic `consume()`.
    */
   nonceCache: NonceCacheProvider;
-  /** Refuse a `nonceCache` without an atomic `consume()`, whatever the roots. Default `false`. */
-  requireAtomicNonce?: boolean;
+  /**
+   * The gate's `delegation` options that say how a grant is read, refused when they are wrong as
+   * `withKyaOs` refuses them. Whose roots are taken is said with each call ({@link PresentedGrantServer}).
+   * With no `statusListResolver` the check reads status lists itself, through `fetchProvider`, and
+   * checks each list's proof. The fetches and the cache of one given here are the host's own.
+   */
+  delegation?: Omit<
+    KyaOsDelegationConfig,
+    "trustedRootIssuers" | "trustedRootWallets" | "operatorList" | "allowAnyRootIssuer" | "verificationCache"
+  >;
+  /** How long a DID document is kept, in milliseconds: a finite number, 0 or more. Default 300,000. */
+  didCacheTtlMs?: number;
+  /**
+   * How long a status list the check reads itself is kept, in milliseconds: a finite number, 0 or
+   * more. A revocation may go unseen for this long. Default 0, which reads the list for each call;
+   * calls at the same moment share one read.
+   */
+  statusListCacheTtlMs?: number;
   /** Read DID documents and status lists on private and local hosts. For local development only. */
   development?: boolean;
+}
+
+/**
+ * The server one call is for, and whose grants it takes. A host that answers for many organisations
+ * gives each call its own organisation's. One of the two lists must be given.
+ */
+export interface PresentedGrantServer {
+  /** The DID of this server: a grant must name it as its audience, and a holder proof be addressed to it. */
+  serverDid: string;
+  /** As `delegation.trustedRootIssuers`. */
+  trustedRootIssuers?: readonly string[];
+  /**
+   * As `delegation.trustedRootWallets`: a list, or a function that gives one, which is called only
+   * for a grant for this server whose root `trustedRootIssuers` does not name. An empty list admits
+   * no wallet. One that throws, or has not answered within `delegation.dependencyTimeoutMs`, refuses
+   * the call.
+   */
+  trustedRootWallets?: readonly string[] | (() => Promise<readonly string[]>);
+  /** As `delegation.operatorList`. */
+  operatorList?: OperatorList;
 }
 
 /** One call, as its host read it. */
@@ -45,7 +80,7 @@ export interface PresentedGrantCall {
   grant: unknown;
   /** The holder proof the agent made for this call: an object, or its JSON text. */
   holderProof?: unknown;
-  /** The entry note a wallet gave for the grant, which may admit its root under `delegation.trustedRootWallets`. */
+  /** The entry note a wallet gave for the grant, which may admit its root under `trustedRootWallets`. */
   entryNote?: unknown;
 }
 
@@ -113,8 +148,8 @@ export type PresentedGrantVerdict =
 
 /** A check built by {@link createPresentedGrantCheck}. */
 export interface PresentedGrantCheck {
-  /** Check one call. It never throws for anything a call holds. */
-  check(call: PresentedGrantCall): Promise<PresentedGrantVerdict>;
+  /** Check one call to `server`. It never throws: a `server` that is not one refuses the call as `configuration_error`. */
+  check(call: PresentedGrantCall, server: PresentedGrantServer): Promise<PresentedGrantVerdict>;
 }
 
 /** Build the check of presented grants that `options` describe. */

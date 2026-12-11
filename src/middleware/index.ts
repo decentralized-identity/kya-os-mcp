@@ -50,6 +50,7 @@ export {
   type PresentedGrantCall,
   type PresentedGrantCheck,
   type PresentedGrantCheckOptions,
+  type PresentedGrantServer,
   type PresentedGrantVerdict,
   type VerifiedGrant,
 } from './presented-grant-check.js';

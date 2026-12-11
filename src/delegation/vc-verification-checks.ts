@@ -23,7 +23,7 @@ import {
   isEddsaJcs2022Proof,
 } from "../utils/eddsa-jcs-2022.js";
 import { issuerOf } from "../utils/guards.js";
-import { DATE_TIME_FORM, parseDateTime } from "../utils/rfc3339.js";
+import { parseXsdDateTimeStamp } from "../utils/rfc3339.js";
 import { carryingContext } from "../utils/status-check-carrier.js";
 import { readVerdict } from "../utils/verdict.js";
 import { coded, refusal, refusalCodeOf, type Checked, type Refusal } from "../utils/refusal.js";
@@ -91,11 +91,11 @@ export function validateBasicProperties(
   if (
     isEddsaJcs2022Proof(vc.proof) &&
     vc.proof["expires"] !== undefined &&
-    parseDateTime(vc.proof["expires"]) === undefined
+    parseXsdDateTimeStamp(vc.proof["expires"]) === undefined
   ) {
     return refusal(
       "delegation_malformed",
-      `Proof expires ${describeValue(vc.proof["expires"])} is not ${DATE_TIME_FORM}`,
+      `Proof expires ${describeValue(vc.proof["expires"])} is not an xsd:dateTimeStamp`,
     );
   }
 
@@ -264,6 +264,7 @@ export async function verifySignature(
           vc as unknown as Record<string, unknown>,
           vc.proof as Record<string, unknown>,
           issuerDid,
+          { requireExactContext: true },
         );
         if (preflight !== undefined) {
           return refused(preflight.code, preflight.reason);

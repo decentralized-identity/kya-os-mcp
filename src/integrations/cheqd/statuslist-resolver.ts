@@ -48,7 +48,7 @@
  * Freshness: an internal {@link TtlCache} holds the VERIFIED document
  * (default 10 s — one fetch amortizes across every credential on a list;
  * `cacheTtlMs: 0` disables), and fetches a kept list again once its validity
- * window has ended. Compose `withStatusCache` on top for a
+ * window or its signed proof has expired. Compose `withStatusCache` on top for a
  * declared per-bit staleness SLA. `invalidateCache()` drops the document and
  * defeats upstream HTTP caches on the next fetch.
  */
@@ -90,9 +90,11 @@ import { developmentMode } from '../../utils/development-mode.js';
 import { admittingPrivateHosts, type PrivateNetworkTransport } from '../../utils/private-network-rule.js';
 import { ed25519KeyBytes, isSmallOrderEd25519Key } from '../../utils/ed25519-public-key.js';
 import {
+  isEddsaJcs2022Proof,
   prepareEddsaJcs2022Verification,
   sha256BytesFromProvider,
 } from '../../utils/eddsa-jcs-2022.js';
+import { parseXsdDateTimeStamp } from '../../utils/rfc3339.js';
 import { RefusalError } from '../../utils/refusal.js';
 import { NetworkRefusalError } from '../../utils/thrown-words.js';
 import { TtlCache } from '../../utils/ttl-cache.js';
@@ -202,6 +204,12 @@ export class CheqdStatusListResolver implements StatusListResolver {
       credential.credentialSubject.encodedList,
       (bytes, limits) => this.opts.decompressor.decompress(bytes, limits),
     );
+    // A signed list or its proof can expire while resolving the issuer or inflating the bits.
+    const nowMs = Date.now();
+    if (!proofIsCurrent(credential.proof, nowMs)) {
+      throw new RefusalError('status_signer_untrusted', 'Status list proof expired before the status bit could be read');
+    }
+    assertStatusListValidity(credential, nowMs, this.skewMs);
     return readStatusBit(bits, index);
   }
 
@@ -222,7 +230,9 @@ export class CheqdStatusListResolver implements StatusListResolver {
   ): Promise<StatusList2021Credential> {
     const nowMs = Date.now();
     const kept = this.cache.get(url);
-    const cached = kept && acceptStatusListValidity(kept, nowMs, this.skewMs).valid ? kept : undefined;
+    const cached = kept && proofIsCurrent(kept.proof, nowMs) && acceptStatusListValidity(kept, nowMs, this.skewMs).valid
+      ? kept
+      : undefined;
     const credential = cached ?? (await this.fetchList(url));
     const verdict = acceptStatusList(credential, {
       statusListCredential: url,
@@ -236,10 +246,10 @@ export class CheqdStatusListResolver implements StatusListResolver {
     }
     if (!cached) {
       await this.assertSignature(credential);
+      assertStatusListValidity(credential, Date.now(), this.skewMs);
       this.bustNextFetch = false;
       this.cache.set(url, credential);
     }
-    assertStatusListValidity(credential, nowMs, this.skewMs);
     return credential;
   }
 
@@ -347,6 +357,13 @@ export class CheqdStatusListResolver implements StatusListResolver {
       );
     }
   }
+}
+
+/** Only the standard proof covers its own expiry. Legacy proof metadata is unsigned. */
+function proofIsCurrent(proof: StatusList2021Credential['proof'], nowMs: number): boolean {
+  if (!isEddsaJcs2022Proof(proof) || proof['expires'] === undefined) return true;
+  const expiresAt = parseXsdDateTimeStamp(proof['expires']);
+  return expiresAt !== undefined && nowMs <= expiresAt;
 }
 
 function ed25519KeyBase64(jwk: { x?: unknown }): string | undefined {

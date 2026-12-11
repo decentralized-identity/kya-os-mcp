@@ -16,7 +16,7 @@ import {
   isEddsaJcs2022Proof,
 } from '../utils/eddsa-jcs-2022.js';
 import { isRecord } from '../utils/guards.js';
-import { parseDateTime } from '../utils/rfc3339.js';
+import { parseDateTime, parseXsdDateTimeStamp } from '../utils/rfc3339.js';
 import { DEFAULT_MAX_CLOCK_SKEW_MS, windowBreach } from '../utils/validity-window.js';
 
 export { DATA_INTEGRITY_V2_CONTEXT };
@@ -405,7 +405,7 @@ export function isDelegationCredentialExpired(vc: DelegationCredential): boolean
   }
 
   if (isEddsaJcs2022Proof(vc.proof) && vc.proof['expires'] !== undefined) {
-    const proofExpiresAt = parseDateTime(vc.proof['expires']);
+    const proofExpiresAt = parseXsdDateTimeStamp(vc.proof['expires']);
     if (proofExpiresAt === undefined || proofExpiresAt < Date.now()) {
       return true;
     }

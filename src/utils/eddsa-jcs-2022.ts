@@ -15,7 +15,7 @@ import { describeValue } from './describe-value.js';
 import { isRecord } from './guards.js';
 import { MAX_JSON_NESTING_DEPTH } from './json-preflight.js';
 import { nestsDeeperThan } from './plain-data.js';
-import { DATE_TIME_FORM, parseDateTime } from './rfc3339.js';
+import { parseXsdDateTimeStamp } from './rfc3339.js';
 import { isFragment } from './uri-syntax.js';
 
 export const DATA_INTEGRITY_PROOF_TYPE = 'DataIntegrityProof' as const;
@@ -97,10 +97,6 @@ export function encodeEddsaJcs2022Signature(signature: Uint8Array): string {
   return `z${base58Encode(signature)}`;
 }
 
-export function isValidXsdDateTimeStamp(value: unknown): boolean {
-  return typeof value === 'string' && parseDateTime(value) !== undefined && !/[tz]/.test(value);
-}
-
 export function copyContext(context: unknown): unknown {
   return Array.isArray(context) ? [...context] : context;
 }
@@ -122,17 +118,10 @@ export function proofContextStartsDocumentContext(
   );
 }
 
-/** Copy own property descriptors of `object` except `excluded` (preserves `__proto__` and accessors). */
-export function withoutOwnMember(
-  object: Record<string, unknown>,
-  excluded: string,
-): Record<string, unknown> {
-  const copy: Record<string, unknown> = {};
-  for (const key of Reflect.ownKeys(object)) {
-    if (key === excluded) continue;
-    Object.defineProperty(copy, key, Object.getOwnPropertyDescriptor(object, key)!);
-  }
-  return copy;
+function descriptorsWithout(object: Record<string, unknown>, excluded: string): PropertyDescriptorMap {
+  const descriptors = Object.getOwnPropertyDescriptors(object);
+  delete descriptors[excluded];
+  return descriptors;
 }
 
 export function buildEddsaJcs2022ProofConfig(params: {
@@ -185,22 +174,22 @@ export function splitEddsaJcs2022Inputs(
   proof: Record<string, unknown>,
   canonical?: CanonicalJsonOptions,
 ): { readonly unsecured: Record<string, unknown>; readonly config: Record<string, unknown> } | undefined {
-  const unsecured = withoutOwnMember(document, 'proof');
-  const config = withoutOwnMember(proof, 'proofValue');
+  const documentMembers = descriptorsWithout(document, 'proof');
+  const config: Record<string, unknown> = Object.defineProperties({}, descriptorsWithout(proof, 'proofValue'));
 
   if (Object.hasOwn(config, '@context') && config['@context'] !== undefined) {
     if (!proofContextStartsDocumentContext(document['@context'], config['@context'], canonical)) {
       return undefined;
     }
-    Object.defineProperty(unsecured, '@context', {
+    documentMembers['@context'] = {
       value: config['@context'],
       enumerable: true,
       configurable: true,
       writable: true,
-    });
+    };
   }
 
-  return { unsecured, config };
+  return { unsecured: Object.defineProperties({}, documentMembers), config };
 }
 
 /** Compute `SHA-256(JCS(proofConfig)) || SHA-256(JCS(unsecuredDoc))` per vc-di-eddsa §3.3.2. */
@@ -222,11 +211,18 @@ export async function eddsaJcs2022HashData(
   return concatEddsaJcs2022Hashes(configurationHash, documentHash);
 }
 
+interface EddsaJcs2022InspectionOptions {
+  readonly canonical?: CanonicalJsonOptions;
+  readonly nowMs?: number;
+  /** §6.2 delegation digests cover the presented document, including its entire context. */
+  readonly requireExactContext?: boolean;
+}
+
 function inspectEddsaJcs2022Proof(
   document: Record<string, unknown>,
   proof: Record<string, unknown>,
   issuerDid?: string,
-  options: { readonly canonical?: CanonicalJsonOptions; readonly nowMs?: number } = {},
+  options: EddsaJcs2022InspectionOptions = {},
 ): { readonly signature: Uint8Array } | EddsaJcs2022ProofRefusal {
   if (nestsDeeperThan(document, MAX_JSON_NESTING_DEPTH)) {
     return {
@@ -261,18 +257,18 @@ function inspectEddsaJcs2022Proof(
       reason: 'Proof proofValue is not a base58btc multibase Ed25519 signature',
     };
   }
-  if (proof['created'] !== undefined && !isValidXsdDateTimeStamp(proof['created'])) {
+  if (proof['created'] !== undefined && parseXsdDateTimeStamp(proof['created']) === undefined) {
     return {
       code: 'invalid_proof',
-      reason: `Proof created ${describeValue(proof['created'])} is not ${DATE_TIME_FORM} with upper-case T and Z`,
+      reason: `Proof created ${describeValue(proof['created'])} is not an xsd:dateTimeStamp`,
     };
   }
   if (proof['expires'] !== undefined) {
-    const expiresAt = parseDateTime(proof['expires']);
+    const expiresAt = parseXsdDateTimeStamp(proof['expires']);
     if (expiresAt === undefined) {
       return {
         code: 'delegation_malformed',
-        reason: `Proof expires ${describeValue(proof['expires'])} is not ${DATE_TIME_FORM}`,
+        reason: `Proof expires ${describeValue(proof['expires'])} is not an xsd:dateTimeStamp`,
       };
     }
     if (expiresAt < (options.nowMs ?? Date.now())) {
@@ -281,7 +277,11 @@ function inspectEddsaJcs2022Proof(
   }
   if (Object.hasOwn(proof, '@context') && proof['@context'] !== undefined) {
     try {
-      if (!proofContextStartsDocumentContext(document['@context'], proof['@context'], options.canonical)) {
+      if (options.requireExactContext) {
+        if (canonicalizeJson(document['@context'], options.canonical) !== canonicalizeJson(proof['@context'], options.canonical)) {
+          return { code: 'invalid_proof', reason: "The proof's @context does not match the delegation credential's entire @context" };
+        }
+      } else if (!proofContextStartsDocumentContext(document['@context'], proof['@context'], options.canonical)) {
         return {
           code: 'invalid_proof',
           reason: "The proof's @context is not the start of the document's @context",
@@ -305,7 +305,7 @@ export function eddsaJcs2022EmbeddedProofRefusal(
   document: Record<string, unknown>,
   proof: Record<string, unknown>,
   issuerDid?: string,
-  options: { readonly canonical?: CanonicalJsonOptions; readonly nowMs?: number } = {},
+  options: EddsaJcs2022InspectionOptions = {},
 ): EddsaJcs2022ProofRefusal | undefined {
   const checked = inspectEddsaJcs2022Proof(document, proof, issuerDid, options);
   return 'code' in checked ? checked : undefined;
@@ -315,11 +315,9 @@ export function eddsaJcs2022EmbeddedProofRefusal(
 export async function prepareEddsaJcs2022Verification(
   document: Record<string, unknown>,
   proof: Record<string, unknown>,
-  options: {
+  options: EddsaJcs2022InspectionOptions & {
     readonly issuerDid?: string;
     readonly sha256?: Sha256Bytes;
-    readonly canonical?: CanonicalJsonOptions;
-    readonly nowMs?: number;
   } = {},
 ): Promise<EddsaJcs2022PreparedVerification | EddsaJcs2022ProofRefusal> {
   const checked = inspectEddsaJcs2022Proof(document, proof, options.issuerDid, options);

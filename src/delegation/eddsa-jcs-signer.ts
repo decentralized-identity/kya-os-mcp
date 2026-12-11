@@ -8,13 +8,12 @@ import {
   buildEddsaJcs2022ProofConfig,
   concatEddsaJcs2022Hashes,
   encodeEddsaJcs2022Signature,
-  isValidXsdDateTimeStamp,
   jcsSha256,
   namesIssuerKey,
   sha256BytesFromProvider,
 } from '../utils/eddsa-jcs-2022.js';
 import { isRecord } from '../utils/guards.js';
-import { DATE_TIME_FORM, parseDateTime } from '../utils/rfc3339.js';
+import { parseXsdDateTimeStamp } from '../utils/rfc3339.js';
 import type { VCSigningFunction } from './vc-issuer.js';
 import { ASSERTION_METHOD } from './verification-relationship.js';
 
@@ -40,14 +39,13 @@ export function createEddsaJcs2022SigningFunction(
   signer: EddsaJcs2022SignerInput,
   options: EddsaJcs2022SigningFunctionOptions = {},
 ): VCSigningFunction {
-  if (options.created !== undefined && !isValidXsdDateTimeStamp(options.created)) {
-    throw new TypeError(`eddsa-jcs-2022 created must be ${DATE_TIME_FORM} with upper-case T and Z`);
-  }
-  if (options.expires !== undefined && parseDateTime(options.expires) === undefined) {
-    throw new TypeError(`eddsa-jcs-2022 expires must be ${DATE_TIME_FORM}`);
+  for (const field of ['created', 'expires'] as const) {
+    if (options[field] !== undefined && parseXsdDateTimeStamp(options[field]) === undefined) {
+      throw new TypeError(`eddsa-jcs-2022 ${field} must be an xsd:dateTimeStamp`);
+    }
   }
 
-  const proofPurpose = options.proofPurpose ?? ASSERTION_METHOD;
+  const { created, expires, proofPurpose = ASSERTION_METHOD } = options;
   const sha256 = sha256BytesFromProvider('crypto' in signer ? signer.crypto : { hash: signer.hash });
   const signBytes = (data: Uint8Array): Promise<Uint8Array> =>
     'crypto' in signer ? signer.crypto.sign(data, signer.privateKey) : signer.signRaw(data);
@@ -59,10 +57,10 @@ export function createEddsaJcs2022SigningFunction(
 
     const parsed: unknown = JSON.parse(canonicalVC);
     const proofConfig = buildEddsaJcs2022ProofConfig({
-      verificationMethod: kid,
+      verificationMethod: kid.startsWith('#') ? issuerDid + kid : kid,
       proofPurpose,
-      created: options.created,
-      expires: options.expires,
+      created,
+      expires,
       context: isRecord(parsed) ? parsed['@context'] : undefined,
     });
 

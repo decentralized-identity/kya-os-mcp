@@ -112,6 +112,13 @@ describe('the W3C vc-di-eddsa eddsa-jcs-2022 example (Appendix B.3), verbatim', 
     expect(await cryptosuiteVerifies(W3C_SIGNED_CREDENTIAL, jwk)).toBe(true);
   });
 
+  it('verifies a frozen credential and preserves its presented context', async () => {
+    const context = [...W3C_SIGNED_CREDENTIAL['@context'], OTHER_CONTEXT];
+    const credential = Object.freeze({ ...W3C_SIGNED_CREDENTIAL, '@context': context });
+    expect(await cryptosuiteVerifies(credential, jwk)).toBe(true);
+    expect(credential['@context']).toEqual([...W3C_SIGNED_CREDENTIAL.proof['@context'], OTHER_CONTEXT]);
+  });
+
   it('verifies without its proof @context, the shape 1.22.0 to 1.25.0 gave the same signature, until 2.0.0', async () => {
     const { '@context': _context, ...legacyProof } = W3C_SIGNED_CREDENTIAL.proof;
     expect(await cryptosuiteVerifies({ ...W3C_SIGNED_CREDENTIAL, proof: legacyProof }, jwk)).toBe(true);

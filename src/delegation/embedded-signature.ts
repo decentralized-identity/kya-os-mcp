@@ -79,7 +79,7 @@ export function embeddedSignatureVerifier(
       const prepared = await prepareEddsaJcs2022Verification(
         vc as unknown as Record<string, unknown>,
         vc.proof as Record<string, unknown>,
-        { issuerDid: issuerOf(vc.issuer), sha256 },
+        { issuerDid: issuerOf(vc.issuer), sha256, requireExactContext: true },
       );
       if ('code' in prepared) {
         return { valid: false, reason: prepared.reason, ...coded(prepared.code) };

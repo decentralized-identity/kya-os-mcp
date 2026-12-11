@@ -7,7 +7,6 @@ import {
   eddsaJcs2022HashData,
   encodeEddsaJcs2022Signature,
   isEddsaJcs2022Proof,
-  isValidXsdDateTimeStamp,
   namesIssuerKey,
   prepareEddsaJcs2022Verification,
   proofContextStartsDocumentContext,
@@ -15,6 +14,7 @@ import {
   webCryptoSha256Bytes,
 } from '../eddsa-jcs-2022.js';
 import { base64urlEncodeFromBytes } from '../base64.js';
+import { parseXsdDateTimeStamp } from '../rfc3339.js';
 import { NodeCryptoProvider } from '../../providers/node-crypto.js';
 
 describe('eddsa-jcs-2022 shared cryptosuite primitives', () => {
@@ -46,13 +46,16 @@ describe('eddsa-jcs-2022 shared cryptosuite primitives', () => {
   });
 
   it('enforces xsd:dateTimeStamp rules with upper-case T and Z', () => {
-    expect(isValidXsdDateTimeStamp('2026-12-10T18:00:00Z')).toBe(true);
-    expect(isValidXsdDateTimeStamp('2026-12-10T18:00:00.123+05:30')).toBe(true);
-    expect(isValidXsdDateTimeStamp('2026-12-10t18:00:00Z')).toBe(false);
-    expect(isValidXsdDateTimeStamp('2026-12-10T18:00:00z')).toBe(false);
-    expect(isValidXsdDateTimeStamp('2026-12-10T18:00:00')).toBe(false);
-    expect(isValidXsdDateTimeStamp('2026-02-30T18:00:00Z')).toBe(false);
-    expect(isValidXsdDateTimeStamp(null)).toBe(false);
+    expect(parseXsdDateTimeStamp('2026-12-10T18:00:00Z')).toBe(Date.UTC(2026, 11, 10, 18));
+    expect(parseXsdDateTimeStamp('2026-12-10T18:00:00.1234+05:30')).toBe(Date.UTC(2026, 11, 10, 12, 30, 0, 123));
+    expect(parseXsdDateTimeStamp('2026-12-10T18:00:00+14:00')).toBe(Date.UTC(2026, 11, 10, 4));
+    expect(parseXsdDateTimeStamp('2026-12-10T18:00:00-14:00')).toBe(Date.UTC(2026, 11, 11, 8));
+    for (const invalid of [
+      '2026-12-10t18:00:00Z', '2026-12-10T18:00:00z', '2026-12-10T18:00:00',
+      '2026-02-30T18:00:00Z', '2026-12-10T18:00:00+14:01', '2026-12-10T18:00:00-15:00', null,
+    ]) {
+      expect(parseXsdDateTimeStamp(invalid)).toBeUndefined();
+    }
   });
 
   it('matches proof @context prefixes entry-for-entry in canonical form', () => {

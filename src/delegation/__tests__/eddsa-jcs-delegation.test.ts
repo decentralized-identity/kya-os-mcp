@@ -153,7 +153,7 @@ describe('Dual-format delegation credential verification (eddsa-jcs-2022 + legac
     expect(r3.valid).toBe(true);
   });
 
-  it('supports raw-byte signRaw signers (KMS/HSM pattern) and relative #fragment verificationMethod', async () => {
+  it('expands a raw signer’s relative key ID so the same proof verifies with both readers', async () => {
     const issuer = await createRealIdentity(crypto);
     const agent = await createRealIdentity(crypto);
     const fragment = issuer.kid.slice(issuer.did.length); // '#<multibase>'
@@ -179,9 +179,31 @@ describe('Dual-format delegation credential verification (eddsa-jcs-2022 + legac
       },
       { expirationDate: FUTURE_EXPIRATION },
     );
-    expect(vc.proof?.verificationMethod).toBe(fragment);
+    expect(vc.proof?.verificationMethod).toBe(issuer.kid);
     const result = await verifier.verifyDelegationCredential(vc);
     expect(result.valid).toBe(true);
+    expect(await verifyEddsaJcs2022(vc as unknown as Record<string, unknown>, didResolver, 'assertionMethod')).toBe(true);
+  });
+
+  it.each(['created', 'expires'] as const)('validates the signed %s timestamp on issuance and verification', async (field) => {
+    const issuer = await createRealIdentity(crypto);
+    const agent = await createRealIdentity(crypto);
+    const didResolver = resolverFor({ [issuer.did]: issuerDidDocument(methodOf(issuer)) });
+    const verifier = new DelegationCredentialVerifier({ didResolver, signatureVerifier: embeddedSignatureVerifier(crypto) });
+    const vc = await makeEddsaIssuer(crypto, issuer, {
+      created: '2026-12-10T00:00:00-14:00', expires: '2099-01-01T00:00:00+14:00',
+    }).createAndIssueDelegation({
+      id: 'del-proof-time', issuerDid: issuer.did, subjectDid: agent.did, constraints: { scopes: ['tool:read'] },
+    }, { expirationDate: FUTURE_EXPIRATION });
+    expect((await verifier.verifyDelegationCredential(vc)).valid).toBe(true);
+    didResolver.calls.length = 0;
+
+    for (const invalid of ['2099-01-01t00:00:00Z', '2099-01-01T00:00:00z', '2099-01-01T00:00:00+14:01']) {
+      expect(() => makeEddsaIssuer(crypto, issuer, { [field]: invalid })).toThrow(`${field} must be an xsd:dateTimeStamp`);
+      const checked = await verifier.verifyDelegationCredential({ ...vc, proof: { ...vc.proof!, [field]: invalid } });
+      expect(checked).toMatchObject({ valid: false, code: field === 'expires' ? 'delegation_malformed' : 'invalid_proof' });
+    }
+    expect(didResolver.calls).toEqual([]);
   });
 
   it('achieves bidirectional parity with @kya-os/mcp/card verifyEddsaJcs2022 and signEddsaJcs2022', async () => {

@@ -55,6 +55,12 @@ export interface KyaOsCallContext {
     agentDid: string;
     responsibleParty?: string;
     delegatedScopes: readonly string[];
+    /**
+     * The listed wallet whose entry note admitted the grant's root (`delegation.trustedRootWallets`), as the gate verified it
+     * for this call, on the first call under a grant and on a call that reuses the grant the gate kept. Absent where no wallet
+     * admitted the root: one that `trustedRootIssuers` names was admitted by none, though the call carries a note.
+     */
+    wallet?: string;
   };
   /**
    * Approval grants the caller supplied as `_kyaos_approvals`. The delegation

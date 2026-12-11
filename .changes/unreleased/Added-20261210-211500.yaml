@@ -1,0 +1,17 @@
+kind: Added
+body: |-
+    **Dual-format `eddsa-jcs-2022` and legacy verification for delegation
+    credentials and status lists.** `embeddedSignatureVerifier`,
+    `DelegationCredentialVerifier`, the MCP delegation middleware, and
+    `CheqdStatusListResolver` now verify W3C Data Integrity
+    `DataIntegrityProof` (`cryptosuite: "eddsa-jcs-2022"`) proofs alongside the
+    existing legacy `Ed25519Signature2020` construction, covering proof
+    metadata (`created`, `verificationMethod`, `proofPurpose`, `expires`,
+    `@context`) with multibase `z`+base58btc `proofValue` and rejecting
+    unrecognized `cryptosuite` values fail-closed before DID resolution.
+    Existing legacy delegation credentials, legacy status lists, and default
+    issuance behavior remain unchanged. Exported `embeddedSignatureVerifier`,
+    `createEddsaJcs2022SigningFunction`, `isSupportedCredentialProof`, and
+    `DATA_INTEGRITY_V2_CONTEXT` from `@kya-os/mcp` and
+    `@kya-os/mcp/delegation`.
+time: 2026-12-10T21:15:00.000000-06:00

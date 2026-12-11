@@ -13,12 +13,17 @@ import type {
 import {
   isDelegationCredentialExpired,
   isDelegationCredentialNotYetValid,
-  isSupportedCredentialProofType,
+  isSupportedCredentialProof,
   validateDelegationCredential,
 } from "../types/protocol.js";
 import { answerWithinDeadline } from "../utils/deadline.js";
 import { describeValue } from "../utils/describe-value.js";
+import {
+  eddsaJcs2022EmbeddedProofRefusal,
+  isEddsaJcs2022Proof,
+} from "../utils/eddsa-jcs-2022.js";
 import { issuerOf } from "../utils/guards.js";
+import { DATE_TIME_FORM, parseDateTime } from "../utils/rfc3339.js";
 import { carryingContext } from "../utils/status-check-carrier.js";
 import { readVerdict } from "../utils/verdict.js";
 import { coded, refusal, refusalCodeOf, type Checked, type Refusal } from "../utils/refusal.js";
@@ -81,6 +86,17 @@ export function validateBasicProperties(
   const issuerRefusal = credentialIssuerRefusal(vc);
   if (issuerRefusal) {
     return refusal("delegation_malformed", issuerRefusal);
+  }
+
+  if (
+    isEddsaJcs2022Proof(vc.proof) &&
+    vc.proof["expires"] !== undefined &&
+    parseDateTime(vc.proof["expires"]) === undefined
+  ) {
+    return refusal(
+      "delegation_malformed",
+      `Proof expires ${describeValue(vc.proof["expires"])} is not ${DATE_TIME_FORM}`,
+    );
   }
 
   if (isDelegationCredentialExpired(vc)) {
@@ -238,16 +254,26 @@ export async function verifySignature(
       );
     }
 
-    // Bind the declared proof suite to one this path can actually verify. The
-    // embedded-proof signature check below authenticates an Ed25519 signature
-    // over `proofValue`; a credential naming an unsupported/unknown `proof.type`
-    // must not verify merely because that signature happens to validate (#151).
-    // Checked here, before resolving the issuer DID, so an unrecognized suite
-    // fails fast without a network round-trip. The VC-JWT path skips signature
-    // verification entirely (its envelope JWS is the proof), so it never reaches
-    // this check and its `JwtProof2020` marker is correctly exempt.
-    if (vc.proof && !isSupportedCredentialProofType(vc.proof.type)) {
-      return refused("invalid_proof", `Unsupported credential proof.type: ${describeValue(vc.proof.type)}`);
+    // Bind the declared proof suite to one this path can actually verify. Checked
+    // before resolving the issuer DID so an unrecognized proof.type, unrecognized
+    // Data Integrity cryptosuite, or malformed eddsa-jcs-2022 proof fails fast
+    // without a network round-trip. The VC-JWT path skips signature verification
+    // here (its envelope JWS is the proof), so its JwtProof2020 marker is exempt.
+    if (vc.proof) {
+      const suiteCheck = isSupportedCredentialProof(vc.proof);
+      if (!suiteCheck.supported) {
+        return refused("invalid_proof", suiteCheck.reason);
+      }
+      if (suiteCheck.suite === "eddsa-jcs-2022") {
+        const preflight = eddsaJcs2022EmbeddedProofRefusal(
+          vc as unknown as Record<string, unknown>,
+          vc.proof as Record<string, unknown>,
+          issuerDid,
+        );
+        if (preflight !== undefined) {
+          return refused(preflight.code, preflight.reason);
+        }
+      }
     }
 
     const purposeMismatch = proofPurposeMismatch(vc.proof, ASSERTION_METHOD);

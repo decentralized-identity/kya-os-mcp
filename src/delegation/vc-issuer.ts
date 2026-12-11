@@ -25,6 +25,11 @@ export interface IssueDelegationOptions {
   credentialStatus?: CredentialStatus;
   additionalContexts?: string[];
   /**
+   * Include `https://w3id.org/security/data-integrity/v2` in `@context` (recommended when signing
+   * with `eddsa-jcs-2022` via `createEddsaJcs2022SigningFunction`). Default: `false`.
+   */
+  includeDataIntegrityContext?: boolean;
+  /**
    * The parent credential a re-delegation is issued under, as the chain will hold it: the object,
    * with its proof. The credential then states that parent's SPEC §7.8 digest as
    * `parentCredentialDigest` (SPEC §6.2), which commits it to that one credential: a verifier
@@ -73,14 +78,18 @@ export class DelegationCredentialIssuer {
       issuanceDate: options.issuanceDate,
       expirationDate: options.expirationDate,
       credentialStatus: options.credentialStatus,
+      includeDataIntegrityContext: options.includeDataIntegrityContext,
     });
 
     if (options.additionalContexts && options.additionalContexts.length > 0) {
       const existingContexts = unsignedVC['@context'] as Array<string | Record<string, unknown>>;
-      unsignedVC = {
-        ...unsignedVC,
-        '@context': [...existingContexts, ...options.additionalContexts],
-      };
+      const additions = options.additionalContexts.filter((ctx) => !existingContexts.includes(ctx));
+      if (additions.length > 0) {
+        unsignedVC = {
+          ...unsignedVC,
+          '@context': [...existingContexts, ...additions],
+        };
+      }
     }
 
     const canonicalVC = this.canonicalizeVC(unsignedVC);

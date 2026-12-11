@@ -26,11 +26,22 @@ import type { RefusalCode } from '../refusal-codes.js';
 import { describeValue } from '../utils/describe-value.js';
 import { isSmallOrderEd25519Key } from '../utils/ed25519-public-key.js';
 import { loggedWords, WITHHELD_SUFFIX } from '../utils/thrown-words.js';
-import { canonicalizeJson, canonicalizeJsonBytes, type CanonicalJsonOptions } from '../utils/canonical-json.js';
+import { canonicalizeJson, type CanonicalJsonOptions } from '../utils/canonical-json.js';
+import {
+  concatEddsaJcs2022Hashes,
+  copyContext,
+  DATA_INTEGRITY_PROOF_TYPE,
+  decodeEddsaJcs2022Signature,
+  ED25519_SIGNATURE_LENGTH,
+  EDDSA_JCS_2022_CRYPTOSUITE,
+  encodeEddsaJcs2022Signature,
+  jcsSha256,
+  proofContextStartsDocumentContext,
+  withoutOwnMember,
+} from '../utils/eddsa-jcs-2022.js';
 import { isRecord, issuerOf } from '../utils/guards.js';
 import { DATE_TIME_FORM, parseDateTime } from '../utils/rfc3339.js';
 import { isFragment } from '../utils/uri-syntax.js';
-import { base58Decode, base58Encode } from '../utils/base58.js';
 import { base64urlDecodeToBytes } from '../utils/base64.js';
 import { verificationMethodJwk } from '../delegation/verification-method-key.js';
 import { notADocumentOf } from '../delegation/verification-method-shape.js';
@@ -44,10 +55,6 @@ import {
 } from '../delegation/verification-relationship.js';
 import { ed25519VerifyRaw, sha256, type RawSigningJwk } from './proof/canonical.js';
 import type { ProofSigner } from './proof/types.js';
-
-const ED25519_SIGNATURE_LENGTH = 64;
-/** A 64-byte signature is at most 88 base58 characters; bound the decode before it runs. */
-const MAX_PROOF_VALUE_BASE58 = 100;
 
 /**
  * Verify a document's single `DataIntegrityProof` / `eddsa-jcs-2022` proof made for `proofPurpose`
@@ -176,7 +183,7 @@ function firstRanked(results: readonly (Ranked | object)[]): Checked | undefined
 /** The proofs a document whose `proof` is one object holds: that object, read as before. */
 function oneProof(proof: unknown): { read: Record<string, unknown>[] } | { refusal: Checked } {
   // One proof object: a proof set or chain is not a shape this check reads.
-  if (!isRecord(proof) || proof.type !== 'DataIntegrityProof' || proof.cryptosuite !== 'eddsa-jcs-2022') {
+  if (!isRecord(proof) || proof.type !== DATA_INTEGRITY_PROOF_TYPE || proof.cryptosuite !== EDDSA_JCS_2022_CRYPTOSUITE) {
     return { refusal: refusal('invalid_proof', 'The proof is not one DataIntegrityProof of the eddsa-jcs-2022 cryptosuite') };
   }
   return { read: [proof] };
@@ -231,7 +238,7 @@ function unresolvedCheck(proof: Record<string, unknown>, issuer: string | undefi
   if (!issuer || did !== issuer || (card && !namesIssuerKey(verificationMethod, issuer, false))) {
     return ranked(2, 'key_not_authorized', `Proof verificationMethod ${describeValue(verificationMethod)} is not a key of the issuer ${describeValue(issuer)}`);
   }
-  const signature = proofSignature(proofValue);
+  const signature = decodeEddsaJcs2022Signature(proofValue);
   if (signature === undefined) {
     return ranked(3, 'invalid_proof', 'Proof proofValue is not a base58btc multibase Ed25519 signature');
   }
@@ -257,17 +264,6 @@ export function namesIssuerKey(keyId: string, issuer: string, fragmentAlone: boo
   if (!keyId.startsWith(prefix)) return false;
   const fragment = keyId.slice(prefix.length);
   return fragment.length > 0 && isFragment(fragment);
-}
-
-/** The Ed25519 signature `proofValue` holds as base58btc multibase, or `undefined` when it holds none. */
-function proofSignature(proofValue: unknown): Uint8Array | undefined {
-  if (typeof proofValue !== 'string' || !proofValue.startsWith('z')) return undefined;
-  try {
-    const signature = base58Decode(proofValue.slice(1), MAX_PROOF_VALUE_BASE58);
-    return signature.length === ED25519_SIGNATURE_LENGTH ? signature : undefined;
-  } catch {
-    return undefined;
-  }
 }
 
 /** Whether the base64url `x` of an Ed25519 JWK is 32 bytes that encode a point not of small order. */
@@ -301,17 +297,20 @@ export async function eddsaJcs2022Verifies(
   canonical?: CanonicalJsonOptions,
   legacyShape = true,
 ): Promise<boolean> {
-  const unsecured: Record<string, unknown> = { ...document };
-  delete unsecured.proof;
-  const options: Record<string, unknown> = { ...proof };
-  delete options.proofValue;
+  const unsecured = withoutOwnMember(document, 'proof');
+  const options = withoutOwnMember(proof, 'proofValue');
   if (options['@context'] !== undefined) {
-    if (!startsWith(contexts(document['@context']), contexts(options['@context']), canonical)) return false;
-    unsecured['@context'] = options['@context'];
+    if (!proofContextStartsDocumentContext(document['@context'], options['@context'], canonical)) return false;
+    Object.defineProperty(unsecured, '@context', {
+      value: options['@context'],
+      enumerable: true,
+      configurable: true,
+      writable: true,
+    });
   }
-  const documentHash = await jcsHash(unsecured, canonical);
+  const documentHash = await jcsSha256(unsecured, sha256, canonical);
   const signedWith = async (configuration: Record<string, unknown>): Promise<boolean> =>
-    ed25519VerifyRaw(jwk, signature, hashData(await jcsHash(configuration, canonical), documentHash));
+    ed25519VerifyRaw(jwk, signature, concatEddsaJcs2022Hashes(await jcsSha256(configuration, sha256, canonical), documentHash));
   if (await signedWith(options)) return true;
   return legacyShape && verifiesAsLegacyProof(options, unsecured['@context'], signedWith);
 }
@@ -433,49 +432,18 @@ export async function signEddsaJcs2022<T extends Record<string, unknown>>(
   }
 
   const proof: Omit<EddsaJcs2022Proof, 'proofValue'> = {
-    type: 'DataIntegrityProof',
-    cryptosuite: 'eddsa-jcs-2022',
+    type: DATA_INTEGRITY_PROOF_TYPE,
+    cryptosuite: EDDSA_JCS_2022_CRYPTOSUITE,
     created: options.created ?? new Date().toISOString(),
     verificationMethod: signer.kid,
     proofPurpose: options.proofPurpose,
-    ...(document['@context'] === undefined ? {} : { '@context': copyOf(document['@context']) }),
+    ...(document['@context'] === undefined ? {} : { '@context': copyContext(document['@context']) }),
   };
-  const data = hashData(await jcsHash(proof, options.canonical), await jcsHash(document, options.canonical));
+  const data = concatEddsaJcs2022Hashes(
+    await jcsSha256(proof, sha256, options.canonical),
+    await jcsSha256(document, sha256, options.canonical),
+  );
   const signature = base64urlDecodeToBytes(await signer.signRaw(data));
   if (signature.length !== ED25519_SIGNATURE_LENGTH) throw new Error('signer returned a malformed Ed25519 signature');
-  return { ...document, proof: { ...proof, proofValue: `z${base58Encode(signature)}` } };
-}
-
-/** SHA-256 of `value`'s RFC 8785 form, as `options` say it is written. */
-async function jcsHash(value: Record<string, unknown>, options?: CanonicalJsonOptions): Promise<Uint8Array> {
-  return sha256(canonicalizeJsonBytes(value, options));
-}
-
-/** The cryptosuite's hash data: the proof configuration's hash, then the document's. */
-function hashData(configurationHash: Uint8Array, documentHash: Uint8Array): Uint8Array {
-  const data = new Uint8Array(configurationHash.length + documentHash.length);
-  data.set(configurationHash, 0);
-  data.set(documentHash, configurationHash.length);
-  return data;
-}
-
-/**
- * The document's `@context` for its proof to state. An array is copied, so that a context appended
- * to the document in place after signing, as §3.3.2 step 4 allows, leaves the proof's as signed.
- */
-function copyOf(context: unknown): unknown {
-  return Array.isArray(context) ? [...context] : context;
-}
-
-function contexts(value: unknown): unknown[] {
-  return Array.isArray(value) ? value : value === undefined ? [] : [value];
-}
-
-/**
- * Whether `whole` opens with `prefix`, each entry compared in the canonical form the proof is
- * checked in, so a context the proof's hash can read, such as one holding an integer beyond 2^53
- * under RFC 8785, is one this comparison can read too.
- */
-function startsWith(whole: unknown[], prefix: unknown[], canonical?: CanonicalJsonOptions): boolean {
-  return prefix.length <= whole.length && prefix.every((entry, i) => canonicalizeJson(entry, canonical) === canonicalizeJson(whole[i], canonical));
+  return { ...document, proof: { ...proof, proofValue: encodeEddsaJcs2022Signature(signature) } };
 }

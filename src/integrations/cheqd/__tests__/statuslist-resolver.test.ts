@@ -20,6 +20,7 @@ import {
 import { statusListGzipCodec } from '../../../utils/statuslist-gzip.js';
 import { base58Encode } from '../../../utils/base58.js';
 import { base64urlEncodeFromBytes } from '../../../utils/base64.js';
+import { createEddsaJcs2022SigningFunction } from '../../../delegation/eddsa-jcs-signer.js';
 import { canonicalizeJSON } from '../../../delegation/utils.js';
 import type { AgentIdentity } from '../../../providers/base.js';
 import type { FetchProvider } from '../../../providers/base.js';
@@ -410,5 +411,67 @@ describe('CheqdStatusListResolver (real crypto, stubbed transport)', () => {
     await uncached.checkStatus(clearEntry);
     await uncached.checkStatus(clearEntry);
     expect(fetchLog.length).toBe(2);
+  });
+
+  // ── Dual-format proof verification (eddsa-jcs-2022 + legacy StatusList2021) ──
+
+  it('verifies a StatusList2021Credential signed with DataIntegrityProof / eddsa-jcs-2022 alongside legacy lists', async () => {
+    const { proof: _legacyProof, ...unsigned } = signedList as unknown as Record<string, unknown>;
+    const signEddsaJcs = createEddsaJcs2022SigningFunction(
+      { crypto, privateKey: issuerIdentity.privateKey },
+      { created: '2026-12-10T18:00:00Z' },
+    );
+    const eddsaProof = await signEddsaJcs(canonicalizeJSON(unsigned), issuerIdentity.did, issuerIdentity.kid);
+    const eddsaList = { ...unsigned, proof: eddsaProof };
+
+    // Confirm legacy signedList still verifies
+    expect(await makeResolver().checkStatus(clearEntry)).toBe(false);
+    expect(await makeResolver().checkStatus(revokedEntry)).toBe(true);
+
+    // Confirm eddsa-jcs-2022 signedList verifies both clear and revoked bits
+    serveOverride = () => eddsaList;
+    expect(await makeResolver().checkStatus(clearEntry)).toBe(false);
+    expect(await makeResolver().checkStatus(revokedEntry)).toBe(true);
+
+    // Mutating proof.created invalidates the eddsa-jcs-2022 proof
+    serveOverride = () => ({
+      ...eddsaList,
+      proof: { ...eddsaProof, created: '2026-12-10T18:00:01Z' },
+    });
+    await expect(makeResolver().checkStatus(clearEntry)).rejects.toThrow(/signature verification FAILED/);
+  });
+
+  it('fail-closes before DID resolution on unsupported cryptosuite or missing proofPurpose in eddsa-jcs-2022 status lists', async () => {
+    const { proof: _legacyProof, ...unsigned } = signedList as unknown as Record<string, unknown>;
+    const signEddsaJcs = createEddsaJcs2022SigningFunction({ crypto, privateKey: issuerIdentity.privateKey });
+    const eddsaProof = await signEddsaJcs(canonicalizeJSON(unsigned), issuerIdentity.did, issuerIdentity.kid);
+    const resolveSpy = vi.fn(didResolver.resolve);
+    const spiedResolver: DIDResolver = { resolve: resolveSpy };
+
+    serveOverride = () => ({
+      ...unsigned,
+      proof: { ...eddsaProof, cryptosuite: 'eddsa-rdfc-2022' },
+    });
+    await expect(makeResolver({ didResolver: spiedResolver }).checkStatus(clearEntry)).rejects.toThrow(
+      /unsupported cryptosuite/i,
+    );
+
+    serveOverride = () => ({
+      ...unsigned,
+      proof: { ...eddsaProof, proofPurpose: undefined },
+    });
+    await expect(makeResolver({ didResolver: spiedResolver }).checkStatus(clearEntry)).rejects.toThrow(
+      /Proof purpose is absent/,
+    );
+
+    serveOverride = () => ({
+      ...signedList,
+      proof: { ...signedList.proof, cryptosuite: 'eddsa-jcs-2022' },
+    });
+    await expect(makeResolver({ didResolver: spiedResolver }).checkStatus(clearEntry)).rejects.toThrow(
+      /must not state a cryptosuite/i,
+    );
+
+    expect(resolveSpy).not.toHaveBeenCalled();
   });
 });

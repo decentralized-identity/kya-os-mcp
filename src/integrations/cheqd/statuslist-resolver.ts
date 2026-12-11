@@ -83,11 +83,19 @@ import { acceptStatusListValidity, assertStatusListValidity } from '../../utils/
 import { clockSkewOption } from '../../utils/validity-window.js';
 import { bytesToBase64 } from '../../utils/base64.js';
 import { base64EitherBytes } from '../../utils/base64-reading.js';
-import { canonicalizeJsonBytes } from '../../utils/canonical-json.js';
+import { CanonicalJsonError, canonicalizeJsonBytes } from '../../utils/canonical-json.js';
 import { dependencyTimeout } from '../../utils/deadline.js';
 import { developmentMode } from '../../utils/development-mode.js';
 import { admittingPrivateHosts, type PrivateNetworkTransport } from '../../utils/private-network-rule.js';
 import { ed25519KeyBytes } from '../../utils/ed25519-public-key.js';
+import {
+  DATA_INTEGRITY_PROOF_TYPE,
+  decodeEddsaJcs2022Signature,
+  eddsaJcs2022EmbeddedProofRefusal,
+  eddsaJcs2022HashData,
+  EDDSA_JCS_2022_CRYPTOSUITE,
+  sha256BytesFromProvider,
+} from '../../utils/eddsa-jcs-2022.js';
 import { RefusalError } from '../../utils/refusal.js';
 import { NetworkRefusalError } from '../../utils/thrown-words.js';
 import { TtlCache } from '../../utils/ttl-cache.js';
@@ -279,15 +287,17 @@ export class CheqdStatusListResolver implements StatusListResolver {
   }
 
   /**
-   * Verify the Ed25519Signature2020 proof over the JCS-canonicalized VC
-   * (minus `proof`) against the issuer's on-chain DID document. Key material
-   * arrives however the DID method publishes it — `verificationMethodJwk`
-   * accepts `publicKeyJwk`, `publicKeyMultibase` (cheqd's format), or legacy
-   * `publicKeyBase58`. A status list is an assertion by its issuer, so only a
-   * key the issuer's DID document lists under `assertionMethod` is tried
-   * ({@link selectAssertionMethod}): the one `proof.verificationMethod` names,
-   * or, when it names none, the first listed there, so a list costs one
-   * signature check. A proof that states another `proofPurpose` is refused
+   * Verify the status list proof — either W3C Data Integrity `eddsa-jcs-2022`
+   * (`DataIntegrityProof` with `cryptosuite: "eddsa-jcs-2022"`) or the legacy
+   * `Ed25519Signature2020` proof over JCS-canonicalized VC (minus `proof`) —
+   * against the issuer's on-chain DID document. Key material arrives however the
+   * DID method publishes it — `verificationMethodJwk` accepts `publicKeyJwk`,
+   * `publicKeyMultibase` (cheqd's format), or legacy `publicKeyBase58`. A status
+   * list is an assertion by its issuer, so only a key the issuer's DID document
+   * lists under `assertionMethod` is tried ({@link selectAssertionMethod}): the
+   * one `proof.verificationMethod` names, or, when a legacy proof names none,
+   * the first listed there, so a list costs one signature check. A proof that
+   * states another `proofPurpose` or an unsupported `cryptosuite` is refused
    * before the issuer's DID is resolved, and one that names its verification
    * method by anything but a non-empty string is refused (SPEC.md §6.2): an
    * empty name names no key, and is not read as no name.
@@ -298,23 +308,67 @@ export class CheqdStatusListResolver implements StatusListResolver {
     if (typeof proofValue !== 'string' || proofValue.length === 0) {
       throw new RefusalError('status_signer_untrusted', 'Status list proof is missing proofValue');
     }
-    // A verdict about the list reaches the presenter only once its signature verifies, so a
-    // refusal that quotes its proof before then goes to the operator's log alone.
-    const purposeMismatch = proofPurposeMismatch(proof, ASSERTION_METHOD);
-    if (purposeMismatch) {
-      throw new NetworkRefusalError('status_signer_untrusted', purposeMismatch);
+
+    const proofType = proof['type'];
+    const cryptosuite = proof['cryptosuite'];
+    const isEddsaJcs =
+      proofType === DATA_INTEGRITY_PROOF_TYPE && cryptosuite === EDDSA_JCS_2022_CRYPTOSUITE;
+
+    // Reject unrecognized cryptosuites or Ed25519Signature2020 with a cryptosuite fail-closed
+    // before resolving the issuer DID.
+    if (proofType === DATA_INTEGRITY_PROOF_TYPE && cryptosuite !== undefined && !isEddsaJcs) {
+      throw new NetworkRefusalError('status_signer_untrusted', 'Status list proof states an unsupported cryptosuite');
+    }
+    if (proofType === 'Ed25519Signature2020' && cryptosuite !== undefined) {
+      throw new NetworkRefusalError('status_signer_untrusted', 'Status list Ed25519Signature2020 proof must not state a cryptosuite');
     }
 
-    // What the signature covers is what an embedded proof covers on any credential (SPEC.md
-    // §6.2): the object without `proof`, in its RFC 8785 form.
-    const data = canonicalizeJsonBytes(credentialWithoutProof(vc));
-    // Read as a credential's proofValue is (SPEC.md §7.8), so one string is one signature on
-    // every runtime; a string that carries none fails the check below. The list is not read
-    // through `signedCredential`, whose refusals are a delegation credential's: it refuses such
-    // a string, and a signature of no bytes, in its own words and before the issuer's DID is
-    // resolved, and it bounds nesting as SPEC.md §7.8 does. A list is refused below, once its
-    // issuer's key is selected, as a signature that failed.
-    const signature = base64EitherBytes(proofValue);
+    let data: Uint8Array;
+    let signature: Uint8Array | undefined;
+
+    if (isEddsaJcs) {
+      const doc = vc as unknown as Record<string, unknown>;
+      const preflight = eddsaJcs2022EmbeddedProofRefusal(doc, proof, this.opts.expectedIssuerDid);
+      if (preflight !== undefined) {
+        throw new NetworkRefusalError('status_signer_untrusted', preflight.reason);
+      }
+      signature = decodeEddsaJcs2022Signature(proofValue);
+      try {
+        const hashData = await eddsaJcs2022HashData(doc, proof, {
+          sha256: sha256BytesFromProvider(this.opts.cryptoProvider),
+        });
+        if (hashData === undefined) {
+          throw new NetworkRefusalError(
+            'status_signer_untrusted',
+            "Status list proof's @context is not the start of the document's @context",
+          );
+        }
+        data = hashData;
+      } catch (error) {
+        if (error instanceof CanonicalJsonError) {
+          throw new NetworkRefusalError('status_signer_untrusted', error.message);
+        }
+        throw error;
+      }
+    } else {
+      // A verdict about the list reaches the presenter only once its signature verifies, so a
+      // refusal that quotes its proof before then goes to the operator's log alone.
+      const purposeMismatch = proofPurposeMismatch(proof, ASSERTION_METHOD);
+      if (purposeMismatch) {
+        throw new NetworkRefusalError('status_signer_untrusted', purposeMismatch);
+      }
+
+      // What the signature covers is what an embedded proof covers on any credential (SPEC.md
+      // §6.2): the object without `proof`, in its RFC 8785 form.
+      data = canonicalizeJsonBytes(credentialWithoutProof(vc));
+      // Read as a credential's proofValue is (SPEC.md §7.8), so one string is one signature on
+      // every runtime; a string that carries none fails the check below. The list is not read
+      // through `signedCredential`, whose refusals are a delegation credential's: it refuses such
+      // a string, and a signature of no bytes, in its own words and before the issuer's DID is
+      // resolved, and it bounds nesting as SPEC.md §7.8 does. A list is refused below, once its
+      // issuer's key is selected, as a signature that failed.
+      signature = base64EitherBytes(proofValue);
+    }
 
     const named: unknown = proof['verificationMethod'];
     const keyId = typeof named === 'string' ? named : undefined;

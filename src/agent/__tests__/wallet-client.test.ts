@@ -86,6 +86,7 @@ describe("an agent's calls of a wallet", () => {
   it('wait no longer than they were told', async () => {
     const wallet = await aWallet({ answer: () => new Promise(() => undefined), timeoutMs: 30 });
     await expect(wallet.ask()).rejects.toMatchObject({ fault: 'wallet_unavailable' });
+    await vi.waitFor(() => expect(wallet.sent[0]!.init.signal!.aborted).toBe(true));
   });
 
   it.each(['http://127.0.0.1:4433', 'https://wallet.localhost:4433'])('reach a wallet at %s in development alone', async (origin) => {

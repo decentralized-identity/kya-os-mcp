@@ -12,6 +12,7 @@ Most apps need nothing.
 Check these, where they apply to you:
 
 - You set `delegation.trustedRootWallets`, pass `trustedRootWallets` to `validateDelegationChain`, or write a wallet whose entry notes such a server takes: [A root a note admits states its audience and its end](#a-root-a-note-admits-states-its-audience-and-its-end).
+- You set `delegation.trustedRootWallets`, and something of yours reads the `needs_authorization` answer or its link: [A server that lists wallets signs what it asks](#a-server-that-lists-wallets-signs-what-it-asks).
 - You verify X.509-SVIDs for a trust domain whose root or intermediates another CA signs: [A CA limited by its extended key usages issues no X.509-SVID](#a-ca-limited-by-its-extended-key-usages-issues-no-x509-svid).
 
 ### A root a note admits states its audience and its end
@@ -33,6 +34,20 @@ The refusal's reason says which is missing: `it states no constraints.audience`,
 What the gate does with a bound a root states is unchanged.
 A stated audience that leaves the server out is still refused as `chain_invalid`, and a stated end that has passed as `delegation_expired`, each after the note has held.
 `validateDelegationChain` applies the same rule under its `trustedRootWallets`.
+
+### A server that lists wallets signs what it asks
+
+Under `delegation.trustedRootWallets`, the `needs_authorization` answer of a tool wrapped with `wrapWithDelegation` now also has `audience`, the server's DID, and `wallets`, the DIDs it lists.
+To a call that carries the agent's holder proof, it also has `signedRequest`, a grant request the server signed for that agent, and its `authorizationUrl` ends in `#request=` and that request.
+A server that lists no wallet answers as before.
+
+| You | Do this |
+| --- | --- |
+| Compare the answer, or its link, with one you wrote down | Expect the new members, and a fragment on the link. A `consentUrl` with a fragment of its own is left as it is. |
+| See the warning `this server signs no grant request` at start | Set what it names. The server answers as it did, with `audience` and `wallets`, until you do. |
+| Set a `scopeId` that is no `resource:action` word in lower case | Nothing, or rename the scope: a person is asked for such a word alone, so no request is signed for another. |
+
+`consentUrl` may now be left out of `wrapWithDelegation`'s config, so `consentUrl` has the type `string | undefined` where your code reads one from that config's type.
 
 ### A CA limited by its extended key usages issues no X.509-SVID
 

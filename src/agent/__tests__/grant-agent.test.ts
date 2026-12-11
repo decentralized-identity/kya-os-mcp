@@ -5,6 +5,7 @@
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { readGrantRequest, signGrantRequest } from '../../delegation/grant-request.js';
+import { DELEGATION_HEADER_PARAMETER, delegationStatement } from '../../delegation/stated-delegation.js';
 import { logger } from '../../logging/index.js';
 import { GrantAgentError } from '../grant-agent-error.js';
 import type { AgentRequest, GrantAgent, GrantAgentOptions, GrantAgentOutcome, GrantApproval } from '../grant-agent.js';
@@ -541,6 +542,9 @@ describe('a server that keeps its list of tools closed', () => {
     expect(carries(listed)).toEqual(['delegation-credential', 'entry-note', 'holder-proof', 'progressToken']);
     const bound = await world.binds(listed, 'tools/list', { cursor: 'a' });
     expect(bound).toBe('bound');
+    const { jws } = (listed.params._meta as Record<string, { jws: string }>)['org.kya-os/holder-proof']!;
+    const header = JSON.parse(Buffer.from(jws.split('.')[0]!, 'base64url').toString()) as Record<string, unknown>;
+    expect(header[DELEGATION_HEADER_PARAMETER]).toBe(await delegationStatement(agent.grants[0]!.grant, (data) => world.crypto.hash(data)));
     // It knows now, and does not ask bare again.
     const before = world.sent.length;
     await agent.request(LIST);

@@ -37,7 +37,7 @@ it('has the person asked, takes the code at the loopback address, and runs the c
     toMcpToolCallback(kyaos.wrapWithDelegation('save_note', { scopeId: 'notes:write' }, async ({ text }) => {
       notes.push(String(text));
       return { content: [{ type: 'text', text: 'Saved.' }] };
-    })) as never,
+    })),
   );
   const client = new Client({ name: 'agent', version: '1.0.0' });
   const [near, far] = InMemoryTransport.createLinkedPair();

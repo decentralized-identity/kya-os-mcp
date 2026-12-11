@@ -1,0 +1,19 @@
+kind: Added
+body: |-
+    **A server signs the grant it asks a person for, and an agent carries it
+    to their wallet.** A server that sets `delegation.trustedRootWallets` now
+    answers a call that needs a grant with `audience`, `wallets` and, for an
+    agent whose holder proof the call carried, `signedRequest`: a JWS that
+    names the server, the agent, the scopes, the longest grant and the
+    assurance it asks for, so nothing between the server and the wallet can
+    change what the person is shown. `wrapWithDelegation` takes
+    `maxGrantSeconds`, `assurance` and `returnTo`, and its `consentUrl` may be
+    left out, as the wallet's own page stands in. `verifyOrHints` takes
+    `grantRequest`, and `offerGrantRequest` serves a gate of your own. A wallet
+    reads one with `readGrantRequest`, `grantRequestFault` and
+    `verifyGrantRequestSignature`. The new `@kya-os/mcp/agent` has
+    `createGrantAgent`, which checks the request, has the person asked,
+    collects the grant with the one-time code they were given, and carries it
+    on later calls. The format is in REFERENCE-IMPLEMENTATION.md, "A grant
+    request a server signs".
+time: 2026-12-10T21:00:00.000000-06:00

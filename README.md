@@ -145,6 +145,57 @@ When an agent calls `checkout` without a delegation credential, it gets back a `
 
 > Try it yourself: [examples/consent-basic](./examples/consent-basic/) walks through the full consent flow end-to-end.
 
+### Take grants people make in their own wallets
+
+List the wallets you take grants from, and your server asks the person itself: it signs what it asks, and their wallet shows them that.
+
+```typescript
+const kyaos = await withKyaOs(server, {
+  crypto,
+  identity, // a did:web or did:webvh, so the person is shown your host
+  requireAtomicNonce: true,
+  delegation: { trustedRootWallets: ['did:web:wallet.example'], holderBinding: 'enforce' },
+});
+
+server.registerTool(
+  'save_note',
+  { inputSchema: { text: z.string() } },
+  toMcpToolCallback(kyaos.wrapWithDelegation('save_note', { scopeId: 'notes:write' }, saveNote)),
+);
+```
+
+No `consentUrl` is needed: the link is the wallet's own page.
+Beside `scopeId` you may set `maxGrantSeconds`, the longest grant you ask for (30 days by default), `assurance: ['passkey:webauthn']` to ask for a passkey touch, and `returnTo`, a page of yours the person goes back to.
+
+An agent answers such a server with `createGrantAgent`, over whatever MCP client it has:
+
+```typescript
+import { createGrantAgent, refusalReadingFetch } from '@kya-os/mcp/agent';
+
+const transport = new StreamableHTTPClientTransport(new URL(serverUrl), { fetch: refusalReadingFetch() });
+await client.connect(transport);
+
+const agent = createGrantAgent({
+  identity, // the agent's own Ed25519 did:key
+  crypto,
+  serverUrl,
+  name: 'Notes helper',
+  send: (request) => client.request(request, ResultSchema),
+});
+
+const save = { method: 'tools/call', params: { name: 'save_note', arguments: { text: 'hello' } } };
+const outcome = await agent.request(save);
+if (outcome.state === 'approval-needed') {
+  show(`Open ${outcome.approval.url}, check what it asks for, and type the code it gives you.`);
+  await outcome.approval.collect(await typedCode()); // { state: 'held' }
+  await agent.request(save); // runs, and so do later calls the grant covers
+}
+```
+
+`request` never waits for the person, so a harness can show the link and go on.
+An agent on the person's own machine can take the code with `openLoopback`, and then nothing is typed.
+The format, the wallet's side and every check are in [REFERENCE-IMPLEMENTATION.md](./REFERENCE-IMPLEMENTATION.md#a-grant-request-a-server-signs), which is non-normative.
+
 ### Check which delegation a call was decided under
 
 SPEC.md §7.8 defines two claims a response proof may carry about a delegated call: `delegationRef`, the reference of the credential the caller presented, and `delegationChainDigest`, a digest of the whole chain, root to leaf.

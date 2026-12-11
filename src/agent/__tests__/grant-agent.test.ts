@@ -3,10 +3,13 @@
  * the person's wallet asked, collects the grant with the one-time code, and makes the call again. The
  * server, the wallet and the grants are real (./helpers/world.ts).
  */
+import { createServer } from 'node:http';
+import type { AddressInfo } from 'node:net';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { readGrantRequest, signGrantRequest } from '../../delegation/grant-request.js';
 import { DELEGATION_HEADER_PARAMETER, delegationStatement } from '../../delegation/stated-delegation.js';
 import { logger } from '../../logging/index.js';
+import { RuntimeFetchProvider } from '../../providers/runtime-fetch.js';
 import { GrantAgentError } from '../grant-agent-error.js';
 import type { AgentRequest, GrantAgent, GrantAgentOptions, GrantAgentOutcome, GrantApproval } from '../grant-agent.js';
 import { agentKey, aWorld, callOf, carries, REQUESTS, SHEET, SHOP, WALLET, type ToolResult, type World } from './helpers/world.js';
@@ -522,12 +525,18 @@ describe('the wallet', () => {
 
 describe('a server that keeps its list of tools closed', () => {
   const LIST: AgentRequest = { method: 'tools/list', params: { cursor: 'a' } };
+  /** A gateway's refusal, as a client library raises it: the object is known by its place, and has no `error` member of its own. */
+  const unauthorized = (reason: string, needs: Record<string, unknown> = {}) =>
+    Object.assign(new Error('MCP error -32001: authentication required'), {
+      code: -32001,
+      data: { reason, needs_authorization: { audience: SHOP, wallets: [WALLET], ...needs } },
+    });
   /** A gateway in front of the shop, which refuses `tools/list` by a JSON-RPC error until it is sent a grant, and answers it then. */
   const gateway = async (request: AgentRequest): Promise<ToolResult> => {
     if (request.method === 'tools/call') return world.shop(request);
     world.sent.push(structuredClone(request));
     if (carries(request).includes('delegation-credential')) return { content: [] };
-    throw Object.assign(new Error('Unauthorized'), { code: -32001, data: { reason: 'missing_grant', needs_authorization: { error: 'needs_authorization', audience: SHOP, wallets: [WALLET] } } });
+    throw unauthorized('missing_bearer_token');
   };
 
   it('is read as one that asks when a tool is called, and not as a failure', async () => {
@@ -559,12 +568,12 @@ describe('a server that keeps its list of tools closed', () => {
     expect(world.sent).toHaveLength(before + 1);
   });
 
-  it('is read so too where its transport gives the refusal of a call', async () => {
+  it.each([['with', true], ['without', false]])('is read so too where its transport gives the refusal of a call, %s the error named in it', async (_what, named) => {
     const send = async (request: AgentRequest): Promise<ToolResult> => {
       const result = await world.shop(request);
-      const answer = JSON.parse(result.content[0]!.text) as { error?: string };
-      if (answer.error === undefined) return result;
-      throw Object.assign(new Error('Unauthorized'), { code: -32001, data: { needs_authorization: answer } });
+      const { error, ...answer } = JSON.parse(result.content[0]!.text) as { error?: string };
+      if (error === undefined) return result;
+      throw unauthorized('missing_bearer_token', named ? { error, ...answer } : answer);
     };
     expect((await world.agentWith({ send }).request(SAVE)).state).toBe('approval-needed');
   });
@@ -576,7 +585,7 @@ describe('a server that keeps its list of tools closed', () => {
       grants: agent.grants,
       serverDid: SHOP,
       send: async () => {
-        throw Object.assign(new Error('Unauthorized'), { code: -32001, data: { reason: 'delegation_revoked', needs_authorization: { error: 'needs_authorization', audience: SHOP, wallets: [WALLET] } } });
+        throw unauthorized('delegation_revoked');
       },
     });
     expect(await closed.request(LIST)).toEqual({ state: 'refused', error: 'needs_authorization', reason: 'delegation_revoked' });
@@ -604,6 +613,42 @@ describe('where the agent may call', () => {
       expect(() => world.agentWith({ development: true })).toThrow(/GrantAgentOptions\.development/);
     } finally {
       vi.unstubAllEnvs();
+    }
+  });
+
+  it('reads the document of a server behind a local tunnel over https, from the host its DID names', async () => {
+    const outcome = await world.agentWith({ serverUrl: 'http://localhost:8080/mcp', serverDid: SHOP }).request(SAVE);
+    expect(outcome.state).toBe('approval-needed');
+    expect(world.exchanges.filter(({ method }) => method === 'GET').map(({ url }) => url)).toEqual(['https://shop.example/.well-known/did.json']);
+  });
+
+  it("reads a local server's document from the server itself, over the runtime's own network", async () => {
+    const served: string[] = [];
+    let at = '';
+    const local = createServer((asked, answer) => {
+      served.push(asked.url!);
+      answer.setHeader('content-type', 'application/json').end(JSON.stringify(world.documents.get(SHOP)).replaceAll(SHOP, at));
+    });
+    await new Promise<void>((resolve) => local.listen(0, '127.0.0.1', resolve));
+    try {
+      const { port } = local.address() as AddressInfo;
+      at = `did:web:localhost%3A${port}`;
+      const send = async (): Promise<ToolResult> => {
+        const signedRequest = await signGrantRequest({
+          identity: { ...world.shopKey, did: at, kid: `${at}#key-1` }, wallets: [WALLET], agentDid: world.agent.did, scopes: ['notes:write'],
+        });
+        return { content: [{ type: 'text', text: JSON.stringify({ error: 'needs_authorization', audience: at, scopes: ['notes:write'], signedRequest }) }] };
+      };
+      const runtime = new RuntimeFetchProvider();
+      const network = Object.create(world.network) as typeof world.network;
+      network.fetch = (url, options) => (new URL(url).hostname === 'localhost' ? runtime.fetch(url, options) : world.network.fetch(url, options));
+      // The wallet of this world checks the shop's signature by the shop's document, so it is the shop's under its local name.
+      world.documents.set(SHOP, JSON.parse(JSON.stringify(world.documents.get(SHOP)).replaceAll(SHOP, at)) as never);
+      const outcome = await world.agentWith({ send, serverUrl: `http://localhost:${port}/mcp`, fetchProvider: network }).request(SAVE);
+      expect(outcome.state).toBe('approval-needed');
+      expect(served).toEqual(['/.well-known/did.json']);
+    } finally {
+      await new Promise((resolve) => local.close(resolve));
     }
   });
 

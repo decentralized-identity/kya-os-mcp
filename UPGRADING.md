@@ -4,6 +4,44 @@ This file holds the detail behind the Upgrading entries in CHANGELOG.md: the ste
 Each release has one section, newest first, and declares every change of behaviour against the release before it.
 CHANGELOG.md says what changed and names the section here that says what to do about it.
 
+## From 1.29.0
+
+### Do I need to do anything?
+
+Most apps need nothing.
+Check these, where they apply to you:
+
+- You call `wrapDelegationAsVC` with its `scopes` option: [Scopes given to wrapDelegationAsVC are the only ones granted](#scopes-given-to-wrapdelegationasvc-are-the-only-ones-granted).
+- You verify credentials with `DelegationCredentialVerifier` yourself, and take some from an issuer with code of its own: [A credential's issuer is its delegation's issuerDid](#a-credentials-issuer-is-its-delegations-issuerdid).
+
+### Scopes given to wrapDelegationAsVC are the only ones granted
+
+A delegation credential can state its scopes as `delegation.scopes` and as `delegation.constraints.scopes`, and a verifier grants what either one states.
+`wrapDelegationAsVC(record, { scopes })` wrote the scopes it was given to the first and left the record's own in the second, so the credential granted those too.
+
+The scopes given now take the place of the record's in both, and an empty list leaves none.
+A record with no `constraints.scopes` still gets none there.
+`constraints.crisp.scopes` is kept as it is, and its matchers are still granted beside the scopes given.
+
+| You | Do this |
+| --- | --- |
+| Pass `scopes` to narrow what the record states | Nothing in your code. A credential you signed before this release still grants the record's own scopes: revoke it and issue it anew. |
+| Pass `scopes` to add to what the record states | Pass the whole list, the record's own scopes included. |
+| Pass the record's own scopes, or no `scopes` | Nothing. |
+| Issue with `DelegationCredentialIssuer` | Nothing: it takes the record's scopes alone. |
+
+### A credential's issuer is its delegation's issuerDid
+
+A delegation credential names its issuer as `issuer`, whose key signs it, and as `credentialSubject.delegation.issuerDid`.
+The gate and `validateDelegationChain` refuse a chain in which the two differ, as `chain_invalid`.
+`DelegationCredentialVerifier` used by itself compared nothing, so it took a credential signed by one party for a delegation that names another.
+
+`verifyDelegationCredential` and `verifyDelegationJwt` now refuse it as `delegation_malformed`, at the `basic` stage and before any DID is read.
+The gate and `validateDelegationChain` answer as before.
+
+Everything this library issues states the two the same.
+An issuer that overwrites `issuer` after `wrapDelegationAsVC` must give that DID as the record's `issuerDid`, and issue the credential anew.
+
 ## From 1.28.0
 
 ### Do I need to do anything?

@@ -89,7 +89,7 @@ export class SessionManager {
     this.sessionStore =
       config.sessionStore ??
       new MemorySessionStore({ maxSessions: config.maxSessions ?? 10_000 });
-    this.sharesNonceStore = config.nonceCache === undefined;
+    this.sharesNonceStore = !config.nonceCache;
     this.config = {
       timestampSkewSeconds: config.timestampSkewSeconds ?? 120,
       sessionTtlMinutes: config.sessionTtlMinutes ?? 30,

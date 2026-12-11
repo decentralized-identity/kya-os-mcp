@@ -203,6 +203,13 @@ describe('what the one default store leaves as it was', () => {
     expect([await shake(shop, handshakeWith(shop.did, nonce)), await shake(otherShop, handshakeWith(otherShop.did, nonce))]).toEqual(['taken', 'taken']);
   });
 
+  it('reads a nonceCache of null, as a host without types may give, as none given', async () => {
+    const none = { nonceCache: null as unknown as undefined };
+    const outcomes = [];
+    for (const server of [shop, otherShop, shop]) outcomes.push(await shake(server, handshakeWith(server.did, 'a nonce beside null'), none));
+    expect(outcomes).toEqual(['taken', 'taken', 'nonce_replay']);
+  });
+
   it('uses a store the host gives as it is given, and keeps nothing in its own', async () => {
     const asked: unknown[][] = [];
     class HostStore extends MemoryNonceCacheProvider {

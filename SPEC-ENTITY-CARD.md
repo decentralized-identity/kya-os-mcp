@@ -837,6 +837,9 @@ header's `alg` MUST equal the proof `alg` and its `kid` the proof `kid`; and ver
 that single `alg`. The payload is RECOMPUTED from the covered claims (JCS), so any tampered covered
 field (including `alg`) yields a different signing input and fails.
 
+A post-quantum companion signature, as the draft profile [SPEC-PQ.md](./SPEC-PQ.md) §3.1 defines it, rides its own `_meta` key, `org.kya-os/request-proof-pq`, and is no member of the proof object.
+It leaves this allow-list unchanged.
+
 **The delegation statement.**
 The delegation chain a request carries rides `params._meta` (§10.5), outside `requestHash`, so the covered claims say nothing of it, and a proof would be good beside any chain whose leaf names its DID.
 A minter therefore MUST state, as the protected header parameter `org.kya-os/delegation`, the delegation its request carries: the credential digest SPEC.md §7.8 gives the last credential of the carried chain, written as `sha256:` and 64 lowercase hex digits, or the string `none` for a request that carries no chain.
@@ -869,6 +872,8 @@ signer without a raw-signature seam mints a JWS-only proof and the sibling simpl
 
 The signature base carries no delegation statement (§8.4): a JWS protected header has no counterpart in it.
 A party that verifies `httpSig` alone therefore holds a carried chain to the leaf join only (§12.11), and a Verifier that authorizes by delegation MUST verify the detached JWS.
+
+The draft post-quantum profile (SPEC-PQ.md §4) carries no post-quantum signature in an HTTP header field, so this sibling stays classical under it.
 
 ### 8.6 `cnf.jkt` fusion (RFC 9449 + RFC 7638) - the spine
 

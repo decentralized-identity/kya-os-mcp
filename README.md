@@ -66,6 +66,7 @@ To implement KYA-OS, or to check an implementation against it, read the document
    Read it for the Card levels of CONFORMANCE.md.
 4. [SPEC-MCP-EXTENSION.md](./SPEC-MCP-EXTENSION.md) (draft): how an MCP client and server declare KYA-OS support as an MCP extension.
 5. [AUDITABILITY.md](./AUDITABILITY.md), then [SPEC-AUDIT-READ.md](./SPEC-AUDIT-READ.md) (draft), if you record audit trails: how a recorder turns proofs and other events into a signed, append-only ledger, and how a reader retrieves and re-verifies it.
+6. [SPEC-PQ.md](./SPEC-PQ.md) (draft for TAAWG review), if your signatures must stay trustworthy once Ed25519 can be forged: post-quantum companion signatures beside the Ed25519 ones, which a 1.x implementation may ignore.
 
 [SPEC-CHANGES.md](./SPEC-CHANGES.md) lists every edit to the specifications since KYA-OS v1 was ratified, and what each asks of implementations.
 [REFERENCE-IMPLEMENTATION.md](./REFERENCE-IMPLEMENTATION.md) describes what `@kya-os/mcp` does where the specifications leave the choice to an implementation; it is not normative.
@@ -548,7 +549,7 @@ That credential is experimental: the specification does not define it yet, so it
 
 ## Links
 
-- [Spec](./SPEC.md) | [Card Profile](./SPEC-ENTITY-CARD.md) | [Spec changes](./SPEC-CHANGES.md) | [Reference implementation notes](./REFERENCE-IMPLEMENTATION.md) | [Changelog](./CHANGELOG.md) | [DIF TAAWG](https://identity.foundation/working-groups/trusted-agents.html) | [npm](https://www.npmjs.com/package/@kya-os/mcp)
+- [Spec](./SPEC.md) | [Card Profile](./SPEC-ENTITY-CARD.md) | [Post-Quantum Profile (draft)](./SPEC-PQ.md) | [Spec changes](./SPEC-CHANGES.md) | [Reference implementation notes](./REFERENCE-IMPLEMENTATION.md) | [Changelog](./CHANGELOG.md) | [DIF TAAWG](https://identity.foundation/working-groups/trusted-agents.html) | [npm](https://www.npmjs.com/package/@kya-os/mcp)
 - [CONTRIBUTING.md](./CONTRIBUTING.md) | [CONFORMANCE.md](./CONFORMANCE.md) | [SECURITY.md](./SECURITY.md) | [GOVERNANCE.md](./GOVERNANCE.md)
 
 ## License

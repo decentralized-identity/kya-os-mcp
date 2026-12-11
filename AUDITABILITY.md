@@ -649,6 +649,9 @@ The initial domains and suites are exported constants:
 - `KYA-AUDIT-RFC9162-SHA256-JWS-2026`
 - `KYA-AUDIT-BUNDLE-JCS-SHA256-JWS-2026`
 
+The draft post-quantum profile ([SPEC-PQ.md](./SPEC-PQ.md) §7) proposes `ML-DSA-44` and `SLH-DSA-SHA2-128s` companion signatures on receipts and checkpoints, and an SLH-DSA checkpoint attestation under the domain `org.kya-os.audit.checkpoint-attestation.v1`.
+This release exports neither the domain nor the algorithms.
+
 The conformance harness contains positive and negative vectors for event JCS,
 the domain-separated event digest, RFC 9162 root, inclusion, and consistency.
 The Python standard-library verifier independently reproduces the positive

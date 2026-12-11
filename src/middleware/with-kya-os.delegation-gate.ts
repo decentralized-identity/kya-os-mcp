@@ -7,18 +7,13 @@
  * `./with-kya-os.ts`; verification plumbing lives in `./with-kya-os.delegation-verify.ts`.
  */
 
-import { isHolderBindingApplicable, toHolderBindingRequest } from "../delegation/holder-binding.js";
-import { verifyDelegatedCallProof } from "../delegation/delegated-call-proof.js";
-import { warnOfUnnamedProof } from "../delegation/unnamed-proof-warning.js";
 import { scopeSatisfies } from "../delegation/scope-matcher.js";
 import { getDelegationScopes } from "../delegation/chain-enforcement.js";
 import { NO_DELEGATION_ID } from "../delegation/delegation-id.js";
-import { type DetachedProof } from "../types/protocol.js";
 import { logger } from "../logging/index.js";
 import { KYA_OS_ERROR_CODES } from "../errors.js";
-import { CHECKER_REASON_LENGTH, OPERATOR_REASON_LENGTH } from "../utils/revocation-answer.js";
+import { OPERATOR_REASON_LENGTH } from "../utils/revocation-answer.js";
 import { coded } from "../utils/refusal.js";
-import { describeValue } from "../utils/describe-value.js";
 import type {
   KyaOsCallContext,
   KyaOsToolHandler,
@@ -28,6 +23,7 @@ import type { MiddlewareDeps, AttachOutcomeProof, RequireProofLayer } from "./wi
 import type { GrantResolution } from "./with-kya-os.grants.js";
 import type { ChallengeBuilder, DelegationGateConfig } from "./with-kya-os.challenge.js";
 import { sanitizeForMessage, withoutControlArgs } from "./with-kya-os.helpers.js";
+import { checkHolder, type HolderRule } from "./with-kya-os.holder.js";
 import {
   carried,
   KYA_OS_APPROVALS_META_KEY,
@@ -102,18 +98,13 @@ export function createDelegationGate(
   const { attachOutcomeProof, requireProofLayer, resolveExistingGrant, bindGrantOnSuccess } =
     wiring;
 
-  /**
-   * Log a call whose holder-of-key proof is missing or does not bind, as `what` says, with the
-   * proof's `reason` when there is one. Under `enforce` the call is refused, so the line carries
-   * the refusal's code; under `warn` it is let through, so the line says so and carries none.
-   */
-  const logUnboundHolder = (what: string, reason?: string): void => {
-    const why = reason === undefined ? "" : `: ${sanitizeForMessage(reason, CHECKER_REASON_LENGTH)}`;
-    if (holderBindingMode === "enforce") {
-      logger.warn(`[kya-os] Holder binding${what}${why}`, coded("holder_binding_failed"));
-    } else {
-      logger.warn(`[kya-os] Holder binding${what}; the call was allowed, as holderBinding is "warn"${why}`);
-    }
+  /** What the holder proof of every call is held to. */
+  const holderRule: HolderRule = {
+    serverDid: identity.did,
+    holderBinding: holderBindingMode,
+    requestBinding: requestBindingMode,
+    proofVerifier: holderBindingVerifier,
+    hash,
   };
   const {
     verifyEncodableDelegation,
@@ -275,85 +266,21 @@ export function createDelegationGate(
 
       // Holder binding (spec §11.8): the delegation is valid, but a valid
       // *credential* is a bearer token until we also prove the caller holds the
-      // delegation SUBJECT's key. Opt-in via `delegation.holderBinding`. did:key
-      // subjects are bound here; did:web is deferred to cnf binding (phase 2) and
-      // logged, never rejected. Runs after identity is established, before scope.
-      if (holderBindingMode !== "off" && holderBindingVerifier) {
-        const subjectDid = vc.credentialSubject?.id;
-        if (subjectDid && isHolderBindingApplicable(subjectDid)) {
-          if (proofArg === undefined) {
-            // Adopters match this reason and line word for word, so both stay as 1.26.0 gave
-            // them for the 1.x line, whichever carrier the call used.
-            const reason = "Holder-of-key proof (_kyaos_proof) is required for this delegation subject";
-            logUnboundHolder(`: "${toolName}" called without _kyaos_proof`);
-            if (holderBindingMode === "enforce") {
-              return attachOutcomeProof(
-                buildDelegationErrorResponse(
-                  KYA_OS_ERROR_CODES.holder_binding_failed,
-                  reason,
-                ),
-                toolName,
-                args,
-                proofSession,
-                reason,
-                "denied",
-                withCallBinding(incoming, decided()),
-              );
-            }
-          } else {
-            let parsedProof: unknown = proofArg;
-            if (typeof proofArg === "string") {
-              try {
-                parsedProof = JSON.parse(proofArg);
-              } catch {
-                parsedProof = {};
-              }
-            }
-            // The proof is held to the delegation presented beside it (SPEC §7.8):
-            // one made for another delegation of the subject does not bind, so
-            // none can be swapped in beside it.
-            const holder = await verifyDelegatedCallProof({
-              proof: parsedProof as DetachedProof,
-              subjectDid,
-              request: toHolderBindingRequest(toolName, args),
-              expectedAudience: identity.did,
-              proofVerifier: holderBindingVerifier,
-              presented: check.presented,
-              ancestors: check.ancestors,
-              mode: requestBindingMode,
-              hash,
-            });
-            warnOfUnnamedProof(holder);
-            requestProofVerified = holder.status === "bound";
-            if (holder.status !== "bound") {
-              const reason =
-                holder.reason ??
-                "Holder-of-key proof did not bind the delegation subject";
-              logUnboundHolder(` ${holder.status} for "${toolName}"`, reason);
-              if (holderBindingMode === "enforce") {
-                return attachOutcomeProof(
-                  buildDelegationErrorResponse(
-                    KYA_OS_ERROR_CODES.holder_binding_failed,
-                    reason,
-                  ),
-                  toolName,
-                  args,
-                  proofSession,
-                  reason,
-                  "denied",
-                  withCallBinding(incoming, decided()),
-                );
-              }
-            }
-          }
-        } else if (subjectDid) {
-          // Non-did:key subject — phase 1 cannot pin its key; defer to cnf
-          // binding (phase 2) rather than reject legitimate traffic. The
-          // subject is text its credential's issuer wrote, so it is quoted.
-          logger.warn(
-            `[kya-os] Holder binding: subject ${describeValue(subjectDid)} is not did:key; deferring to cnf binding (phase 2)`,
-          );
-        }
+      // delegation SUBJECT's key. `delegation.holderBinding` says whether it must, and a root a
+      // wallet admitted always needs it (./with-kya-os.holder.ts). Runs after identity is
+      // established, before scope.
+      const holder = await checkHolder(check, { toolName, args, proof: proofArg }, holderRule);
+      requestProofVerified = holder.proved;
+      if (!holder.proved && holder.refused !== undefined) {
+        return attachOutcomeProof(
+          buildDelegationErrorResponse(KYA_OS_ERROR_CODES.holder_binding_failed, holder.refused),
+          toolName,
+          args,
+          proofSession,
+          holder.refused,
+          "denied",
+          withCallBinding(incoming, decided()),
+        );
       }
 
       // Safe to call directly: the structural guard + validateDelegationChain

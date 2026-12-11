@@ -11,8 +11,9 @@ CHANGELOG.md says what changed and names the section here that says what to do a
 Most apps need nothing.
 Check these, where they apply to you:
 
-- You set `delegation.trustedRootWallets`, pass `trustedRootWallets` to `validateDelegationChain`, or write a wallet whose entry notes such a server takes: [A root a note admits states its audience and its end](#a-root-a-note-admits-states-its-audience-and-its-end).
+- You set `delegation.trustedRootWallets`, pass `trustedRootWallets` to `validateDelegationChain`, or write a wallet whose entry notes such a server takes: [A root a note admits states its audience and its end](#a-root-a-note-admits-states-its-audience-and-its-end), and [A grant a wallet admits needs its agent's proof](#a-grant-a-wallet-admits-needs-its-agents-proof).
 - You set `delegation.trustedRootWallets`, and something of yours reads the `needs_authorization` answer or its link: [A server that lists wallets signs what it asks](#a-server-that-lists-wallets-signs-what-it-asks).
+- You issue delegations with code of your own, or take them from such an issuer: [A credential that states a fact twice states it the same](#a-credential-that-states-a-fact-twice-states-it-the-same), and [A VC-JWT's aud names the server](#a-vc-jwts-aud-names-the-server).
 - You verify X.509-SVIDs for a trust domain whose root or intermediates another CA signs: [A CA limited by its extended key usages issues no X.509-SVID](#a-ca-limited-by-its-extended-key-usages-issues-no-x509-svid).
 
 ### A root a note admits states its audience and its end
@@ -32,8 +33,57 @@ The refusal's reason says which is missing: `it states no constraints.audience`,
 | Pin your roots with `trustedRootIssuers` alone | Nothing: a root that list names is asked for neither, as before. |
 
 What the gate does with a bound a root states is unchanged.
-A stated audience that leaves the server out is still refused as `chain_invalid`, and a stated end that has passed as `delegation_expired`, each after the note has held.
+A stated audience that leaves the server out is still refused as `chain_invalid`, now before the note is checked and before any DID is read, and a stated end that has passed as `delegation_expired`, after the note has held.
 `validateDelegationChain` applies the same rule under its `trustedRootWallets`.
+
+### A grant a wallet admits needs its agent's proof
+
+A grant and its entry note travel with every call made under them.
+In 1.28.0 the two were enough for a root a note admits, unless `delegation.holderBinding` was `enforce`, so whoever held a copy of both could act as the person's agent.
+
+A call under such a grant must now carry the agent's own proof, whatever `delegation.holderBinding` and `delegation.requestBinding` say, or it is refused as `holder_binding_failed`.
+The proof is the one `generateRequestProof` makes, in `params._meta` under `org.kya-os/holder-proof` or as the `_kyaos_proof` argument: for this call, this server and this grant, and good once.
+A grant the gate kept is held to the same: a later call with no delegation reuses it only with a proof by the same agent, and no longer by its session alone.
+
+| You | Do this |
+| --- | --- |
+| Take grants under `delegation.trustedRootWallets` with the default nonce store | Nothing in your code. |
+| Give a `nonceCache` of your own beside `trustedRootWallets` | Give it an atomic `consume(nonce, ttlSeconds, agentDid?)`. Creating the middleware over one that has none now throws a `TypeError` that says so, since two copies of one proof sent together could both pass. |
+| Write an agent that presents a person's grant, and make a proof for each call with `delegation` set to that grant | Nothing: your proof already names its grant. |
+| Write an agent that presents a person's grant and sends no proof, or one that does not name the grant | Pass the grant as `delegation` to `generateRequestProof`, and send the proof with the call. |
+| Write a wallet | Make each grant to the agent's Ed25519 did:key. A grant to a subject of any other kind is refused, since no proof of it can be checked. |
+| Pin your roots with `trustedRootIssuers` alone | Nothing: `holderBinding` decides for them, as before. |
+
+A gateway or a runtime that authorizes calls itself, with no gate, makes the same check with the new `createPresentedGrantCheck`.
+**A valid verdict of it says nothing about the tool: a host that does not then call `scopeSatisfies` for every scope the tool needs lets the grant run anything.**
+The gate, `wrapWithDelegation`, makes that comparison itself.
+
+### A credential that states a fact twice states it the same
+
+A delegation credential names its agent as `credentialSubject.id` and as `credentialSubject.delegation.subjectDid`, and a VC-JWT may name it once more as `sub`.
+In 1.28.0 the call ran as the first and `operatorList` was asked about the second, and nothing compared them.
+
+A credential whose two names differ is now refused as `delegation_malformed`, whoever signed it, in either form, anywhere in a chain and on the reuse of a stored grant.
+So is a VC-JWT whose `sub` is not the credential's subject, and one whose `jti` is not the credential's `id` where it states both.
+A VC-JWT may leave out `sub` or `jti`, or state a `jti` for a credential with no `id`, as before.
+
+Everything this library issues states each of them the same, so most apps need nothing.
+A grant signed by an issuer's own code can stop working: have the issuer write the agent's DID in `credentialSubject.id`, `delegation.subjectDid` and any `sub`, and one id in `id` and any `jti`, and issue the grant anew.
+
+### A VC-JWT's aud names the server
+
+A delegation presented as a VC-JWT may state the servers it is for as `constraints.audience` and as the JWT's own `aud`.
+1.28.0 read the first alone, so an issuer that wrote only `aud` had not limited its grant at all.
+
+A VC-JWT that states `aud` is now refused as `chain_invalid` unless `aud` is this server's DID, or a list that holds it, as RFC 7519 section 4.1.3 asks of a reader.
+This holds for every root, for a re-delegation and for a stored grant, beside `constraints.audience`, which is held as before.
+A VC-JWT that states no `aud` is taken as before.
+
+An issuer that writes something else in `aud`, such as the server's URL or a name of its own for it, writes grants this version refuses.
+Have it write the server's DID there, beside the other value in a list if another reader needs that, or leave `aud` out and state `constraints.audience`.
+
+`validateDelegationChain` reads `aud` from the VC-JWT you pass as the new `presentedJwt`.
+Pass it if you walk a chain yourself and take VC-JWTs; without it, only `constraints.audience` is compared.
 
 ### A server that lists wallets signs what it asks
 

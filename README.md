@@ -472,6 +472,7 @@ Grant expiry is bounded by the earliest credential or constraint expiry in the v
 Do not reconstruct unsigned credentials from cached metadata.
 Under `holderBinding: 'enforce'`, did:key session retries also require a fresh holder proof.
 `off` and `warn` retain their documented session behavior, and non-did:key binding remains deferred; neither provides an enforced proof-of-possession guarantee for those requests.
+A grant whose root a wallet's entry note admitted is the exception: it needs its agent's proof on every call, in every mode, and its session alone never reuses it.
 Status and chain providers now receive reads on grant reuse as they do on direct calls, and an unavailable required provider prevents reuse.
 This does not strengthen a provider's own status-cache freshness policy.
 
@@ -493,6 +494,9 @@ Either list meets the gate's rule that a server names whose roots it takes, and 
 A note says that the grant is that person's own, made in that wallet, and nothing of what the person may do on your server: decide that yourself from the person's DID, which a tool handler is given as `context.principal.responsibleParty`.
 A root a note admits must state the server it is for, as `constraints.audience`, and an end, as the JWT's `exp`, `expirationDate` or `constraints.notAfter`; one that states either not at all is refused as `untrusted_root` before any DID is read, with a reason that says which.
 A grant the gate binds keeps its note, which each reuse checks again.
+Each call under such a grant must carry the agent's own proof, made with `generateRequestProof` and its `delegation` option, in `params._meta` under `org.kya-os/holder-proof` or as the `_kyaos_proof` argument.
+This holds whatever `holderBinding` and `requestBinding` say: a grant and its note travel with every call, so without the proof they would be good for anyone who held a copy.
+The agent must be a did:key, and your `nonceCache` must have an atomic `consume()`, as the default store does; creating the middleware over one that has none throws a `TypeError`.
 A wallet's DID is read as a pinned root's is; the person's, whose root a note admits, is not pinned and is read under the private-network rule.
 The note's format and the order of its checks are in [REFERENCE-IMPLEMENTATION.md](./REFERENCE-IMPLEMENTATION.md#a-root-admitted-by-a-wallets-entry-note), which is non-normative: no specification requires a verifier to take a note.
 Only the credential the call presents can be admitted so: a root that `resolveDelegationChain` returns needs `trustedRootIssuers`.
@@ -503,7 +507,31 @@ For a re-delegation, the chain comes from `resolveDelegationChain`, which runs b
 Without it, any issuer would be accepted, including an agent signing a delegation for itself, so outside development `wrapWithDelegation` throws when it wraps a tool, with an error that names every fix.
 In local development, set `development: true`; to accept any issuer on purpose, set `delegation.allowAnyRootIssuer: true`.
 Either runs with one warning.
+A credential that states a fact twice must state it the same: one whose `credentialSubject.id` and `delegation.subjectDid` differ is refused, and so is a VC-JWT whose `sub` or `jti` is not its credential's subject or id.
+A VC-JWT that states `aud` must name this server there, as a string or as one of a list, beside what `constraints.audience` says; each of the three claims may be left out.
 A root whose `issuerDid` is not the `issuer` of its credential is refused, with or without the list and before any DID is resolved, so the `issuerDid` of an accepted root is the DID that signed it.
+
+**Checking a grant outside the gate:** a gateway or a runtime that authorizes calls itself makes the same check with `createPresentedGrantCheck`.
+**It does not compare the grant with the tool: a valid verdict says nothing about the tool, and a host that does not then call `scopeSatisfies` lets the grant run anything.**
+It takes with each call the server it is for, so one instance serves many servers and keeps the DID documents and status lists it read between their calls, and no answer.
+
+```ts
+const grants = createPresentedGrantCheck({ cryptoProvider, nonceCache });
+
+const verdict = await grants.check(
+  { toolName, args, grant, entryNote, holderProof },
+  { serverDid, trustedRootWallets: ['did:web:wallet.example'] },
+);
+
+// Every scope the tool needs, and a tool that names none is refused.
+const needed = scopesOf(toolName);
+const covered =
+  verdict.valid && needed.length > 0 && needed.every((scope) => scopeSatisfies(scope, verdict.grant.credential).satisfied);
+```
+
+Run the tool only where `covered` is `true`.
+`scopeSatisfies` answers with an object, so read its `satisfied`: the object itself is never falsy.
+`verdict.stage` says whether the `grant` or its `holder-proof` was refused, and `verdict.reason` is fit to show the caller.
 
 **The operator's list:** to refuse grants your server has denied, beside the status lists their issuers keep, pass `delegation.operatorList`, an object whose `isDenied({ grantId, agentDid })` answers whether the list denies a grant or the agent it was granted to.
 The gate asks it about every credential of a verified chain, root first, after `revocationChecker`, for a presented delegation and a reused grant alike.

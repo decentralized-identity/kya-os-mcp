@@ -40,6 +40,8 @@ export interface ResolvedGrant extends DelegationRecords {
   delegatedScopes: string[];
   /** The root issuer the grant's delegation verified to just now: the call's Responsible Party. */
   rootIssuer: string;
+  /** The listed wallet whose entry note admitted that root just now, where one did. */
+  rootWallet?: string;
   /** Set when the call's holder proof bound it, and resolved the grant by its holder. */
   holderProofBound?: true;
 }
@@ -131,12 +133,16 @@ export function createGrantResolution(
    * A grant caches evidence, never a permanent authorization decision. Returns
    * the grant with the scopes of its re-verified credential, or undefined when
    * the grant does not authorize `scopeId` now, or its delegation is not one
-   * `claims`, the call's holder proof's, admit (SPEC §7.8).
+   * `claims`, the call's holder proof's, admit (SPEC §7.8). A grant whose root a
+   * wallet admitted needs a proof as its delegation did when it was presented:
+   * `byHolder` says the call proved it is the grant's agent, and the proof must
+   * state what it is made under. Such a grant is never reused by its session alone.
    */
   async function authorizeGrant(
     grant: Grant,
     scopeId: string,
-    claims?: ProofDelegationClaims,
+    claims: ProofDelegationClaims | undefined,
+    byHolder: boolean,
   ): Promise<ResolvedGrant | undefined> {
     if (grant.status !== "active" || !grant.scopes.includes(scopeId)) return undefined;
     if (
@@ -152,6 +158,7 @@ export function createGrantResolution(
       // The note the grant kept is checked again with it, its DIDs read anew.
       const check = await verifyEncodableDelegation(evidence, grant.credentialJwt === undefined ? undefined : grant.entryNote);
       if (!check.valid) return undefined;
+      if (check.rootWallet !== undefined && (!byHolder || claims === undefined || claims.statement.kind === "absent")) return undefined;
       const subject = check.vc.credentialSubject;
       if (
         subject.id !== grant.agentDid ||
@@ -172,6 +179,7 @@ export function createGrantResolution(
         grant,
         delegatedScopes: getDelegationScopes(check.vc),
         rootIssuer: check.rootIssuer,
+        ...(check.rootWallet === undefined ? {} : { rootWallet: check.rootWallet }),
         evidence: check.evidence,
         chainEvidence: check.chainEvidence,
         // The delegation was verified again for this call, so its proofs may name its chain (SPEC §7.8).
@@ -203,7 +211,7 @@ export function createGrantResolution(
     args: Record<string, unknown>,
     requestMeta: Readonly<Record<string, unknown>> | undefined,
   ): Promise<Holder | undefined> {
-    if (!holderBindingVerifier) return undefined; // inert unless holder binding is on
+    if (!holderBindingVerifier) return undefined; // inert unless some call may need a holder proof
     const proofArg = carried(KYA_OS_HOLDER_PROOF_META_KEY, args, requestMeta);
     if (proofArg === undefined) return undefined;
     let parsedProof: unknown = proofArg;
@@ -251,20 +259,20 @@ export function createGrantResolution(
    * Party's grant for the agent. One that states `none` names no credential:
    * where the grants hold more than one, `require` resolves none of them, since
    * nothing says which the holder means, and `prefer` takes the first with a
-   * warning.
+   * warning. A first whose root a wallet admitted is held to `require`.
    */
   async function firstAdmitted(grants: readonly Grant[], scopeId: string, holder: Holder): Promise<ResolvedGrant | undefined> {
     const unnamed = holder.claims.statement.kind === "none";
     let first: ResolvedGrant | undefined;
     for (const grant of grants) {
       if (first === undefined) {
-        first = await authorizeGrant(grant, scopeId, holder.claims);
+        first = await authorizeGrant(grant, scopeId, holder.claims, true);
         if (first !== undefined && !unnamed) return first;
         continue;
       }
       const own = first.evidence.delegationCredentialDigest;
-      if (requestBindingMode === "require") {
-        const another = await authorizeGrant(grant, scopeId, holder.claims);
+      if (requestBindingMode === "require" || first.rootWallet !== undefined) {
+        const another = await authorizeGrant(grant, scopeId, holder.claims, true);
         if (another !== undefined && another.evidence.delegationCredentialDigest !== own) {
           logger.warn(
             `[kya-os] No grant resolved for scope "${scopeId}": the request proof names no delegation, and the grants retained for its subject hold more than one`,
@@ -297,7 +305,11 @@ export function createGrantResolution(
         (grant) => grant.agentDid === holder.agentDid && (grant.sessionId === undefined || grant.sessionId === sessionId),
       );
       const agentGrant = await firstAdmitted(grants, scopeId, holder);
-      if (agentGrant) return { ...proven, resolved: { ...agentGrant, holderProofBound: true } };
+      // With holderBinding off a proof decides only for a root a wallet admitted: any other grant is
+      // resolved by its session below, as a call that carries no proof is.
+      if (agentGrant && (holderBindingMode !== "off" || agentGrant.rootWallet !== undefined)) {
+        return { ...proven, resolved: { ...agentGrant, holderProofBound: true } };
+      }
     }
 
     if (sessionId) {
@@ -315,7 +327,8 @@ export function createGrantResolution(
         const resolved = await authorizeGrant(
           grant,
           scopeId,
-          holder !== undefined && holder.agentDid === grant.agentDid ? holder.claims : undefined,
+          holderBindingMode !== "off" && holder !== undefined && holder.agentDid === grant.agentDid ? holder.claims : undefined,
+          false,
         );
         if (resolved) return { ...proven, resolved };
       }

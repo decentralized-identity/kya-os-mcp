@@ -69,7 +69,7 @@ export interface MiddlewareDeps {
   grantStore: GrantStore;
   delegationConfig: KyaOsDelegationConfig | undefined;
   holderBindingMode: "off" | "warn" | "enforce";
-  /** Present iff holder binding is enabled; the inbound per-request proof verifier. */
+  /** Present iff some call may need a holder proof: holder binding is on, or `trustedRootWallets` is set. */
   holderBindingVerifier: ProofVerifier | undefined;
   /** How a holder proof that does not name its delegation is taken (`delegation.requestBinding`). */
   requestBindingMode: RequestBindingMode;

@@ -90,7 +90,7 @@ describe('an X.509-SVID that verifies', () => {
 });
 
 describe('a chain that is not one', () => {
-  const malformed = { ok: false, reason: 'malformed', ...coded('delegation_malformed') };
+  const malformed = { ok: false, reason: 'malformed', ...coded('workload_malformed') };
 
   it.each<[string, (leaf: Uint8Array) => unknown]>([
     ['nothing', () => undefined],
@@ -124,7 +124,7 @@ describe('a leaf SPIFFE does not let a client present', () => {
   ])('refuses %s as subject', async (_name, uris) => {
     const authority = await authorityOf();
     const { chain } = await authority.issueX509Svid({ path: '/w', leaf: { uris, dnsNames: ['w.internal'] } });
-    expect(await verifyChain(chain, optionsFor(authority))).toEqual({ ok: false, reason: 'subject', ...coded('delegation_malformed') });
+    expect(await verifyChain(chain, optionsFor(authority))).toEqual({ ok: false, reason: 'subject', ...coded('workload_malformed') });
   });
 
   it('takes a leaf with DNS SANs beside its one URI', async () => {
@@ -143,7 +143,7 @@ describe('a leaf SPIFFE does not let a client present', () => {
   ])('refuses %s as leaf', async (_name, leaf) => {
     const authority = await authorityOf();
     const { chain } = await authority.issueX509Svid({ path: '/w', leaf });
-    expect(await verifyChain(chain, optionsFor(authority))).toEqual({ ok: false, reason: 'leaf', ...coded('delegation_malformed') });
+    expect(await verifyChain(chain, optionsFor(authority))).toEqual({ ok: false, reason: 'leaf', ...coded('workload_malformed') });
   });
 
   it.each<[string, Parameters<TestX509Authority['issueX509Svid']>[0]['leaf']]>([
@@ -220,7 +220,7 @@ describe('the trust domain of the leaf', () => {
   it('is unavailable when the source fails, answers late, or answers with what is not a bundle', async () => {
     const authority = await authorityOf();
     const { chain } = await authority.issueX509Svid({ path: '/w' });
-    const unavailable = { ok: false, reason: 'unavailable', ...coded('did_unavailable') };
+    const unavailable = { ok: false, reason: 'unavailable', ...coded('bundle_unavailable') };
     expect(await verifyChain(chain, { bundles: () => { throw new Error('down'); }, now })).toEqual(unavailable);
     expect(await verifyChain(chain, { bundles: () => Promise.reject(new Error('down')), now })).toEqual(unavailable);
     expect(await verifyChain(chain, { bundles: () => ({ keys: [] }) as unknown as JWK[], now })).toEqual(unavailable);
@@ -235,7 +235,7 @@ describe('the path to a trust anchor', () => {
   it('is refused with a critical extension no verifier knows', async () => {
     const authority = await authorityOf();
     const { chain } = await authority.issueX509Svid({ path: '/w', leaf: { unknownCriticalExtension: true } });
-    expect(await verifyChain(chain, optionsFor(authority))).toEqual({ ok: false, reason: 'chain', ...coded('chain_invalid') });
+    expect(await verifyChain(chain, optionsFor(authority))).toEqual({ ok: false, reason: 'chain', ...coded('workload_chain_invalid') });
   });
 
   it("holds to the root's path length", async () => {
@@ -244,7 +244,7 @@ describe('the path to a trust anchor', () => {
     expect(await verifyChain((await strict.issueX509Svid({ path: '/w', viaIntermediate: true })).chain, optionsFor(strict))).toEqual({
       ok: false,
       reason: 'chain',
-      ...coded('chain_invalid'),
+      ...coded('workload_chain_invalid'),
     });
     const one = await authorityOf('prod.example', { pathLen: 1 });
     expect((await verifyChain((await one.issueX509Svid({ path: '/w', viaIntermediate: true })).chain, optionsFor(one))).ok).toBe(true);
@@ -284,13 +284,13 @@ describe('the validity of every certificate on the path', () => {
     const expiring = (await authority.issueX509Svid({ path: '/w', leaf: { notBefore: T0 - DAY, notAfter: T0 } })).chain;
     const options = { bundles: testX509Bundles(authority), clockToleranceSec: 5 };
     expect((await verifyChain(expiring, { ...options, now: at(T0 + 5_000) })).ok).toBe(true);
-    expect(await verifyChain(expiring, { ...options, now: at(T0 + 5_001) })).toEqual({ ok: false, reason: 'expired', ...coded('delegation_expired') });
+    expect(await verifyChain(expiring, { ...options, now: at(T0 + 5_001) })).toEqual({ ok: false, reason: 'expired', ...coded('workload_expired') });
     const early = (await authority.issueX509Svid({ path: '/w', leaf: { notBefore: T0 + 60_000 } })).chain;
     expect((await verifyChain(early, { ...options, now: at(T0 + 55_000) })).ok).toBe(true);
     expect(await verifyChain(early, { ...options, now: at(T0 + 54_999) })).toEqual({
       ok: false,
       reason: 'not-yet-valid',
-      ...coded('delegation_not_yet_valid'),
+      ...coded('workload_not_yet_valid'),
     });
   });
 
@@ -298,10 +298,10 @@ describe('the validity of every certificate on the path', () => {
     const authority = await authorityOf();
     const bundles = testX509Bundles(authority);
     const lasting = (await authority.issueX509Svid({ path: '/w', leaf: { notBefore: T0 - DAY, notAfter: T0 + 400 * DAY } })).chain;
-    expect(await verifyChain(lasting, { bundles, now: at(T0 + 366 * DAY) })).toEqual({ ok: false, reason: 'expired', ...coded('delegation_expired') });
-    expect(await verifyChain(lasting, { bundles, now: at(T0 - 3_600_000) })).toEqual({ ok: false, reason: 'not-yet-valid', ...coded('delegation_not_yet_valid') });
+    expect(await verifyChain(lasting, { bundles, now: at(T0 + 366 * DAY) })).toEqual({ ok: false, reason: 'expired', ...coded('workload_expired') });
+    expect(await verifyChain(lasting, { bundles, now: at(T0 - 3_600_000) })).toEqual({ ok: false, reason: 'not-yet-valid', ...coded('workload_not_yet_valid') });
     const through = (await authority.issueX509Svid({ path: '/w', viaIntermediate: true, leaf: { notAfter: T0 + 60 * DAY } })).chain;
-    expect(await verifyChain(through, { bundles, now: at(T0 + 31 * DAY) })).toEqual({ ok: false, reason: 'expired', ...coded('delegation_expired') });
+    expect(await verifyChain(through, { bundles, now: at(T0 + 31 * DAY) })).toEqual({ ok: false, reason: 'expired', ...coded('workload_expired') });
   });
 
   it('is refused as clock when the clock throws or gives no instant', async () => {

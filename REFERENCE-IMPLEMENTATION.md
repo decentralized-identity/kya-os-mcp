@@ -8,7 +8,7 @@ It changes with the package, not with the specifications.
 It is for developers who use `@kya-os/mcp` and need its exact limits, defaults and options, and for implementers who compare their own implementation with it.
 Read the section of the specification each part annotates before that part.
 
-The specifications are normative and always take precedence: [SPEC.md](./SPEC.md), [SPEC-ENTITY-CARD.md](./SPEC-ENTITY-CARD.md), [SPEC-MCP-EXTENSION.md](./SPEC-MCP-EXTENSION.md) and [SPEC-AUDIT-READ.md](./SPEC-AUDIT-READ.md).
+The specifications are normative and always take precedence: [SPEC.md](./SPEC.md), [SPEC-ENTITY-CARD.md](./SPEC-ENTITY-CARD.md), [SPEC-MCP-EXTENSION.md](./SPEC-MCP-EXTENSION.md), [SPEC-AUDIT-READ.md](./SPEC-AUDIT-READ.md) and [SPEC-WORKLOAD.md](./SPEC-WORKLOAD.md).
 Where this document and a specification differ, the specification governs, and the difference is a bug in the library, to be fixed in the library.
 Nothing here is required of another implementation: one that behaves otherwise conforms wherever the specifications allow it.
 
@@ -490,3 +490,161 @@ Annotates [SPEC-AUDIT-READ.md §5](./SPEC-AUDIT-READ.md#5-reference-implementati
 - `AuditReadService` and `LocalAuditReadService` - the operation contract over an `AuditJournalProvider` and optional checkpoint access.
 - `read-contract` - the schema-tagged request/response types, Zod validators, parsers, and domain-to-envelope serializers.
 - `createInMemoryReferenceRecorder` - a self-contained recorder that produces genuine signed entries and serves this contract, for conformance tests and local development.
+
+## SPEC-WORKLOAD.md §3 Proving the workload
+
+Annotates [SPEC-WORKLOAD.md §3](./SPEC-WORKLOAD.md#3-proving-the-workload).
+
+`@kya-os/mcp/spiffe` verifies an X.509-SVID with `verifyX509Svid` and a JWT-SVID with `verifyJwtSvid`.
+`@kya-os/mcp/wimse` verifies a WIT with its WPT, and every form under one rule with `createWorkloadIdentityVerifier`.
+Trust bundles come from a `TrustBundleSource`: `workloadApiBundles`, over the SPIFFE Workload API, or `bundleDocumentSource`, over one trust domain's bundle document.
+`WORKLOAD_CREDENTIAL_FORMS` lists the form names.
+A `WorkloadIdentity` states its SPIFFE ID, when its credential ends, its form, its confirmation, the `tth` its WPT bound, and the SHA-256 digest of the compact JWT-SVID or WIT, or of the leaf certificate's DER, which a record keeps in place of a bearer token.
+
+### Limits and defaults
+
+| What | Default | Bound |
+|------|---------|-------|
+| Clock tolerance on every form (`clockToleranceSec`) | 5 seconds | 300 seconds (`MAX_CLOCK_TOLERANCE_SEC`) |
+| JWT-SVID lifetime, from its `iat`, or from now where it states none, to its `exp` (`maxJwtSvidLifetimeSec`) | 3,600 seconds | 86,400 seconds |
+| WIT lifetime, from its `nbf`, or from now where it states none, to its `exp` (`workloadProofs.maxWitLifetimeSec`) | 86,400 seconds | 604,800 seconds |
+| WPT lifetime, from now to its `exp` (`workloadProofs.maxProofLifetimeSec`) | 300 seconds | 3,600 seconds |
+| Wait for the bundle source and, for a WIT, the replay record after it, one allowance for both (`dependencyTimeoutMs`) | 5,000 milliseconds | |
+| Length of a JWT-SVID or a WIT | | 16,384 characters |
+| Length of a WPT | | 8,192 characters |
+| Length of a WPT's `jti` | | 256 characters |
+| Other tokens a WPT's request names | | 16 (`MAX_OTHER_TOKENS`) |
+| Certificates of an X.509-SVID's chain | | 8 (`MAX_X509_CHAIN_LENGTH`), each of 16 KiB or less |
+| Entries of a bundle read | | 256 (`MAX_BUNDLE_ENTRIES`) |
+| Authorities tried for a JWT-SVID that names no `kid` | | the first 8 (`MAX_CANDIDATE_KEYS`) |
+
+### Algorithms
+
+`JWT_SVID_ALGORITHMS`, which `WIT_ALGORITHMS` equals, holds RS256, RS384, RS512, ES256, ES384, ES512, PS256, PS384 and PS512.
+JWT-SVID §2.1 and WIT-SVID §2.3 also list ML-DSA-44, ML-DSA-65 and ML-DSA-87, which no runtime the package runs on verifies yet, so a token signed with one is refused as `algorithm` (`invalid_proof`).
+
+### What each verifier refuses beyond the cited specifications
+
+- A JWT-SVID, WIT or WPT whose header or claims name a member twice, or name `__proto__`, or whose `crit` names a header the verifier does not know, is refused as `malformed` (`workload_malformed`).
+- A JWT-SVID that states a `typ` other than `JWT` or `JOSE` is refused as `malformed`, as JWT-SVID §2.3 reads.
+- `verifyX509Svid` applies name constraints to URI names alone, and refuses a path through a name constraint of any other type as `chain` (`workload_chain_invalid`).
+- A path through a CA, the trust anchor included, that states extended key usages without `id-kp-clientAuth` or `anyExtendedKeyUsage`, through a signing certificate whose SPIFFE ID has a path, or through an intermediate whose SPIFFE ID names another trust domain than the leaf's, reaches no trust anchor, and is refused as `trust-domain` (`key_not_authorized`).
+- No CRL or OCSP response is read.
+- A chain handed over as bytes is read only where `trustCallerSuppliedChain` is `true`, and is otherwise refused as `unauthenticated` (`configuration_error`).
+- A resumed TLS session is refused as `resumed` (`configuration_error`), whatever the bundle holds, and the operator's log names the setting that ends it.
+- The verdict of an X.509 path search is kept, up to 1,024 of them, by a digest of the chain, the trust anchors and the clock skew allowed, and given again only while the clock stands as it did against every certificate's window.
+
+### Order of the checks
+
+Each verifier reports the code of the first check that refuses: the token's or the chain's form first, then the authorities of its trust domain, then the clock, then the signature and the claims.
+A WIT and its WPT are checked in the order WIMSE-WPT §2 gives: the WIT whole, then the WPT's form, its `alg`, its signature and its window, its lifetime, its audience, its `wth`, `tth`, `oth` and `htm`, and last whether its `jti` was accepted before.
+The `jti` is recorded only then, through `WorkloadProofReplayStore.consume(jti, ttlSeconds, sender)`, with the sending workload's SPIFFE ID as `sender`, and held from now to the WPT's `exp` and twice the clock tolerance.
+Once the record answers, the clock is read again, and a WIT or WPT that expired while the record was asked is refused as `expired` (`workload_expired`), its `jti` used up.
+
+`workloadProofs.targets` are `https` origins with no path, query or fragment, to which the request's path is added as the request wrote it; `workloadProofs.aliases` are `https` URIs with no query, fragment or user, matched whole.
+
+## SPEC-WORKLOAD.md §5 and §6 Deployment credentials
+
+Annotates [SPEC-WORKLOAD.md §5](./SPEC-WORKLOAD.md#5-issuance-and-whose-word-is-believed) and [§6](./SPEC-WORKLOAD.md#6-verification).
+
+`@kya-os/mcp/spiffe` issues a deployment credential with `issueAgentDeployment` and verifies one with `verifyAgentDeployment`, and exports its schema as `AgentDeploymentCredentialSchema`, its type as `AGENT_DEPLOYMENT_TYPE` and its context as `WORKLOAD_CONTEXT`.
+
+### Issuing
+
+`issueAgentDeployment` names the credential by a fresh `urn:uuid` unless given an `id`, starts it now unless given a `validFrom`, and dates its proof's `created` now, writing each date to the millisecond in UTC.
+It writes `proof.@context`, and leaves `credentialStatus` and `registration` out when it is given no entries for them.
+Before it signs anything it refuses input that would put a member in the credential that no verifier reads, such as one a status entry does not have, input with no canonical JSON form or naming a member `__proto__`, and a `validUntil` before the `validFrom`.
+It reads the signed credential as its verifier will before it hands it back, and refuses one over the limits below, such as one whose `signer.kid` is long enough to take it over.
+
+### Options
+
+`accepted` and `deploymentIssuers` are `DeploymentTrust` lookups: given a trust domain, each answers at once with a list of DIDs, or with `undefined` or `null` for none.
+A verifier compares each entry of the list with the issuer as a string, and reads the whole list.
+A lookup that throws or answers anything else, a promise included, has failed, and the credential is refused as `unavailable` (`runtime_error`); an async or generator function is refused with a `TypeError` when the options are read.
+`expect` names an `agent`, a `workload` and a `responsibleParty`, each optional.
+The DID resolver is waited for `keyWaitMs`, 5,000 milliseconds unless set (`DEFAULT_DEPLOYMENT_KEY_WAIT_MS`).
+`clockToleranceSec` is 5 seconds unless set, and at most 300.
+
+### Limits
+
+A credential weighs at most 65,536 (`MAX_DOCUMENT_WEIGHT`): the characters of its member names and its text, and one for each other value.
+It nests at most 32 levels deep (`MAX_DOCUMENT_DEPTH`), and each list of status entries holds at most 8 (`MAX_STATUS_ENTRIES`), as the schema says.
+A credential past them, one holding an integer above 2^53 - 1 or text that is not well-formed Unicode, and one naming a member `__proto__` at any depth, is refused as `malformed` (`deployment_malformed`).
+
+### Order of the checks
+
+`verifyAgentDeployment` reports the first check that refuses, in this order:
+
+1. The credential is read once, within its limits, and held to its schema: `malformed` (`deployment_malformed`).
+2. Whose word it is.
+   Where `deploymentIssuers` is given and the `responsibleParty` expected is not the issuer, the issuer is looked for in `deploymentIssuers` alone.
+   Otherwise it is looked for in `accepted`, and also in `deploymentIssuers` where that is given and no `responsibleParty` is expected, either one believing it being enough.
+   An issuer not believed is refused as `deployment-issuer` where `deploymentIssuers` is given and no `responsibleParty`, or another than the issuer, is expected, and as `responsible-party` otherwise, both `untrusted_issuer`.
+   A lookup that failed, where no other believed the issuer, decides nothing yet: it is reported at step 7.
+3. What the proof is, which needs no DID document: one `eddsa-jcs-2022` proof whose `proofValue` is base58btc of 64 bytes, and whose `@context`, where it states one, the credential's opens with (`invalid_proof`), made for `assertionMethod` by a `verificationMethod` of the issuer's DID (`key_not_authorized`), each as `signature`.
+4. The window, where the clock gives a time: `expired` (`deployment_expired`) or `not-yet-valid` (`deployment_not_yet_valid`).
+5. The agent expected, then the workload expected: `agent` or `workload` (`deployment_mismatch`).
+6. Where the issuer is not the `responsibleParty` expected: with no `deploymentIssuers`, `responsible-party` (`untrusted_issuer`); otherwise whether `accepted` accepts that party, else `responsible-party` (`untrusted_issuer`).
+   `accepted` is read for that party only here, so a credential refused above never has it read.
+7. A lookup of step 2 or step 6 that failed: `unavailable` (`runtime_error`).
+8. The issuer's DID is resolved, and the proof checked against the key it lists: `signature` (`invalid_proof`, `key_not_authorized` or `did_invalid`), or `unavailable` (`host_refused`).
+9. A clock that gave no time: `clock` (`runtime_error`).
+10. A proof that could not be checked: `unavailable` (`did_unavailable`, `deadline_exceeded` or `runtime_error`).
+
+So no issuer's DID is resolved unless the relying party believes the issuer and the credential breaks no rule that can be checked without the issuer's DID document, and a transient code is reported only where no check found a rule broken whose code is not transient.
+A credential whose issuer's DID document cannot be read is refused as `did_unavailable` only when its window, its subject and whose word it is all hold, and one whose window or subject the verifier refuses has nothing fetched for it.
+
+### The proof
+
+The proof is checked as SPEC.md §6.10 checks a delegation's, but not in the 1.x legacy shape: a proof that states no `proof.@context` is checked with none, as the cryptosuite reads it.
+It is checked by the Entity Card's `checkEddsaJcs2022Proof`, with the key read as SPEC-ENTITY-CARD.md §4.1.2 rule 5(l) reads it.
+A proof that is not one `eddsa-jcs-2022` proof, a `proofValue` that is not base58btc of 64 bytes, and a signature that does not verify are `signature` (`invalid_proof`).
+A proof made for another purpose than `assertionMethod`, a `verificationMethod` whose DID is not the issuer, and a key the issuer's DID document does not list under `assertionMethod` are `signature` (`key_not_authorized`).
+A document that is not the DID's, as SPEC-ENTITY-CARD.md Appendix D.6 reads one, a `did:key` that does not decode, and a key that is no usable Ed25519 key, or one of small order, are `signature` (`did_invalid`).
+`proof.created` is held to its form alone, and `proof.previousProof` is not read.
+`proof.expires`, where the credential states it, is held to the form of a date and ends the window (below).
+
+A resolver that throws, or does not answer within `keyWaitMs`, has the credential refused as `unavailable`: `did_unavailable`, or `deadline_exceeded` where the wait ran out.
+A resolver that finds no document has it refused as `unavailable` with the code of the cause it reports through `lastFailure`, as the library's own resolvers do: a host that could not be reached or answered no document is `did_unavailable`, a host its own rules refused is `host_refused`, and a read that ran out of time is `deadline_exceeded`.
+One that reports no cause is `did_unavailable`, since the verifier cannot tell a DID that has no document from one whose document could not be read just now.
+
+### The window and the result
+
+`validFrom`, `validUntil` and `proof.expires` are read to the millisecond, by the rounding an Entity Card attestation's window is read with: a finer fraction of a start rounded up, and of an end rounded down.
+Each bound is inclusive, and the window ends at the earlier of `validUntil` and `proof.expires`, which is the result's `validUntil`.
+
+A verified deployment is a `VerifiedAgentDeployment`: its `id`, `issuer`, `agent`, `workload` (the SPIFFE ID with its trust domain and path), `validUntil` in epoch milliseconds, `responsibleParty`, `status`, `registration`, and `digest`, `sha256:` and the lowercase hexadecimal SHA-256 of the credential's RFC 8785 form as received, its proof included.
+
+### Status
+
+`verifyAgentDeployment` reads no status list.
+`createRevocationChecker` of `@kya-os/mcp/card` reads a deployment's entries, one checker for each `statusPurpose`, with the deployment's issuer as the credential's issuer.
+It answers `revoked: true`, with `delegation_revoked`, for a set bit of either purpose, and fails closed with `status_unavailable` for a list it could not read, `status_signer_untrusted` for one that may not answer for the credential, and `delegation_malformed` for an entry no list could answer.
+[src/integrations/spiffe/README.md](./src/integrations/spiffe/README.md) shows a deployment's entries read with it.
+
+## SPEC-WORKLOAD.md §7 Carrying the credential
+
+Annotates [SPEC-WORKLOAD.md §7](./SPEC-WORKLOAD.md#7-carrying-the-credential).
+
+`KYA_OS_DEPLOYMENT_META_KEY` is `org.kya-os/deployment`.
+No function of the library reads it from a request: the host reads it and hands the credential to `verifyAgentDeployment`.
+
+`resolveAgentDeployments` asks an `AgentDeploymentDirectory` about one side, an agent or a workload, with the agent's `responsibleParty` where the caller names it, and returns the deployments that verify, each held to the side asked about.
+A directory that fails, or does not answer within its wait, has answered nothing.
+
+| What | Default | Bound |
+|------|---------|-------|
+| Wait for the directory (`directoryWaitMs`) | 5,000 milliseconds (`DEFAULT_DIRECTORY_WAIT_MS`) | |
+| Answers checked for one question | | the first 64 (`MAX_DIRECTORY_ANSWERS`) |
+| Waits of `keyWaitMs` the issuers of one question share | | 8 (`MAX_DIRECTORY_ISSUER_WAITS`) |
+
+Answers are verified one at a time, in the directory's order, and each issuer's DID is resolved at most once for a question.
+An answer that does not verify is dropped, and a credential answered twice, by its digest, is one deployment.
+The host supplies the directory; one that answers over HTTP is to follow no redirect, as the package's own requests do not.
+
+## SPEC-WORKLOAD.md §8 The enforcement point
+
+Annotates [SPEC-WORKLOAD.md §8](./SPEC-WORKLOAD.md#8-the-enforcement-point).
+
+No one function of `@kya-os/mcp` is an enforcement point.
+A host makes one from `createWorkloadIdentityVerifier`, the request proof verifier of the Entity Card profile (`verifyCardProof` or `requireProof`), `verifyRequestDelegation`, `verifyAgentDeployment`, with `expect` naming the agent and the workload those verified and, as its `responsibleParty`, the chain's root issuer, and `createRevocationChecker`.

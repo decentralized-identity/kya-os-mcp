@@ -37,7 +37,7 @@ describe('the bundle source of a JWT-SVID verifier', () => {
       audience: AUDIENCE,
       now: () => T0,
     };
-    expect(await verifyJwtSvid(token, failing)).toEqual({ ok: false, reason: 'unavailable', ...coded('did_unavailable') });
+    expect(await verifyJwtSvid(token, failing)).toEqual({ ok: false, reason: 'unavailable', ...coded('bundle_unavailable') });
     expect((await verifyJwtSvid(token, options)).ok).toBe(true);
   });
 
@@ -92,7 +92,7 @@ describe('the bundle source of a JWT-SVID verifier', () => {
       ['answers a set', (bundle) => new Set(bundle)],
       ['answers yes', () => true],
     ])('takes a source that %s as one that failed: the SVID is unavailable, and nothing is said against it', async (_name, answer) => {
-      expect(await checkedAgainst(answer)).toEqual({ ok: false, reason: 'unavailable', ...coded('did_unavailable') });
+      expect(await checkedAgainst(answer)).toEqual({ ok: false, reason: 'unavailable', ...coded('bundle_unavailable') });
     });
 
     it('reads no further into a bundle than its 256th entry, however long it is', async () => {
@@ -240,7 +240,7 @@ describe('the bundle source of a JWT-SVID verifier', () => {
             throw new Error(`${member} cannot be read`);
           },
         });
-      expect(await checkedAgainst((bundle) => [throwing(authorityOf(bundle)), authorityOf(bundle)])).toEqual({ ok: false, reason: 'unavailable', ...coded('did_unavailable') });
+      expect(await checkedAgainst((bundle) => [throwing(authorityOf(bundle)), authorityOf(bundle)])).toEqual({ ok: false, reason: 'unavailable', ...coded('bundle_unavailable') });
     });
   });
 });

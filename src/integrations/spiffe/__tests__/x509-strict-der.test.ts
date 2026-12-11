@@ -107,7 +107,7 @@ describe('what the operator is told of a certificate written as DER does not hav
     onTestTimers();
     const warn = warned();
     const { leaf, bundles } = await estate({ leafCriticalFalse: true });
-    expect(await verifyX509Svid(testTlsPeer([leaf]), { bundles, now: () => T0 })).toEqual({ ok: false, reason: 'malformed', ...coded('delegation_malformed') });
+    expect(await verifyX509Svid(testTlsPeer([leaf]), { bundles, now: () => T0 })).toEqual({ ok: false, reason: 'malformed', ...coded('workload_malformed') });
     expect(told(warn)).toEqual([`[x509-svid] refused a peer chain as malformed: its leaf is ${RULE}`]);
   });
 
@@ -123,7 +123,7 @@ describe('what the operator is told of a certificate written as DER does not hav
   it('tells of a malformed chain once for a connection, and once a minute for each rule and whether the leaf broke it, whatever trust domain its leaf names, the rest as a count when it ends', async () => {
     onTestTimers();
     const warn = warned();
-    const malformed = { ok: false, reason: 'malformed', ...coded('delegation_malformed') };
+    const malformed = { ok: false, reason: 'malformed', ...coded('workload_malformed') };
     const { leaf: bad } = await estate({ leafCriticalFalse: true });
     const good = await estate();
     const other = await createTestX509Authority('other.example', { now: () => T0 });

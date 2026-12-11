@@ -1,12 +1,16 @@
 {
   "suiteVersion": "1.18.0",
-  "vectorSetHash": "sha256:fecb9e50f2b3c36b7de1c4ab6ec99842614002d7610d3f42d8fbe123241dc738",
-  "fullVectorSetHash": "sha256:fecb9e50f2b3c36b7de1c4ab6ec99842614002d7610d3f42d8fbe123241dc738",
+  "vectorSetHash": "sha256:2203c5d0cf559bde05084d8eefbcd7cc82ff0f8df09435318e2161084b7c2463",
+  "fullVectorSetHash": "sha256:2203c5d0cf559bde05084d8eefbcd7cc82ff0f8df09435318e2161084b7c2463",
   "coreVectorSetHash": "sha256:a3e8668c53c4f1e2b14f5f08f5daa843b2a56e75ee8a6b23be6a9f8698dd9bf5",
-  "vectorCount": 545,
+  "vectorCount": 667,
   "coreVectorCount": 86,
-  "adversarialVectorCount": 459,
+  "adversarialVectorCount": 581,
   "files": [
+    [
+      "agent-deployment.json",
+      "bc5cab42e4b34afadf51dd83800d8022f10d0eb677c46b67da8020a4acd47b62"
+    ],
     [
       "audit-integrity.json",
       "c90e1c4659dc55be0a32b6bb4871adebf90816b97a8b4f96c14555e3b9ed2702"
@@ -94,6 +98,10 @@
     [
       "status-list.json",
       "ec62ef215156622d171a161acd14b47f9a665333b85cff63ec30b3bde329516e"
+    ],
+    [
+      "workload-identity.json",
+      "b1f64393104046ca368989e2a325a0c581e9e3bfe7d5735f9b58210d8a98a1eb"
     ]
   ],
   "pinnedAt": {

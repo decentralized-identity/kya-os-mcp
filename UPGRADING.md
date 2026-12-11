@@ -53,6 +53,80 @@ Given an `attestationVerifier` and no requirement, `verifyCard` now warns once f
 If you see the warning, state in `requireAttestations` the kinds, parties and issuers you require, or pass no verifier on the calls where you require none.
 To have a Card's KYC or KYB credential checked without refusing a Card that carries none, state the requirement with `required: false`.
 
+### The agent deployment credential is specified
+
+[SPEC-WORKLOAD.md](./SPEC-WORKLOAD.md) specifies the agent deployment credential, the rules a relying party verifies one by, and the `_meta` key `org.kya-os/deployment` a request carries one under, so neither is experimental any longer.
+`issueAgentDeployment` issues what it did in 1.28.0.
+`verifyAgentDeployment` gives the reasons it did, with the codes of the next section, and accepts and refuses as the profile says where 1.28.0 did otherwise, as the sections after it say.
+
+Where more than one Responsible Party shares a trust domain, name the agent's Responsible Party, the root issuer of its delegation chain, in `expect.responsibleParty` or in the `responsibleParty` of a `resolveAgentDeployments` query, as SPEC-WORKLOAD.md §5.2 recommends.
+Without it, any issuer accepted for the trust domain is believed about any of its agents, and the result carries no `registration` entries.
+
+### Workload and deployment refusals have codes of their own
+
+A refusal of a workload's identity, by `verifyJwtSvid`, `verifyX509Svid`, `createWorkloadIdentityVerifier` or `readWorkloadProof`, and a refusal of a deployment credential, by `verifyAgentDeployment` or `resolveAgentDeployments`, carries the code SPEC-WORKLOAD.md Appendix A gives it.
+1.28.0 gave them delegation codes, which meant other things.
+Every reason is unchanged, and so are the codes of delegations and Entity Cards.
+Code that branches on `refusalCode`, `code` or `isTransientRefusal` for these verifiers changes as this table says:
+
+| Verifier | Reason | 1.28.0 code | Code now | Transient |
+|---|---|---|---|---|
+| Workload | `malformed`, `subject`, `leaf`, `lifetime`, `confirmation`, `form`, `request`, `proof-malformed`, and each of them with a `svid-`, `x509-`, `wit-` or `proof-` prefix | `delegation_malformed` | `workload_malformed` | no |
+| Workload | `chain`, `x509-chain` | `chain_invalid` | `workload_chain_invalid` | no |
+| Workload | `audience`, `svid-audience`, `proof-audience` | `chain_invalid` | `audience_mismatch` | no |
+| Workload | `expired`, and each with a prefix, `wit-expired` and `proof-expired` among them | `delegation_expired` | `workload_expired` | no |
+| Workload | `not-yet-valid`, and each with a prefix | `delegation_not_yet_valid` | `workload_not_yet_valid` | no |
+| Workload | `proof-identity-token`, `proof-transaction-token`, `proof-other-tokens`, `proof-method` | `holder_binding_failed` | `workload_proof_unbound` | no |
+| Workload | `proof-replayed` | `holder_binding_failed` | `workload_replayed` | no |
+| Workload | `unavailable`, and each with a prefix, where the trust bundle could not be read | `did_unavailable` | `bundle_unavailable` | yes |
+| Deployment | `malformed` | `delegation_malformed` | `deployment_malformed` | no |
+| Deployment | `responsible-party`, `deployment-issuer` | `untrusted_root` | `untrusted_issuer` | no |
+| Deployment | `expired` | `delegation_expired` | `deployment_expired` | no |
+| Deployment | `not-yet-valid` | `delegation_not_yet_valid` | `deployment_not_yet_valid` | no |
+| Deployment | `agent`, `workload` | `holder_binding_failed` | `deployment_mismatch` | no |
+
+Every other workload and deployment code, `invalid_proof`, `key_not_authorized`, `configuration_error`, `host_refused`, `did_unavailable` for a deployment issuer's DID document, `deadline_exceeded` and `runtime_error`, is unchanged.
+A caller that treats every transient code alike through `isTransientRefusal` needs no change for `bundle_unavailable`.
+
+### A deployment credential is held to the profile's rules
+
+Where `verifyAgentDeployment`, and `resolveAgentDeployments` with it, accepted or refused otherwise than SPEC-WORKLOAD.md §6 says, it now follows §6.
+Credentials `issueAgentDeployment` issues are unaffected by each change below unless it says otherwise.
+
+- A `validFrom` finer than a millisecond is read as the millisecond after it, where 1.28.0 read the millisecond before it, so a credential is no longer accepted in the fraction of a millisecond before its start (§6.1 rule 4).
+- A proof's `expires` is read: a credential is refused as `expired` (`deployment_expired`) once it passes, though its `validUntil` has not, and the result's `validUntil` is the earlier of the two.
+  A `proof.expires` that is not a date is refused as `malformed` (`deployment_malformed`).
+  1.28.0 did not read it, though the signature covers it (§6.1 rules 1 and 4).
+  `issueAgentDeployment` writes none.
+- A proof that states no `@context` is checked with none, as the cryptosuite reads it, where 1.28.0 also took the shape 1.22.0 to 1.25.0 wrote for a delegation, whose configuration signed the credential's `@context` without stating it.
+  Such a proof is now refused as `signature` (`invalid_proof`) (§6.1 rule 3).
+  `issueAgentDeployment` has stated `proof.@context` since the credential was added in 1.28.0, so only a credential signed by other code in the older shape is affected; sign it again as the cryptosuite says.
+- A proof that does not hold is coded as SPEC-ENTITY-CARD.md Appendix D.6 codes a Card credential's, where 1.28.0 gave `invalid_proof` to every failure that was not a DID document it could not read (§6.1 rule 3).
+  A proof made for another purpose, or that names a key of another DID or a key the issuer's DID document does not list under `assertionMethod`, is `key_not_authorized`.
+  What the resolver answered that is not a DID document of the issuer, which 1.28.0 refused as `unavailable` (`did_unavailable`) or as `signature` (`invalid_proof`), and a listed key that is no usable Ed25519 key, are `did_invalid`; each is refused as `signature`, and is not transient.
+  A DID that resolves to no document, by a resolver that gives no cause, is `unavailable` (`did_unavailable`), which is transient, where 1.28.0 refused it as `signature` (`invalid_proof`).
+  The key is read as SPEC-ENTITY-CARD.md §4.1.2 rule 5(l) reads it, as §6.1 rule 3 says: from the first of `publicKeyJwk`, `publicKeyMultibase` and `publicKeyBase58` its method states, a `publicKeyMultibase` as a Multikey with its Ed25519 header.
+  A `publicKeyMultibase` without that header, or a `publicKeyJwk` whose `x` is not the one base64url spelling of its bytes, which 1.28.0 read, is `did_invalid`; publish the key as a Multikey or a JWK.
+- Every check that needs no DID document runs before the issuer's DID is resolved: what the proof is, the window, the agent and workload expected, and the Responsible Party the credential names (§6.1 rule 2, §6.2).
+  A credential past its window, or naming another agent or workload than expected, is refused as `expired`, `not-yet-valid`, `agent` or `workload` though its issuer's DID document could not be read, where 1.28.0 refused it as `unavailable` (`did_unavailable` or `deadline_exceeded`), and nothing is fetched for it.
+  A lookup in `accepted` or `deploymentIssuers` that failed, and a clock that gave no time, are reported only where every check that can refuse the credential for what it is has held, where 1.28.0 reported them first, as `unavailable` or `clock` (`runtime_error`).
+  So a code that is transient is given only where no rule whose code is not transient was found broken.
+  `accepted` is read for the Responsible Party a deployment issuer names before the deployment issuer's DID is resolved, where 1.28.0 read it after.
+
+### Conformance suite 1.18.0
+
+The suite adds 122 vectors of the workload identity profile, SPEC-WORKLOAD.md, for 667 vectors: 51 in `agent-deployment.json` and 71 in `workload-identity.json`.
+Each file is a category of its own, `agent-deployment` and `workload-identity`, with an adapter method of its own, `verifyAgentDeployment` and `verifyWorkloadIdentity`.
+Both methods are optional, so an adapter written for suite 1.17.0 still type-checks against `conformance/types.ts`, and the runner reports the vectors of a category your adapter has no method for as skipped, neither passed nor failed, and `formatReport` counts them under `Skipped`.
+`ConformanceReport` gains `skipped`, the count of those vectors, a result's `actual` may be `skipped`, and `failed` counts no skipped vector.
+To claim the profile, implement the method of each role your implementation plays: `verifyAgentDeployment` for a deployment verifier, `verifyWorkloadIdentity` for a workload verifier.
+Each returns `{ outcome: "fail", code, transient }` on a refusal, with the code of SPEC-WORKLOAD.md Appendix A, and `{ outcome: "pass", deployment }` or `{ outcome: "pass", identity }`, plain JSON of what the verified credential states, on acceptance.
+The runner hands `verifyAgentDeployment` a `resolveDid` in place of `didDocuments`, as it does for `verifyEntityCard`, and counts each call.
+A `workload-identity` input may carry `earlier`, presentations to verify first with the same verifier and replay record, so that one vector can present a WPT twice.
+Where a vector's input breaks more than one rule, its `expectedReport` gives the codes as a list, in code-point order, and the runner passes any of them.
+If your own code reads `expectedReport` or `referenceReport`, either may now be a `WorkloadExpectation` as well as an `EntityCardExpectation`.
+CONFORMANCE.md, "Workload Identity Profile Conformance", has the input of each vector, what each negative breaks, and the X.509 path validation the suite leaves to x509-limbo.
+
 ## From 1.27.0
 
 ### Do I need to do anything?

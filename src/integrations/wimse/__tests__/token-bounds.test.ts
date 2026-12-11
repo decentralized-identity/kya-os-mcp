@@ -58,7 +58,7 @@ describe('a WIT', () => {
     });
     expect(token).toHaveLength(length);
     const result = await check(await presentWorkloadProof(held, { target: TARGET, method: 'POST' }, { now: () => T0 }));
-    expect(result).toEqual(read ? expect.objectContaining({ ok: true }) : refused('wit-malformed', 'delegation_malformed'));
+    expect(result).toEqual(read ? expect.objectContaining({ ok: true }) : refused('wit-malformed', 'workload_malformed'));
   });
 });
 
@@ -76,7 +76,7 @@ describe('a proof', () => {
       return presented.proof as string;
     });
     expect((presented as PresentedWorkloadProof).proof).toHaveLength(length);
-    expect(await check(presented as PresentedWorkloadProof)).toEqual(read ? expect.objectContaining({ ok: true }) : refused('proof-malformed', 'delegation_malformed'));
+    expect(await check(presented as PresentedWorkloadProof)).toEqual(read ? expect.objectContaining({ ok: true }) : refused('proof-malformed', 'workload_malformed'));
   });
 });
 
@@ -96,10 +96,10 @@ describe('the other tokens of a request', () => {
   });
 
   it(`are refused when there are ${MAX_OTHER_TOKENS + 1}, as a request the host should not hand over`, async () => {
-    expect(await checkWith(MAX_OTHER_TOKENS + 1, MAX_OTHER_TOKENS + 1)).toEqual(refused('proof-request', 'delegation_malformed'));
+    expect(await checkWith(MAX_OTHER_TOKENS + 1, MAX_OTHER_TOKENS + 1)).toEqual(refused('proof-request', 'workload_malformed'));
   });
 
   it(`are bound by no proof that names ${MAX_OTHER_TOKENS + 1}, which is no proof`, async () => {
-    expect(await checkWith(MAX_OTHER_TOKENS + 1, MAX_OTHER_TOKENS)).toEqual(refused('proof-malformed', 'delegation_malformed'));
+    expect(await checkWith(MAX_OTHER_TOKENS + 1, MAX_OTHER_TOKENS)).toEqual(refused('proof-malformed', 'workload_malformed'));
   });
 });

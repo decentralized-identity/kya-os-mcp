@@ -1,0 +1,11 @@
+kind: Fixed
+body: |-
+    **`verifyAgentDeployment` no longer accepts a deployment credential a
+    fraction of a millisecond before its start.** It read a `validFrom`
+    finer than a millisecond at the millisecond before it, so a clock
+    still short of the start was let in. A start is now read at the
+    millisecond after it and an end at the millisecond before it, as an
+    Entity Card attestation's window is, and as SPEC-WORKLOAD.md §6.1
+    rule 4 now requires. See UPGRADING.md, "A deployment credential is
+    held to the profile's rules".
+time: 2026-12-09T18:03:00.000000-06:00

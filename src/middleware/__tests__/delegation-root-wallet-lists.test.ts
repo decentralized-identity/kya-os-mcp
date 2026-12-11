@@ -11,7 +11,7 @@
  */
 
 import { beforeAll, beforeEach, describe, expect, it } from 'vitest';
-import { delegationGate } from './helpers/delegation-gate.js';
+import { delegationGate, gateServer, type GateServer } from './helpers/delegation-gate.js';
 import { entryNoteOf, entryOn, grantBy, listSignerService, personAt, walletAt, type Grant, type Person, type Wallet } from './helpers/entry-notes.js';
 import type { KyaOsDelegationConfig } from '../with-kya-os.config-types.js';
 import type { DIDDocument, DIDResolver, StatusListResolver } from '../../delegation/vc-verifier.types.js';
@@ -28,6 +28,8 @@ const LIST = `${ORIGIN}/1`;
 
 let wallet: Wallet;
 let person: Person;
+/** The server every gate here is, which the grant names as its audience. */
+let server: GateServer;
 let grant: Grant;
 let note: string;
 const documents = new Map<string, DIDDocument>();
@@ -58,6 +60,7 @@ const signedBy = (issuer: string) => ({ id: LIST, issuer, credentialSubject: { s
 async function answer(signer: string, delegation: KyaOsDelegationConfig = { trustedRootWallets: [WALLET] }, statusListIssuers?: StatusListIssuers) {
   list = signedBy(signer);
   const gate = await delegationGate({
+    server,
     config: { statusListResolver: heldToKeeper(statusListIssuers), fetchProvider: nothingServed, ...delegation },
     resolution: { didResolver: resolver },
   }).catch((error: Error) => `threw ${error.name}: ${error.message}`);
@@ -65,8 +68,8 @@ async function answer(signer: string, delegation: KyaOsDelegationConfig = { trus
 }
 
 beforeAll(async () => {
-  [wallet, person] = await Promise.all([walletAt(WALLET), personAt(PERSON)]);
-  grant = await grantBy(person, entryOn(LIST));
+  [wallet, person, server] = await Promise.all([walletAt(WALLET), personAt(PERSON), gateServer()]);
+  grant = await grantBy(person, entryOn(LIST), server.did);
   note = await entryNoteOf(wallet, grant);
 });
 

@@ -30,7 +30,7 @@ jobs:
       - name: CHANGELOG.md matches .changes/
         run: |
           npm run --silent changie -- merge
-          if ! git diff --exit-code -- CHANGELOG.md package.json package-lock.json; then
+          if ! git diff --exit-code -- CHANGELOG.md package.json; then
             echo "::error::CHANGELOG.md or the package version is not what .changes/ generates. Edit the files in .changes/, not CHANGELOG.md, then run: npm run changie -- merge"
             exit 1
           fi

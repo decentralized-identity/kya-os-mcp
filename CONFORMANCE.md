@@ -25,6 +25,19 @@ names L1–L3. A conformance claim MUST name its ladder:
 
 A bare "L2" is ambiguous; write "Core L2", "Card L2", or "AAP-2".
 
+> **v2.0 Naming Clarification:** Ahead of KYA-OS v2.0, the two overlapping `L1–L3` ladders are disambiguated explicitly in conformance statements as **Protocol Core L1–L3** (legacy session/delegation primitives) vs. **Entity Card Assurance L1–L3** (identity/attestation tier on `EntityCard`), while auditability remains **AAP-0 … AAP-4**.
+
+### Two-Tier Conformance Model (Suite 1.18.0+)
+
+To make independent implementations in Go, Rust, Python, or Java immediately approachable without weakening adversarial security verification, the 667-vector suite is partitioned into two cryptographically pinned tiers (`conformance/core-tier.json` and `conformance/SUITE-MANIFEST.json`):
+
+| Conformance Claim / Badge | Tier Flag | Vectors | Dual Hash Pin | What It Certifies |
+|---|---|---:|---|---|
+| **KYA-OS Core Conformant** | `--tier core` | **86** | `coreVectorSetHash` | Positive paths + essential security rejections across `did:key`, `did:web`, SEP-2133 negotiation, Entity Cards, `org.kya-os/proof.v1` + `cnf.jkt`, multi-hop attenuated delegation + parent commitments, Bitstring Status Lists, bidirectional request/response proofs, and RFC 9162 audit integrity (including checkpoint equivocation & inclusion tampering). |
+| **KYA-OS Adversarially Hardened** | `--tier all` (Tier A + Tier B) | **667** (86 + 581) | `fullVectorSetHash` (`vectorSetHash`) | Everything in Core **plus** all 581 Tier-B vectors: optional `did:webvh` log-history/witness/deactivation vectors, optional `SPEC-WORKLOAD.md` workload-identity and agent-deployment vectors, all 271 Entity Card KYC/KYB attestation precedence permutations, deep JSON/UTF-16/number-precision/base64url spare-bit parser differentials, small-order Ed25519 keys, and legacy 1.x compatibility cases. |
+
+Both the TypeScript harness (`tsx conformance/bin.ts --tier core|adversarial|all`) and the zero-dependency Python verifier (`python3 conformance/verify.py --tier core|adversarial|all`) accept `--tier` and default to `all`. Modifying a Tier-B adversarial vector never alters `coreVectorSetHash`, giving second-language implementers a stable, independently pinned Core target.
+
 ---
 
 ## Level 1 — Core Crypto
@@ -860,7 +873,7 @@ CI runs it on 2,000 Cards of seed 1, and its test on 600; another seed draws oth
 pnpm run conformance:differential [--seed N] [--count N] [--keep PATH]
 ```
 
-Suite 1.18.0 adds the 122 vectors of the workload identity profile, SPEC-WORKLOAD.md 1.0.0, 51 in `agent-deployment.json` and 71 in `workload-identity.json`, for 663 vectors total, and the reference suite holds four more (see [Workload Identity Profile Conformance](#workload-identity-profile-conformance)).
+Suite 1.18.0 adds the 122 vectors of the workload identity profile, SPEC-WORKLOAD.md 1.0.0, 51 in `agent-deployment.json` and 71 in `workload-identity.json`, for 667 vectors total, and the reference suite holds four more (see [Workload Identity Profile Conformance](#workload-identity-profile-conformance)).
 Each file is a category of its own, with an adapter method of its own, `verifyAgentDeployment` and `verifyWorkloadIdentity`, and both methods are optional, as the profile is.
 An adapter written for suite 1.17.0 or earlier still type-checks against `conformance/types.ts`, and the runner reports the vectors of a category it has no method for as skipped, neither passed nor failed, so it passes the rest of the suite as before.
 `AdapterResult` gains four optional members, `code`, `transient`, `deployment` and `identity`, and every vector of the two files states `expectedReport`, a `WorkloadExpectation`.
@@ -1193,6 +1206,7 @@ KYA-OS cross-language verifier (Python 3.x, stdlib-only)
   [PASS] RFC 9162 audit Merkle root
   [PASS] RFC 9162 audit inclusion proof
   [PASS] RFC 9162 audit consistency proof
+  [PASS] every audit-integrity vector has the verdict it expects
   [PASS] status-list/pinned-root-list
   [PASS] status-list/root-list-at-issuer-url
   ... one result for every status-list vector ...

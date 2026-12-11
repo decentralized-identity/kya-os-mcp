@@ -1,7 +1,11 @@
 {
   "suiteVersion": "1.18.0",
-  "vectorSetHash": "sha256:9b3335a05be3e7c0b753896f758ec6323caf9605185e716594756652f64b832a",
-  "vectorCount": 663,
+  "vectorSetHash": "sha256:2203c5d0cf559bde05084d8eefbcd7cc82ff0f8df09435318e2161084b7c2463",
+  "fullVectorSetHash": "sha256:2203c5d0cf559bde05084d8eefbcd7cc82ff0f8df09435318e2161084b7c2463",
+  "coreVectorSetHash": "sha256:a3e8668c53c4f1e2b14f5f08f5daa843b2a56e75ee8a6b23be6a9f8698dd9bf5",
+  "vectorCount": 667,
+  "coreVectorCount": 86,
+  "adversarialVectorCount": 581,
   "files": [
     [
       "agent-deployment.json",
@@ -9,7 +13,7 @@
     ],
     [
       "audit-integrity.json",
-      "d3c516692be2b4ebb36fbe721716dbf04b86c91e27a8e7c789a1a08e77c840a8"
+      "c90e1c4659dc55be0a32b6bb4871adebf90816b97a8b4f96c14555e3b9ed2702"
     ],
     [
       "card-proof-webvh.json",

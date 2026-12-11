@@ -48,6 +48,7 @@ import {
   type AttestationRequirement,
   type AttestationRequirementResult,
 } from './attestation-requirements.js';
+import { warnOfUnaskedAttestationVerifier } from './unasked-verifier-warning.js';
 import type { ToolRequest } from '../proof/generator.js';
 
 export const ENTITY_TYPES: readonly EntityType[] = EntityTypeSchema.options;
@@ -211,7 +212,9 @@ export interface VerifyCardDeps {
    * version defines ({@link KNOWN_ATTESTATION_TYPES}) whose credential `verifyCard` has read and held
    * to the Card, and whose issuer a requirement of its kind about its subject names. An attestation
    * that does not verify is reported with its code, and refuses the Card only when a requirement
-   * that is not `required: false` needs it (SPEC-ENTITY-CARD §4.1.2).
+   * that is not `required: false` needs it (SPEC-ENTITY-CARD §4.1.2). Given with no requirement, it
+   * is never asked, and `verifyCard` warns once per process, the first time that leaves an
+   * attestation of a kind this version defines unchecked.
    */
   attestationVerifier?: AttestationVerifier;
   /**
@@ -231,7 +234,8 @@ export interface VerifyCardDeps {
    * of its kind names, is reported `checked: false`, with no code and nothing resolved for it. A
    * requirement with a member missing, another member, or a value it cannot take, and any
    * requirement without an `attestationVerifier`, make `verifyCard` reject with a `TypeError`.
-   * Without it, no attestation is checked and none refuses the Card.
+   * Without it, or with none in it, no attestation is checked and none refuses the Card, whether or
+   * not an `attestationVerifier` is given.
    */
   requireAttestations?: readonly AttestationRequirement[];
   /** Verifies the accountability edge (delegationRef → responsibleParty, leaf-invoker join). */
@@ -383,6 +387,8 @@ export async function verifyCard(card: EntityCard, deps: VerifyCardDeps): Promis
   const binding = responsiblePartyBinding(party, revocation);
   const checked = await checkAttestations(card, deps, requirements, binding, timeoutMs);
   const attestations = checked.map(({ report }) => report);
+  // A verifier given with no requirement is never asked: the host is told once, the first time that leaves an attestation unchecked.
+  warnOfUnaskedAttestationVerifier(deps.attestationVerifier, requirements, attestations);
   const required = requirements === undefined ? undefined : checkAttestationRequirements(requirements, checked, card, binding, holderProven);
 
   // The Card is ok exactly when neither its accountability nor its revocation was refused and every

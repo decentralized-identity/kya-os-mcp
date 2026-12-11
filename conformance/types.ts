@@ -49,6 +49,15 @@ export type VectorCategory =
 export type ExpectedOutcome = 'pass' | 'fail';
 
 /**
+ * Conformance suite tier selector:
+ * - `core`: Tier A (KYA-OS Core Conformant) — positive paths and essential security invariants.
+ * - `adversarial`: Tier B (Adversarial Hardening) — parser differentials, boundary/limit vectors,
+ *   optional extensions (e.g. `did:webvh`), and exhaustive KYC/KYB attestation permutations.
+ * - `all`: Full suite (Tier A + Tier B).
+ */
+export type VectorTier = 'core' | 'adversarial' | 'all';
+
+/**
  * A single, self-contained conformance vector. `input` is category-specific and
  * carries fully-formed, pre-signed artifacts so the vector is reproducible
  * against ANY implementation without re-signing.

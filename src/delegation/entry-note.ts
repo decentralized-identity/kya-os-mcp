@@ -1,6 +1,7 @@
 /**
  * The entry note: a wallet's word that a grant it gave is the credential a call presents, by which a
- * verifier's `trustedRootWallets` admits the chain's root. It is the format kya.id's wallet makes:
+ * verifier's `trustedRootWallets` admits the chain's root. A note is in this format, which
+ * REFERENCE-IMPLEMENTATION.md states and no specification requires:
  * - a compact JWS of at most {@link ENTRY_NOTE_MAX_LENGTH} characters, each segment base64url as
  *   RFC 7515 writes it, and a 64-byte signature;
  * - its header exactly `{ alg: "EdDSA", typ: "kya-entry-note+jwt", kid }`, where `kid` is the

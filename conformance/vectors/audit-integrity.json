@@ -15,15 +15,39 @@
           "eventVersion": "1.0.0",
           "binding": "urn:kya-os:audit-binding:mcp:2025-11-25",
           "occurredAt": 1750000000123,
-          "tenantRef": { "kind": "keyed_commitment", "value": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "keyId": "tenant-key-v1" },
-          "source": { "producer": { "kind": "pairwise_did", "did": "did:key:zVectorProducer" }, "sourceId": "mcp-server-eu-1", "sourceSequence": "42", "previousSourceEventDigest": "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb" },
+          "tenantRef": {
+            "kind": "keyed_commitment",
+            "value": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "keyId": "tenant-key-v1"
+          },
+          "source": {
+            "producer": {
+              "kind": "pairwise_did",
+              "did": "did:key:zVectorProducer"
+            },
+            "sourceId": "mcp-server-eu-1",
+            "sourceSequence": "42",
+            "previousSourceEventDigest": "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+          },
           "correlationId": "trace-α-42",
-          "actor": { "kind": "pairwise_did", "did": "did:key:zVectorAgent" },
-          "action": { "category": "tool.call" },
+          "actor": {
+            "kind": "pairwise_did",
+            "did": "did:key:zVectorAgent"
+          },
+          "action": {
+            "category": "tool.call"
+          },
           "outcome": "succeeded",
           "evidence": [],
-          "details": { "family": "tool", "phase": "completed", "attempt": "1" },
-          "privacy": { "classification": "internal", "retentionClass": "audit-365d" }
+          "details": {
+            "family": "tool",
+            "phase": "completed",
+            "attempt": "1"
+          },
+          "privacy": {
+            "classification": "internal",
+            "retentionClass": "audit-365d"
+          }
         },
         "eventCanonical": "{\"action\":{\"category\":\"tool.call\"},\"actor\":{\"did\":\"did:key:zVectorAgent\",\"kind\":\"pairwise_did\"},\"binding\":\"urn:kya-os:audit-binding:mcp:2025-11-25\",\"correlationId\":\"trace-α-42\",\"details\":{\"attempt\":\"1\",\"family\":\"tool\",\"phase\":\"completed\"},\"eventId\":\"vector-event-1\",\"eventType\":\"tool.call.completed\",\"eventVersion\":\"1.0.0\",\"evidence\":[],\"occurredAt\":1750000000123,\"outcome\":\"succeeded\",\"privacy\":{\"classification\":\"internal\",\"retentionClass\":\"audit-365d\"},\"schema\":\"https://schema.kya-os.org/v1/protocol/audit/event/v1.0.0\",\"source\":{\"previousSourceEventDigest\":\"sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\"producer\":{\"did\":\"did:key:zVectorProducer\",\"kind\":\"pairwise_did\"},\"sourceId\":\"mcp-server-eu-1\",\"sourceSequence\":\"42\"},\"tenantRef\":{\"keyId\":\"tenant-key-v1\",\"kind\":\"keyed_commitment\",\"value\":\"sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"}}",
         "eventDigest": "sha256:43d116fbe56d27f6aae199bfda46972cf06fae4ba8d310cf4b1ef7cb0a557d82",
@@ -31,8 +55,21 @@
           "value": {
             "😀": "non-bmp key",
             "ﬁ": "bmp code unit sorts after surrogates",
-            "quote": { "price": 49.99, "score": 0.875, "temperature": -2.5 },
-            "boundaries": [0.000001, 1e-7, 5e-324, 2.220446049250313e-16, 9007199254740991, -0.5, 123.456, 100]
+            "quote": {
+              "price": 49.99,
+              "score": 0.875,
+              "temperature": -2.5
+            },
+            "boundaries": [
+              1e-06,
+              1e-07,
+              5e-324,
+              2.220446049250313e-16,
+              9007199254740991,
+              -0.5,
+              123.456,
+              100
+            ]
           },
           "canonical": "{\"boundaries\":[0.000001,1e-7,5e-324,2.220446049250313e-16,9007199254740991,-0.5,123.456,100],\"quote\":{\"price\":49.99,\"score\":0.875,\"temperature\":-2.5},\"😀\":\"non-bmp key\",\"ﬁ\":\"bmp code unit sorts after surrogates\"}"
         },
@@ -71,15 +108,39 @@
           "eventVersion": "1.0.0",
           "binding": "urn:kya-os:audit-binding:mcp:2025-11-25",
           "occurredAt": 1750000000123,
-          "tenantRef": { "kind": "keyed_commitment", "value": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "keyId": "tenant-key-v1" },
-          "source": { "producer": { "kind": "pairwise_did", "did": "did:key:zVectorProducer" }, "sourceId": "mcp-server-eu-1", "sourceSequence": "42", "previousSourceEventDigest": "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb" },
+          "tenantRef": {
+            "kind": "keyed_commitment",
+            "value": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "keyId": "tenant-key-v1"
+          },
+          "source": {
+            "producer": {
+              "kind": "pairwise_did",
+              "did": "did:key:zVectorProducer"
+            },
+            "sourceId": "mcp-server-eu-1",
+            "sourceSequence": "42",
+            "previousSourceEventDigest": "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+          },
           "correlationId": "trace-α-42",
-          "actor": { "kind": "pairwise_did", "did": "did:key:zVectorAgent" },
-          "action": { "category": "tool.call" },
+          "actor": {
+            "kind": "pairwise_did",
+            "did": "did:key:zVectorAgent"
+          },
+          "action": {
+            "category": "tool.call"
+          },
           "outcome": "succeeded",
           "evidence": [],
-          "details": { "family": "tool", "phase": "completed", "attempt": "1" },
-          "privacy": { "classification": "internal", "retentionClass": "audit-365d" }
+          "details": {
+            "family": "tool",
+            "phase": "completed",
+            "attempt": "1"
+          },
+          "privacy": {
+            "classification": "internal",
+            "retentionClass": "audit-365d"
+          }
         },
         "eventCanonical": "{\"action\":{\"category\":\"tool.call\"},\"actor\":{\"did\":\"did:key:zVectorAgent\",\"kind\":\"pairwise_did\"},\"binding\":\"urn:kya-os:audit-binding:mcp:2025-11-25\",\"correlationId\":\"trace-α-42\",\"details\":{\"attempt\":\"1\",\"family\":\"tool\",\"phase\":\"completed\"},\"eventId\":\"vector-event-1\",\"eventType\":\"tool.call.completed\",\"eventVersion\":\"1.0.0\",\"evidence\":[],\"occurredAt\":1750000000123,\"outcome\":\"succeeded\",\"privacy\":{\"classification\":\"internal\",\"retentionClass\":\"audit-365d\"},\"schema\":\"https://schema.kya-os.org/v1/protocol/audit/event/v1.0.0\",\"source\":{\"previousSourceEventDigest\":\"sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\"producer\":{\"did\":\"did:key:zVectorProducer\",\"kind\":\"pairwise_did\"},\"sourceId\":\"mcp-server-eu-1\",\"sourceSequence\":\"42\"},\"tenantRef\":{\"keyId\":\"tenant-key-v1\",\"kind\":\"keyed_commitment\",\"value\":\"sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"}}",
         "eventDigest": "sha256:43d116fbe56d27f6aae199bfda46972cf06fae4ba8d310cf4b1ef7cb0a557d82",
@@ -118,15 +179,39 @@
           "eventVersion": "1.0.0",
           "binding": "urn:kya-os:audit-binding:mcp:2025-11-25",
           "occurredAt": 1750000000123,
-          "tenantRef": { "kind": "keyed_commitment", "value": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "keyId": "tenant-key-v1" },
-          "source": { "producer": { "kind": "pairwise_did", "did": "did:key:zVectorProducer" }, "sourceId": "mcp-server-eu-1", "sourceSequence": "42", "previousSourceEventDigest": "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb" },
+          "tenantRef": {
+            "kind": "keyed_commitment",
+            "value": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "keyId": "tenant-key-v1"
+          },
+          "source": {
+            "producer": {
+              "kind": "pairwise_did",
+              "did": "did:key:zVectorProducer"
+            },
+            "sourceId": "mcp-server-eu-1",
+            "sourceSequence": "42",
+            "previousSourceEventDigest": "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+          },
           "correlationId": "trace-α-42",
-          "actor": { "kind": "pairwise_did", "did": "did:key:zVectorAgent" },
-          "action": { "category": "tool.call" },
+          "actor": {
+            "kind": "pairwise_did",
+            "did": "did:key:zVectorAgent"
+          },
+          "action": {
+            "category": "tool.call"
+          },
           "outcome": "succeeded",
           "evidence": [],
-          "details": { "family": "tool", "phase": "completed", "attempt": "1" },
-          "privacy": { "classification": "internal", "retentionClass": "audit-365d" }
+          "details": {
+            "family": "tool",
+            "phase": "completed",
+            "attempt": "1"
+          },
+          "privacy": {
+            "classification": "internal",
+            "retentionClass": "audit-365d"
+          }
         },
         "eventCanonical": "{\"action\":{\"category\":\"tool.call\"},\"actor\":{\"did\":\"did:key:zVectorAgent\",\"kind\":\"pairwise_did\"},\"binding\":\"urn:kya-os:audit-binding:mcp:2025-11-25\",\"correlationId\":\"trace-α-42\",\"details\":{\"attempt\":\"1\",\"family\":\"tool\",\"phase\":\"completed\"},\"eventId\":\"vector-event-1\",\"eventType\":\"tool.call.completed\",\"eventVersion\":\"1.0.0\",\"evidence\":[],\"occurredAt\":1750000000123,\"outcome\":\"succeeded\",\"privacy\":{\"classification\":\"internal\",\"retentionClass\":\"audit-365d\"},\"schema\":\"https://schema.kya-os.org/v1/protocol/audit/event/v1.0.0\",\"source\":{\"previousSourceEventDigest\":\"sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\"producer\":{\"did\":\"did:key:zVectorProducer\",\"kind\":\"pairwise_did\"},\"sourceId\":\"mcp-server-eu-1\",\"sourceSequence\":\"42\"},\"tenantRef\":{\"keyId\":\"tenant-key-v1\",\"kind\":\"keyed_commitment\",\"value\":\"sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"}}",
         "eventDigest": "sha256:43d116fbe56d27f6aae199bfda46972cf06fae4ba8d310cf4b1ef7cb0a557d82",
@@ -134,11 +219,309 @@
           "value": {
             "😀": "non-bmp key",
             "ﬁ": "bmp code unit sorts after surrogates",
-            "quote": { "price": 49.99, "score": 0.875, "temperature": -2.5 },
-            "boundaries": [0.000001, 1e-7, 5e-324, 2.220446049250313e-16, 9007199254740991, -0.5, 123.456, 100]
+            "quote": {
+              "price": 49.99,
+              "score": 0.875,
+              "temperature": -2.5
+            },
+            "boundaries": [
+              1e-06,
+              1e-07,
+              5e-324,
+              2.220446049250313e-16,
+              9007199254740991,
+              -0.5,
+              123.456,
+              100
+            ]
           },
           "canonical": "{\"boundaries\":[0.000001,1e-7,5e-324,2.220446049250313e-16,9007199254740991,-0.5,123.456,100],\"quote\":{\"price\":49.99,\"score\":0.875,\"temperature\":-2.5},\"ﬁ\":\"bmp code unit sorts after surrogates\",\"😀\":\"non-bmp key\"}"
         },
+        "leaves": [
+          "sha256:f12f4ca1e8e6c6e3605fc3d380966849c0ea48d6fb9e0b8b136069814c73dc32",
+          "sha256:5e2d5d1e58e94d7607e0745cd3e612c4a358fc93f37fc5ab1fed8d04bbf7ce77",
+          "sha256:edda7b47233f9790fcc6d116d0a0c0eac38a5d6e44b7cf0c002c6d30bfa61e74"
+        ],
+        "root": "sha256:639cd00d319a522c5f4cb1a0c15360ab2e14d7dc1b82586689da9d5a54520908",
+        "inclusion": {
+          "leafIndex": 1,
+          "auditPath": [
+            "sha256:8fc4565a030e7b984be355c138ed6411034ee100844784d733671db6048942cc",
+            "sha256:5ee80a55110ef9ca07c485651efdc161dd039f3ddc513cefb12063697255ff1f"
+          ]
+        },
+        "consistency": {
+          "oldSize": 2,
+          "oldRoot": "sha256:ec41137f68d8e549730e6534038dd1a592e2886d9baf6fe5c7cfdecc8091a4b1",
+          "auditPath": [
+            "sha256:5ee80a55110ef9ca07c485651efdc161dd039f3ddc513cefb12063697255ff1f"
+          ]
+        }
+      }
+    },
+    {
+      "id": "audit-integrity/four-leaf-power-of-two",
+      "description": "Balanced 4-leaf RFC 9162 tree with index-2 inclusion proof and size-2 to size-4 consistency proof",
+      "expected": "pass",
+      "reason": "Power-of-two subtree boundaries verify cleanly for both inclusion and append-only consistency",
+      "input": {
+        "event": {
+          "schema": "https://schema.kya-os.org/v1/protocol/audit/event/v1.0.0",
+          "eventId": "vector-event-1",
+          "eventType": "tool.call.completed",
+          "eventVersion": "1.0.0",
+          "binding": "urn:kya-os:audit-binding:mcp:2025-11-25",
+          "occurredAt": 1750000000123,
+          "tenantRef": {
+            "kind": "keyed_commitment",
+            "value": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "keyId": "tenant-key-v1"
+          },
+          "source": {
+            "producer": {
+              "kind": "pairwise_did",
+              "did": "did:key:zVectorProducer"
+            },
+            "sourceId": "mcp-server-eu-1",
+            "sourceSequence": "42",
+            "previousSourceEventDigest": "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+          },
+          "correlationId": "trace-α-42",
+          "actor": {
+            "kind": "pairwise_did",
+            "did": "did:key:zVectorAgent"
+          },
+          "action": {
+            "category": "tool.call"
+          },
+          "outcome": "succeeded",
+          "evidence": [],
+          "details": {
+            "family": "tool",
+            "phase": "completed",
+            "attempt": "1"
+          },
+          "privacy": {
+            "classification": "internal",
+            "retentionClass": "audit-365d"
+          }
+        },
+        "eventCanonical": "{\"action\":{\"category\":\"tool.call\"},\"actor\":{\"did\":\"did:key:zVectorAgent\",\"kind\":\"pairwise_did\"},\"binding\":\"urn:kya-os:audit-binding:mcp:2025-11-25\",\"correlationId\":\"trace-α-42\",\"details\":{\"attempt\":\"1\",\"family\":\"tool\",\"phase\":\"completed\"},\"eventId\":\"vector-event-1\",\"eventType\":\"tool.call.completed\",\"eventVersion\":\"1.0.0\",\"evidence\":[],\"occurredAt\":1750000000123,\"outcome\":\"succeeded\",\"privacy\":{\"classification\":\"internal\",\"retentionClass\":\"audit-365d\"},\"schema\":\"https://schema.kya-os.org/v1/protocol/audit/event/v1.0.0\",\"source\":{\"previousSourceEventDigest\":\"sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\"producer\":{\"did\":\"did:key:zVectorProducer\",\"kind\":\"pairwise_did\"},\"sourceId\":\"mcp-server-eu-1\",\"sourceSequence\":\"42\"},\"tenantRef\":{\"keyId\":\"tenant-key-v1\",\"kind\":\"keyed_commitment\",\"value\":\"sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"}}",
+        "eventDigest": "sha256:43d116fbe56d27f6aae199bfda46972cf06fae4ba8d310cf4b1ef7cb0a557d82",
+        "leaves": [
+          "sha256:f12f4ca1e8e6c6e3605fc3d380966849c0ea48d6fb9e0b8b136069814c73dc32",
+          "sha256:5e2d5d1e58e94d7607e0745cd3e612c4a358fc93f37fc5ab1fed8d04bbf7ce77",
+          "sha256:edda7b47233f9790fcc6d116d0a0c0eac38a5d6e44b7cf0c002c6d30bfa61e74",
+          "sha256:bdd18e55e1a419a3fa3ffe9f70bf14a4532773d3ddd5717ec99b57e1bbf30088"
+        ],
+        "root": "sha256:0edd1a3b55e171b3892ee54908d3fa3fbce9e1854a134ae6ec8a6cd42cd88c56",
+        "inclusion": {
+          "leafIndex": 2,
+          "auditPath": [
+            "sha256:0830373db247fb682db640db61f0f24bed3b902e16fcf911f63e9b393e97b800",
+            "sha256:ec41137f68d8e549730e6534038dd1a592e2886d9baf6fe5c7cfdecc8091a4b1"
+          ]
+        },
+        "consistency": {
+          "oldSize": 2,
+          "oldRoot": "sha256:ec41137f68d8e549730e6534038dd1a592e2886d9baf6fe5c7cfdecc8091a4b1",
+          "auditPath": [
+            "sha256:541326e23f42debfb360c5e8bd5257a0e82b860ae55d4fac90656d4d34353409"
+          ]
+        }
+      }
+    },
+    {
+      "id": "audit-integrity/checkpoint-equivocation",
+      "description": "A split-view historical checkpoint root that does not extend to the current root is rejected",
+      "expected": "fail",
+      "reason": "RFC 9162 consistency verification detects checkpoint equivocation when oldRoot diverges from the prefix of the current tree",
+      "input": {
+        "event": {
+          "schema": "https://schema.kya-os.org/v1/protocol/audit/event/v1.0.0",
+          "eventId": "vector-event-1",
+          "eventType": "tool.call.completed",
+          "eventVersion": "1.0.0",
+          "binding": "urn:kya-os:audit-binding:mcp:2025-11-25",
+          "occurredAt": 1750000000123,
+          "tenantRef": {
+            "kind": "keyed_commitment",
+            "value": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "keyId": "tenant-key-v1"
+          },
+          "source": {
+            "producer": {
+              "kind": "pairwise_did",
+              "did": "did:key:zVectorProducer"
+            },
+            "sourceId": "mcp-server-eu-1",
+            "sourceSequence": "42",
+            "previousSourceEventDigest": "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+          },
+          "correlationId": "trace-α-42",
+          "actor": {
+            "kind": "pairwise_did",
+            "did": "did:key:zVectorAgent"
+          },
+          "action": {
+            "category": "tool.call"
+          },
+          "outcome": "succeeded",
+          "evidence": [],
+          "details": {
+            "family": "tool",
+            "phase": "completed",
+            "attempt": "1"
+          },
+          "privacy": {
+            "classification": "internal",
+            "retentionClass": "audit-365d"
+          }
+        },
+        "eventCanonical": "{\"action\":{\"category\":\"tool.call\"},\"actor\":{\"did\":\"did:key:zVectorAgent\",\"kind\":\"pairwise_did\"},\"binding\":\"urn:kya-os:audit-binding:mcp:2025-11-25\",\"correlationId\":\"trace-α-42\",\"details\":{\"attempt\":\"1\",\"family\":\"tool\",\"phase\":\"completed\"},\"eventId\":\"vector-event-1\",\"eventType\":\"tool.call.completed\",\"eventVersion\":\"1.0.0\",\"evidence\":[],\"occurredAt\":1750000000123,\"outcome\":\"succeeded\",\"privacy\":{\"classification\":\"internal\",\"retentionClass\":\"audit-365d\"},\"schema\":\"https://schema.kya-os.org/v1/protocol/audit/event/v1.0.0\",\"source\":{\"previousSourceEventDigest\":\"sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\"producer\":{\"did\":\"did:key:zVectorProducer\",\"kind\":\"pairwise_did\"},\"sourceId\":\"mcp-server-eu-1\",\"sourceSequence\":\"42\"},\"tenantRef\":{\"keyId\":\"tenant-key-v1\",\"kind\":\"keyed_commitment\",\"value\":\"sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"}}",
+        "eventDigest": "sha256:43d116fbe56d27f6aae199bfda46972cf06fae4ba8d310cf4b1ef7cb0a557d82",
+        "leaves": [
+          "sha256:f12f4ca1e8e6c6e3605fc3d380966849c0ea48d6fb9e0b8b136069814c73dc32",
+          "sha256:5e2d5d1e58e94d7607e0745cd3e612c4a358fc93f37fc5ab1fed8d04bbf7ce77",
+          "sha256:edda7b47233f9790fcc6d116d0a0c0eac38a5d6e44b7cf0c002c6d30bfa61e74"
+        ],
+        "root": "sha256:639cd00d319a522c5f4cb1a0c15360ab2e14d7dc1b82586689da9d5a54520908",
+        "inclusion": {
+          "leafIndex": 1,
+          "auditPath": [
+            "sha256:8fc4565a030e7b984be355c138ed6411034ee100844784d733671db6048942cc",
+            "sha256:5ee80a55110ef9ca07c485651efdc161dd039f3ddc513cefb12063697255ff1f"
+          ]
+        },
+        "consistency": {
+          "oldSize": 2,
+          "oldRoot": "sha256:fc41137f68d8e549730e6534038dd1a592e2886d9baf6fe5c7cfdecc8091a4b1",
+          "auditPath": [
+            "sha256:5ee80a55110ef9ca07c485651efdc161dd039f3ddc513cefb12063697255ff1f"
+          ]
+        }
+      }
+    },
+    {
+      "id": "audit-integrity/tampered-inclusion-proof",
+      "description": "An inclusion proof with a mutated sibling hash is rejected even when the root and consistency proof match",
+      "expected": "fail",
+      "reason": "Inclusion proof recomputation does not match the committed Merkle root",
+      "input": {
+        "event": {
+          "schema": "https://schema.kya-os.org/v1/protocol/audit/event/v1.0.0",
+          "eventId": "vector-event-1",
+          "eventType": "tool.call.completed",
+          "eventVersion": "1.0.0",
+          "binding": "urn:kya-os:audit-binding:mcp:2025-11-25",
+          "occurredAt": 1750000000123,
+          "tenantRef": {
+            "kind": "keyed_commitment",
+            "value": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "keyId": "tenant-key-v1"
+          },
+          "source": {
+            "producer": {
+              "kind": "pairwise_did",
+              "did": "did:key:zVectorProducer"
+            },
+            "sourceId": "mcp-server-eu-1",
+            "sourceSequence": "42",
+            "previousSourceEventDigest": "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+          },
+          "correlationId": "trace-α-42",
+          "actor": {
+            "kind": "pairwise_did",
+            "did": "did:key:zVectorAgent"
+          },
+          "action": {
+            "category": "tool.call"
+          },
+          "outcome": "succeeded",
+          "evidence": [],
+          "details": {
+            "family": "tool",
+            "phase": "completed",
+            "attempt": "1"
+          },
+          "privacy": {
+            "classification": "internal",
+            "retentionClass": "audit-365d"
+          }
+        },
+        "eventCanonical": "{\"action\":{\"category\":\"tool.call\"},\"actor\":{\"did\":\"did:key:zVectorAgent\",\"kind\":\"pairwise_did\"},\"binding\":\"urn:kya-os:audit-binding:mcp:2025-11-25\",\"correlationId\":\"trace-α-42\",\"details\":{\"attempt\":\"1\",\"family\":\"tool\",\"phase\":\"completed\"},\"eventId\":\"vector-event-1\",\"eventType\":\"tool.call.completed\",\"eventVersion\":\"1.0.0\",\"evidence\":[],\"occurredAt\":1750000000123,\"outcome\":\"succeeded\",\"privacy\":{\"classification\":\"internal\",\"retentionClass\":\"audit-365d\"},\"schema\":\"https://schema.kya-os.org/v1/protocol/audit/event/v1.0.0\",\"source\":{\"previousSourceEventDigest\":\"sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\"producer\":{\"did\":\"did:key:zVectorProducer\",\"kind\":\"pairwise_did\"},\"sourceId\":\"mcp-server-eu-1\",\"sourceSequence\":\"42\"},\"tenantRef\":{\"keyId\":\"tenant-key-v1\",\"kind\":\"keyed_commitment\",\"value\":\"sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"}}",
+        "eventDigest": "sha256:43d116fbe56d27f6aae199bfda46972cf06fae4ba8d310cf4b1ef7cb0a557d82",
+        "leaves": [
+          "sha256:f12f4ca1e8e6c6e3605fc3d380966849c0ea48d6fb9e0b8b136069814c73dc32",
+          "sha256:5e2d5d1e58e94d7607e0745cd3e612c4a358fc93f37fc5ab1fed8d04bbf7ce77",
+          "sha256:edda7b47233f9790fcc6d116d0a0c0eac38a5d6e44b7cf0c002c6d30bfa61e74"
+        ],
+        "root": "sha256:639cd00d319a522c5f4cb1a0c15360ab2e14d7dc1b82586689da9d5a54520908",
+        "inclusion": {
+          "leafIndex": 1,
+          "auditPath": [
+            "sha256:9fc4565a030e7b984be355c138ed6411034ee100844784d733671db6048942cc",
+            "sha256:5ee80a55110ef9ca07c485651efdc161dd039f3ddc513cefb12063697255ff1f"
+          ]
+        },
+        "consistency": {
+          "oldSize": 2,
+          "oldRoot": "sha256:ec41137f68d8e549730e6534038dd1a592e2886d9baf6fe5c7cfdecc8091a4b1",
+          "auditPath": [
+            "sha256:5ee80a55110ef9ca07c485651efdc161dd039f3ddc513cefb12063697255ff1f"
+          ]
+        }
+      }
+    },
+    {
+      "id": "audit-integrity/mutated-event-digest",
+      "description": "An audit event whose domain-separated digest does not match its canonical bytes is rejected",
+      "expected": "fail",
+      "reason": "Domain-separated SHA-256 commitment over org.kya-os.audit.event.v1\u0000 || JCS(event) does not match eventDigest",
+      "input": {
+        "event": {
+          "schema": "https://schema.kya-os.org/v1/protocol/audit/event/v1.0.0",
+          "eventId": "vector-event-1",
+          "eventType": "tool.call.completed",
+          "eventVersion": "1.0.0",
+          "binding": "urn:kya-os:audit-binding:mcp:2025-11-25",
+          "occurredAt": 1750000000123,
+          "tenantRef": {
+            "kind": "keyed_commitment",
+            "value": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "keyId": "tenant-key-v1"
+          },
+          "source": {
+            "producer": {
+              "kind": "pairwise_did",
+              "did": "did:key:zVectorProducer"
+            },
+            "sourceId": "mcp-server-eu-1",
+            "sourceSequence": "42",
+            "previousSourceEventDigest": "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+          },
+          "correlationId": "trace-α-42",
+          "actor": {
+            "kind": "pairwise_did",
+            "did": "did:key:zVectorAgent"
+          },
+          "action": {
+            "category": "tool.call"
+          },
+          "outcome": "succeeded",
+          "evidence": [],
+          "details": {
+            "family": "tool",
+            "phase": "completed",
+            "attempt": "1"
+          },
+          "privacy": {
+            "classification": "internal",
+            "retentionClass": "audit-365d"
+          }
+        },
+        "eventCanonical": "{\"action\":{\"category\":\"tool.call\"},\"actor\":{\"did\":\"did:key:zVectorAgent\",\"kind\":\"pairwise_did\"},\"binding\":\"urn:kya-os:audit-binding:mcp:2025-11-25\",\"correlationId\":\"trace-α-42\",\"details\":{\"attempt\":\"1\",\"family\":\"tool\",\"phase\":\"completed\"},\"eventId\":\"vector-event-1\",\"eventType\":\"tool.call.completed\",\"eventVersion\":\"1.0.0\",\"evidence\":[],\"occurredAt\":1750000000123,\"outcome\":\"succeeded\",\"privacy\":{\"classification\":\"internal\",\"retentionClass\":\"audit-365d\"},\"schema\":\"https://schema.kya-os.org/v1/protocol/audit/event/v1.0.0\",\"source\":{\"previousSourceEventDigest\":\"sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\"producer\":{\"did\":\"did:key:zVectorProducer\",\"kind\":\"pairwise_did\"},\"sourceId\":\"mcp-server-eu-1\",\"sourceSequence\":\"42\"},\"tenantRef\":{\"keyId\":\"tenant-key-v1\",\"kind\":\"keyed_commitment\",\"value\":\"sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"}}",
+        "eventDigest": "sha256:53d116fbe56d27f6aae199bfda46972cf06fae4ba8d310cf4b1ef7cb0a557d82",
         "leaves": [
           "sha256:f12f4ca1e8e6c6e3605fc3d380966849c0ea48d6fb9e0b8b136069814c73dc32",
           "sha256:5e2d5d1e58e94d7607e0745cd3e612c4a358fc93f37fc5ab1fed8d04bbf7ce77",

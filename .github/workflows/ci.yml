@@ -39,7 +39,7 @@ jobs:
         run: pnpm exec tsc --noEmit
 
       - name: Lint
-        run: npm run lint
+        run: pnpm run lint
 
       - name: Build
         run: pnpm build
@@ -48,7 +48,7 @@ jobs:
         run: pnpm test
 
       - name: Coverage
-        run: npx vitest run --coverage
+        run: pnpm run test:coverage
 
       # Keeps the names of proprietary products and services out of the
       # open specification and its reference implementation: the TypeScript

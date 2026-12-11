@@ -459,18 +459,14 @@ the verification-policy digest. Safe relative paths and duplicate inventory
 entries are rejected.
 
 `verifyAuditBundle()` is an offline, fail-closed verifier. It does not read live
-nonce caches. It verifies:
+nonce caches. Verification executes in six deterministic stages:
 
-- bundle schema, signed inventory, component bytes, scope, purpose, and exporter
-  authority;
-- strict event/entry/receipt schema, domain-separated hashes, signatures,
-  recorder trust intervals, sequence, predecessor, and genesis;
-- independent epoch sequence reset and predecessor-epoch checkpoint commitment;
-- checkpoint root/range/signature, predecessor chain, fork conflicts, and
-  bundle-bound inclusion/consistency proofs;
-- observer trust/signature/freshness/receipt chain;
-- supporting-anchor trust and an injected adapter verifier;
-- declared range completeness and explicit omission dispositions.
+1. **Manifest & Inventory Integrity:** Validate bundle schema, exporter authority, verification-policy digest, safe relative paths (no traversal/duplicates), signed manifest core, and SHA-256 byte digests of every included component.
+2. **Event, Entry & Receipt Cryptographic Chain:** Re-validate strict schemas, domain-separated digests (`<domain>\0 || JCS(value)`), Ed25519 signatures, recorder key-validity intervals (including ended-key receipt dating), monotonic sequence numbers, predecessor hashes, and genesis linkage.
+3. **Ledger Epoch Continuity:** Verify independent epoch sequence resets and predecessor-epoch checkpoint commitments.
+4. **Checkpoint & RFC 9162 Merkle Proofs:** Recompute Merkle roots where a complete prefix is present, validate checkpoint signatures and predecessor chains, detect fork/equivocation conflicts, and verify bundle-bound inclusion and consistency proofs.
+5. **Independent Observation & Supporting Anchors:** Verify observer trust, signatures, freshness, receipt chains, and any injected external anchor verifier.
+6. **Selection Completeness & Dispositions:** Confirm every included artifact falls within a declared selection (`AUDIT_BUNDLE_CONTENT_OUTSIDE_SELECTION` otherwise) and verify explicit omission dispositions; downgrade checkpoint/observation integrity to `indeterminate` if a selection is not covered.
 
 Everything a bundle carries must sit inside a selection its signed manifest declares, because the exporter's grant is checked against those selections.
 An entry outside every selected range, or a checkpoint, observation, or Merkle proof of a ledger epoch no selection names, makes committed-scope completeness `invalid` (`AUDIT_BUNDLE_CONTENT_OUTSIDE_SELECTION`).
@@ -652,6 +648,9 @@ The initial domains and suites are exported constants:
 - `KYA-AUDIT-JCS-SHA256-JWS-2026`
 - `KYA-AUDIT-RFC9162-SHA256-JWS-2026`
 - `KYA-AUDIT-BUNDLE-JCS-SHA256-JWS-2026`
+
+The draft post-quantum profile ([SPEC-PQ.md](./SPEC-PQ.md) §7) proposes `ML-DSA-44` and `SLH-DSA-SHA2-128s` companion signatures on receipts and checkpoints, and an SLH-DSA checkpoint attestation under the domain `org.kya-os.audit.checkpoint-attestation.v1`.
+This release exports neither the domain nor the algorithms.
 
 The conformance harness contains positive and negative vectors for event JCS,
 the domain-separated event digest, RFC 9162 root, inclusion, and consistency.

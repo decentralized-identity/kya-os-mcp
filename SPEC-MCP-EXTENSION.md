@@ -88,6 +88,9 @@ The reverse-DNS `_meta` keys used by this extension are the keys registered in S
 | `org.kya-os/did` | the Entity's DID inside a CIMD document | discovery |
 | `org.kya-os/delegation-chain` | the caller's `DelegationCredential` chain, root to leaf, carried with the request so the server needs no out-of-band lookup (SPEC-ENTITY-CARD §10.5) | request (caller to server) |
 
+The draft post-quantum profile ([SPEC-PQ.md](./SPEC-PQ.md) §3.1) would add `org.kya-os/request-proof-pq` and `org.kya-os/response-proof-pq`, which carry post-quantum companion signatures beside the two proofs.
+They are not registered while that profile is a draft.
+
 These keys coexist with the MCP-reserved `io.modelcontextprotocol/*` keys and the W3C Trace Context keys (`traceparent`, `tracestate`, `baggage`) under the coexistence rules of SPEC.md §7.6.
 A KYA-OS verifier MUST NOT reject a message because `_meta` carries foreign namespaced keys, and MUST NOT include any non-KYA-OS `_meta` key in a hash or signature computation (SPEC.md §7.6).
 

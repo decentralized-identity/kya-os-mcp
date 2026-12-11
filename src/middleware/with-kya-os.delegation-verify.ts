@@ -284,6 +284,10 @@ export function createDelegationVerification(
         ...(trustedRootWallets !== undefined
           ? { trustedRootWallets, entryNote: { note: entryNote, ...(jwt === undefined ? {} : { presentedJwt: jwt }), didResolver } }
           : {}),
+        // withKyaOs already gates and warns once on unpinned roots at startup
+        // (development: true or delegation.allowAnyRootIssuer: true); avoid a second
+        // low-level process warning from validateDelegationChainCore.
+        ...(trustedRootIssuers === undefined && trustedRootWallets === undefined ? { allowAnyRootIssuer: true } : {}),
         ...(maxChainLength !== undefined ? { maxChainLength } : {}),
         dependencyTimeoutMs,
         totalTimeoutMs,

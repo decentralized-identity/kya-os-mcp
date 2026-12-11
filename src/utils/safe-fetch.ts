@@ -75,6 +75,7 @@ export {
 const DEFAULT_TIMEOUT_MS = OUTBOUND_READ_TIMEOUT_MS;
 /** Bytes of response body read before the response is refused. */
 const DEFAULT_MAX_RESPONSE_BYTES = OUTBOUND_READ_MAX_BYTES;
+const UTF8_ENCODER = new TextEncoder();
 
 /**
  * Parse the URL a read starts at and return its normalized href: https, or http where `named`, the
@@ -167,7 +168,7 @@ async function finalize(raw: RawResponse, maxBytes: number, deadline: ReadDeadli
     throw new ReadFailureError('too_large', `safe-fetch: declared content-length ${declared} exceeds cap ${maxBytes}`);
   }
   const body = await deadline.within(() => raw.text());
-  if (Buffer.byteLength(body, 'utf8') > maxBytes) {
+  if (UTF8_ENCODER.encode(body).byteLength > maxBytes) {
     throw new ReadFailureError('too_large', `safe-fetch: response body exceeds size cap ${maxBytes}`);
   }
   return {

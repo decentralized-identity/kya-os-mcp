@@ -284,6 +284,20 @@ It MUST NOT check, and MUST report as not checked, with no code and nothing reso
 A relying party that wants an attestation checked where a Card carries one, without refusing a Card that carries none, states a requirement that the Card need not meet.
 
 **Checks.** A Verifier holds any other attestation to the rules below, and refuses a credential that breaks one with the code the rule, or the lettered check of it the credential breaks, names.
+
+> **Implementer Quick Reference (Non-Normative Summary of Rules 1–7):**
+>
+> | Stage | Requires DID Resolution? | What Is Verified | Refusal Code(s) |
+> |---|---|---|---|
+> | **Pre-check (Not Checked)** | No | Unknown kind, unrequested kind, or unrequested party (`id` / `responsibleParty`) | *(Skip — no resolution, no code)* |
+> | **Rule 1 · Well-Formed** | No | VC 1.1 or 2.0 shape, 1 issuer DID & 1 subject DID, strict base64url JWT parts, RFC 3339 UTC dates, RFC 8785 representability | `attestation_malformed` |
+> | **Rule 2 · Kind & Context** | No | `type` matches credential's own type (exactly one known kind); `@context` has base context `[0]` + attestation context `[1]`; `verificationLevel` ∈ `IAL1..IAL3` for KYC | `attestation_malformed` |
+> | **Rule 3 · Subject Binding** | No | Subject DID equals Entity `id` (matching `human` vs org kind) or verified, unrevoked `responsibleParty` (never `principal`) | `attestation_subject_mismatch` (or pending check's transient/policy code) |
+> | **Rule 4 · Validity Window** | No | Current time within `[validFrom/issuanceDate, validUntil/expirationDate]` (and JWT `nbf`/`exp`) | `attestation_expired` / `attestation_not_yet_valid` |
+> | **Rule 5 · Issuer & Proof** | **Yes** | Resolve issuer DID once (shared across Card); verify `eddsa-jcs-2022` or EdDSA JWT under issuer's `assertionMethod` key | `did_unavailable` / `invalid_proof` |
+> | **Rule 6 · Proof Window** | No | Embedded proof `expires`, when stated, is not past | `attestation_expired` |
+> | **Rule 7 · Status / Revocation** | **Yes** (if declared) | Check each `credentialStatus` entry via issuer-of-record Bitstring Status List | `delegation_revoked` / `status_unavailable` / `configuration_error` |
+
 Where a credential breaks more than one, the Verifier reports the code of one it breaks, except where a rule below says which.
 Which checks it makes first, and which code it reports where several apply, are otherwise its own choice; [REFERENCE-IMPLEMENTATION.md](./REFERENCE-IMPLEMENTATION.md#spec-entity-cardmd-412-attestations) gives the reference implementation's.
 A credential, its proof, each status entry it states, a JWT's header and payload, and each verification method of its issuer's DID document state a member when they hold its name, whatever its value, `null` included, so each check holds a member stated as `null` to what it asks of a member stated, and never reads it as one left out.
@@ -823,6 +837,9 @@ header's `alg` MUST equal the proof `alg` and its `kid` the proof `kid`; and ver
 that single `alg`. The payload is RECOMPUTED from the covered claims (JCS), so any tampered covered
 field (including `alg`) yields a different signing input and fails.
 
+A post-quantum companion signature, as the draft profile [SPEC-PQ.md](./SPEC-PQ.md) §3.1 defines it, rides its own `_meta` key, `org.kya-os/request-proof-pq`, and is no member of the proof object.
+It leaves this allow-list unchanged.
+
 **The delegation statement.**
 The delegation chain a request carries rides `params._meta` (§10.5), outside `requestHash`, so the covered claims say nothing of it, and a proof would be good beside any chain whose leaf names its DID.
 A minter therefore MUST state, as the protected header parameter `org.kya-os/delegation`, the delegation its request carries: the credential digest SPEC.md §7.8 gives the last credential of the carried chain, written as `sha256:` and 64 lowercase hex digits, or the string `none` for a request that carries no chain.
@@ -855,6 +872,8 @@ signer without a raw-signature seam mints a JWS-only proof and the sibling simpl
 
 The signature base carries no delegation statement (§8.4): a JWS protected header has no counterpart in it.
 A party that verifies `httpSig` alone therefore holds a carried chain to the leaf join only (§12.11), and a Verifier that authorizes by delegation MUST verify the detached JWS.
+
+The draft post-quantum profile (SPEC-PQ.md §4) carries no post-quantum signature in an HTTP header field, so this sibling stays classical under it.
 
 ### 8.6 `cnf.jkt` fusion (RFC 9449 + RFC 7638) - the spine
 

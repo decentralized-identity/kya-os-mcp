@@ -1,7 +1,7 @@
 kind: Added
 body: |-
     **Conformance suite 1.18.0 holds the workload identity profile,
-    SPEC-WORKLOAD.md, in 122 vectors, for 663.** `agent-deployment.json`
+    SPEC-WORKLOAD.md, in 122 vectors, for 667.** `agent-deployment.json`
     holds a deployment credential to each rule of §6.1 and each case of
     §5.2, each failure of its proof by its code, and the window to the
     half millisecond; `workload-identity.json` holds JWT-SVIDs, WITs with

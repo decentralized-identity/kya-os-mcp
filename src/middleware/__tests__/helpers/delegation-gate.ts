@@ -17,10 +17,27 @@ import type { KyaOsDelegationConfig } from '../../with-kya-os.config-types.js';
 import type { KyaOsCallContext } from '../../with-kya-os.types.js';
 import { crypto, handshake, proofOf, served, verifyReceived } from './received-proof.js';
 
+/** How the operator's log line for a delegation the gate refused begins, before the refusal's reason. */
+const REFUSED_LINE = '[kya-os] Delegation verification failed for "orders.place": ';
+
 /** How the gate resolves an issuer's DID: through a resolver, or by fetching a did:web document itself. */
 export type Resolution = { readonly didResolver: DIDResolver } | { readonly fetchProvider: FetchProvider };
 
+/** A server's identity: its did:key, and the key pair that DID is of. */
+export interface GateServer {
+  readonly did: string;
+  readonly keys: { readonly publicKey: string; readonly privateKey: string };
+}
+
+/** A fresh server identity, for a case whose delegation names its server as its audience before the gate is built. */
+export async function gateServer(): Promise<GateServer> {
+  const keys = await crypto.generateKeyPair();
+  return { did: generateDidKeyFromBase64(keys.publicKey), keys };
+}
+
 export interface GateOptions {
+  /** The server's identity (default: a fresh one). */
+  readonly server?: GateServer;
   /** The issuers the gate trusts as roots, if any: `config` may pin the root otherwise. */
   readonly trustedRootIssuers?: string[];
   /** The middleware's `development` switch (default: off). */
@@ -44,6 +61,7 @@ export interface Carried {
 }
 
 export async function delegationGate({
+  server: identity,
   trustedRootIssuers,
   resolution,
   provider = crypto,
@@ -53,8 +71,7 @@ export async function delegationGate({
   config,
   development,
 }: GateOptions) {
-  const server = await crypto.generateKeyPair();
-  const did = generateDidKeyFromBase64(server.publicKey);
+  const { did, keys: server } = identity ?? (await gateServer());
   const kyaos = await served(createKyaOsMiddleware(
     {
       identity: { did, kid: `${did}#${didKeyFragment(did)}`, ...server },
@@ -100,7 +117,7 @@ export async function delegationGate({
       try {
         const { outcome } = await answer(delegation);
         if (outcome === 'ran') return outcome;
-        const logged = warn.mock.calls.find(([line]) => String(line).startsWith('[kya-os] Delegation verification failed for "orders.place": '));
+        const logged = warn.mock.calls.find(([line]) => String(line).startsWith(REFUSED_LINE));
         return logged === undefined ? `${outcome}, with no code logged` : (logged[1] as { code: string }).code;
       } finally {
         warn.mockRestore();
@@ -116,10 +133,25 @@ export async function delegationGate({
       try {
         const { outcome } = await answer(delegation, sessionId, carried);
         if (outcome === 'ran') return outcome;
-        const logged = warn.mock.calls.find(([line]) => String(line).startsWith('[kya-os] Delegation verification failed for "orders.place": '));
+        const logged = warn.mock.calls.find(([line]) => String(line).startsWith(REFUSED_LINE));
         if (logged === undefined) return outcome;
         const { code, transient } = logged[1] as { code: string; transient?: boolean };
         return transient === true ? `${code} (transient)` : code;
+      } finally {
+        warn.mockRestore();
+      }
+    },
+    /**
+     * The reason the gate logged for the operator, whole, as it refused a call with `delegation` and with what `carried`
+     * adds; `ran` for a call it let through, and `undefined` for a refusal it logged no reason for.
+     */
+    loggedReason: async (delegation: unknown, carried: Carried = {}) => {
+      const warn = vi.spyOn(logger, 'warn').mockImplementation(() => undefined);
+      try {
+        const { outcome } = await answer(delegation, undefined, carried);
+        if (outcome === 'ran') return outcome;
+        const line = warn.mock.calls.map(([line]) => String(line)).find((line) => line.startsWith(REFUSED_LINE));
+        return line?.slice(REFUSED_LINE.length);
       } finally {
         warn.mockRestore();
       }

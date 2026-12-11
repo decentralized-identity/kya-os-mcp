@@ -215,6 +215,7 @@ Before them, as for every root, it refuses as `chain_invalid` a credential whose
 
 A note that fails a check is refused as `untrusted_root`.
 One that cannot be checked because a DID document does not resolve is refused with the code of the resolution, `did_unavailable` or `deadline_exceeded` among them, each resolution within `dependencyTimeoutMs`.
+Under `withKyaOs` and its defaults the caller is told `delegation_invalid` for all of these: the code named here is in the server's warning and, as `authorization.verificationCode`, in its `delegation.rejected` audit event.
 The root is then verified as any root is, with a key of the person's own DID document.
 
 The call must then carry the proof of the agent the grant was made to, as SPEC.md §11.8 has one made, whatever `delegation.holderBinding` says.

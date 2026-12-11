@@ -413,8 +413,6 @@ describe('CheqdStatusListResolver (real crypto, stubbed transport)', () => {
     expect(fetchLog.length).toBe(2);
   });
 
-  // ── Dual-format proof verification (eddsa-jcs-2022 + legacy StatusList2021) ──
-
   it('verifies a StatusList2021Credential signed with DataIntegrityProof / eddsa-jcs-2022 alongside legacy lists', async () => {
     const { proof: _legacyProof, ...unsigned } = signedList as unknown as Record<string, unknown>;
     const signEddsaJcs = createEddsaJcs2022SigningFunction(
@@ -424,16 +422,13 @@ describe('CheqdStatusListResolver (real crypto, stubbed transport)', () => {
     const eddsaProof = await signEddsaJcs(canonicalizeJSON(unsigned), issuerIdentity.did, issuerIdentity.kid);
     const eddsaList = { ...unsigned, proof: eddsaProof };
 
-    // Confirm legacy signedList still verifies
     expect(await makeResolver().checkStatus(clearEntry)).toBe(false);
     expect(await makeResolver().checkStatus(revokedEntry)).toBe(true);
 
-    // Confirm eddsa-jcs-2022 signedList verifies both clear and revoked bits
     serveOverride = () => eddsaList;
     expect(await makeResolver().checkStatus(clearEntry)).toBe(false);
     expect(await makeResolver().checkStatus(revokedEntry)).toBe(true);
 
-    // Mutating proof.created invalidates the eddsa-jcs-2022 proof
     serveOverride = () => ({
       ...eddsaList,
       proof: { ...eddsaProof, created: '2026-12-10T18:00:01Z' },
@@ -448,28 +443,19 @@ describe('CheqdStatusListResolver (real crypto, stubbed transport)', () => {
     const resolveSpy = vi.fn(didResolver.resolve);
     const spiedResolver: DIDResolver = { resolve: resolveSpy };
 
-    serveOverride = () => ({
-      ...unsigned,
-      proof: { ...eddsaProof, cryptosuite: 'eddsa-rdfc-2022' },
-    });
+    serveOverride = () => ({ ...unsigned, proof: { ...eddsaProof, cryptosuite: 'eddsa-rdfc-2022' } });
     await expect(makeResolver({ didResolver: spiedResolver }).checkStatus(clearEntry)).rejects.toThrow(
-      /unsupported cryptosuite/i,
+      /Unsupported credential proof\.cryptosuite/,
     );
 
-    serveOverride = () => ({
-      ...unsigned,
-      proof: { ...eddsaProof, proofPurpose: undefined },
-    });
+    serveOverride = () => ({ ...unsigned, proof: { ...eddsaProof, proofPurpose: undefined } });
     await expect(makeResolver({ didResolver: spiedResolver }).checkStatus(clearEntry)).rejects.toThrow(
       /Proof purpose is absent/,
     );
 
-    serveOverride = () => ({
-      ...signedList,
-      proof: { ...signedList.proof, cryptosuite: 'eddsa-jcs-2022' },
-    });
+    serveOverride = () => ({ ...signedList, proof: { ...signedList.proof, cryptosuite: 'eddsa-jcs-2022' } });
     await expect(makeResolver({ didResolver: spiedResolver }).checkStatus(clearEntry)).rejects.toThrow(
-      /must not state a cryptosuite/i,
+      /must not state cryptosuite/,
     );
 
     expect(resolveSpy).not.toHaveBeenCalled();

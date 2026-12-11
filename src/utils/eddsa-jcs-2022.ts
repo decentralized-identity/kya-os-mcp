@@ -1,42 +1,41 @@
 /**
- * Shared W3C Data Integrity `eddsa-jcs-2022` cryptosuite primitives (W3C vc-di-eddsa §3.3).
- *
- * Pure, runtime-portable building blocks shared across `@kya-os/mcp/delegation`,
- * `@kya-os/mcp/card`, and `@kya-os/mcp/cheqd` so every Data Integrity path computes the
- * exact same RFC 8785 (JCS) dual-hash signing input, multibase `z`+base58btc signature
- * encoding, and `@context` prefix checks without duplicating cryptosuite math or
- * introducing cross-module cycles.
+ * Shared W3C Data Integrity `eddsa-jcs-2022` primitives (W3C vc-di-eddsa §3.3).
  */
 
 import type { CryptoProvider } from '../providers/base.js';
 import type { RefusalCode } from '../refusal-codes.js';
 import { base58Decode, base58Encode } from './base58.js';
-import { CanonicalJsonError, canonicalizeJson, canonicalizeJsonBytes, type CanonicalJsonOptions } from './canonical-json.js';
+import {
+  CanonicalJsonError,
+  canonicalizeJson,
+  canonicalizeJsonBytes,
+  type CanonicalJsonOptions,
+} from './canonical-json.js';
 import { describeValue } from './describe-value.js';
 import { isRecord } from './guards.js';
 import { MAX_JSON_NESTING_DEPTH } from './json-preflight.js';
 import { nestsDeeperThan } from './plain-data.js';
 import { DATE_TIME_FORM, parseDateTime } from './rfc3339.js';
+import { isFragment } from './uri-syntax.js';
 
-/** W3C Data Integrity proof type value. */
 export const DATA_INTEGRITY_PROOF_TYPE = 'DataIntegrityProof' as const;
-
-/** W3C Data Integrity EdDSA-JCS cryptosuite identifier. */
 export const EDDSA_JCS_2022_CRYPTOSUITE = 'eddsa-jcs-2022' as const;
-
-/** W3C Data Integrity v2 JSON-LD context URL (VC Data Integrity §2.4.2). */
 export const DATA_INTEGRITY_V2_CONTEXT = 'https://w3id.org/security/data-integrity/v2' as const;
-
-/** Length of an RFC 8032 Ed25519 signature in bytes. */
 export const ED25519_SIGNATURE_LENGTH = 64;
-
-/** A 64-byte signature encodes to at most 88 base58 characters; bound decoding before it runs. */
 export const MAX_PROOF_VALUE_BASE58 = 100;
 
-/** Raw 32-byte SHA-256 digest function. */
 export type Sha256Bytes = (bytes: Uint8Array) => Promise<Uint8Array>;
 
-/** Raw 32-byte SHA-256 digest via WebCrypto (`crypto.subtle`). */
+export interface EddsaJcs2022ProofRefusal {
+  readonly code: RefusalCode;
+  readonly reason: string;
+}
+
+export interface EddsaJcs2022PreparedVerification {
+  readonly data: Uint8Array;
+  readonly signature: Uint8Array;
+}
+
 export const webCryptoSha256Bytes: Sha256Bytes = async (bytes: Uint8Array): Promise<Uint8Array> => {
   const copy = new Uint8Array(bytes.byteLength);
   copy.set(bytes);
@@ -46,10 +45,6 @@ export const webCryptoSha256Bytes: Sha256Bytes = async (bytes: Uint8Array): Prom
 const SHA256_PREFIX = 'sha256:';
 const HEX_64 = /^[0-9a-f]{64}$/i;
 
-/**
- * Adapt a `CryptoProvider.hash` (`"sha256:<64 hex>"`) into a raw-byte {@link Sha256Bytes}
- * function, falling back to {@link webCryptoSha256Bytes} when no provider hash is given.
- */
 export function sha256BytesFromProvider(
   crypto?: Partial<Pick<CryptoProvider, 'hash'>>,
 ): Sha256Bytes {
@@ -69,7 +64,6 @@ export function sha256BytesFromProvider(
   };
 }
 
-/** Whether `proof` is a plain object declaring `DataIntegrityProof` with `cryptosuite: "eddsa-jcs-2022"`. */
 export function isEddsaJcs2022Proof(proof: unknown): proof is Record<string, unknown> {
   return (
     isRecord(proof) &&
@@ -78,11 +72,14 @@ export function isEddsaJcs2022Proof(proof: unknown): proof is Record<string, unk
   );
 }
 
-/**
- * Decode an `eddsa-jcs-2022` multibase `z`+base58btc `proofValue` to 64 Ed25519 signature bytes,
- * or `undefined` when the string is missing, lacks `z`, exceeds {@link MAX_PROOF_VALUE_BASE58},
- * contains invalid base58btc characters, or does not decode to exactly 64 bytes.
- */
+/** Whether `keyId` is `<issuer>#<fragment>` (or `#<fragment>` when `fragmentAlone`). */
+export function namesIssuerKey(keyId: string, issuer: string, fragmentAlone: boolean): boolean {
+  const prefix = fragmentAlone && keyId.startsWith('#') ? '#' : `${issuer}#`;
+  if (!keyId.startsWith(prefix)) return false;
+  const fragment = keyId.slice(prefix.length);
+  return fragment.length > 0 && isFragment(fragment);
+}
+
 export function decodeEddsaJcs2022Signature(proofValue: unknown): Uint8Array | undefined {
   if (typeof proofValue !== 'string' || !proofValue.startsWith('z')) return undefined;
   try {
@@ -93,7 +90,6 @@ export function decodeEddsaJcs2022Signature(proofValue: unknown): Uint8Array | u
   }
 }
 
-/** Encode a 64-byte Ed25519 signature as a multibase `z`+base58btc `proofValue`. */
 export function encodeEddsaJcs2022Signature(signature: Uint8Array): string {
   if (signature.length !== ED25519_SIGNATURE_LENGTH) {
     throw new Error(`Expected ${ED25519_SIGNATURE_LENGTH}-byte Ed25519 signature, got ${signature.length}`);
@@ -101,18 +97,10 @@ export function encodeEddsaJcs2022Signature(signature: Uint8Array): string {
   return `z${base58Encode(signature)}`;
 }
 
-/**
- * Whether `value` is a valid `xsd:dateTimeStamp`: an RFC 3339 date-time with an explicit UTC
- * offset whose `T` and any `Z` are upper-case (VC Data Integrity §2.1, vc-di-eddsa §3.3.5 step 3).
- */
 export function isValidXsdDateTimeStamp(value: unknown): boolean {
   return typeof value === 'string' && parseDateTime(value) !== undefined && !/[tz]/.test(value);
 }
 
-/**
- * Shallow-copy a document's `@context` for inclusion in `proof['@context']` so an in-place
- * append to the document's `@context` array after signing cannot mutate the proof's copy.
- */
 export function copyContext(context: unknown): unknown {
   return Array.isArray(context) ? [...context] : context;
 }
@@ -121,10 +109,6 @@ function contextsOf(value: unknown): unknown[] {
   return Array.isArray(value) ? value : value === undefined ? [] : [value];
 }
 
-/**
- * Whether `documentContext` starts with `proofContext`, entry for entry, compared in RFC 8785
- * canonical form (W3C vc-di-eddsa §3.3.2 step 4).
- */
 export function proofContextStartsDocumentContext(
   documentContext: unknown,
   proofContext: unknown,
@@ -138,11 +122,7 @@ export function proofContextStartsDocumentContext(
   );
 }
 
-/**
- * Copy own property descriptors of `object` except `excluded`. Preserves `__proto__` as an own
- * data property and keeps accessors/symbols intact so RFC 8785 canonicalization fails closed on
- * non-JSON values instead of silently dropping or invoking them.
- */
+/** Copy own property descriptors of `object` except `excluded` (preserves `__proto__` and accessors). */
 export function withoutOwnMember(
   object: Record<string, unknown>,
   excluded: string,
@@ -155,7 +135,32 @@ export function withoutOwnMember(
   return copy;
 }
 
-/** SHA-256 of `value`'s RFC 8785 canonical UTF-8 bytes. */
+export function buildEddsaJcs2022ProofConfig(params: {
+  readonly verificationMethod: string;
+  readonly proofPurpose: string;
+  readonly created?: string;
+  readonly expires?: string;
+  readonly context?: unknown;
+}): {
+  type: typeof DATA_INTEGRITY_PROOF_TYPE;
+  cryptosuite: typeof EDDSA_JCS_2022_CRYPTOSUITE;
+  created: string;
+  verificationMethod: string;
+  proofPurpose: string;
+  expires?: string;
+  '@context'?: unknown;
+} {
+  return {
+    type: DATA_INTEGRITY_PROOF_TYPE,
+    cryptosuite: EDDSA_JCS_2022_CRYPTOSUITE,
+    created: params.created ?? new Date().toISOString(),
+    verificationMethod: params.verificationMethod,
+    proofPurpose: params.proofPurpose,
+    ...(params.expires === undefined ? {} : { expires: params.expires }),
+    ...(params.context === undefined ? {} : { '@context': copyContext(params.context) }),
+  };
+}
+
 export async function jcsSha256(
   value: Record<string, unknown>,
   sha256: Sha256Bytes = webCryptoSha256Bytes,
@@ -164,7 +169,6 @@ export async function jcsSha256(
   return sha256(canonicalizeJsonBytes(value, canonical));
 }
 
-/** Concatenate the 32-byte proof configuration hash and 32-byte unsecured document hash. */
 export function concatEddsaJcs2022Hashes(
   configurationHash: Uint8Array,
   documentHash: Uint8Array,
@@ -175,27 +179,17 @@ export function concatEddsaJcs2022Hashes(
   return data;
 }
 
-/**
- * Compute the 64-byte W3C `eddsa-jcs-2022` hash data (`SHA-256(JCS(proofConfig)) ||
- * SHA-256(JCS(unsecuredDoc))`) per W3C vc-di-eddsa §3.3.2.
- *
- * Returns `undefined` when `proof` states `@context` and `document['@context']` does not start
- * with it (step 4 failure). Never runs any omitted-`@context` legacy fallback.
- */
-export async function eddsaJcs2022HashData(
+/** Split `document`/`proof` into `{ unsecured, config }` with vc-di-eddsa §3.3.2 step 4 `@context` alignment. */
+export function splitEddsaJcs2022Inputs(
   document: Record<string, unknown>,
   proof: Record<string, unknown>,
-  options: {
-    readonly canonical?: CanonicalJsonOptions;
-    readonly sha256?: Sha256Bytes;
-  } = {},
-): Promise<Uint8Array | undefined> {
-  const sha256 = options.sha256 ?? webCryptoSha256Bytes;
+  canonical?: CanonicalJsonOptions,
+): { readonly unsecured: Record<string, unknown>; readonly config: Record<string, unknown> } | undefined {
   const unsecured = withoutOwnMember(document, 'proof');
   const config = withoutOwnMember(proof, 'proofValue');
 
   if (Object.hasOwn(config, '@context') && config['@context'] !== undefined) {
-    if (!proofContextStartsDocumentContext(document['@context'], config['@context'], options.canonical)) {
+    if (!proofContextStartsDocumentContext(document['@context'], config['@context'], canonical)) {
       return undefined;
     }
     Object.defineProperty(unsecured, '@context', {
@@ -206,47 +200,34 @@ export async function eddsaJcs2022HashData(
     });
   }
 
+  return { unsecured, config };
+}
+
+/** Compute `SHA-256(JCS(proofConfig)) || SHA-256(JCS(unsecuredDoc))` per vc-di-eddsa §3.3.2. */
+export async function eddsaJcs2022HashData(
+  document: Record<string, unknown>,
+  proof: Record<string, unknown>,
+  options: {
+    readonly canonical?: CanonicalJsonOptions;
+    readonly sha256?: Sha256Bytes;
+  } = {},
+): Promise<Uint8Array | undefined> {
+  const split = splitEddsaJcs2022Inputs(document, proof, options.canonical);
+  if (split === undefined) return undefined;
+  const sha256 = options.sha256 ?? webCryptoSha256Bytes;
   const [configurationHash, documentHash] = await Promise.all([
-    jcsSha256(config, sha256, options.canonical),
-    jcsSha256(unsecured, sha256, options.canonical),
+    jcsSha256(split.config, sha256, options.canonical),
+    jcsSha256(split.unsecured, sha256, options.canonical),
   ]);
   return concatEddsaJcs2022Hashes(configurationHash, documentHash);
 }
 
-/** Result of checking an embedded `eddsa-jcs-2022` proof's structure before DID resolution. */
-export interface EddsaJcs2022ProofRefusal {
-  readonly code: RefusalCode;
-  readonly reason: string;
-}
-
-/**
- * Whether `verificationMethod` names a key of `issuerDid` (either `<issuerDid>#<fragment>` or
- * relative `#<fragment>` with a non-empty fragment).
- */
-function namesIssuerVerificationMethod(verificationMethod: unknown, issuerDid: string): boolean {
-  if (typeof verificationMethod !== 'string' || verificationMethod.length === 0) return false;
-  if (verificationMethod.startsWith('#')) return verificationMethod.length > 1;
-  return (
-    verificationMethod.startsWith(`${issuerDid}#`) &&
-    verificationMethod.length > issuerDid.length + 1
-  );
-}
-
-/**
- * Validate an embedded `eddsa-jcs-2022` proof's key-free invariants before any DID resolution:
- * nesting bound, no `previousProof` chain, explicit `proofPurpose: "assertionMethod"`,
- * issuer-scoped `verificationMethod`, multibase `z`+base58btc 64-byte `proofValue`,
- * `xsd:dateTimeStamp` `created` (when present), valid/unexpired `expires` (when present), and
- * `proof['@context']` prefix matching (when present).
- *
- * Returns `undefined` when all key-free checks pass, or a coded refusal otherwise.
- */
-export function eddsaJcs2022EmbeddedProofRefusal(
+function inspectEddsaJcs2022Proof(
   document: Record<string, unknown>,
   proof: Record<string, unknown>,
   issuerDid?: string,
   options: { readonly canonical?: CanonicalJsonOptions; readonly nowMs?: number } = {},
-): EddsaJcs2022ProofRefusal | undefined {
+): { readonly signature: Uint8Array } | EddsaJcs2022ProofRefusal {
   if (nestsDeeperThan(document, MAX_JSON_NESTING_DEPTH)) {
     return {
       code: 'invalid_proof',
@@ -266,13 +247,15 @@ export function eddsaJcs2022EmbeddedProofRefusal(
         : `Proof purpose ${describeValue(proof['proofPurpose'])} is not assertionMethod`;
     return { code: 'key_not_authorized', reason };
   }
-  if (issuerDid !== undefined && !namesIssuerVerificationMethod(proof['verificationMethod'], issuerDid)) {
+  const vm = proof['verificationMethod'];
+  if (issuerDid !== undefined && (typeof vm !== 'string' || !namesIssuerKey(vm, issuerDid, true))) {
     return {
       code: 'key_not_authorized',
-      reason: `Proof verificationMethod ${describeValue(proof['verificationMethod'])} is not a key of the issuer ${describeValue(issuerDid)}`,
+      reason: `Proof verificationMethod ${describeValue(vm)} is not a key of the issuer ${describeValue(issuerDid)}`,
     };
   }
-  if (decodeEddsaJcs2022Signature(proof['proofValue']) === undefined) {
+  const signature = decodeEddsaJcs2022Signature(proof['proofValue']);
+  if (signature === undefined) {
     return {
       code: 'invalid_proof',
       reason: 'Proof proofValue is not a base58btc multibase Ed25519 signature',
@@ -293,10 +276,7 @@ export function eddsaJcs2022EmbeddedProofRefusal(
       };
     }
     if (expiresAt < (options.nowMs ?? Date.now())) {
-      return {
-        code: 'delegation_expired',
-        reason: 'Delegation credential proof expired',
-      };
+      return { code: 'delegation_expired', reason: 'Delegation credential proof expired' };
     }
   }
   if (Object.hasOwn(proof, '@context') && proof['@context'] !== undefined) {
@@ -317,5 +297,50 @@ export function eddsaJcs2022EmbeddedProofRefusal(
       throw error;
     }
   }
-  return undefined;
+  return { signature };
+}
+
+/** Key-free pre-resolution refusal for an embedded `eddsa-jcs-2022` proof, or `undefined` if valid. */
+export function eddsaJcs2022EmbeddedProofRefusal(
+  document: Record<string, unknown>,
+  proof: Record<string, unknown>,
+  issuerDid?: string,
+  options: { readonly canonical?: CanonicalJsonOptions; readonly nowMs?: number } = {},
+): EddsaJcs2022ProofRefusal | undefined {
+  const checked = inspectEddsaJcs2022Proof(document, proof, issuerDid, options);
+  return 'code' in checked ? checked : undefined;
+}
+
+/** Validate key-free invariants, decode the signature, and compute the 64-byte verification input. */
+export async function prepareEddsaJcs2022Verification(
+  document: Record<string, unknown>,
+  proof: Record<string, unknown>,
+  options: {
+    readonly issuerDid?: string;
+    readonly sha256?: Sha256Bytes;
+    readonly canonical?: CanonicalJsonOptions;
+    readonly nowMs?: number;
+  } = {},
+): Promise<EddsaJcs2022PreparedVerification | EddsaJcs2022ProofRefusal> {
+  const checked = inspectEddsaJcs2022Proof(document, proof, options.issuerDid, options);
+  if ('code' in checked) return checked;
+
+  try {
+    const data = await eddsaJcs2022HashData(document, proof, {
+      sha256: options.sha256,
+      canonical: options.canonical,
+    });
+    if (data === undefined) {
+      return {
+        code: 'invalid_proof',
+        reason: "The proof's @context is not the start of the document's @context",
+      };
+    }
+    return { data, signature: checked.signature };
+  } catch (error) {
+    if (error instanceof CanonicalJsonError) {
+      return { code: 'invalid_proof', reason: `Unreadable credential content: ${error.message}` };
+    }
+    throw error;
+  }
 }

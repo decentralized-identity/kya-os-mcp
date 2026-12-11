@@ -24,10 +24,7 @@ export interface IssueDelegationOptions {
   expirationDate?: string;
   credentialStatus?: CredentialStatus;
   additionalContexts?: string[];
-  /**
-   * Include `https://w3id.org/security/data-integrity/v2` in `@context` (recommended when signing
-   * with `eddsa-jcs-2022` via `createEddsaJcs2022SigningFunction`). Default: `false`.
-   */
+  /** Include `DATA_INTEGRITY_V2_CONTEXT` in `@context` (default: `false`). */
   includeDataIntegrityContext?: boolean;
   /**
    * The parent credential a re-delegation is issued under, as the chain will hold it: the object,

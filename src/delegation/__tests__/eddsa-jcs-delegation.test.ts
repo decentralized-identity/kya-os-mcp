@@ -1,9 +1,3 @@
-/**
- * End-to-end dual-format verification tests for Issue #184:
- * W3C Data Integrity `eddsa-jcs-2022` alongside legacy `Ed25519Signature2020`
- * on delegation credentials, mixed delegation chains, MCP middleware gating,
- * and legacy + `eddsa-jcs-2022` status lists.
- */
 import { describe, expect, it, vi } from 'vitest';
 import {
   DATA_INTEGRITY_V2_CONTEXT,
@@ -69,6 +63,21 @@ function resolverFor(docs: Record<string, DIDDocument>): DIDResolver & { calls: 
   };
 }
 
+function makeEddsaIssuer(
+  crypto: NodeCryptoProvider,
+  identity: AgentIdentity,
+  options?: Parameters<typeof createEddsaJcs2022SigningFunction>[1],
+) {
+  return createDelegationIssuer(
+    identityProviderOf(identity),
+    createEddsaJcs2022SigningFunction({ crypto, privateKey: identity.privateKey }, options),
+  );
+}
+
+function makeLegacyIssuer(crypto: NodeCryptoProvider, identity: AgentIdentity) {
+  return createDelegationIssuer(identityProviderOf(identity), legacySigningFunction(crypto, identity.privateKey));
+}
+
 describe('Dual-format delegation credential verification (eddsa-jcs-2022 + legacy)', () => {
   const crypto = new NodeCryptoProvider();
 
@@ -102,10 +111,7 @@ describe('Dual-format delegation credential verification (eddsa-jcs-2022 + legac
       signatureVerifier: embeddedSignatureVerifier(crypto),
     });
 
-    const eddsaIssuer = createDelegationIssuer(
-      identityProviderOf(issuer),
-      createEddsaJcs2022SigningFunction({ crypto, privateKey: issuer.privateKey }, { created: '2026-12-10T18:00:00Z' }),
-    );
+    const eddsaIssuer = makeEddsaIssuer(crypto, issuer, { created: '2026-12-10T18:00:00Z' });
     const eddsaVc = await eddsaIssuer.createAndIssueDelegation(
       {
         id: 'del-eddsa-1',
@@ -121,10 +127,7 @@ describe('Dual-format delegation credential verification (eddsa-jcs-2022 + legac
     expect(eddsaVc.proof?.cryptosuite).toBe('eddsa-jcs-2022');
     expect(eddsaVc.proof?.proofValue?.startsWith('z')).toBe(true);
 
-    const legacyIssuer = createDelegationIssuer(
-      identityProviderOf(issuer),
-      legacySigningFunction(crypto, issuer.privateKey),
-    );
+    const legacyIssuer = makeLegacyIssuer(crypto, issuer);
     const legacyVc = await legacyIssuer.createAndIssueDelegation(
       {
         id: 'del-legacy-1',
@@ -186,11 +189,7 @@ describe('Dual-format delegation credential verification (eddsa-jcs-2022 + legac
     const agent = await createRealIdentity(crypto);
     const didResolver = resolverFor({ [issuer.did]: issuerDidDocument(methodOf(issuer)) });
 
-    // 1. Issued by createDelegationIssuer + createEddsaJcs2022SigningFunction -> verified by card verifyEddsaJcs2022
-    const eddsaIssuer = createDelegationIssuer(
-      identityProviderOf(issuer),
-      createEddsaJcs2022SigningFunction({ crypto, privateKey: issuer.privateKey }),
-    );
+    const eddsaIssuer = makeEddsaIssuer(crypto, issuer);
     const issuedByDelegation = await eddsaIssuer.createAndIssueDelegation(
       {
         id: 'del-parity-1',
@@ -257,13 +256,10 @@ describe('Dual-format delegation credential verification (eddsa-jcs-2022 + legac
       assertionMethod: [issuer.kid, secondKid],
     };
 
-    const eddsaIssuer = createDelegationIssuer(
-      identityProviderOf(issuer),
-      createEddsaJcs2022SigningFunction(
-        { crypto, privateKey: issuer.privateKey },
-        { created: '2026-12-10T18:00:00Z', expires: FUTURE_EXPIRATION },
-      ),
-    );
+    const eddsaIssuer = makeEddsaIssuer(crypto, issuer, {
+      created: '2026-12-10T18:00:00Z',
+      expires: FUTURE_EXPIRATION,
+    });
     const validVc = await eddsaIssuer.createAndIssueDelegation(
       {
         id: 'del-tamper-1',
@@ -429,22 +425,10 @@ describe('Dual-format delegation credential verification (eddsa-jcs-2022 + legac
       signatureVerifier: embeddedSignatureVerifier(crypto),
     });
 
-    const rootEddsaIssuer = createDelegationIssuer(
-      identityProviderOf(rootParty),
-      createEddsaJcs2022SigningFunction({ crypto, privateKey: rootParty.privateKey }, { created: '2026-12-10T18:00:00Z' }),
-    );
-    const rootLegacyIssuer = createDelegationIssuer(
-      identityProviderOf(rootParty),
-      legacySigningFunction(crypto, rootParty.privateKey),
-    );
-    const agentAEddsaIssuer = createDelegationIssuer(
-      identityProviderOf(agentA),
-      createEddsaJcs2022SigningFunction({ crypto, privateKey: agentA.privateKey }, { created: '2026-12-10T18:01:00Z' }),
-    );
-    const agentALegacyIssuer = createDelegationIssuer(
-      identityProviderOf(agentA),
-      legacySigningFunction(crypto, agentA.privateKey),
-    );
+    const rootEddsaIssuer = makeEddsaIssuer(crypto, rootParty, { created: '2026-12-10T18:00:00Z' });
+    const rootLegacyIssuer = makeLegacyIssuer(crypto, rootParty);
+    const agentAEddsaIssuer = makeEddsaIssuer(crypto, agentA, { created: '2026-12-10T18:01:00Z' });
+    const agentALegacyIssuer = makeLegacyIssuer(crypto, agentA);
 
     const rootEddsa = await rootEddsaIssuer.createAndIssueDelegation(
       {
@@ -520,12 +504,7 @@ describe('Dual-format delegation credential verification (eddsa-jcs-2022 + legac
       expect(result.valid).toBe(true);
     }
 
-    // Re-issuing the eddsa-jcs-2022 root with a different created timestamp produces a different
-    // signature and therefore a different §7.8 digest, breaking leafEddsaUnderEddsa's parent commitment
-    const reissuedRoot = await createDelegationIssuer(
-      identityProviderOf(rootParty),
-      createEddsaJcs2022SigningFunction({ crypto, privateKey: rootParty.privateKey }, { created: '2026-12-10T18:05:00Z' }),
-    ).createAndIssueDelegation(
+    const reissuedRoot = await makeEddsaIssuer(crypto, rootParty, { created: '2026-12-10T18:05:00Z' }).createAndIssueDelegation(
       {
         id: 'del-root-eddsa',
         issuerDid: rootParty.did,
@@ -595,10 +574,7 @@ describe('Dual-format delegation credential verification (eddsa-jcs-2022 + legac
         ),
       );
 
-      const eddsaVc = await createDelegationIssuer(
-        identityProviderOf(rootParty),
-        createEddsaJcs2022SigningFunction({ crypto, privateKey: rootParty.privateKey }, { created: '2026-12-10T18:00:00Z' }),
-      ).createAndIssueDelegation(
+      const eddsaVc = await makeEddsaIssuer(crypto, rootParty, { created: '2026-12-10T18:00:00Z' }).createAndIssueDelegation(
         {
           id: 'del-mw-eddsa',
           issuerDid: rootParty.did,
@@ -608,10 +584,7 @@ describe('Dual-format delegation credential verification (eddsa-jcs-2022 + legac
         { expirationDate: FUTURE_EXPIRATION, includeDataIntegrityContext: true },
       );
 
-      const legacyVc = await createDelegationIssuer(
-        identityProviderOf(rootParty),
-        legacySigningFunction(crypto, rootParty.privateKey),
-      ).createAndIssueDelegation(
+      const legacyVc = await makeLegacyIssuer(crypto, rootParty).createAndIssueDelegation(
         {
           id: 'del-mw-legacy',
           issuerDid: rootParty.did,
@@ -659,10 +632,7 @@ describe('Dual-format delegation credential verification (eddsa-jcs-2022 + legac
       statusListResolver: legacyStatus.manager,
     });
 
-    const legacyVc = await createDelegationIssuer(
-      identityProviderOf(issuer),
-      legacySigningFunction(crypto, issuer.privateKey),
-    ).createAndIssueDelegation(
+    const legacyVc = await makeLegacyIssuer(crypto, issuer).createAndIssueDelegation(
       {
         id: 'del-status-legacy',
         issuerDid: issuer.did,
@@ -672,10 +642,7 @@ describe('Dual-format delegation credential verification (eddsa-jcs-2022 + legac
       { expirationDate: FUTURE_EXPIRATION, credentialStatus: entryForLegacy },
     );
 
-    const eddsaVc = await createDelegationIssuer(
-      identityProviderOf(issuer),
-      createEddsaJcs2022SigningFunction({ crypto, privateKey: issuer.privateKey }),
-    ).createAndIssueDelegation(
+    const eddsaVc = await makeEddsaIssuer(crypto, issuer).createAndIssueDelegation(
       {
         id: 'del-status-eddsa',
         issuerDid: issuer.did,

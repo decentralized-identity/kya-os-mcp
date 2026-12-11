@@ -218,7 +218,6 @@ export function wrapDelegationAsVC(
     userIdentifier?: string;
     sessionId?: string;
     scopes?: string[];
-    /** Include `https://w3id.org/security/data-integrity/v2` in `@context` for `eddsa-jcs-2022` proofs. */
     includeDataIntegrityContext?: boolean;
   }
 ): Omit<DelegationCredential, 'proof'> {
@@ -303,16 +302,11 @@ export function isSupportedCredentialProofType(type: unknown): type is string {
   return typeof type === 'string' && SUPPORTED_CREDENTIAL_PROOF_TYPES.has(type);
 }
 
-/** Classification of a credential's embedded proof suite. */
 export type SupportedCredentialProofCheck =
   | { readonly supported: true; readonly suite: 'eddsa-jcs-2022' | 'legacy' }
   | { readonly supported: false; readonly reason: string };
 
-/**
- * Unambiguously classify an embedded delegation credential `proof` into W3C Data Integrity
- * `eddsa-jcs-2022` vs. the legacy `Ed25519Signature2020` construction, or reject unsupported
- * `proof.type` / `proof.cryptosuite` combinations fail-closed before any DID resolution.
- */
+/** Classify an embedded credential proof into `eddsa-jcs-2022` or `legacy`, or refuse fail-closed. */
 export function isSupportedCredentialProof(proof: unknown): SupportedCredentialProofCheck {
   if (!isRecord(proof)) {
     return { supported: false, reason: 'Proof must be an object' };
@@ -334,7 +328,6 @@ export function isSupportedCredentialProof(proof: unknown): SupportedCredentialP
       reason: `Unsupported credential proof.cryptosuite: ${describeValue(cryptosuite)}`,
     };
   }
-  // Ed25519Signature2020 never carries a Data Integrity cryptosuite field.
   if (cryptosuite !== undefined) {
     return {
       supported: false,

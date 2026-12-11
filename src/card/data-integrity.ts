@@ -28,21 +28,22 @@ import { isSmallOrderEd25519Key } from '../utils/ed25519-public-key.js';
 import { loggedWords, WITHHELD_SUFFIX } from '../utils/thrown-words.js';
 import { canonicalizeJson, type CanonicalJsonOptions } from '../utils/canonical-json.js';
 import {
+  buildEddsaJcs2022ProofConfig,
   concatEddsaJcs2022Hashes,
-  copyContext,
   DATA_INTEGRITY_PROOF_TYPE,
   decodeEddsaJcs2022Signature,
   ED25519_SIGNATURE_LENGTH,
   EDDSA_JCS_2022_CRYPTOSUITE,
   encodeEddsaJcs2022Signature,
   jcsSha256,
-  proofContextStartsDocumentContext,
-  withoutOwnMember,
+  namesIssuerKey,
+  splitEddsaJcs2022Inputs,
 } from '../utils/eddsa-jcs-2022.js';
 import { isRecord, issuerOf } from '../utils/guards.js';
 import { DATE_TIME_FORM, parseDateTime } from '../utils/rfc3339.js';
-import { isFragment } from '../utils/uri-syntax.js';
 import { base64urlDecodeToBytes } from '../utils/base64.js';
+
+export { namesIssuerKey };
 import { verificationMethodJwk } from '../delegation/verification-method-key.js';
 import { notADocumentOf } from '../delegation/verification-method-shape.js';
 import { cardProofsRead } from './card-proofs.js';
@@ -253,19 +254,6 @@ function unresolvedCheck(proof: Record<string, unknown>, issuer: string | undefi
   return { proof, did, verificationMethod, signature };
 }
 
-/**
- * Whether `keyId` names a key of `issuer` in a form SPEC-ENTITY-CARD.md §4.1.2 rule 5 reads: the
- * issuer's DID as the same string, then `#` and a fragment of at least one character, written as
- * RFC 3986 §3.5 writes a `fragment`, so with no path or query; or, when `fragmentAlone`, as a JWT's
- * `kid` may, `#` and such a fragment alone.
- */
-export function namesIssuerKey(keyId: string, issuer: string, fragmentAlone: boolean): boolean {
-  const prefix = fragmentAlone && keyId.startsWith('#') ? '#' : `${issuer}#`;
-  if (!keyId.startsWith(prefix)) return false;
-  const fragment = keyId.slice(prefix.length);
-  return fragment.length > 0 && isFragment(fragment);
-}
-
 /** Whether the base64url `x` of an Ed25519 JWK is 32 bytes that encode a point not of small order. */
 function usableEd25519Key(x: unknown): boolean {
   if (typeof x !== 'string') return false;
@@ -297,22 +285,13 @@ export async function eddsaJcs2022Verifies(
   canonical?: CanonicalJsonOptions,
   legacyShape = true,
 ): Promise<boolean> {
-  const unsecured = withoutOwnMember(document, 'proof');
-  const options = withoutOwnMember(proof, 'proofValue');
-  if (options['@context'] !== undefined) {
-    if (!proofContextStartsDocumentContext(document['@context'], options['@context'], canonical)) return false;
-    Object.defineProperty(unsecured, '@context', {
-      value: options['@context'],
-      enumerable: true,
-      configurable: true,
-      writable: true,
-    });
-  }
-  const documentHash = await jcsSha256(unsecured, sha256, canonical);
+  const split = splitEddsaJcs2022Inputs(document, proof, canonical);
+  if (split === undefined) return false;
+  const documentHash = await jcsSha256(split.unsecured, sha256, canonical);
   const signedWith = async (configuration: Record<string, unknown>): Promise<boolean> =>
     ed25519VerifyRaw(jwk, signature, concatEddsaJcs2022Hashes(await jcsSha256(configuration, sha256, canonical), documentHash));
-  if (await signedWith(options)) return true;
-  return legacyShape && verifiesAsLegacyProof(options, unsecured['@context'], signedWith);
+  if (await signedWith(split.config)) return true;
+  return legacyShape && verifiesAsLegacyProof(split.config, split.unsecured['@context'], signedWith);
 }
 
 /**
@@ -431,14 +410,12 @@ export async function signEddsaJcs2022<T extends Record<string, unknown>>(
     throw new Error(`signer key ${signer.kid} is not a verification method of the issuer ${String(issuer)}`);
   }
 
-  const proof: Omit<EddsaJcs2022Proof, 'proofValue'> = {
-    type: DATA_INTEGRITY_PROOF_TYPE,
-    cryptosuite: EDDSA_JCS_2022_CRYPTOSUITE,
-    created: options.created ?? new Date().toISOString(),
+  const proof = buildEddsaJcs2022ProofConfig({
     verificationMethod: signer.kid,
     proofPurpose: options.proofPurpose,
-    ...(document['@context'] === undefined ? {} : { '@context': copyContext(document['@context']) }),
-  };
+    created: options.created,
+    context: document['@context'],
+  });
   const data = concatEddsaJcs2022Hashes(
     await jcsSha256(proof, sha256, options.canonical),
     await jcsSha256(document, sha256, options.canonical),

@@ -254,11 +254,6 @@ export async function verifySignature(
       );
     }
 
-    // Bind the declared proof suite to one this path can actually verify. Checked
-    // before resolving the issuer DID so an unrecognized proof.type, unrecognized
-    // Data Integrity cryptosuite, or malformed eddsa-jcs-2022 proof fails fast
-    // without a network round-trip. The VC-JWT path skips signature verification
-    // here (its envelope JWS is the proof), so its JwtProof2020 marker is exempt.
     if (vc.proof) {
       const suiteCheck = isSupportedCredentialProof(vc.proof);
       if (!suiteCheck.supported) {

@@ -8,6 +8,8 @@ import {
   encodeEddsaJcs2022Signature,
   isEddsaJcs2022Proof,
   isValidXsdDateTimeStamp,
+  namesIssuerKey,
+  prepareEddsaJcs2022Verification,
   proofContextStartsDocumentContext,
   sha256BytesFromProvider,
   webCryptoSha256Bytes,
@@ -125,7 +127,7 @@ describe('eddsa-jcs-2022 shared cryptosuite primitives', () => {
     await expect(broken(new Uint8Array([1, 2, 3]))).rejects.toThrow(/32-byte SHA-256/);
   });
 
-  it('runs all key-free preflight checks in eddsaJcs2022EmbeddedProofRefusal', () => {
+  it('runs all key-free preflight checks in eddsaJcs2022EmbeddedProofRefusal and prepareEddsaJcs2022Verification', async () => {
     const issuer = 'did:web:issuer.example';
     const baseProof: Record<string, unknown> = {
       type: DATA_INTEGRITY_PROOF_TYPE,
@@ -142,9 +144,16 @@ describe('eddsa-jcs-2022 shared cryptosuite primitives', () => {
       proof: baseProof,
     };
 
+    expect(namesIssuerKey(`${issuer}#key-1`, issuer, false)).toBe(true);
+    expect(namesIssuerKey('#key-1', issuer, true)).toBe(true);
+    expect(namesIssuerKey('#key-1', issuer, false)).toBe(false);
+    expect(namesIssuerKey(`${issuer}#bad fragment`, issuer, true)).toBe(false);
+
     expect(eddsaJcs2022EmbeddedProofRefusal(baseDoc, baseProof, issuer)).toBeUndefined();
-    // Relative fragment is accepted
     expect(eddsaJcs2022EmbeddedProofRefusal(baseDoc, { ...baseProof, verificationMethod: '#key-1' }, issuer)).toBeUndefined();
+
+    const prepared = await prepareEddsaJcs2022Verification(baseDoc, baseProof, { issuerDid: issuer });
+    expect('data' in prepared && prepared.data.length === 64 && prepared.signature.length === 64).toBe(true);
 
     expect(eddsaJcs2022EmbeddedProofRefusal(baseDoc, { ...baseProof, previousProof: 'urn:prev' }, issuer)?.code).toBe('invalid_proof');
     expect(eddsaJcs2022EmbeddedProofRefusal(baseDoc, { ...baseProof, proofPurpose: undefined }, issuer)?.code).toBe('key_not_authorized');
@@ -157,7 +166,6 @@ describe('eddsa-jcs-2022 shared cryptosuite primitives', () => {
     expect(eddsaJcs2022EmbeddedProofRefusal(baseDoc, { ...baseProof, expires: '2020-01-01T00:00:00Z' }, issuer, { nowMs: Date.parse('2026-12-10T18:00:00Z') })?.code).toBe('delegation_expired');
     expect(eddsaJcs2022EmbeddedProofRefusal(baseDoc, { ...baseProof, '@context': ['https://other.example/v1'] }, issuer)?.code).toBe('invalid_proof');
 
-    // Deep nesting (> 64 levels) rejected
     let deep: Record<string, unknown> = { leaf: 1 };
     for (let i = 0; i < 66; i += 1) deep = { nested: deep };
     expect(eddsaJcs2022EmbeddedProofRefusal({ ...baseDoc, deep }, baseProof, issuer)?.code).toBe('invalid_proof');

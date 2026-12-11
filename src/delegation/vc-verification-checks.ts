@@ -133,11 +133,22 @@ function delegationStatusCode(status: unknown): RefusalCode {
  * the acting agent's DID, into the audit trail, the tool's context and the log,
  * where a line break or a bidirectional control in it would forge a line or
  * show another agent's DID.
+ *
+ * It is also the DID `delegation.subjectDid` gives, to the character: a delegation states its agent
+ * twice, the call runs as the first, and the operator's list and a re-delegation read the second, so
+ * one whose two differ would be held as one agent's and used as another's.
  */
 function validateSubjectShape(vc: DelegationCredential): Checked {
   const subjectId = vc.credentialSubject.id;
   if (!isIssuerUrl(subjectId)) {
     return refusal("delegation_malformed", `Credential subject id ${describeValue(subjectId)} is not a URL`);
+  }
+  const { subjectDid } = vc.credentialSubject.delegation;
+  if (subjectId !== subjectDid) {
+    return refusal(
+      "delegation_malformed",
+      `Credential subject id ${describeValue(subjectId)} is not the delegation's subjectDid ${describeValue(subjectDid)}`,
+    );
   }
 
   const extraneous = Object.keys(vc.credentialSubject).filter(

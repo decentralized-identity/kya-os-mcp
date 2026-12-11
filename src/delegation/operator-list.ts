@@ -87,7 +87,7 @@ export function assertOperatorList(value: unknown, path = ''): void {
  * when the credential carries the compact JWT it was read from, as the middleware's credential for
  * a VC-JWT does, and its own otherwise, else `delegationId`.
  */
-function grantIdOf(credential: DelegationCredential, delegationId: string): string {
+export function grantIdOf(credential: DelegationCredential, delegationId: string): string {
   const jwt = carriedJwt(credential);
   return (jwt === undefined ? undefined : delegationCredentialId(jwt)) ?? delegationCredentialId(credential) ?? delegationId;
 }

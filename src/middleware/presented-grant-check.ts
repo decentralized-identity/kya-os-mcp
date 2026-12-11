@@ -14,25 +14,49 @@
  * It does not decide the scope a tool needs. The host does, with `scopeSatisfies`, as the gate does.
  */
 
-import type { CryptoProvider, NonceCacheProvider } from "../providers/base.js";
-import type { DelegationCredential } from "../types/protocol.js";
-import type { OperatorList } from "../delegation/operator-list.js";
+import { getDelegationScopes } from "../delegation/chain-enforcement.js";
+import { credentialIssuerDid } from "../delegation/credential-issuer.js";
+import { assertOperatorList, grantIdOf, type OperatorList } from "../delegation/operator-list.js";
+import { assertTrustedRootIssuers, assertTrustedRootWallets } from "../delegation/root-admission.js";
+import { requestBindingMode } from "../delegation/stated-delegation.js";
+import { logger } from "../logging/index.js";
+import { ProofVerifier } from "../proof/verifier.js";
+import { NonceCacheProvider, type CryptoProvider } from "../providers/base.js";
+import { NoopFetchProvider } from "../providers/runtime-fetch.js";
+import { SystemClockProvider } from "../providers/system-clock.js";
 import type { RefusalCode } from "../refusal-codes.js";
+import type { DelegationCredential } from "../types/protocol.js";
+import { audienceOption } from "../utils/audience.js";
+import { cacheTtlOption, requiredCacheTtlOption } from "../utils/cache-options.js";
+import { developmentMode } from "../utils/development-mode.js";
+import { isRecord } from "../utils/guards.js";
+import { coded } from "../utils/refusal.js";
+import { OPERATOR_REASON_LENGTH } from "../utils/revocation-answer.js";
+import { loggedWords } from "../utils/thrown-words.js";
 import type { KyaOsDelegationConfig } from "./with-kya-os.config-types.js";
+import type { DelegationCheck } from "./with-kya-os.delegation-check.js";
+import { sanitizeForMessage } from "./with-kya-os.helpers.js";
+import { assertAtomicNonces, checkHolder } from "./with-kya-os.holder.js";
+import { createPresentationCheck, type CallTrust } from "./with-kya-os.presentation.js";
 
 /** What {@link createPresentedGrantCheck} is built from: how grants are read, and nothing of whose roots are taken. */
 export interface PresentedGrantCheckOptions {
   cryptoProvider: CryptoProvider;
   /**
-   * Where used holder proofs are kept, apart for each server DID, so that each is taken once. Every
-   * instance that answers for a server shares one, and it must have an atomic `consume()`.
+   * Where used holder proofs are kept, so that each is taken once. The check keys them by server DID:
+   * a nonce is kept as `<serverDid> <nonce>`, so one server's proof never uses up another's. Every
+   * instance that answers for a server shares one store, and it must have an atomic `consume()`.
    */
   nonceCache: NonceCacheProvider;
   /**
    * The gate's `delegation` options that say how a grant is read, refused when they are wrong as
    * `withKyaOs` refuses them. Whose roots are taken is said with each call ({@link PresentedGrantServer}).
    * With no `statusListResolver` the check reads status lists itself, through `fetchProvider`, and
-   * checks each list's proof. The fetches and the cache of one given here are the host's own.
+   * checks each list's proof. It takes a list signed by the wallet that admitted the grant's root, or
+   * by the grant's issuer for a root `trustedRootIssuers` names; where another DID signs them, give a
+   * `statusListResolver` that is told so. The fetches and the cache of one given here are the host's own.
+   * A wallet or an issuer on a private or local host is read only under `development`, or through a
+   * `fetchProvider` that admits such hosts.
    */
   delegation?: Omit<
     KyaOsDelegationConfig,
@@ -152,9 +176,164 @@ export interface PresentedGrantCheck {
   check(call: PresentedGrantCall, server: PresentedGrantServer): Promise<PresentedGrantVerdict>;
 }
 
-/** Build the check of presented grants that `options` describe. */
-export function createPresentedGrantCheck(_options: PresentedGrantCheckOptions): PresentedGrantCheck {
+/** The options of `delegation` that say whose roots are taken, or keep an answer, which no instance does. */
+const SAID_WITH_EACH_CALL = ["trustedRootIssuers", "trustedRootWallets", "operatorList"] as const;
+const NOT_TAKEN = ["allowAnyRootIssuer", "verificationCache"] as const;
+
+/** Refuse the options of `delegation` this check takes elsewhere or not at all, which a caller without types could still give. */
+function assertReadingOptions(delegation: KyaOsDelegationConfig | undefined): void {
+  for (const name of SAID_WITH_EACH_CALL) {
+    if (delegation?.[name] === undefined) continue;
+    throw new TypeError(`[kya-os] createPresentedGrantCheck: delegation.${name} is said with each call, as check(call, { serverDid, ${name} }), and not here`);
+  }
+  for (const name of NOT_TAKEN) {
+    if (delegation?.[name] !== undefined) throw new TypeError(`[kya-os] createPresentedGrantCheck does not take delegation.${name}`);
+  }
+}
+
+/** The host's store of used proofs as one server sees it: each nonce is kept under the server's DID, so no other server's proof uses it up. */
+class ServerNonces extends NonceCacheProvider {
+  constructor(private readonly store: NonceCacheProvider, private readonly serverDid: string) {
+    super();
+  }
+  /** A DID holds no space, so no two servers' nonces are kept under one key. */
+  private key(nonce: string): string {
+    return `${this.serverDid} ${nonce}`;
+  }
+  // The store was held to have one as the check was built.
+  override consume(nonce: string, ttlSeconds: number, agentDid?: string): Promise<boolean> {
+    return this.store.consume!(this.key(nonce), ttlSeconds, agentDid);
+  }
+  has(nonce: string, agentDid?: string): Promise<boolean> {
+    return this.store.has(this.key(nonce), agentDid);
+  }
+  add(nonce: string, ttlSeconds: number, agentDid?: string): Promise<void> {
+    return this.store.add(this.key(nonce), ttlSeconds, agentDid);
+  }
+  cleanup(): Promise<void> {
+    return this.store.cleanup();
+  }
+  destroy(): Promise<void> {
+    return this.store.destroy();
+  }
+}
+
+/** `server` as the trust a call is held to, once it is one; throws a `TypeError` naming what is wrong with it. */
+function trustOf(server: PresentedGrantServer): CallTrust {
+  if (!isRecord(server)) throw new TypeError("[kya-os] check(call, server) must be given the server the call is to");
+  const { serverDid, trustedRootIssuers, trustedRootWallets, operatorList } = server;
+  if (trustedRootIssuers === undefined && trustedRootWallets === undefined) {
+    throw new TypeError("[kya-os] server must say whose roots it takes: give trustedRootIssuers or trustedRootWallets");
+  }
+  assertTrustedRootIssuers(trustedRootIssuers, "server.");
+  if (typeof trustedRootWallets !== "function") assertTrustedRootWallets(trustedRootWallets, "server.");
+  assertOperatorList(operatorList, "server.");
   return {
-    check: async () => ({ valid: false, stage: "grant", reason: "not built", code: "runtime_error", transient: false, claimed: {} }),
+    serverDid: audienceOption("[kya-os] server.serverDid", serverDid),
+    ...(trustedRootIssuers === undefined ? {} : { trustedRootIssuers }),
+    ...(trustedRootWallets === undefined ? {} : { trustedRootWallets }),
+    ...(operatorList === undefined ? {} : { operatorList }),
+  };
+}
+
+/** What the refused credential `vc` says of itself, free of control characters: only what it states as text. */
+function claimedBy(vc: DelegationCredential | undefined): ClaimedGrant {
+  // A grant that was given as no object is refused with what was given.
+  if (!isRecord(vc)) return {};
+  const subject: unknown = vc.credentialSubject;
+  const delegation: unknown = isRecord(subject) ? subject.delegation : undefined;
+  const text = (value: unknown): string | undefined => (typeof value === "string" ? sanitizeForMessage(value) : undefined);
+  const grantId = isRecord(delegation) && typeof delegation.id === "string" ? text(grantIdOf(vc, delegation.id)) : undefined;
+  const agentDid = isRecord(subject) ? text(subject.id) : undefined;
+  const rootIssuer = isRecord(delegation) && delegation.parentId === undefined ? text(credentialIssuerDid(vc)) : undefined;
+  return {
+    ...(grantId === undefined ? {} : { grantId }),
+    ...(agentDid === undefined ? {} : { agentDid }),
+    ...(rootIssuer === undefined ? {} : { rootIssuer }),
+  };
+}
+
+/** The grant `check` verified, as the host is told of it. */
+function verifiedBy(check: Extract<DelegationCheck, { valid: true }>): VerifiedGrant {
+  const { vc, rootIssuer, rootWallet, expiresAt } = check;
+  return {
+    grantId: grantIdOf(vc, vc.credentialSubject.delegation.id),
+    agentDid: vc.credentialSubject.id,
+    rootIssuer,
+    ...(rootWallet === undefined ? {} : { wallet: rootWallet }),
+    scopes: getDelegationScopes(vc),
+    ...(expiresAt === undefined ? {} : { expiresAt }),
+    credential: vc,
+  };
+}
+
+/** The refusal of a grant, its reason as long as an operator reads one. */
+const refusedGrant = (code: RefusalCode, reason: string, claimed: ClaimedGrant = {}): PresentedGrantVerdict => ({
+  valid: false,
+  stage: "grant",
+  reason: sanitizeForMessage(reason, OPERATOR_REASON_LENGTH),
+  ...coded(code),
+  claimed,
+});
+
+/**
+ * Build the check of presented grants that `options` describe.
+ *
+ * @throws {TypeError} for a `nonceCache` with no atomic `consume()`, for a `delegation` option this
+ *   check does not take, and for any other option `withKyaOs` refuses
+ */
+export function createPresentedGrantCheck(options: PresentedGrantCheckOptions): PresentedGrantCheck {
+  const { cryptoProvider, nonceCache, didCacheTtlMs, statusListCacheTtlMs } = options;
+  assertAtomicNonces(nonceCache, "createPresentedGrantCheck:");
+  assertReadingOptions(options.delegation);
+  const development = developmentMode(options.development, "PresentedGrantCheckOptions.development");
+  const requestBinding = requestBindingMode(options.delegation?.requestBinding, "delegation.requestBinding");
+  const holderBinding = options.delegation?.holderBinding ?? "off";
+  const presentation = createPresentationCheck(
+    // No signature's result is kept either: it would outlive the document its key was read from.
+    { cryptoProvider, delegationConfig: { ...options.delegation, verificationCache: { ttlMs: 0 } }, development, audit: undefined },
+    {
+      ...(didCacheTtlMs === undefined ? {} : { didCacheTtlMs: requiredCacheTtlOption(didCacheTtlMs, "didCacheTtlMs") }),
+      statusLists: { cacheTtlMs: cacheTtlOption(statusListCacheTtlMs, "statusListCacheTtlMs") ?? 0 },
+    },
+  );
+  const hash = (bytes: Uint8Array): Promise<string> => cryptoProvider.hash(bytes);
+
+  return {
+    async check(call, server) {
+      let trust: CallTrust;
+      try {
+        trust = trustOf(server);
+      } catch (error) {
+        logger.error(`[kya-os] A presented grant was refused, as its server is not set up: ${loggedWords(error)}`);
+        return refusedGrant("configuration_error", "This server is not set up to check a grant");
+      }
+      try {
+        const check = await presentation.verifyEncodableDelegation(call.grant, call.entryNote, trust);
+        if (!check.valid) return refusedGrant(check.code, check.reason, claimedBy(check.vc));
+        const grant = verifiedBy(check);
+        const { serverDid } = trust;
+        const proofVerifier = new ProofVerifier({
+          cryptoProvider,
+          clockProvider: new SystemClockProvider(),
+          nonceCacheProvider: new ServerNonces(nonceCache, serverDid),
+          requireAtomicNonce: true,
+          // A did:key holds its own key, so checking its proof reads nothing.
+          fetchProvider: new NoopFetchProvider(),
+        });
+        const holder = await checkHolder(
+          check,
+          { toolName: call.toolName, args: call.args, proof: call.holderProof },
+          { serverDid, holderBinding, requestBinding, proofVerifier, hash },
+        );
+        if (holder.proved) return { valid: true, holder: "bound", grant };
+        if (holder.refused === undefined) return { valid: true, holder: "unproved", grant };
+        const reason = sanitizeForMessage(holder.refused, OPERATOR_REASON_LENGTH);
+        return { valid: false, stage: "holder-proof", reason, ...coded("holder_binding_failed"), grant };
+      } catch (error) {
+        logger.error(`[kya-os] A presented grant could not be checked: ${loggedWords(error)}`);
+        return refusedGrant("runtime_error", "The grant could not be checked");
+      }
+    },
   };
 }

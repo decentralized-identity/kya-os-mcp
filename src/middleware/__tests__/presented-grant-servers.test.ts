@@ -32,6 +32,8 @@ const WALLET = 'did:web:wallet.example';
 const OTHER_WALLET = 'did:web:other-wallet.example';
 const PERSON = 'did:web:person.example';
 const LIST = 'https://lists.wallet.example/1';
+/** A list the person keeps and signs, as the issuer of a root `trustedRootIssuers` names does. */
+const OWN_LIST = 'https://person.example/status/1';
 const WALLET_URL = 'https://wallet.example/.well-known/did.json';
 const PERSON_URL = 'https://person.example/.well-known/did.json';
 const CALL = { toolName: 'orders.place', args: { item: 'tea' } };
@@ -47,11 +49,11 @@ let coffee: GateServer;
 const served = new Map<string, unknown>();
 const asked: string[] = [];
 
-/** The status list at {@link LIST} as `signer` signs it, with each index of `revoked` set. */
-const listBy = async (signer: Wallet, revoked: readonly number[] = []) => {
+/** The status list at `url` as `signer` signs it, with each index of `revoked` set. */
+const listBy = async (signer: Pick<Wallet, 'did' | 'key'>, revoked: readonly number[] = [], url = LIST) => {
   const base64url = (base64: string): string => Buffer.from(base64, 'base64').toString('base64url');
   const privateJwk = { kty: 'OKP' as const, crv: 'Ed25519' as const, x: base64url(signer.key.publicKey), d: base64url(signer.key.privateKey) };
-  return signedStatusList({ ...signer, signer: await ed25519SignerFromJwk({ did: signer.did, kid: signer.key.kid, privateJwk }) }, LIST, revoked);
+  return signedStatusList({ ...signer, signer: await ed25519SignerFromJwk({ did: signer.did, kid: signer.key.kid, privateJwk }) }, url, revoked);
 };
 
 beforeAll(async () => {
@@ -60,7 +62,7 @@ beforeAll(async () => {
 
 beforeEach(async () => {
   served.clear();
-  served.set(WALLET_URL, wallet.document).set(PERSON_URL, person.document([listSignerService(WALLET)])).set(LIST, await listBy(wallet));
+  served.set(WALLET_URL, wallet.document).set(PERSON_URL, person.document([listSignerService(WALLET)])).set(LIST, await listBy(wallet)).set(OWN_LIST, await listBy(person, [], OWN_LIST));
   asked.length = 0;
 });
 
@@ -101,7 +103,7 @@ describe('one check, many organisations', () => {
     expect([
       await answer(check, tea),
       await answer(check, coffee, { trustedRootWallets: [OTHER_WALLET] }),
-      await answer(check, coffee, { trustedRootIssuers: [PERSON] }),
+      await answer(check, coffee, { trustedRootIssuers: [PERSON] }, await grantBy(person, agent.did, entryOn(OWN_LIST), coffee.did)),
       await answer(check, tea, { trustedRootIssuers: ['did:web:somebody.example'] }),
       await answer(check, coffee, { trustedRootWallets: [WALLET], operatorList: denied }),
       await answer(check, tea, { trustedRootWallets: [WALLET], operatorList: { isDenied: async () => false } }),
@@ -180,7 +182,7 @@ describe('the wallets of one call', () => {
       return [WALLET];
     };
     const elsewhere = await answer(check, tea, { trustedRootWallets }, await grantBy(person, agent.did, entryOn(LIST), coffee.did));
-    const pinned = await answer(check, tea, { trustedRootWallets, trustedRootIssuers: [PERSON] });
+    const pinned = await answer(check, tea, { trustedRootWallets, trustedRootIssuers: [PERSON] }, await grantBy(person, agent.did, entryOn(OWN_LIST), tea.did));
     const unasked = calls;
     expect({ elsewhere, pinned, unasked, admitted: await answer(check, tea, { trustedRootWallets }), calls }).toEqual({
       elsewhere: 'grant, chain_invalid', pinned: 'valid, unproved', unasked: 0, admitted: 'valid, bound', calls: 1,

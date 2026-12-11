@@ -42,6 +42,7 @@ import type { MiddlewareDeps } from "./with-kya-os.deps.js";
 import { createDelegationVerification } from "./with-kya-os.delegation-verify.js";
 import { createGrantResolution } from "./with-kya-os.grants.js";
 import { createPolicyGate } from "./with-kya-os.policy-gate.js";
+import { assertAtomicNonces } from "./with-kya-os.holder.js";
 import { createDelegationGate } from "./with-kya-os.delegation-gate.js";
 import { requiringRootIssuers, rootIssuerRequirement } from "./with-kya-os.root-issuers.js";
 import { createOutcomeProver } from "./with-kya-os.outcome.js";
@@ -134,6 +135,9 @@ export function createKyaOsMiddleware(
   // SessionManager and ProofVerifier each check the cache at construction:
   // refused under requireAtomicNonce, otherwise one warning if not atomic.
   const requireAtomicNonce = config.requireAtomicNonce ?? false;
+  // A delegation a wallet's note admits is good only with its agent's proof, so each proof must be taken once.
+  const walletsListed = config.delegation?.trustedRootWallets !== undefined;
+  if (walletsListed) assertAtomicNonces(nonceCache, "delegation.trustedRootWallets is set and");
 
   const sessionManager = new SessionManager(cryptoProvider, {
     ...config.session,
@@ -187,10 +191,11 @@ export function createKyaOsMiddleware(
   // Holder binding (spec §11.8). Built once so all tools share one replay cache.
   // The verifier derives the subject key from the did:key DID directly, so its
   // fetchProvider is unused on the phase-1 path — a never-called stub keeps
-  // enforcement active even where a runtime fetch is absent.
+  // enforcement active even where a runtime fetch is absent. It is built for
+  // trustedRootWallets too: a root a wallet admits needs the proof in any mode.
   const holderBindingMode = delegationConfig?.holderBinding ?? "off";
   const holderBindingVerifier =
-    holderBindingMode === "off"
+    holderBindingMode === "off" && !walletsListed
       ? undefined
       : new ProofVerifier({
           cryptoProvider,

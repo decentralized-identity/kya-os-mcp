@@ -102,13 +102,22 @@ export interface Grant {
   readonly payload: { readonly jti: string; readonly iss: string; readonly vc: { readonly credentialStatus: CredentialStatus } };
 }
 
-/** A grant's payload as a case changes it before the person signs: the JWT's `aud` and `exp`, and what the credential states of its audience, its end and its scopes. */
+/**
+ * A grant's payload as a case changes it before the person signs: the JWT's own claims, and what the
+ * credential states of its id, its agent, its audience, its end and its scopes.
+ */
 export interface GrantPayload {
   aud?: unknown;
   exp?: unknown;
+  jti?: unknown;
+  sub?: unknown;
   readonly vc: {
+    id?: unknown;
     expirationDate?: unknown;
-    readonly credentialSubject: { readonly delegation: { readonly constraints: { audience?: unknown; notAfter?: unknown; scopes?: unknown } } };
+    readonly credentialSubject: {
+      id?: unknown;
+      readonly delegation: { subjectDid?: unknown; readonly constraints: { audience?: unknown; notAfter?: unknown; scopes?: unknown } };
+    };
   };
 }
 

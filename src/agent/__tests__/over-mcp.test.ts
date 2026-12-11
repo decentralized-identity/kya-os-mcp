@@ -74,11 +74,10 @@ it('has the person asked, takes the code at the loopback address, and runs the c
     const { approval } = asked;
     expect(approval.url).toMatch(`${SHEET}#`);
 
-    const back = loopback.returnFor(approval.id);
+    const back = loopback.codeFor(approval.id);
     const code = world.wallet.approve(approval.id);
     await fetch(`${world.wallet.only.loopback}?request=${approval.id}&code=${code}`);
-    expect(await back).toEqual({ state: 'approved', code });
-    expect(await approval.collect(code)).toEqual({ state: 'held' });
+    expect(await approval.collect(await back)).toEqual({ state: 'held' });
 
     expect(await agent.request(callOf('save_note'))).toMatchObject({ state: 'answered', result: { content: [{ type: 'text', text: 'Saved.' }] } });
     const unread = async () => new Response('down', { status: 503 });

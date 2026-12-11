@@ -198,6 +198,7 @@ if (outcome.state === 'approval-needed') {
 
 `request` never waits for the person, so a harness can show the link and go on.
 An agent on the person's own machine can take the code with `openLoopback`, and then nothing is typed.
+Nothing comes there when the person declines, so call `collect()` with no code now and then while you wait: it says what the request has come to.
 The format, the wallet's side and every check are in [REFERENCE-IMPLEMENTATION.md](./REFERENCE-IMPLEMENTATION.md#a-grant-request-a-server-signs), which is non-normative.
 
 ### Check which delegation a call was decided under

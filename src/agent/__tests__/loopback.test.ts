@@ -42,9 +42,9 @@ describe('openLoopback', () => {
 
   it('gives the code the browser brings, and tells the person they may close the page', async () => {
     const loopback = await aLoopback();
-    const back = loopback.returnFor(ID);
+    const back = loopback.codeFor(ID);
     const page = await ask(`${loopback.address}?request=${ID}&code=K7M2X9QD`);
-    expect(await back).toEqual({ state: 'approved', code: 'K7M2X9QD' });
+    expect(await back).toBe('K7M2X9QD');
     expect(page).toMatchObject({
       status: 200,
       headers: { 'content-type': 'text/plain; charset=utf-8', 'cache-control': 'no-store', 'referrer-policy': 'no-referrer' },
@@ -53,35 +53,28 @@ describe('openLoopback', () => {
     expect(page.body).not.toContain('K7M2X9QD');
   });
 
-  it('gives a return to everyone who waits for it', async () => {
+  it('gives the code to everyone who waits for it', async () => {
     const loopback = await aLoopback();
-    const both = Promise.all([loopback.returnFor(ID), loopback.returnFor(ID)]);
+    const both = Promise.all([loopback.codeFor(ID), loopback.codeFor(ID)]);
     await ask(`${loopback.address}?request=${ID}&code=K7M2X9QD`);
-    expect(await both).toEqual([{ state: 'approved', code: 'K7M2X9QD' }, { state: 'approved', code: 'K7M2X9QD' }]);
+    expect(await both).toEqual(['K7M2X9QD', 'K7M2X9QD']);
   });
 
-  it('gives a refusal', async () => {
+  it('keeps a code that came before anyone waited, and tells two requests apart', async () => {
     const loopback = await aLoopback();
-    const back = loopback.returnFor(ID);
-    await ask(`${loopback.address}?request=${ID}&state=declined`);
-    expect(await back).toEqual({ state: 'declined' });
-  });
-
-  it('keeps a return that came before anyone waited, and tells two requests apart', async () => {
-    const loopback = await aLoopback();
-    const other = loopback.returnFor(OTHER);
+    const other = loopback.codeFor(OTHER);
     await ask(`${loopback.address}?request=${ID}&code=K7M2X9QD`);
-    expect(await loopback.returnFor(ID)).toEqual({ state: 'approved', code: 'K7M2X9QD' });
+    expect(await loopback.codeFor(ID)).toBe('K7M2X9QD');
     expect(await soFar(other)).toBe('waits');
     await ask(`${loopback.address}?request=${OTHER}&code=AAAAAAAA`);
-    expect(await other).toEqual({ state: 'approved', code: 'AAAAAAAA' });
+    expect(await other).toBe('AAAAAAAA');
   });
 
   it('takes the latest code, as the person may ask the wallet for a new one', async () => {
     const loopback = await aLoopback();
     await ask(`${loopback.address}?request=${ID}&code=K7M2X9QD`);
     await ask(`${loopback.address}?request=${ID}&code=AAAAAAAA`);
-    expect(await loopback.returnFor(ID)).toEqual({ state: 'approved', code: 'AAAAAAAA' });
+    expect(await loopback.codeFor(ID)).toBe('AAAAAAAA');
   });
 
   it.each<[string, (address: string) => [string, { method?: string; host?: string }?]]>([
@@ -90,22 +83,22 @@ describe('openLoopback', () => {
     ['no request', (address) => [`${address}?code=K7M2X9QD`]],
     ['no code', (address) => [`${address}?request=${ID}`]],
     ['a code that is none', (address) => [`${address}?request=${ID}&code=K7M2`]],
-    ['another state', (address) => [`${address}?request=${ID}&state=approved`]],
+    ['a refusal, which the agent learns of from the wallet', (address) => [`${address}?request=${ID}&state=declined`]],
     ['a POST', (address) => [`${address}?request=${ID}&code=K7M2X9QD`, { method: 'POST' }]],
     ['a host name made to resolve here', (address) => [`${address}?request=${ID}&code=K7M2X9QD`, { host: `rebound.example:${new URL(address).port}` }]],
   ])('answers 404 to %s, and gives nothing', async (_what, made) => {
     const loopback = await aLoopback();
-    const back = loopback.returnFor(ID);
+    const back = loopback.codeFor(ID);
     expect((await ask(...made(loopback.address))).status).toBe(404);
     expect(await soFar(back)).toBe('waits');
   });
 
-  it('keeps few returns that nobody waits for', async () => {
+  it('keeps few codes that nobody waits for', async () => {
     const loopback = await aLoopback();
     const ids = Array.from({ length: 17 }, (_, n) => `${ID.slice(0, 22)}${String(n).padStart(2, '0')}`);
     for (const id of ids) await ask(`${loopback.address}?request=${id}&code=K7M2X9QD`);
-    expect(await soFar(loopback.returnFor(ids[0]!))).toBe('waits');
-    expect(await soFar(loopback.returnFor(ids[16]!))).toEqual({ state: 'approved', code: 'K7M2X9QD' });
+    expect(await soFar(loopback.codeFor(ids[0]!))).toBe('waits');
+    expect(await soFar(loopback.codeFor(ids[16]!))).toBe('K7M2X9QD');
   });
 
   it('listens at 127.0.0.1 alone, and holds no process open', async () => {

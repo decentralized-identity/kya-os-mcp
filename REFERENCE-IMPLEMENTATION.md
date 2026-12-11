@@ -335,10 +335,13 @@ The proof's audience is the did:web of the origin the agent sends to, so a proof
 `url` is the wallet's page for this request: its `sheet`, then a fragment.
 
 The wallet gives the grant only for a one-time code, which the person gets on the sheet after they approved: 8 characters of Crockford's base32, sent in upper case.
-The person types it into the agent, or the sheet sends their browser to `loopback` with `?request=<id>&code=<code>`, or with `?request=<id>&state=declined`.
+The person types it into the agent, or the sheet sends their browser to `loopback` with `?request=<id>&code=<code>`.
+Nothing is sent there when the person declines: the agent learns of it at its next collect.
 So whoever approves holds the agent that asked, and a link sent to someone else gets its sender no grant.
 
 A refusal is `{ error: { code, message } }`.
+A request ends at its `exp` while the person has not answered.
+Once they approved, the agent has 300 seconds from the approval to collect, even past `exp`: the server's signature covers the asking, and the grant has its own end.
 To a collect the wallet answers the state of the request:
 
 | Answer | State |

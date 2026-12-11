@@ -154,8 +154,7 @@ List the wallets you take grants from, and your server asks the person itself: i
 const kyaos = await withKyaOs(server, {
   crypto,
   identity, // a did:web or did:webvh, so the person is shown your host
-  requireAtomicNonce: true,
-  delegation: { trustedRootWallets: ['did:web:wallet.example'], holderBinding: 'enforce' },
+  delegation: { trustedRootWallets: ['did:web:wallet.example'] },
 });
 
 server.registerTool(
@@ -532,6 +531,10 @@ const covered =
 Run the tool only where `covered` is `true`.
 `scopeSatisfies` answers with an object, so read its `satisfied`: the object itself is never falsy.
 `verdict.stage` says whether the `grant` or its `holder-proof` was refused, and `verdict.reason` is fit to show the caller.
+
+For a call that carries no grant, `grants.provenAgent({ toolName, args, holderProof }, { serverDid })` gives the DID of the agent that proved it made the call, or `undefined`.
+Give it to `offerGrantRequest`, so your answer holds a request signed for that agent ([what the answer holds](./REFERENCE-IMPLEMENTATION.md#a-grant-request-a-server-signs)).
+Each proof is good for one call: a proof that names a grant gives no agent here and is still good for `check`, and one that gave an agent is spent.
 
 **The operator's list:** to refuse grants your server has denied, beside the status lists their issuers keep, pass `delegation.operatorList`, an object whose `isDenied({ grantId, agentDid })` answers whether the list denies a grant or the agent it was granted to.
 The gate asks it about every credential of a verified chain, root first, after `revocationChecker`, for a presented delegation and a reused grant alike.

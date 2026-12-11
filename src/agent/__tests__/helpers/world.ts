@@ -8,7 +8,7 @@
 import { randomBytes } from 'node:crypto';
 import { listSignerService, entryNoteOf, entryOn, personAt, walletAt, type Grant, type Person, type Wallet } from '../../../middleware/__tests__/helpers/entry-notes.js';
 import { crypto, served } from '../../../middleware/__tests__/helpers/received-proof.js';
-import { createKyaOsMiddleware, type KyaOsToolHandler } from '../../../middleware/with-kya-os.js';
+import { createKyaOsMiddleware, type KyaOsDelegationConfig, type KyaOsToolHandler } from '../../../middleware/with-kya-os.js';
 import { serverAt } from '../../../delegation/__tests__/helpers/grant-requests.js';
 import { readGrantRequest, verifyGrantRequestSignature, type GrantRequest } from '../../../delegation/grant-request.js';
 import { assertHolderBinding, toHolderBindingRequest } from '../../../delegation/holder-binding.js';
@@ -167,8 +167,8 @@ class WalletServer {
   }
 }
 
-/** The world a case runs in. */
-export async function aWorld() {
+/** The world a case runs in. Its shop lists the wallet and sets nothing beside that, but for what `shopSets`. */
+export async function aWorld(shopSets: Pick<KyaOsDelegationConfig, 'holderBinding'> = {}) {
   const [{ key: shopKey, document: shopDocument }, wallet, person, agent] = await Promise.all([
     serverAt(SHOP), walletAt(WALLET), personAt(PERSON), agentKey(),
   ]);
@@ -207,12 +207,10 @@ export async function aWorld() {
   const kyaos = await served(createKyaOsMiddleware(
     {
       identity: shopKey,
-      requireAtomicNonce: true,
       session: { sessionTtlMinutes: 60 },
       delegation: {
+        ...shopSets,
         trustedRootWallets: [WALLET],
-        holderBinding: 'enforce',
-        requestBinding: 'require',
         didResolver: { resolve: async (did) => documents.get(did) ?? null },
         statusListResolver: {
           checkStatus: async () => {

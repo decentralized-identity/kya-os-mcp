@@ -21,10 +21,8 @@ it('has the person asked, takes the code at the loopback address, and runs the c
   const kyaos = await withKyaOs(server, {
     crypto: world.crypto,
     identity: world.shopKey,
-    requireAtomicNonce: true,
     delegation: {
       trustedRootWallets: [WALLET],
-      holderBinding: 'enforce',
       didResolver: { resolve: async (did) => world.documents.get(did) ?? null },
       statusListResolver: { checkStatus: async () => false },
       fetchProvider: new NoopFetchProvider(),

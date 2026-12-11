@@ -9,7 +9,9 @@ body: |-
     change what the person is shown. `wrapWithDelegation` takes
     `maxGrantSeconds`, `assurance` and `returnTo`, and its `consentUrl` may be
     left out, as the wallet's own page stands in. `verifyOrHints` takes
-    `grantRequest`, and `offerGrantRequest` serves a gate of your own. A wallet
+    `grantRequest`, and `offerGrantRequest` serves a gate of your own, with
+    `provenAgent` of `createPresentedGrantCheck` to say which agent's proof a
+    call without a grant carries. A wallet
     reads one with `readGrantRequest`, `grantRequestFault` and
     `verifyGrantRequestSignature`. The new `@kya-os/mcp/agent` has
     `createGrantAgent`, which checks the request, has the person asked,

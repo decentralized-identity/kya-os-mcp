@@ -251,12 +251,11 @@ A browser sends a fragment to no server, so no server's log holds the request.
 The server answers without `signedRequest`, and its log says why, in these cases:
 
 - The server's DID is not a did:web or a did:webvh, so a person could be shown no host. The answer then has no `audience` and no `wallets` either.
-- `delegation.holderBinding` is not `"enforce"`, or `requireAtomicNonce` is not `true`, so what the request states as `rules` would not be true of the server.
 - The tool's `scopeId` is not a `resource:action` word, as the format writes one.
 
 `wrapWithDelegation` takes `maxGrantSeconds`, `assurance` and `returnTo` beside `scopeId`, and throws a `TypeError` as the tool is wrapped for a value the format does not take.
 Its `consentUrl` may be left out where the first listed wallet is a did:web or a did:webvh: the link is then that wallet's sheet, or its host while its DID document names no sheet.
-A server with a gate of its own adds the same members with `offerGrantRequest`, and `verifyOrHints` adds them where its `grantRequest` is set.
+A server with a gate of its own adds the same members with `offerGrantRequest`, for the agent that `provenAgent` of `createPresentedGrantCheck` names, and `verifyOrHints` adds them where its `grantRequest` is set.
 
 A request has no member for a budget or an amount limit, so a person asked for a scope that has one would not be told of it.
 The library does not see a limit that a server's own policy sets: a server that sets one on a scope answers for that scope from a gate of its own, and signs no request for it.

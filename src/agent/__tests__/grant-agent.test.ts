@@ -224,17 +224,19 @@ describe('collecting the grant', () => {
 });
 
 describe('an agent that holds a grant', () => {
-  it('uses it for each tool it covers, with no new approval and a new proof each time', async () => {
+  it.each<[string, Parameters<typeof aWorld>[0], [string, number][]]>([
+    // The server is not asked again what save_note needs. It keeps no grant here, so it is shown the agent's for a tool it was not asked about.
+    ['keeps no grant', {}, [['save_note', 3], ['save_note', 3], ['edit_note', 1], ['edit_note', 3]]],
+    ['keeps the grant it was shown', { holderBinding: 'enforce' }, [['save_note', 3], ['save_note', 3], ['edit_note', 1]]],
+  ])('uses it for each tool it covers, with no new approval and a new proof each time, at a server that %s', async (_what, shopSets, sent) => {
+    world = await aWorld(shopSets);
     const agent = world.agentWith();
     await approved(agent);
     const [asked, called] = [posts().length, world.sent.length];
     expect([await agent.request(SAVE), await agent.request(SAVE), await agent.request(callOf('edit_note'))].map(({ state }) => state))
       .toEqual(['answered', 'answered', 'answered']);
     expect(posts()).toHaveLength(asked);
-    // The server is not asked again what save_note needs, and takes the grant it keeps for a tool that needs the same.
-    expect(world.sent.slice(called).map((request) => [request.params.name, carries(request).length])).toEqual([
-      ['save_note', 3], ['save_note', 3], ['edit_note', 1],
-    ]);
+    expect(world.sent.slice(called).map((request) => [request.params.name, carries(request).length])).toEqual(sent);
     expect(world.ran).toHaveLength(3);
   });
 

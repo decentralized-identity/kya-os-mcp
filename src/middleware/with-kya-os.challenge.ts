@@ -80,26 +80,17 @@ function toChallengeResult(formatted: unknown): KyaOsToolResult | undefined {
   });
 }
 
-/**
- * Why this server signs no grant request though it lists wallets, as a warning says it, or `undefined`
- * when it signs: its DID names no host a person could be shown, or a setting leaves untrue what a
- * request says of the server in its `rules`.
- */
-function unsignedBecause({ identity, config, holderBindingMode }: MiddlewareDeps): string | undefined {
-  if (didHost(identity.did) === undefined) {
-    return "the server's DID is not a did:web or a did:webvh, so a person could be shown no host to approve";
-  }
-  if (holderBindingMode !== "enforce") return 'delegation.holderBinding is not "enforce", so a call under a grant need not carry the agent\'s proof';
-  return config.requireAtomicNonce === true ? undefined : "requireAtomicNonce is not true, so the store of used proofs may take one twice";
-}
-
 export function createChallengeBuilder(deps: MiddlewareDeps, { didResolver, dependencyTimeoutMs }: WalletReads): ChallengeBuilder {
   const { identity, cryptoProvider, delegationConfig, development } = deps;
   const wallets = delegationConfig?.trustedRootWallets ?? [];
   const [firstWallet] = wallets;
-  const unsigned = wallets.length === 0 ? undefined : unsignedBecause(deps);
-  if (unsigned !== undefined) {
-    logger.warn(`[kya-os] delegation.trustedRootWallets is set, but this server signs no grant request: ${unsigned}`);
+  // What a request says of the server in its `rules` is true of every server that lists wallets: a grant
+  // a wallet admitted needs its agent's proof, taken once (./with-kya-os.holder.ts), whatever else is set.
+  const signs = wallets.length > 0 && didHost(identity.did) !== undefined;
+  if (wallets.length > 0 && !signs) {
+    logger.warn(
+      "[kya-os] delegation.trustedRootWallets is set, but this server signs no grant request: its DID is not a did:web or a did:webvh, so a person could be shown no host to approve",
+    );
   }
 
   /** A fresh resume token, in the form of a UUID. */
@@ -138,8 +129,8 @@ export function createChallengeBuilder(deps: MiddlewareDeps, { didResolver, depe
           `[kya-os] ${tool}: consentUrl may be left out only where the first of delegation.trustedRootWallets is a did:web or a did:webvh, whose address stands in for it`,
         );
       }
-      const asksWallet = wallets.length > 0 && unsigned === undefined && isGrantScope(scopeId);
-      if (wallets.length > 0 && unsigned === undefined && !asksWallet) {
+      const asksWallet = signs && isGrantScope(scopeId);
+      if (signs && !asksWallet) {
         logger.warn(
           `[kya-os] ${tool} signs no grant request: its scope ${describeValue(scopeId)} is not a resource:action word in lower case, which is what a person is asked for`,
         );

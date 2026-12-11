@@ -9,16 +9,19 @@
 
 export {
   DELEGATION_CREDENTIAL_CONTEXT,
+  DATA_INTEGRITY_V2_CONTEXT,
   wrapDelegationAsVC,
   readCredentialProofValue,
   SUPPORTED_CREDENTIAL_PROOF_TYPES,
   isSupportedCredentialProofType,
+  isSupportedCredentialProof,
   extractDelegationFromVC,
   isDelegationCredentialExpired,
   isDelegationCredentialNotYetValid,
   validateDelegationCredential,
 } from './delegation-credential.js';
 export type {
+  SupportedCredentialProofCheck,
   CrispBudget,
   CrispScope,
   DelegationConstraints,

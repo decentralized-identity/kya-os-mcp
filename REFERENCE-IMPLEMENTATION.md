@@ -150,6 +150,10 @@ Annotates [SPEC.md §6.2](./SPEC.md#62-delegationcredential-as-w3c-vc).
 It holds a credential's `issuanceDate` with a clock tolerance of 120 seconds.
 `createAndIssueDelegation` writes `parentCredentialDigest` when given the parent as `options.parent`.
 
+`embeddedSignatureVerifier`, `DelegationCredentialVerifier`, and `CheqdStatusListResolver` verify both legacy `Ed25519Signature2020` proofs and W3C Data Integrity `eddsa-jcs-2022` proofs (`vc-di-eddsa` §3.3.2), refusing unsupported or mismatched `cryptosuite` values before DID resolution. Callers opting into `eddsa-jcs-2022` issuance can pass `createEddsaJcs2022SigningFunction` and `includeDataIntegrityContext: true`; existing issuance defaults and legacy verification are unchanged.
+
+For a §6.2 delegation with an `eddsa-jcs-2022` proof, a stated `proof.@context` must equal the credential's `@context` in canonical JSON. This lets a child or an auditor reproduce the §7.8 digest from the credential the verifier accepted. The signer expands a key fragment such as `#key-1` to the issuer's full DID URL before signing. A cached cheqd status list can serve a status decision only while both the credential and its signing proof are valid.
+
 ## SPEC.md §6.4 Delegation graph
 
 Annotates [SPEC.md §6.4](./SPEC.md#64-delegation-graph) and [§6.4.1](./SPEC.md#641-designation-invariant).

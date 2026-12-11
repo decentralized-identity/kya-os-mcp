@@ -48,7 +48,7 @@
  * Freshness: an internal {@link TtlCache} holds the VERIFIED document
  * (default 10 s — one fetch amortizes across every credential on a list;
  * `cacheTtlMs: 0` disables), and fetches a kept list again once its validity
- * window has ended. Compose `withStatusCache` on top for a
+ * window or its signed proof has expired. Compose `withStatusCache` on top for a
  * declared per-bit staleness SLA. `invalidateCache()` drops the document and
  * defeats upstream HTTP caches on the next fetch.
  */
@@ -60,9 +60,10 @@ import type {
   StatusListResolver,
 } from '../../delegation/vc-verifier.types.js';
 import type { DecompressionFunction } from '../../delegation/bitstring.js';
-import type {
-  CredentialStatus,
-  StatusList2021Credential,
+import {
+  isSupportedCredentialProof,
+  type CredentialStatus,
+  type StatusList2021Credential,
 } from '../../types/protocol.js';
 import { verificationMethodJwk } from '../../delegation/verification-method-key.js';
 import {
@@ -87,7 +88,13 @@ import { canonicalizeJsonBytes } from '../../utils/canonical-json.js';
 import { dependencyTimeout } from '../../utils/deadline.js';
 import { developmentMode } from '../../utils/development-mode.js';
 import { admittingPrivateHosts, type PrivateNetworkTransport } from '../../utils/private-network-rule.js';
-import { ed25519KeyBytes } from '../../utils/ed25519-public-key.js';
+import { ed25519KeyBytes, isSmallOrderEd25519Key } from '../../utils/ed25519-public-key.js';
+import {
+  isEddsaJcs2022Proof,
+  prepareEddsaJcs2022Verification,
+  sha256BytesFromProvider,
+} from '../../utils/eddsa-jcs-2022.js';
+import { parseXsdDateTimeStamp } from '../../utils/rfc3339.js';
 import { RefusalError } from '../../utils/refusal.js';
 import { NetworkRefusalError } from '../../utils/thrown-words.js';
 import { TtlCache } from '../../utils/ttl-cache.js';
@@ -197,6 +204,12 @@ export class CheqdStatusListResolver implements StatusListResolver {
       credential.credentialSubject.encodedList,
       (bytes, limits) => this.opts.decompressor.decompress(bytes, limits),
     );
+    // A signed list or its proof can expire while resolving the issuer or inflating the bits.
+    const nowMs = Date.now();
+    if (!proofIsCurrent(credential.proof, nowMs)) {
+      throw new RefusalError('status_signer_untrusted', 'Status list proof expired before the status bit could be read');
+    }
+    assertStatusListValidity(credential, nowMs, this.skewMs);
     return readStatusBit(bits, index);
   }
 
@@ -217,7 +230,9 @@ export class CheqdStatusListResolver implements StatusListResolver {
   ): Promise<StatusList2021Credential> {
     const nowMs = Date.now();
     const kept = this.cache.get(url);
-    const cached = kept && acceptStatusListValidity(kept, nowMs, this.skewMs).valid ? kept : undefined;
+    const cached = kept && proofIsCurrent(kept.proof, nowMs) && acceptStatusListValidity(kept, nowMs, this.skewMs).valid
+      ? kept
+      : undefined;
     const credential = cached ?? (await this.fetchList(url));
     const verdict = acceptStatusList(credential, {
       statusListCredential: url,
@@ -231,10 +246,10 @@ export class CheqdStatusListResolver implements StatusListResolver {
     }
     if (!cached) {
       await this.assertSignature(credential);
+      assertStatusListValidity(credential, Date.now(), this.skewMs);
       this.bustNextFetch = false;
       this.cache.set(url, credential);
     }
-    assertStatusListValidity(credential, nowMs, this.skewMs);
     return credential;
   }
 
@@ -278,43 +293,43 @@ export class CheqdStatusListResolver implements StatusListResolver {
     }
   }
 
-  /**
-   * Verify the Ed25519Signature2020 proof over the JCS-canonicalized VC
-   * (minus `proof`) against the issuer's on-chain DID document. Key material
-   * arrives however the DID method publishes it — `verificationMethodJwk`
-   * accepts `publicKeyJwk`, `publicKeyMultibase` (cheqd's format), or legacy
-   * `publicKeyBase58`. A status list is an assertion by its issuer, so only a
-   * key the issuer's DID document lists under `assertionMethod` is tried
-   * ({@link selectAssertionMethod}): the one `proof.verificationMethod` names,
-   * or, when it names none, the first listed there, so a list costs one
-   * signature check. A proof that states another `proofPurpose` is refused
-   * before the issuer's DID is resolved, and one that names its verification
-   * method by anything but a non-empty string is refused (SPEC.md §6.2): an
-   * empty name names no key, and is not read as no name.
-   */
   private async assertSignature(vc: StatusList2021Credential): Promise<void> {
     const proof = vc.proof as Record<string, unknown>;
     const proofValue = proof['proofValue'];
     if (typeof proofValue !== 'string' || proofValue.length === 0) {
       throw new RefusalError('status_signer_untrusted', 'Status list proof is missing proofValue');
     }
-    // A verdict about the list reaches the presenter only once its signature verifies, so a
-    // refusal that quotes its proof before then goes to the operator's log alone.
-    const purposeMismatch = proofPurposeMismatch(proof, ASSERTION_METHOD);
-    if (purposeMismatch) {
-      throw new NetworkRefusalError('status_signer_untrusted', purposeMismatch);
+
+    const suiteCheck = isSupportedCredentialProof(proof);
+    if (!suiteCheck.supported) {
+      throw new NetworkRefusalError('status_signer_untrusted', suiteCheck.reason);
     }
 
-    // What the signature covers is what an embedded proof covers on any credential (SPEC.md
-    // §6.2): the object without `proof`, in its RFC 8785 form.
-    const data = canonicalizeJsonBytes(credentialWithoutProof(vc));
-    // Read as a credential's proofValue is (SPEC.md §7.8), so one string is one signature on
-    // every runtime; a string that carries none fails the check below. The list is not read
-    // through `signedCredential`, whose refusals are a delegation credential's: it refuses such
-    // a string, and a signature of no bytes, in its own words and before the issuer's DID is
-    // resolved, and it bounds nesting as SPEC.md §7.8 does. A list is refused below, once its
-    // issuer's key is selected, as a signature that failed.
-    const signature = base64EitherBytes(proofValue);
+    let data: Uint8Array;
+    let signature: Uint8Array | undefined;
+
+    if (suiteCheck.suite === 'eddsa-jcs-2022') {
+      const prepared = await prepareEddsaJcs2022Verification(
+        vc as unknown as Record<string, unknown>,
+        proof,
+        {
+          issuerDid: this.opts.expectedIssuerDid,
+          sha256: sha256BytesFromProvider(this.opts.cryptoProvider),
+        },
+      );
+      if ('code' in prepared) {
+        throw new NetworkRefusalError('status_signer_untrusted', prepared.reason);
+      }
+      data = prepared.data;
+      signature = prepared.signature;
+    } else {
+      const purposeMismatch = proofPurposeMismatch(proof, ASSERTION_METHOD);
+      if (purposeMismatch) {
+        throw new NetworkRefusalError('status_signer_untrusted', purposeMismatch);
+      }
+      data = canonicalizeJsonBytes(credentialWithoutProof(vc));
+      signature = base64EitherBytes(proofValue);
+    }
 
     const named: unknown = proof['verificationMethod'];
     const keyId = typeof named === 'string' ? named : undefined;
@@ -344,13 +359,17 @@ export class CheqdStatusListResolver implements StatusListResolver {
   }
 }
 
-/**
- * The base64 of the Ed25519 key a JWK carries in `x`, read as every proof's key is (SPEC.md §7.4):
- * base64url as RFC 7515 §2 writes it, of 32 bytes. Undefined for an `x` not so written.
- */
+/** Only the standard proof covers its own expiry. Legacy proof metadata is unsigned. */
+function proofIsCurrent(proof: StatusList2021Credential['proof'], nowMs: number): boolean {
+  if (!isEddsaJcs2022Proof(proof) || proof['expires'] === undefined) return true;
+  const expiresAt = parseXsdDateTimeStamp(proof['expires']);
+  return expiresAt !== undefined && nowMs <= expiresAt;
+}
+
 function ed25519KeyBase64(jwk: { x?: unknown }): string | undefined {
   try {
-    return bytesToBase64(ed25519KeyBytes(jwk));
+    const keyBytes = ed25519KeyBytes(jwk);
+    return isSmallOrderEd25519Key(keyBytes) ? undefined : bytesToBase64(keyBytes);
   } catch {
     return undefined;
   }

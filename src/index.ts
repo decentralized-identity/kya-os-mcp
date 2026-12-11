@@ -83,6 +83,9 @@ export {
   createNeedsApprovalError,
   isNeedsApprovalError,
   DELEGATION_CREDENTIAL_CONTEXT,
+  DATA_INTEGRITY_V2_CONTEXT,
+  isSupportedCredentialProof,
+  type SupportedCredentialProofCheck,
   DEFAULT_SESSION_TTL_MINUTES,
   DEFAULT_TIMESTAMP_SKEW_SECONDS,
   NONCE_LENGTH_BYTES,
@@ -101,6 +104,14 @@ export {
   type VCSigningFunction,
   type IdentityProvider as DelegationIdentityProvider,
 } from './delegation/vc-issuer.js';
+
+export { embeddedSignatureVerifier } from './delegation/embedded-signature.js';
+
+export {
+  createEddsaJcs2022SigningFunction,
+  type EddsaJcs2022SignerInput,
+  type EddsaJcs2022SigningFunctionOptions,
+} from './delegation/eddsa-jcs-signer.js';
 
 export {
   DelegationCredentialVerifier,

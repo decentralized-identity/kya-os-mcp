@@ -8,8 +8,18 @@
  * Related Spec: KYA-OS §4.2, §6
  */
 
-import { parseDateTime } from '../utils/rfc3339.js';
+import { describeValue } from '../utils/describe-value.js';
+import {
+  DATA_INTEGRITY_PROOF_TYPE,
+  DATA_INTEGRITY_V2_CONTEXT,
+  EDDSA_JCS_2022_CRYPTOSUITE,
+  isEddsaJcs2022Proof,
+} from '../utils/eddsa-jcs-2022.js';
+import { isRecord } from '../utils/guards.js';
+import { parseDateTime, parseXsdDateTimeStamp } from '../utils/rfc3339.js';
 import { DEFAULT_MAX_CLOCK_SKEW_MS, windowBreach } from '../utils/validity-window.js';
+
+export { DATA_INTEGRITY_V2_CONTEXT };
 
 // ============================================================================
 // CRISP Delegation Constraints (KYA-OS §4.2)
@@ -77,11 +87,14 @@ export interface DelegationRecord {
 
 export interface Proof {
   type: string;
+  cryptosuite?: string;
   created?: string;
+  expires?: string;
   verificationMethod?: string;
   proofPurpose?: string;
   proofValue?: string;
   jws?: string;
+  '@context'?: unknown;
   [key: string]: unknown;
 }
 
@@ -205,6 +218,7 @@ export function wrapDelegationAsVC(
     userIdentifier?: string;
     sessionId?: string;
     scopes?: string[];
+    includeDataIntegrityContext?: boolean;
   }
 ): Omit<DelegationCredential, 'proof'> {
   const now = new Date().toISOString();
@@ -223,6 +237,7 @@ export function wrapDelegationAsVC(
     '@context': [
       'https://www.w3.org/2018/credentials/v1',
       DELEGATION_CREDENTIAL_CONTEXT,
+      ...(options?.includeDataIntegrityContext ? [DATA_INTEGRITY_V2_CONTEXT] : []),
     ],
     id: options?.id || delegation.vcId || `urn:uuid:${delegation.id}`,
     type: ['VerifiableCredential', 'DelegationCredential'],
@@ -285,6 +300,41 @@ export const SUPPORTED_CREDENTIAL_PROOF_TYPES: ReadonlySet<string> = new Set([
 /** True iff `type` names a credential-proof suite this verifier can verify. */
 export function isSupportedCredentialProofType(type: unknown): type is string {
   return typeof type === 'string' && SUPPORTED_CREDENTIAL_PROOF_TYPES.has(type);
+}
+
+export type SupportedCredentialProofCheck =
+  | { readonly supported: true; readonly suite: 'eddsa-jcs-2022' | 'legacy' }
+  | { readonly supported: false; readonly reason: string };
+
+/** Classify an embedded credential proof into `eddsa-jcs-2022` or `legacy`, or refuse fail-closed. */
+export function isSupportedCredentialProof(proof: unknown): SupportedCredentialProofCheck {
+  if (!isRecord(proof)) {
+    return { supported: false, reason: 'Proof must be an object' };
+  }
+  const proofType = proof['type'];
+  if (!isSupportedCredentialProofType(proofType)) {
+    return { supported: false, reason: `Unsupported credential proof.type: ${describeValue(proofType)}` };
+  }
+  const cryptosuite = proof['cryptosuite'];
+  if (proofType === DATA_INTEGRITY_PROOF_TYPE) {
+    if (cryptosuite === EDDSA_JCS_2022_CRYPTOSUITE) {
+      return { supported: true, suite: 'eddsa-jcs-2022' };
+    }
+    if (cryptosuite === undefined) {
+      return { supported: true, suite: 'legacy' };
+    }
+    return {
+      supported: false,
+      reason: `Unsupported credential proof.cryptosuite: ${describeValue(cryptosuite)}`,
+    };
+  }
+  if (cryptosuite !== undefined) {
+    return {
+      supported: false,
+      reason: `Ed25519Signature2020 proof must not state cryptosuite ${describeValue(cryptosuite)}`,
+    };
+  }
+  return { supported: true, suite: 'legacy' };
 }
 
 /**
@@ -350,6 +400,13 @@ export function isDelegationCredentialExpired(vc: DelegationCredential): boolean
   if (notAfter !== undefined) {
     const nowSec = Math.floor(Date.now() / 1000);
     if (!isEpochSeconds(notAfter) || nowSec > notAfter) {
+      return true;
+    }
+  }
+
+  if (isEddsaJcs2022Proof(vc.proof) && vc.proof['expires'] !== undefined) {
+    const proofExpiresAt = parseXsdDateTimeStamp(vc.proof['expires']);
+    if (proofExpiresAt === undefined || proofExpiresAt < Date.now()) {
       return true;
     }
   }

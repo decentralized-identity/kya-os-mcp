@@ -30,19 +30,13 @@ export function createStatusListReader(deps: StatusListReaderDeps): StatusListRe
   const { fetchProvider, didResolver, dependencyTimeoutMs, cacheTtlMs, development } = deps;
   const lists = new DidDocumentCache<{ readonly json: unknown }>(dependencyTimeoutMs);
 
-  const load = async (url: string, operatorNamed?: (url: string) => boolean): Promise<LoadedDidDocument<{ readonly json: unknown }>> => {
-    const json = await fetchStatusListJson(fetchProvider, url, {
-      timeoutMs: dependencyTimeoutMs,
-      development,
-      ...(operatorNamed === undefined ? {} : { operatorNamed }),
-    });
+  const load = async (url: string): Promise<LoadedDidDocument<{ readonly json: unknown }>> => {
+    const json = await fetchStatusListJson(fetchProvider, url, { timeoutMs: dependencyTimeoutMs, development });
     return { document: { json }, bytes: JSON.stringify(json).length };
   };
-  // A list the operator named may be read on a private host, so it is kept apart from one that may not.
-  const fetch: SafeFetch = async (url, init) => {
-    const operatorNamed = init?.operatorNamed;
-    const key = `${operatorNamed === undefined ? 'any' : 'named'} ${url}`;
-    const list = await lists.resolve(key, cacheTtlMs, () => load(url, operatorNamed));
+  // No URL is bound to a keeper here, so each is one a credential names, and is read as such.
+  const fetch: SafeFetch = async (url) => {
+    const list = await lists.resolve(url, cacheTtlMs, () => load(url));
     return { ok: list !== null, status: list === null ? 404 : 200, json: async () => list?.json };
   };
 

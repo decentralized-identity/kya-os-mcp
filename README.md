@@ -66,7 +66,8 @@ To implement KYA-OS, or to check an implementation against it, read the document
    Read it for the Card levels of CONFORMANCE.md.
 4. [SPEC-MCP-EXTENSION.md](./SPEC-MCP-EXTENSION.md) (draft): how an MCP client and server declare KYA-OS support as an MCP extension.
 5. [AUDITABILITY.md](./AUDITABILITY.md), then [SPEC-AUDIT-READ.md](./SPEC-AUDIT-READ.md) (draft), if you record audit trails: how a recorder turns proofs and other events into a signed, append-only ledger, and how a reader retrieves and re-verifies it.
-6. [SPEC-PQ.md](./SPEC-PQ.md) (draft for TAAWG review), if your signatures must stay trustworthy once Ed25519 can be forged: post-quantum companion signatures beside the Ed25519 ones, which a 1.x implementation may ignore.
+6. [SPEC-WORKLOAD.md](./SPEC-WORKLOAD.md), if your agents run as SPIFFE workloads: how a workload proves its SPIFFE ID, and the deployment credential in which an agent's Responsible Party states the workload the agent runs as.
+7. [SPEC-PQ.md](./SPEC-PQ.md) (draft for TAAWG review), if your signatures must stay trustworthy once Ed25519 can be forged: post-quantum companion signatures beside the Ed25519 ones, which a 1.x implementation may ignore.
 
 [SPEC-CHANGES.md](./SPEC-CHANGES.md) lists every edit to the specifications since KYA-OS v1 was ratified, and what each asks of implementations.
 [REFERENCE-IMPLEMENTATION.md](./REFERENCE-IMPLEMENTATION.md) describes what `@kya-os/mcp` does where the specifications leave the choice to an implementation; it is not normative.
@@ -566,7 +567,8 @@ const bundles = workloadApiBundles(connectWorkloadApi()); // at SPIFFE_ENDPOINT_
 The full reference (the calls, how each one waits, what the operator reads, and how each one fails) lives in [src/integrations/spiffe/README.md](./src/integrations/spiffe/README.md); see [examples/spiffe/spire](./examples/spiffe/spire/) for a run against a real SPIRE server and agent.
 
 `issueAgentDeployment` and `verifyAgentDeployment` pair an agent's DID with the workload it runs as, in one credential its accountable entity signs.
-That credential is experimental: the specification does not define it yet, so its shape may change in a minor release until it does.
+[SPEC-WORKLOAD.md](./SPEC-WORKLOAD.md) specifies that credential, whose word a relying party believes about it, and the `_meta` key `org.kya-os/deployment` a request carries it under.
+Every refusal of a workload's identity or of a deployment credential carries a refusal code from SPEC-WORKLOAD.md Appendix A, such as `workload_expired`, `audience_mismatch` or `deployment_mismatch`, and `transient` is true only for a code that says a dependency failed, such as `bundle_unavailable` for a trust bundle that could not be read.
 
 ## Links
 

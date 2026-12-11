@@ -103,7 +103,7 @@ describe('an intermediate', () => {
     const root = await ca('root');
     const upper = await ca('upper', root, [testExtension.basicConstraints(true, 0), testExtension.keyUsage(['keyCertSign'])]);
     const lower = await ca('lower', upper);
-    expect(await verifyChain([await leafUnder(lower), lower.der, upper.der], { bundles: bundleOf(root), now })).toEqual(refused('chain', 'chain_invalid'));
+    expect(await verifyChain([await leafUnder(lower), lower.der, upper.der], { bundles: bundleOf(root), now })).toEqual(refused('chain', 'workload_chain_invalid'));
     expect((await verifyChain([await leafUnder(upper), upper.der], { bundles: bundleOf(root), now })).ok).toBe(true);
 
     const strictRoot = await ca('root', undefined, [testExtension.basicConstraints(true, 0), testExtension.keyUsage(['keyCertSign'])]);
@@ -150,7 +150,7 @@ describe('an intermediate', () => {
     const permits = await constrained('prod.example');
     expect((await verifyChain([await leafUnder(permits), permits.der], { bundles: bundleOf(root), now })).ok).toBe(true);
     const forbids = await constrained('partner.example');
-    expect(await verifyChain([await leafUnder(forbids), forbids.der], { bundles: bundleOf(root), now })).toEqual(refused('chain', 'chain_invalid'));
+    expect(await verifyChain([await leafUnder(forbids), forbids.der], { bundles: bundleOf(root), now })).toEqual(refused('chain', 'workload_chain_invalid'));
   });
 
   it.each<[string, string[], boolean]>([
@@ -160,7 +160,7 @@ describe('an intermediate', () => {
   ])('holds the leaf within URI name constraints that permit %s: %s', async (_name, permitted, within) => {
     const root = await ca('root', undefined, [...SIGNING, testExtension.nameConstraints(permitted, [])]);
     const result = await verifyChain([await leafUnder(root)], { bundles: bundleOf(root), now });
-    expect(result).toEqual(within ? expect.objectContaining({ ok: true }) : refused('chain', 'chain_invalid'));
+    expect(result).toEqual(within ? expect.objectContaining({ ok: true }) : refused('chain', 'workload_chain_invalid'));
   });
 
   it.each<[string, string[]]>([
@@ -170,7 +170,7 @@ describe('an intermediate', () => {
   ])("holds every URI SAN of an intermediate to the root's name constraints: it is refused with %s", async (_name, uris) => {
     const root = await ca('root', undefined, [...SIGNING, testExtension.nameConstraints(['prod.example', '.prod.example'], [])]);
     const issuing = await ca('issuing', root, [...SIGNING, testExtension.subjectAltName(uris)]);
-    expect(await verifyChain([await leafUnder(issuing), issuing.der], { bundles: bundleOf(root), now })).toEqual(refused('chain', 'chain_invalid'));
+    expect(await verifyChain([await leafUnder(issuing), issuing.der], { bundles: bundleOf(root), now })).toEqual(refused('chain', 'workload_chain_invalid'));
     const within = await ca('issuing', root, [...SIGNING, testExtension.subjectAltName(['https://ca.prod.example/', 'https://prod.example/ca'])]);
     expect((await verifyChain([await leafUnder(within), within.der], { bundles: bundleOf(root), now })).ok).toBe(true);
   });
@@ -180,7 +180,7 @@ describe('an intermediate', () => {
     // A URI that is no SPIFFE ID, as an upstream CA may hold: a SPIFFE ID of another trust domain is refused whatever the constraints.
     const naming = (name: string): Promise<Ca> => ca(name, root, [...SIGNING, testExtension.subjectAltName(['https://partner.example/ca'])]);
     const issuing = await naming('issuing');
-    expect(await verifyChain([await leafUnder(issuing), issuing.der], { bundles: bundleOf(root), now })).toEqual(refused('chain', 'chain_invalid'));
+    expect(await verifyChain([await leafUnder(issuing), issuing.der], { bundles: bundleOf(root), now })).toEqual(refused('chain', 'workload_chain_invalid'));
     const rollover = await naming('root');
     expect((await verifyChain([await leafUnder(rollover), rollover.der], { bundles: bundleOf(root), now })).ok).toBe(true);
   });
@@ -212,9 +212,9 @@ describe('an intermediate', () => {
   it('is refused with a critical extension no verifier knows, or out of its validity', async () => {
     const root = await ca('root');
     const unknown = await ca('issuing', root, [...SIGNING, { oid: '1.3.6.1.4.1.55555.1.2', critical: true, value: testDer.null() }]);
-    expect(await verifyChain([await leafUnder(unknown), unknown.der], { bundles: bundleOf(root), now })).toEqual(refused('chain', 'chain_invalid'));
+    expect(await verifyChain([await leafUnder(unknown), unknown.der], { bundles: bundleOf(root), now })).toEqual(refused('chain', 'workload_chain_invalid'));
     const stale = await ca('issuing', root, SIGNING, { notBefore: T0 - 2 * DAY, notAfter: T0 - DAY });
-    expect(await verifyChain([await leafUnder(stale), stale.der], { bundles: bundleOf(root), now })).toEqual(refused('expired', 'delegation_expired'));
+    expect(await verifyChain([await leafUnder(stale), stale.der], { bundles: bundleOf(root), now })).toEqual(refused('expired', 'workload_expired'));
   });
 });
 
@@ -239,7 +239,7 @@ describe('a trust anchor', () => {
   it('with name constraints of a type the verifier does not apply refuses every path through it', async () => {
     const dns = { oid: TEST_OID.nameConstraints, critical: true, value: testDer.sequence(testDer.context(0, true, testDer.sequence(testDer.context(2, false, new TextEncoder().encode('prod.example'))))) };
     const root = await ca('root', undefined, [...SIGNING, dns]);
-    expect(await verifyChain([await leafUnder(root)], { bundles: bundleOf(root), now })).toEqual(refused('chain', 'chain_invalid'));
+    expect(await verifyChain([await leafUnder(root)], { bundles: bundleOf(root), now })).toEqual(refused('chain', 'workload_chain_invalid'));
   });
 
   it('may carry a SPIFFE ID of another trust domain, as the bundle\'s owner chose to hold it', async () => {
@@ -266,7 +266,7 @@ describe('a trust anchor', () => {
     const leaf = await leafUnder(issuing, { notBefore: T0 - 2 * DAY, notAfter: T0 - DAY });
     const checksFor = async (chain: Uint8Array[]): Promise<number> => {
       const verified = vi.spyOn(crypto.subtle, 'verify');
-      expect(await verifyChain(chain, { bundles: bundleOf(other, root), now })).toEqual(refused('expired', 'delegation_expired'));
+      expect(await verifyChain(chain, { bundles: bundleOf(other, root), now })).toEqual(refused('expired', 'workload_expired'));
       const count = verified.mock.calls.length;
       verified.mockRestore();
       return count;
@@ -292,7 +292,7 @@ describe('a trust anchor', () => {
     const current = await ca('root', undefined, SIGNING, {}, key);
     const leaf = await leafUnder(current);
     expect((await verifyChain([leaf], { bundles: bundleOf(stale, current), now })).ok).toBe(true);
-    expect(await verifyChain([leaf], { bundles: bundleOf(stale), now })).toEqual(refused('expired', 'delegation_expired'));
+    expect(await verifyChain([leaf], { bundles: bundleOf(stale), now })).toEqual(refused('expired', 'workload_expired'));
   });
 });
 

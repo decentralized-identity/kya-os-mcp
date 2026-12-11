@@ -64,10 +64,10 @@ async function referenceAttestationVectors(): Promise<ConformanceVector[]> {
 const inputOf = (vector: ConformanceVector): EntityCardInput => vector.input as EntityCardInput;
 
 /** What `vector` says a verifier reports of its Card: for a vector of the normative suite, what the specification requires of the report. */
-const reportOf = (vector: ConformanceVector): EntityCardExpectation => vector.expectedReport!;
+const reportOf = (vector: ConformanceVector): EntityCardExpectation => vector.expectedReport as EntityCardExpectation;
 
 /** The report the reference gives of the Card of `vector`, a vector of either suite or of the generator's groups. */
-const exactOf = (vector: ConformanceVector): EntityCardExpectation => vector.referenceReport ?? vector.expectedReport!;
+const exactOf = (vector: ConformanceVector): EntityCardExpectation => (vector.referenceReport ?? vector.expectedReport) as EntityCardExpectation;
 
 /** Each code a report `expected` of a Card gives, of its attestations, its requirements and the Card itself, one code or a list. */
 const codesOf = (expected: EntityCardExpectation): unknown[] => [
@@ -464,9 +464,10 @@ describe('the committed Entity Card attestation vector file', () => {
     expect(Buffer.from(vc.credentialSubject.legalName, 'utf8').toString('utf8')).not.toBe(vc.credentialSubject.legalName);
   });
 
-  it('states as transient exactly the codes the package says are', () => {
+  it('states as transient exactly the codes the package says are, and the trust bundle code no Entity Card refusal carries', () => {
+    // `bundle_unavailable` is SPEC-WORKLOAD.md's, of a workload's trust bundle: no Entity Card vector gives it.
     const codes = Object.values(REFUSAL_CODES) as string[];
-    expect(codes.filter((code) => isTransientRefusal(code)).sort()).toEqual([...TRANSIENT_CODES].sort());
+    expect(codes.filter((code) => isTransientRefusal(code)).sort()).toEqual([...TRANSIENT_CODES, 'bundle_unavailable'].sort());
   });
 
   it('signs a VC Data Model 1.1 credential as an object as the package\'s signCardCredential does, the data integrity context listed', async () => {
@@ -808,7 +809,7 @@ describe('the runner on the attestation vectors', () => {
   it('fails a vector that gives no requirement whose report lists one, and only that one', async () => {
     const id = 'entity-card/attestation-unknown-kind-alone';
     const vectors = await attestationVectors();
-    expect(vectorOf(vectors, id).expectedReport?.requiredAttestations).toBeUndefined();
+    expect(reportOf(vectorOf(vectors, id)).requiredAttestations).toBeUndefined();
     const adapter = new ChangedReport(vectorOf(vectors, id), (report) => ({ ...report, requiredAttestations: [{ met: true, forCaller: true }] }));
     expect(await failedBy(adapter, vectors)).toEqual([id]);
   });
@@ -820,7 +821,7 @@ describe('the runner on the attestation vectors', () => {
       ['entity-card/capability-credential-no-context', ['']],
       ['entity-card/capability-credential-no-context', [[]]],
     ] as const) {
-      expect(String(vectorOf(vectors, id).expectedReport?.verifiedCapabilities)).toBe(String(verifiedCapabilities));
+      expect(String(reportOf(vectorOf(vectors, id)).verifiedCapabilities)).toBe(String(verifiedCapabilities));
       const adapter = new ChangedReport(vectorOf(vectors, id), (report) => ({ ...report, verifiedCapabilities: verifiedCapabilities as unknown as string[] }));
       expect(await failedBy(adapter, vectors), JSON.stringify(verifiedCapabilities)).toEqual([id]);
     }
@@ -1126,7 +1127,7 @@ describe('what CONFORMANCE.md says of the attestation vectors', () => {
   });
 
   it('states, while the suite is 1.17.0, the vectors it adds, the suite\'s total and the vectors of the reference suite', async () => {
-    if (SUITE_VERSION !== '1.17.0') return;
+    if ((SUITE_VERSION as string) !== '1.17.0') return;
     const added = (await cardAttestationVectorFile()).vectors.length;
     const total = loadVectors().length;
     const more = (await cardAttestationReferenceFile()).vectors.length;

@@ -1,0 +1,287 @@
+{
+  "version": "1.18.0",
+  "category": "agent-deployment",
+  "overlays": "agent-deployment.json",
+  "reports": [
+    {
+      "id": "agent-deployment/missing-id",
+      "referenceReport": {
+        "code": "deployment_malformed",
+        "transient": false,
+        "didResolutions": 0
+      }
+    },
+    {
+      "id": "agent-deployment/missing-type",
+      "referenceReport": {
+        "code": "deployment_malformed",
+        "transient": false,
+        "didResolutions": 0
+      }
+    },
+    {
+      "id": "agent-deployment/missing-context",
+      "referenceReport": {
+        "code": "deployment_malformed",
+        "transient": false,
+        "didResolutions": 0
+      }
+    },
+    {
+      "id": "agent-deployment/missing-valid-from",
+      "referenceReport": {
+        "code": "deployment_malformed",
+        "transient": false,
+        "didResolutions": 0
+      }
+    },
+    {
+      "id": "agent-deployment/missing-subject-id",
+      "referenceReport": {
+        "code": "deployment_malformed",
+        "transient": false,
+        "didResolutions": 0
+      }
+    },
+    {
+      "id": "agent-deployment/type-not-deployment",
+      "referenceReport": {
+        "code": "deployment_malformed",
+        "transient": false,
+        "didResolutions": 0
+      }
+    },
+    {
+      "id": "agent-deployment/context-in-another-order",
+      "referenceReport": {
+        "code": "deployment_malformed",
+        "transient": false,
+        "didResolutions": 0
+      }
+    },
+    {
+      "id": "agent-deployment/workload-names-trust-domain",
+      "referenceReport": {
+        "code": "deployment_malformed",
+        "transient": false,
+        "didResolutions": 0
+      }
+    },
+    {
+      "id": "agent-deployment/proof-expires-not-a-date",
+      "referenceReport": {
+        "code": "deployment_malformed",
+        "transient": false,
+        "didResolutions": 0
+      }
+    },
+    {
+      "id": "agent-deployment/status-message-count",
+      "referenceReport": {
+        "code": "deployment_malformed",
+        "transient": false,
+        "didResolutions": 0
+      }
+    },
+    {
+      "id": "agent-deployment/party-not-accepted",
+      "referenceReport": {
+        "code": "untrusted_issuer",
+        "transient": false,
+        "didResolutions": 0
+      }
+    },
+    {
+      "id": "agent-deployment/deployment-issuer-party-not-accepted",
+      "referenceReport": {
+        "code": "untrusted_issuer",
+        "transient": false,
+        "didResolutions": 0
+      }
+    },
+    {
+      "id": "agent-deployment/accepted-issuer-not-the-party",
+      "referenceReport": {
+        "code": "untrusted_issuer",
+        "transient": false,
+        "didResolutions": 0
+      }
+    },
+    {
+      "id": "agent-deployment/deployment-issuer-of-another-trust-domain",
+      "referenceReport": {
+        "code": "untrusted_issuer",
+        "transient": false,
+        "didResolutions": 0
+      }
+    },
+    {
+      "id": "agent-deployment/no-party-named-issuer-not-believed",
+      "referenceReport": {
+        "code": "untrusted_issuer",
+        "transient": false,
+        "didResolutions": 0
+      }
+    },
+    {
+      "id": "agent-deployment/issuer-accepted-for-another-trust-domain",
+      "referenceReport": {
+        "code": "untrusted_issuer",
+        "transient": false,
+        "didResolutions": 0
+      }
+    },
+    {
+      "id": "agent-deployment/issuers-unanswered",
+      "referenceReport": {
+        "code": "runtime_error",
+        "transient": true,
+        "didResolutions": 0
+      }
+    },
+    {
+      "id": "agent-deployment/proof-value-not-a-signature",
+      "referenceReport": {
+        "code": "invalid_proof",
+        "transient": false,
+        "didResolutions": 0
+      }
+    },
+    {
+      "id": "agent-deployment/proof-for-authentication",
+      "referenceReport": {
+        "code": "key_not_authorized",
+        "transient": false,
+        "didResolutions": 0
+      }
+    },
+    {
+      "id": "agent-deployment/key-of-another-did",
+      "referenceReport": {
+        "code": "key_not_authorized",
+        "transient": false,
+        "didResolutions": 0
+      }
+    },
+    {
+      "id": "agent-deployment/not-yet-valid",
+      "referenceReport": {
+        "code": "deployment_not_yet_valid",
+        "transient": false,
+        "didResolutions": 0
+      }
+    },
+    {
+      "id": "agent-deployment/expired",
+      "referenceReport": {
+        "code": "deployment_expired",
+        "transient": false,
+        "didResolutions": 0
+      }
+    },
+    {
+      "id": "agent-deployment/proof-expired",
+      "referenceReport": {
+        "code": "deployment_expired",
+        "transient": false,
+        "didResolutions": 0
+      }
+    },
+    {
+      "id": "agent-deployment/starts-past-tolerance-by-a-fraction",
+      "referenceReport": {
+        "code": "deployment_not_yet_valid",
+        "transient": false,
+        "didResolutions": 0
+      }
+    },
+    {
+      "id": "agent-deployment/ends-past-tolerance-by-a-fraction",
+      "referenceReport": {
+        "code": "deployment_expired",
+        "transient": false,
+        "didResolutions": 0
+      }
+    },
+    {
+      "id": "agent-deployment/other-agent",
+      "referenceReport": {
+        "code": "deployment_mismatch",
+        "transient": false,
+        "didResolutions": 0
+      }
+    },
+    {
+      "id": "agent-deployment/other-workload",
+      "referenceReport": {
+        "code": "deployment_mismatch",
+        "transient": false,
+        "didResolutions": 0
+      }
+    },
+    {
+      "id": "agent-deployment/no-proof",
+      "referenceReport": {
+        "code": "deployment_malformed",
+        "transient": false,
+        "didResolutions": 0
+      }
+    },
+    {
+      "id": "agent-deployment/no-issuer",
+      "referenceReport": {
+        "code": "deployment_malformed",
+        "transient": false,
+        "didResolutions": 0
+      }
+    },
+    {
+      "id": "agent-deployment/no-subject",
+      "referenceReport": {
+        "code": "deployment_malformed",
+        "transient": false,
+        "didResolutions": 0
+      }
+    },
+    {
+      "id": "agent-deployment/untrusted-and-expired",
+      "referenceReport": {
+        "code": "untrusted_issuer",
+        "transient": false,
+        "didResolutions": 0
+      }
+    },
+    {
+      "id": "agent-deployment/expired-and-other-agent",
+      "referenceReport": {
+        "code": "deployment_expired",
+        "transient": false,
+        "didResolutions": 0
+      }
+    },
+    {
+      "id": "agent-deployment/untrusted-and-signature-does-not-verify",
+      "referenceReport": {
+        "code": "untrusted_issuer",
+        "transient": false,
+        "didResolutions": 0
+      }
+    },
+    {
+      "id": "agent-deployment/issuers-unanswered-and-expired",
+      "referenceReport": {
+        "code": "deployment_expired",
+        "transient": false,
+        "didResolutions": 0
+      }
+    },
+    {
+      "id": "agent-deployment/clock-fails-and-signature-does-not-verify",
+      "referenceReport": {
+        "code": "invalid_proof",
+        "transient": false
+      }
+    }
+  ],
+  "vectors": []
+}

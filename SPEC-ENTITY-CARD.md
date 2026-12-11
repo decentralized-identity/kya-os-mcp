@@ -1531,6 +1531,7 @@ A code that says the Verifier could not decide, one that is transient, `configur
 | `org.kya-os/delegation-credential` | the SPEC.md §6.2 `DelegationCredential` a call of the session profile presents | SPEC.md §14 |
 | `org.kya-os/holder-proof` | the holder-of-key request proof of a session-profile call | SPEC.md §14 |
 | `org.kya-os/approvals` | the approval grants of a step-up resume | SPEC.md §14 |
+| `org.kya-os/deployment` | an agent deployment credential, which pairs the agent with the workload it runs as, carried with a request | SPEC-WORKLOAD.md §7.1 |
 
 The `org.kya-os` reverse-DNS label is outside the reserved `modelcontextprotocol/mcp` `_meta`
 namespace; the graceful-degradation contract (§6) covers a registry that strips unknown `_meta`

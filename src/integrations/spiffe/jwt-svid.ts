@@ -174,7 +174,7 @@ export type JwtSvidRejection =
  * The outcome of {@link verifyJwtSvid}. A refusal carries the refusal code of what refused it, with
  * `transient`: `trust-domain` is `key_not_authorized` whatever its cause, so a presenter cannot
  * tell a trust domain this verifier federates with from one it does not, and `unavailable` is
- * `deadline_exceeded` when the source did not answer in time and `did_unavailable` otherwise. A
+ * `deadline_exceeded` when the source did not answer in time and `bundle_unavailable` otherwise. A
  * `malformed` token that names a member `__proto__` has a `detail` that says so, in the verifier's
  * words and none of the token's.
  */
@@ -206,7 +206,7 @@ export async function verifyJwtSvid(token: unknown, options: JwtSvidVerifyOption
   const tolerance = clockToleranceOption(options.clockToleranceSec, DEFAULT_CLOCK_TOLERANCE_SEC);
   const maxLifetime = numberOption('maxLifetimeSec', options.maxLifetimeSec, DEFAULT_MAX_JWT_SVID_LIFETIME_SEC, { least: 1, most: MAX_JWT_SVID_LIFETIME_SEC });
   const timeoutMs = dependencyTimeout(options.dependencyTimeoutMs, '', DEFAULT_SVID_DEPENDENCY_TIMEOUT_MS);
-  if (!isTextWithin(token, MAX_TOKEN_LENGTH)) return rejected('malformed', 'delegation_malformed');
+  if (!isTextWithin(token, MAX_TOKEN_LENGTH)) return rejected('malformed', 'workload_malformed');
   let alg: unknown;
   let kid: unknown;
   let typ: unknown;
@@ -217,16 +217,16 @@ export async function verifyJwtSvid(token: unknown, options: JwtSvidVerifyOption
     ({ alg, kid, typ } = header);
     ({ sub: subject, aud: audiences } = claims);
   } catch (error) {
-    return rejected('malformed', 'delegation_malformed', error instanceof ProtoMemberError ? PROTO_MEMBER_REFUSAL : undefined);
+    return rejected('malformed', 'workload_malformed', error instanceof ProtoMemberError ? PROTO_MEMBER_REFUSAL : undefined);
   }
   if (!isOneOf(JWT_SVID_ALGORITHMS, alg)) return rejected('algorithm', 'invalid_proof');
   // JWT-SVID §2.3: `typ` is optional, and `JWT` or `JOSE` when present, a media type as every `typ` is.
-  if (typ !== undefined && !isJoseType(typ, 'JWT') && !isJoseType(typ, 'JOSE')) return rejected('malformed', 'delegation_malformed');
-  if (!isKeyId(kid)) return rejected('malformed', 'delegation_malformed');
+  if (typ !== undefined && !isJoseType(typ, 'JWT') && !isJoseType(typ, 'JOSE')) return rejected('malformed', 'workload_malformed');
+  if (!isKeyId(kid)) return rejected('malformed', 'workload_malformed');
   const spiffeId = parseWorkloadId(subject);
-  if (spiffeId === undefined) return rejected('subject', 'delegation_malformed');
+  if (spiffeId === undefined) return rejected('subject', 'workload_malformed');
   // JWT-SVID §3.2: `aud` is required, and has at least one value.
-  if (!isName(audiences) && !(isListOf(audiences, isName) && audiences.length > 0)) return rejected('malformed', 'delegation_malformed');
+  if (!isName(audiences) && !(isListOf(audiences, isName) && audiences.length > 0)) return rejected('malformed', 'workload_malformed');
 
   const asked: AuthorityQuestion = { tag: LOG_TAG, trustDomain: spiffeId.trustDomain, kid, use: 'jwt-svid' };
   const looked = await authoritiesFor(options.bundles, asked, timeoutMs);
@@ -243,8 +243,8 @@ export async function verifyJwtSvid(token: unknown, options: JwtSvidVerifyOption
   if (!signed.ok) return rejected(signed.reason, signed.code);
   const expiresAt = signed.claims.exp as number;
   const issuedAt = signed.claims.iat;
-  if (issuedAt !== undefined && issuedAhead(issuedAt, nowMs, tolerance)) return rejected('not-yet-valid', 'delegation_not_yet_valid');
-  if (outlives(expiresAt, issuedAt, nowMs, maxLifetime)) return rejected('lifetime', 'delegation_malformed');
+  if (issuedAt !== undefined && issuedAhead(issuedAt, nowMs, tolerance)) return rejected('not-yet-valid', 'workload_not_yet_valid');
+  if (outlives(expiresAt, issuedAt, nowMs, maxLifetime)) return rejected('lifetime', 'workload_malformed');
   return {
     ok: true,
     svid: {

@@ -1,0 +1,17 @@
+kind: Fixed
+body: |-
+    **`verifyAgentDeployment` codes a proof that does not hold as
+    SPEC-ENTITY-CARD.md Appendix D.6 codes a Card credential's.** It gave
+    `invalid_proof` to every failure but a DID document it could not
+    read, so a key the issuer does not list looked like a forged
+    signature, and a DID with no document, which may be a host that is
+    down, looked like a verdict. A proof made for another purpose, or by
+    a key the issuer does not list under `assertionMethod`, is now
+    `key_not_authorized`; an answer that is no DID document of the
+    issuer, and a key that is no usable Ed25519 key, are `did_invalid`;
+    and a DID that resolves to no document with no cause given is
+    `did_unavailable`, transient, as SPEC-WORKLOAD.md §6.1 rule 3 now
+    requires. The proof is checked by the Entity Card's own checker. See
+    UPGRADING.md, "A deployment credential is held to the profile's
+    rules".
+time: 2026-12-09T18:06:00.000000-06:00

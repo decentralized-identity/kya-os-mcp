@@ -66,7 +66,7 @@ describe('verifyJwtSvid', () => {
   it('refuses an SVID issued for another audience', async () => {
     const { domain, options } = await setup();
     const token = await domain.issueJwtSvid({ path: WORKLOAD, audience: 'did:web:someone.else' });
-    expect(await verifyJwtSvid(token, options)).toEqual({ ok: false, reason: 'audience', ...coded('chain_invalid') });
+    expect(await verifyJwtSvid(token, options)).toEqual({ ok: false, reason: 'audience', ...coded('audience_mismatch') });
   });
 
   it('accepts an SVID up to its expiry plus the tolerance, and refuses it after', async () => {
@@ -75,7 +75,7 @@ describe('verifyJwtSvid', () => {
     clock.advance(64);
     expect((await verifyJwtSvid(token, options)).ok).toBe(true);
     clock.advance(2);
-    expect(await verifyJwtSvid(token, options)).toEqual({ ok: false, reason: 'expired', ...coded('delegation_expired') });
+    expect(await verifyJwtSvid(token, options)).toEqual({ ok: false, reason: 'expired', ...coded('workload_expired') });
   });
 
   it('refuses an SVID issued in the future', async () => {
@@ -83,17 +83,17 @@ describe('verifyJwtSvid', () => {
     clock.advance(30);
     const token = await domain.issueJwtSvid({ path: WORKLOAD, audience: AUDIENCE });
     clock.advance(-30);
-    expect(await verifyJwtSvid(token, options)).toEqual({ ok: false, reason: 'not-yet-valid', ...coded('delegation_not_yet_valid') });
+    expect(await verifyJwtSvid(token, options)).toEqual({ ok: false, reason: 'not-yet-valid', ...coded('workload_not_yet_valid') });
   });
 
   it('refuses an SVID valid for longer than the verifier accepts', async () => {
     const { clock, domain, options } = await setup();
     const token = await domain.issueJwtSvid({ path: WORKLOAD, audience: AUDIENCE, ttlSec: 3601 });
-    expect(await verifyJwtSvid(token, options)).toEqual({ ok: false, reason: 'lifetime', ...coded('delegation_malformed') });
+    expect(await verifyJwtSvid(token, options)).toEqual({ ok: false, reason: 'lifetime', ...coded('workload_malformed') });
     expect((await verifyJwtSvid(token, { ...options, maxLifetimeSec: 3601 })).ok).toBe(true);
     // The whole lifetime counts, not what is left of it.
     clock.advance(3000);
-    expect(await verifyJwtSvid(token, options)).toEqual({ ok: false, reason: 'lifetime', ...coded('delegation_malformed') });
+    expect(await verifyJwtSvid(token, options)).toEqual({ ok: false, reason: 'lifetime', ...coded('workload_malformed') });
   });
 
   it('refuses a token from a trust domain it has no bundle for', async () => {
@@ -182,7 +182,7 @@ describe('verifyJwtSvid', () => {
       ['a sub that is not a string', { ...valid, sub: 7 }],
     ])('refuses %s', async (_name, claims) => {
       const { token, jwk } = await mint('ES256', claims);
-      expect(await verify(token, [jwk])).toEqual({ ok: false, reason: 'subject', ...coded('delegation_malformed') });
+      expect(await verify(token, [jwk])).toEqual({ ok: false, reason: 'subject', ...coded('workload_malformed') });
     });
 
     it.each([
@@ -191,12 +191,12 @@ describe('verifyJwtSvid', () => {
       ['an exp that is not a number', { ...valid, exp: 'tomorrow' }],
     ])('refuses %s as malformed', async (_name, claims) => {
       const { token, jwk } = await mint('ES256', claims);
-      expect(await verify(token, [jwk])).toEqual({ ok: false, reason: 'malformed', ...coded('delegation_malformed') });
+      expect(await verify(token, [jwk])).toEqual({ ok: false, reason: 'malformed', ...coded('workload_malformed') });
     });
 
     it('refuses a typ that is neither JWT nor JOSE, and accepts JOSE', async () => {
       const wrong = await mint('ES256', valid, { typ: 'at+jwt' });
-      expect(await verify(wrong.token, [wrong.jwk])).toEqual({ ok: false, reason: 'malformed', ...coded('delegation_malformed') });
+      expect(await verify(wrong.token, [wrong.jwk])).toEqual({ ok: false, reason: 'malformed', ...coded('workload_malformed') });
       const jose = await mint('ES256', valid, { typ: 'JOSE' });
       expect((await verify(jose.token, [jose.jwk])).ok).toBe(true);
     });
@@ -208,17 +208,17 @@ describe('verifyJwtSvid', () => {
 
     it.each(['text/jwt', 'application/jwt+json', ' JWT'])('refuses a typ of %j, which is another media type', async (typ) => {
       const { token, jwk } = await mint('ES256', valid, { typ });
-      expect(await verify(token, [jwk])).toEqual({ ok: false, reason: 'malformed', ...coded('delegation_malformed') });
+      expect(await verify(token, [jwk])).toEqual({ ok: false, reason: 'malformed', ...coded('workload_malformed') });
     });
 
     it('refuses a token that is not yet valid by its nbf', async () => {
       const { token, jwk } = await mint('ES256', { ...valid, nbf: T0 / 1000 + 60 });
-      expect(await verify(token, [jwk])).toEqual({ ok: false, reason: 'not-yet-valid', ...coded('delegation_not_yet_valid') });
+      expect(await verify(token, [jwk])).toEqual({ ok: false, reason: 'not-yet-valid', ...coded('workload_not_yet_valid') });
     });
 
     it('refuses an nbf that is not a time as malformed', async () => {
       const { token, jwk } = await mint('ES256', { ...valid, nbf: 'soon' });
-      expect(await verify(token, [jwk])).toEqual({ ok: false, reason: 'malformed', ...coded('delegation_malformed') });
+      expect(await verify(token, [jwk])).toEqual({ ok: false, reason: 'malformed', ...coded('workload_malformed') });
     });
 
     it('refuses a token whose header calls its payload unencoded, though the signature holds', async () => {
@@ -232,12 +232,12 @@ describe('verifyJwtSvid', () => {
         .sign(privateKey);
       const token = `${signed.protected}.${payload}.${signed.signature}`;
       // It is refused for what it is, not passed on to the next key to fail as a bad signature.
-      expect(await verify(token, [jwk, other])).toEqual({ ok: false, reason: 'malformed', ...coded('delegation_malformed') });
+      expect(await verify(token, [jwk, other])).toEqual({ ok: false, reason: 'malformed', ...coded('workload_malformed') });
     });
 
     it('refuses a kid that is not a string as malformed', async () => {
       const { token, jwk } = await mint('ES256', valid, { kid: 42 });
-      expect(await verify(token, [jwk])).toEqual({ ok: false, reason: 'malformed', ...coded('delegation_malformed') });
+      expect(await verify(token, [jwk])).toEqual({ ok: false, reason: 'malformed', ...coded('workload_malformed') });
     });
 
     it('holds a token issued a little ahead to the lifetime it states, as every verifier of this package holds one', async () => {
@@ -246,7 +246,7 @@ describe('verifyJwtSvid', () => {
       const ahead = await mint('ES256', { ...valid, iat: T0 / 1000 + 5, exp: T0 / 1000 + 5 + 3600 });
       expect((await verify(ahead.token, [ahead.jwk])).ok).toBe(true);
       const longer = await mint('ES256', { ...valid, iat: T0 / 1000 + 5, exp: T0 / 1000 + 5 + 3601 });
-      expect(await verify(longer.token, [longer.jwk])).toEqual({ ok: false, reason: 'lifetime', ...coded('delegation_malformed') });
+      expect(await verify(longer.token, [longer.jwk])).toEqual({ ok: false, reason: 'lifetime', ...coded('workload_malformed') });
       const onTime = await mint('ES256', { ...valid, iat: T0 / 1000, exp: T0 / 1000 + 3600 });
       expect((await verify(onTime.token, [onTime.jwk])).ok).toBe(true);
     });
@@ -255,7 +255,7 @@ describe('verifyJwtSvid', () => {
       // Read 999 ms into the second, with five seconds of tolerance.
       const at = { audience: AUDIENCE, now: () => T0 + 999 };
       const ahead = await mint('ES256', { ...valid, iat: T0 / 1000 + 5.5 });
-      expect(await verifyJwtSvid(ahead.token, { ...at, bundles: () => [ahead.jwk] })).toEqual({ ok: false, reason: 'not-yet-valid', ...coded('delegation_not_yet_valid') });
+      expect(await verifyJwtSvid(ahead.token, { ...at, bundles: () => [ahead.jwk] })).toEqual({ ok: false, reason: 'not-yet-valid', ...coded('workload_not_yet_valid') });
       const within = await mint('ES256', { ...valid, iat: T0 / 1000 + 5 });
       expect((await verifyJwtSvid(within.token, { ...at, bundles: () => [within.jwk] })).ok).toBe(true);
     });
@@ -292,7 +292,7 @@ describe('verifyJwtSvid', () => {
       const bundle = [jwk, { ...jwk, kid: 'k1' }, { ...jwk, kid: 'k2' }];
       // Read as the last member of each name says, it verifies.
       expect(decodeJwt(token).sub).toBe(`spiffe://prod.example${WORKLOAD}`);
-      expect(await verify(token, bundle)).toEqual({ ok: false, reason: 'malformed', ...coded('delegation_malformed') });
+      expect(await verify(token, bundle)).toEqual({ ok: false, reason: 'malformed', ...coded('workload_malformed') });
     });
 
     it.each([
@@ -306,7 +306,7 @@ describe('verifyJwtSvid', () => {
       const signature = await crypto.subtle.sign({ name: 'ECDSA', hash: 'SHA-256' }, privateKey as CryptoKey, new TextEncoder().encode(signingInput));
       const token = `${signingInput}.${Buffer.from(signature).toString('base64url')}`;
       const detail = 'A member is named "__proto__", which a copy drops without a word';
-      expect(await verify(token, [jwk])).toEqual({ ok: false, reason: 'malformed', detail, ...coded('delegation_malformed') });
+      expect(await verify(token, [jwk])).toEqual({ ok: false, reason: 'malformed', detail, ...coded('workload_malformed') });
     });
 
     it('does not parse a token longer than a JWT-SVID ever is, though it would verify', async () => {
@@ -332,7 +332,7 @@ describe('verifyJwtSvid', () => {
       const longest = await sized(16_384);
       expect((await verify(longest.token, longest.bundle)).ok).toBe(true);
       const tooLong = await sized(16_385);
-      expect(await verify(tooLong.token, tooLong.bundle)).toEqual({ ok: false, reason: 'malformed', ...coded('delegation_malformed') });
+      expect(await verify(tooLong.token, tooLong.bundle)).toEqual({ ok: false, reason: 'malformed', ...coded('workload_malformed') });
     });
   });
 
@@ -344,7 +344,7 @@ describe('verifyJwtSvid', () => {
     ['oversized', `${'a'.repeat(16_385)}`],
   ])('refuses %s as malformed', async (_name, token) => {
     const { options } = await setup();
-    expect(await verifyJwtSvid(token, options)).toEqual({ ok: false, reason: 'malformed', ...coded('delegation_malformed') });
+    expect(await verifyJwtSvid(token, options)).toEqual({ ok: false, reason: 'malformed', ...coded('workload_malformed') });
   });
 
   // A window held to NaN never closes: an expired SVID would be accepted for ever.

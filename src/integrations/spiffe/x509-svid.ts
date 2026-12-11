@@ -192,16 +192,16 @@ export type X509SvidRejection =
  * `key_not_authorized`, for a trust domain the source does not know, for one whose bundle holds no
  * X.509 authority, and for a chain no authority of it vouches for, so that no presenter can map
  * which trust domains the verifier federates with; the operator's log says which it was. `unavailable` is `deadline_exceeded` when
- * the source did not answer in time and `did_unavailable` otherwise. `unauthenticated` is
+ * the source did not answer in time and `bundle_unavailable` otherwise. `unauthenticated` is
  * `configuration_error`, with a `detail` in the verifier's words, and so is `resumed`, which a
  * presenter may be told: it knows its own session.
  */
 export type X509SvidResult = { ok: true; svid: VerifiedX509Svid } | ({ ok: false; reason: X509SvidRejection; detail?: string } & Coded);
 
 const PATH_CODES: Record<PathFailure, RefusalCode> = {
-  chain: 'chain_invalid',
-  expired: 'delegation_expired',
-  'not-yet-valid': 'delegation_not_yet_valid',
+  chain: 'workload_chain_invalid',
+  expired: 'workload_expired',
+  'not-yet-valid': 'workload_not_yet_valid',
 };
 
 /** Why no path reached a trust anchor, as the operator's log says it. */
@@ -244,7 +244,7 @@ export async function verifyX509Svid(peer: TlsPeer | readonly Uint8Array[], opti
   const presented = presentedChain(peer, booleanOption('trustCallerSuppliedChain', options.trustCallerSuppliedChain, false));
   const resumed = resumedSession(peer);
   if (presented === 'unauthenticated') return rejected('unauthenticated', 'configuration_error', UNAUTHENTICATED_CHAIN_DETAIL);
-  if (presented === 'malformed') return rejected('malformed', 'delegation_malformed');
+  if (presented === 'malformed') return rejected('malformed', 'workload_malformed');
   const certificates: ParsedCertificate[] = [];
   for (const [index, der] of presented.entries()) {
     try {
@@ -255,15 +255,15 @@ export async function verifyX509Svid(peer: TlsPeer | readonly Uint8Array[], opti
       // its leaf names, or an OID the rule's words name, is the presenter's choice, and no key of the pace.
       const line = `${LOG_TAG} refused a peer chain as malformed: its ${index === 0 ? 'leaf' : `certificate ${index + 1}`} is ${sanitizeForMessage(derRuleBroken(error), 255)}`;
       if (firstAskOf(peer as TlsPeer)) tellMalformed(error instanceof DerError ? error.rule : undefined, index === 0, line);
-      return rejected('malformed', 'delegation_malformed');
+      return rejected('malformed', 'workload_malformed');
     }
   }
   const [leaf, ...rest] = certificates;
-  if (leaf === undefined) return rejected('malformed', 'delegation_malformed');
+  if (leaf === undefined) return rejected('malformed', 'workload_malformed');
   // X509-SVID §2: exactly one URI SAN, and it is the SPIFFE ID.
   const spiffeId = leaf.uris.length === 1 ? parseWorkloadId(leaf.uris[0]) : undefined;
-  if (spiffeId === undefined) return rejected('subject', 'delegation_malformed');
-  if (!isClientLeaf(leaf) || !(await isAcceptedKey(leaf))) return rejected('leaf', 'delegation_malformed');
+  if (spiffeId === undefined) return rejected('subject', 'workload_malformed');
+  if (!isClientLeaf(leaf) || !(await isAcceptedKey(leaf))) return rejected('leaf', 'workload_malformed');
 
   const { trustDomain } = spiffeId;
   const looked = await x509Authorities(options.bundles, trustDomain, timeoutMs);

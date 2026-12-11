@@ -1,0 +1,13 @@
+kind: Fixed
+body: |-
+    **`verifyAgentDeployment` no longer takes a deployment credential's
+    proof in the 1.x legacy shape.** It took a proof that states no
+    `@context` and whose configuration signed the credential's, the shape
+    1.22.0 to 1.25.0 wrote for delegations, though SPEC.md §6.10 allows
+    that shape for a hop and a status list alone, and
+    `issueAgentDeployment` never wrote it. Such a proof is now checked
+    with no `@context`, as the cryptosuite reads it, and refused as
+    `signature` (`invalid_proof`), as SPEC-WORKLOAD.md §6.1 rule 3 now
+    requires. See UPGRADING.md, "A deployment credential is held to the
+    profile's rules".
+time: 2026-12-09T18:05:00.000000-06:00

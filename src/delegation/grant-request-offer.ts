@@ -28,8 +28,8 @@ export interface GrantRequestOffer extends GrantRequestTerms {
  *
  * Give `agentDid` only for an agent whose own proof over the call verified: the request tells the
  * wallet which agent the server met. With none, or with a request the format does not take, such as
- * one for a scope that is no `resource:action` word, the answer names the server and its wallets
- * alone, and the operator's log says why. Where no wallet is listed, or the server's DID is not a
+ * one for a scope a person cannot be asked for (`isGrantScope`), the answer names the server and its
+ * wallets alone, and the operator's log says why. Where no wallet is listed, or the server's DID is not a
  * did:web or a did:webvh, so that a person could be shown no host, `error` is returned as it is.
  */
 export async function offerGrantRequest(

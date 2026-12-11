@@ -208,6 +208,9 @@ export interface PresentedGrantCheck {
    * - a proof that names an agent here is spent, and {@link check} then refuses it as used;
    * - a proof {@link check} has verified is spent, and names nobody here.
    *
+   * Anyone can make a key and a proof, and each proof that names an agent here is remembered until it
+   * ends, so a host open to strangers limits how often it asks.
+   *
    * It never throws. A call with no proof, as an agent's first one, is not logged. A proof that does
    * not hold is, with why, and one that names a grant is logged at the `debug` level.
    */

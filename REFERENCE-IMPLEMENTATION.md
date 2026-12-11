@@ -251,7 +251,8 @@ A browser sends a fragment to no server, so no server's log holds the request.
 The server answers without `signedRequest`, and its log says why, in these cases:
 
 - The server's DID is not a did:web or a did:webvh, so a person could be shown no host. The answer then has no `audience` and no `wallets` either.
-- The tool's `scopeId` is not a `resource:action` word, as the format writes one.
+- The tool's `scopeId` is not a scope the format takes.
+- The request would have more characters than the format takes. It is never cut short.
 
 `wrapWithDelegation` takes `maxGrantSeconds`, `assurance` and `returnTo` beside `scopeId`, and throws a `TypeError` as the tool is wrapped for a value the format does not take.
 Its `consentUrl` may be left out where the first listed wallet is a did:web or a did:webvh: the link is then that wallet's sheet, or its host while its DID document names no sheet.
@@ -274,14 +275,19 @@ Its payload has exactly these members, each named once:
 | `jti` | 18 random bytes, as 24 characters of base64url |
 | `iat` | When the server signed, a whole number of seconds since the epoch |
 | `exp` | When the request ends, after `iat` and at most 600 seconds after it. The library gives 300 |
-| `scopes` | 1 to 16 `resource:action` words, in ascending order, each once |
+| `scopes` | 1 to 16 scopes, in ascending order, each once |
 | `maxGrantSeconds` | The longest the grant may last, a whole number of seconds from 1. The library's default is 2,592,000, 30 days |
 | `assurance` | The words the approval must meet, each once, empty for none. `passkey:webauthn` is a passkey touch for this approval |
 | `rules` | The name of the rules the server holds the grant to. `kya-person-grant-1` is below |
 | `returnTo` | Optional. Where the wallet sends the person's browser once they answered: an https URL in the one spelling the URL Standard gives it, on the host and port `iss` names, with no user, password or fragment |
 
 A name is at most 2,048 characters.
-Each half of a `resource:action` word, and the name of the rules, is a lower-case letter followed by lower-case letters, digits and inner hyphens, at most 32 characters in all.
+A scope is `resource:action`, with one colon, and each half is 1 to 128 of `A-Z`, `a-z`, `0-9`, `_`, `.` and `-`: the characters MCP allows in a tool's name, so `place_order:execute` is one.
+It has no wildcard, and a grant for `a:b` covers neither `a:b.c` nor `A:b`.
+`isGrantScope`, from `@kya-os/mcp/delegation`, says whether a text is a scope; a gateway, a runtime or a wallet that has to know calls it.
+Scopes are ordered by the codes of their characters, each scope compared as one text: capitals come before small letters, and `a-b:c` before `a:b`.
+A word of `assurance` is stricter: two names with one colon, each a lower-case letter followed by lower-case letters, digits and inner hyphens, at most 32 characters in all.
+The name of the rules is one such name.
 
 The signature is Ed25519, over `header.payload`, by the key of the method `kid` names, which the server's DID document lists under `assertionMethod`.
 It is the server's identity key, the one its response proofs are signed with.

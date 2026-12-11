@@ -132,7 +132,7 @@ export function createChallengeBuilder(deps: MiddlewareDeps, { didResolver, depe
       const asksWallet = signs && isGrantScope(scopeId);
       if (signs && !asksWallet) {
         logger.warn(
-          `[kya-os] ${tool} signs no grant request: its scope ${describeValue(scopeId)} is not a resource:action word in lower case, which is what a person is asked for`,
+          `[kya-os] ${tool} signs no grant request: its scope ${describeValue(scopeId)} is not one a person can be asked for, which is resource:action, each half 1 to 128 of A-Z, a-z, 0-9, _, . and -`,
         );
       }
 

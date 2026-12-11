@@ -79,7 +79,7 @@ export interface GrantRequest {
   readonly iat: number;
   /** When the request ends, at most 600 seconds after `iat`. */
   readonly exp: number;
-  /** What the server asks: 1 to 16 `resource:action` words, in ascending order, each once. */
+  /** What the server asks: 1 to 16 scopes ({@link isGrantScope}), in ascending order of their character codes, each once. */
   readonly scopes: readonly string[];
   /** The longest the grant may last, in whole seconds. */
   readonly maxGrantSeconds: number;
@@ -120,10 +120,12 @@ export interface GrantRequestInput extends GrantRequestTerms {
   readonly now?: number;
 }
 
-/** A half of a `resource:action` word: a lower-case letter, then letters, digits and inner hyphens, at most 32 characters. */
+/** A scope: a resource and an action, each written as MCP lets a tool's name be. */
+const SCOPE = /^[A-Za-z0-9_.-]{1,128}:[A-Za-z0-9_.-]{1,128}$/;
+/** A word: a lower-case letter, then letters, digits and inner hyphens, at most 32 characters. */
 const WORD = '[a-z](?:[a-z0-9-]{0,30}[a-z0-9])?';
-/** A `resource:action` word, as a scope and an assurance are written. */
-const PAIR_OF_WORDS = new RegExp(`^${WORD}:${WORD}$`);
+/** What an approval can be asked to meet: two words. */
+const ASSURANCE = new RegExp(`^${WORD}:${WORD}$`);
 /** The name of a set of rules. */
 const RULES_NAME = new RegExp(`^${WORD}$`);
 /** 18 bytes in base64url. */
@@ -131,9 +133,16 @@ const REQUEST_ID = /^[A-Za-z0-9_-]{24}$/;
 /** A DID, with no path, query or fragment. */
 const PLAIN_DID = /^did:[a-z0-9]+:[^/?#\s]+$/;
 
-/** Whether `scope` is one a grant request can ask: a `resource:action` word, with no wildcard. */
+/**
+ * Whether `scope` is one a person can be asked for: `resource:action`, where each half is 1 to 128 of
+ * `A-Z`, `a-z`, `0-9`, `_`, `.` and `-`, the characters MCP allows in a tool's name. So the scope
+ * `<tool name>:execute` is one for every tool named by that rule, and one with a wildcard never is.
+ *
+ * This is the one definition of it. A gateway, a runtime or a wallet that has to know whether a scope
+ * can be asked for calls this, and writes no pattern of its own, which could come to differ.
+ */
 export function isGrantScope(scope: unknown): scope is string {
-  return typeof scope === 'string' && PAIR_OF_WORDS.test(scope);
+  return typeof scope === 'string' && SCOPE.test(scope);
 }
 
 /** `text` as a URL, or `undefined` when it is none. */
@@ -156,7 +165,9 @@ export function didHost(did: string): string | undefined {
 
 const isWholeFrom = (least: number, value: unknown): value is number => Number.isSafeInteger(value) && (value as number) >= least;
 const isWalletDid = (value: unknown): value is string => isName(value) && PLAIN_DID.test(value);
+const isAssurance = (value: unknown): value is string => typeof value === 'string' && ASSURANCE.test(value);
 const isOnce = (words: readonly string[]): boolean => new Set(words).size === words.length;
+/** Whether each of `words` is more than the one before it, by their UTF-16 code units, as {@link signGrantRequest} sorts them. */
 const isAscending = (words: readonly string[]): boolean => words.every((word, index) => index === 0 || words[index - 1]! < word);
 
 /** Whether `value` is an https address on the host `iss` names, in the one spelling a URL has, with no user, password or fragment. */
@@ -183,7 +194,7 @@ const PAYLOAD_RULES: {
   exp: (value, { iat }) => isWholeFrom(1, value) && value > (iat as number) && value - (iat as number) <= GRANT_REQUEST_MAX_SECONDS,
   scopes: (value) => isListOf(value, isGrantScope) && value.length >= 1 && value.length <= GRANT_REQUEST_MAX_SCOPES && isAscending(value),
   maxGrantSeconds: (value) => isWholeFrom(1, value),
-  assurance: (value) => isListOf(value, isGrantScope) && isOnce(value),
+  assurance: (value) => isListOf(value, isAssurance) && isOnce(value),
   rules: (value) => typeof value === 'string' && RULES_NAME.test(value),
   returnTo: (value, { iss }) => value === undefined || isReturnTo(value, iss as string),
 };
@@ -225,7 +236,7 @@ function isMethodOf(did: unknown, kid: unknown): kid is string {
  * a person's grant to {@link PERSON_GRANT_RULES}, which the request states.
  *
  * @throws {TypeError} naming the member the format does not take, such as `iss` for a server whose DID
- *   names no host, or `scopes` for a scope that is no `resource:action` word.
+ *   names no host, or `scopes` for a scope a person cannot be asked for ({@link isGrantScope}).
  */
 export async function signGrantRequest(input: GrantRequestInput): Promise<string> {
   const { identity, returnTo } = input;
@@ -246,7 +257,7 @@ export async function signGrantRequest(input: GrantRequestInput): Promise<string
   const refuse = (what: string): TypeError => new TypeError(`[kya-os] A grant request cannot be signed: ${what}`);
   if (!isMethodOf(identity.did, identity.kid)) throw refuse(`its kid, ${describeValue(identity.kid)}, is no method of ${describeValue(identity.did)}`);
   const member = refusedMember({ ...payload }) as keyof GrantRequest | undefined;
-  if (member !== undefined) throw refuse(`its format does not take ${describeValue(payload[member])} as ${member}`);
+  if (member !== undefined) throw refuse(`its ${member}, ${describeValue(payload[member])}, is not what its format takes`);
   const jws = await new CompactSign(new TextEncoder().encode(JSON.stringify(payload)))
     .setProtectedHeader({ alg: 'EdDSA', typ: GRANT_REQUEST_TYPE, kid: identity.kid })
     .sign(await ed25519SigningKey(identity.privateKey));

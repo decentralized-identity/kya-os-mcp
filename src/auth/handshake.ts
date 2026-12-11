@@ -67,7 +67,7 @@ export interface AuthHandshakeConfig {
    * wallets, and holds the grant request the server signed for the agent, also in the fragment of its
    * `authorizationUrl`. Set it only where the host has checked the agent's own proof before it asks
    * {@link verifyOrHints} about the agent, and holds a person's grant to the rules the request states
-   * (`PERSON_GRANT_RULES`). A scope that is no `resource:action` word is not signed for.
+   * (`PERSON_GRANT_RULES`). A scope a person cannot be asked for (`isGrantScope`) is not signed for.
    */
   grantRequest?: GrantRequestOffer;
   debug?: boolean;

@@ -95,7 +95,7 @@ A server that lists no wallet answers as before.
 | --- | --- |
 | Compare the answer, or its link, with one you wrote down | Expect the new members, and a fragment on the link. A `consentUrl` with a fragment of its own is left as it is. |
 | See the warning `this server signs no grant request` at start | Give the server a did:web or a did:webvh, if you want it to ask. A person is shown the host that asks, and the server's DID names none, so it answers as before. |
-| Set a `scopeId` that is no `resource:action` word in lower case | Nothing, or rename the scope: a person is asked for such a word alone, so no request is signed for another. |
+| See the warning that a scope `is not one a person can be asked for`, as the tool is wrapped | Nothing, or rename the scope. A person is asked for `resource:action`, each half 1 to 128 of `A-Z`, `a-z`, `0-9`, `_`, `.` and `-`, and no request is signed for another scope, such as one with a wildcard. |
 
 `consentUrl` may now be left out of `wrapWithDelegation`'s config, so `consentUrl` has the type `string | undefined` where your code reads one from that config's type.
 

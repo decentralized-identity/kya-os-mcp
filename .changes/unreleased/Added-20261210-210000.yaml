@@ -6,7 +6,9 @@ body: |-
     agent whose holder proof the call carried, `signedRequest`: a JWS that
     names the server, the agent, the scopes, the longest grant and the
     assurance it asks for, so nothing between the server and the wallet can
-    change what the person is shown. `wrapWithDelegation` takes
+    change what the person is shown. A scope it can ask for is
+    `resource:action`, each half 1 to 128 of the characters MCP allows in a
+    tool's name, which `isGrantScope` decides. `wrapWithDelegation` takes
     `maxGrantSeconds`, `assurance` and `returnTo`, and its `consentUrl` may be
     left out, as the wallet's own page stands in. Such a server needs no
     `delegation.statusListResolver`: its gate reads the status list a grant

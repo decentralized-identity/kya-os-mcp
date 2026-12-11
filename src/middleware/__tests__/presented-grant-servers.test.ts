@@ -12,12 +12,11 @@ import {
   anAgent, entryNoteOf, entryOn, grantBy, listSignerService, personAt, proofBy, walletAt,
   type Agent, type Grant, type Person, type Wallet,
 } from './helpers/entry-notes.js';
-import { hash, proofStating } from '../../delegation/__tests__/helpers/request-proofs.js';
 import { AnsweringFetchProvider } from '../../__tests__/utils/adopter-providers.js';
 import { signedStatusList } from '../../__tests__/utils/adopter-issuers.js';
 import { NodeCryptoProvider } from '../../__tests__/utils/node-crypto-provider.js';
 import { ed25519SignerFromJwk } from '../../card/index.js';
-import { delegationCredentialDigest } from '../../delegation/chain-digest.js';
+import { generateRequestProof } from '../../delegation/holder-binding.js';
 import { MemoryNonceCacheProvider } from '../../providers/memory.js';
 import { RefusalError } from '../../utils/refusal.js';
 import {
@@ -53,7 +52,7 @@ const asked: string[] = [];
 const listBy = async (signer: Pick<Wallet, 'did' | 'key'>, revoked: readonly number[] = [], url = LIST) => {
   const base64url = (base64: string): string => Buffer.from(base64, 'base64').toString('base64url');
   const privateJwk = { kty: 'OKP' as const, crv: 'Ed25519' as const, x: base64url(signer.key.publicKey), d: base64url(signer.key.privateKey) };
-  return signedStatusList({ ...signer, signer: await ed25519SignerFromJwk({ did: signer.did, kid: signer.key.kid, privateJwk }) }, url, revoked);
+  return signedStatusList({ did: signer.did, key: signer.key, document: { id: signer.did }, signer: await ed25519SignerFromJwk({ did: signer.did, kid: signer.key.kid, privateJwk }) }, url, revoked);
 };
 
 beforeAll(async () => {
@@ -122,17 +121,24 @@ describe('one check, many organisations', () => {
 
   it('keeps the proofs it has seen apart for each server, so one organisation\'s never uses up another\'s', async () => {
     const check = instance();
-    /** A proof for `server` whose nonce is the same each time. */
+    /** Gives every proof made with it the one nonce. */
+    const repeating = new (class extends NodeCryptoProvider {
+      override async randomBytes(length: number): Promise<Uint8Array> {
+        return new Uint8Array(length).fill(7);
+      }
+    })();
+    const nonces = new Set<string>();
     const call = async (server: GateServer) => {
       const grant = await grantBy(person, agent.did, entryOn(LIST), server.did);
-      const holderProof = await proofStating(agent.key, await delegationCredentialDigest(grant.jwt, hash), {}, server.did, CALL);
+      const holderProof = await generateRequestProof({ identity: agent.key, crypto: repeating, ...CALL, audience: server.did, delegation: grant.jwt });
+      nonces.add(holderProof.meta.nonce);
       const presented = { ...CALL, grant: grant.jwt, entryNote: await entryNoteOf(wallet, grant), holderProof };
       return async () => inShort(await check.check(presented, { serverDid: server.did, trustedRootWallets: [WALLET] }));
     };
     const [atTea, atCoffee] = [await call(tea), await call(coffee)];
-    expect([await atTea(), await atCoffee(), await atTea(), await atCoffee()]).toEqual([
-      'valid, bound', 'valid, bound', 'holder-proof, holder_binding_failed', 'holder-proof, holder_binding_failed',
-    ]);
+    expect({ nonces: nonces.size, answers: [await atTea(), await atCoffee(), await atTea(), await atCoffee()] }).toEqual({
+      nonces: 1, answers: ['valid, bound', 'valid, bound', 'holder-proof, holder_binding_failed', 'holder-proof, holder_binding_failed'],
+    });
   });
 });
 

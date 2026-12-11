@@ -16,6 +16,7 @@ import {
 import { proofStating } from '../../delegation/__tests__/helpers/request-proofs.js';
 import type { DIDDocument, DIDResolver } from '../../delegation/vc-verifier.types.js';
 import type { FetchProvider } from '../../providers/base.js';
+import { MemoryGrantStore } from '../../providers/grant-store.js';
 import { KYA_OS_ENTRY_NOTE_META_KEY, KYA_OS_HOLDER_PROOF_META_KEY } from '../request-meta.js';
 import type { KyaOsDelegationConfig } from '../with-kya-os.config-types.js';
 
@@ -95,10 +96,13 @@ describe('a grant the gate kept, of a root a wallet admitted', () => {
     const wider = await grantBy(person, agent.did, entryOn(LIST), server.did, (payload) => {
       payload.vc.credentialSubject.delegation.constraints.scopes = ['orders:place', 'orders:cancel'];
     });
-    const { first, again } = await kept(WALLETS, [grant, wider]);
-    expect([...first, await again(await proofNaming('none')), await again(await proofNaming(wider.jwt)), await again(await proofNaming(grant.jwt))]).toEqual([
-      'ran', 'ran', 'needs_authorization', 'ran', 'ran',
-    ]);
+    const answers = [];
+    for (const holderBinding of MODES) {
+      const { first, again } = await kept({ ...WALLETS, holderBinding }, [grant, wider]);
+      answers.push([...first, await again(await proofNaming('none')), await again(await proofNaming(wider.jwt)), await again(await proofNaming(grant.jwt))]);
+    }
+    const each = ['ran', 'ran', 'needs_authorization', 'ran', 'ran'];
+    expect(answers).toEqual([each, each, each]);
   });
 
   it('is reused by its session alone, as before, when trustedRootIssuers names the root, unless holderBinding is enforce', async () => {
@@ -108,5 +112,26 @@ describe('a grant the gate kept, of a root a wallet admitted', () => {
       answers.push([...first, await again()]);
     }
     expect(answers).toEqual([['ran', 'ran'], ['ran', 'ran'], ['ran', 'needs_authorization']]);
+  });
+
+  it('is not decided by a proof with holderBinding off, when trustedRootIssuers names the root, though a wallet is listed too', async () => {
+    const another = await grantBy(person, agent.did, entryOn(LIST), server.did);
+    const answers = [];
+    for (const holderBinding of ['off', 'warn'] as const) {
+      const delegation = { trustedRootIssuers: [PERSON], trustedRootWallets: [WALLET], holderBinding };
+      // By its session, whatever grant the call's proof names.
+      const { again } = await kept(delegation);
+      // Kept for the agent and for no session, so only the agent's proof can resolve it.
+      const grantStore = new MemoryGrantStore();
+      await grantStore.bind({
+        id: 'grant-kept', agentDid: agent.did, responsibleParty: PERSON, scopes: ['orders:place'],
+        credentialJwt: grant.jwt, issuedAt: Date.now(), status: 'active',
+      });
+      const gate = await delegationGate({
+        server, grantStore, config: { statusListResolver: { checkStatus: async () => false }, fetchProvider: nothingServed, didResolver: resolver, ...delegation },
+      });
+      answers.push([await again(await proofNaming(another.jwt)), await gate.callWith(undefined, withProof(await proofNaming(grant.jwt)))]);
+    }
+    expect(answers).toEqual([['ran', 'needs_authorization'], ['needs_authorization', 'ran']]);
   });
 });

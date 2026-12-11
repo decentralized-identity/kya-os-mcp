@@ -16,12 +16,18 @@ import {
 } from './helpers/entry-notes.js';
 import { proofStating } from '../../delegation/__tests__/helpers/request-proofs.js';
 import { AnsweringFetchProvider } from '../../__tests__/utils/adopter-providers.js';
-import { keyOf } from '../../__tests__/utils/delegation-credentials.js';
+import { delegationRecord, keyOf, signedJwt } from '../../__tests__/utils/delegation-credentials.js';
 import { NodeCryptoProvider } from '../../__tests__/utils/node-crypto-provider.js';
 import type { DIDDocument, DIDResolver, StatusListResolver } from '../../delegation/vc-verifier.types.js';
 import type { FetchProvider, NonceCacheProvider } from '../../providers/base.js';
 import { MemoryNonceCacheProvider } from '../../providers/memory.js';
-import { createPresentedGrantCheck, type PresentedGrantCall, type PresentedGrantServer, type PresentedGrantVerdict } from '../presented-grant-check.js';
+import {
+  createPresentedGrantCheck,
+  type PresentedGrantCall,
+  type PresentedGrantCheckOptions,
+  type PresentedGrantServer,
+  type PresentedGrantVerdict,
+} from '../presented-grant-check.js';
 import { KYA_OS_ENTRY_NOTE_META_KEY, KYA_OS_HOLDER_PROOF_META_KEY } from '../request-meta.js';
 import type { KyaOsDelegationConfig } from '../with-kya-os.config-types.js';
 
@@ -197,11 +203,23 @@ describe('each proof is good once', () => {
   });
 
   it('takes exactly one of two copies of a proof that arrive together', async () => {
+    /** A store whose `has` answers only once both copies have asked it, so whoever looks first and adds later takes both. */
+    class BothLook extends MemoryNonceCacheProvider {
+      private readonly looking: (() => void)[] = [];
+      override async has(nonce: string, agentDid?: string): Promise<boolean> {
+        const seen = await super.has(nonce, agentDid);
+        await new Promise<void>((resolve) => {
+          this.looking.push(resolve);
+          if (this.looking.length === 2) for (const go of this.looking.splice(0)) go();
+        });
+        return seen;
+      }
+    }
     const holderProof = await proof();
-    const check = checkOf();
+    const check = checkOf(WALLETS, new BothLook());
     const call = { ...CALL, grant: grant.jwt, entryNote: note, holderProof };
     const answers = (await Promise.all([check.check(call), check.check(call)])).map(inShort).sort();
-    const gate = await delegationGate({ server, config: options(WALLETS) });
+    const gate = await delegationGate({ server, config: options(WALLETS), nonceCache: new BothLook() });
     const carried = { args: CALL.args, requestMeta: { [KYA_OS_ENTRY_NOTE_META_KEY]: note, [KYA_OS_HOLDER_PROOF_META_KEY]: holderProof } };
     const ran = (await Promise.all([gate.callWith(grant.jwt, carried), gate.callWith(grant.jwt, carried)])).sort();
     expect({ answers, ran, runs: gate.runs() }).toEqual({ answers: [REFUSED.check, TAKEN.check], ran: [REFUSED.gate, TAKEN.gate], runs: 1 });
@@ -323,6 +341,14 @@ describe('the answer of the exported check', () => {
     });
   });
 
+  it('claims no root for a re-delegation it refuses, which names its own issuer and not its root', async () => {
+    const constraints = { scopes: ['orders:place'], notAfter: Math.floor(Date.now() / 1000) + 3600, audience: server.did };
+    const record = delegationRecord(agent.did, { id: 'del-child', vcId: 'urn:uuid:child', parentId: 'del-parent', subjectDid: 'did:web:tool.example', constraints });
+    const child = await signedJwt(agent.key, { record, kid: agent.key.kid });
+    const answer = await checkOf().check({ ...CALL, grant: child });
+    expect(answer.valid || answer.stage !== 'grant' ? answer : answer.claimed).toEqual({ grantId: 'urn:uuid:child', agentDid: 'did:web:tool.example' });
+  });
+
   it('leaves a root trustedRootIssuers names to holderBinding, and names no wallet for it', async () => {
     const answerUnder = async (holderBinding: (typeof MODES)[number]) => {
       const answer = await checkOf({ trustedRootIssuers: [PERSON], trustedRootWallets: [WALLET], holderBinding }).check({ ...CALL, grant: grant.jwt });
@@ -340,6 +366,21 @@ describe('the answer of the exported check', () => {
     const check = async (call: typeof listing | typeof CALL, made: typeof listing | typeof CALL) =>
       inShort(await checkOf().check({ ...call, grant: grant.jwt, entryNote: note, holderProof: await proof(made) }));
     expect([await check(listing, listing), await check(CALL, listing), await check(listing, CALL)]).toEqual([TAKEN.check, REFUSED.check, REFUSED.check]);
+  });
+
+  it('is not built with a delegation option that is said with each call, or that it does not take, and names the option', () => {
+    const named = [];
+    for (const [name, value] of Object.entries({
+      trustedRootIssuers: [PERSON], trustedRootWallets: [WALLET], operatorList: { isDenied: async () => false }, allowAnyRootIssuer: true, verificationCache: { ttlMs: 1 },
+    })) {
+      const build = () => createPresentedGrantCheck({
+        cryptoProvider: new NodeCryptoProvider(), nonceCache: new MemoryNonceCacheProvider(), delegation: { [name]: value } as PresentedGrantCheckOptions['delegation'],
+      });
+      expect(build, name).toThrow(TypeError);
+      expect(build, name).toThrow(`delegation.${name}`);
+      named.push(name);
+    }
+    expect(named).toHaveLength(5);
   });
 
   it('refuses a call for a server with no DID, with no word of whose roots it takes, or with a list that is none, and throws for none of them', async () => {

@@ -38,6 +38,15 @@ This repository implements the KYA-OS specification, donated to the **Decentrali
 - This repo tracks the authoritative spec as it evolves in TAAWG
 - Spec divergences should be reported as issues and resolved with the working group
 
+### Incubation-to-Upstream Workflow & Cadence Separation
+
+To keep the normative standard legible and predictable without slowing down reference-implementation hardening:
+
+1. **Incubation & Working-Group Shaping:** New protocol capabilities and integration experiments incubate across staging/working-group repositories and prototypes. Once DIF TAAWG discussions converge on the wire semantics, changes are ported upstream here as batched, reviewable pull requests.
+2. **Independent Multi-Oracle Verification Gate:** Every normative protocol change ported upstream must ship with deterministic conformance vectors (`conformance/vectors/`), updated dual hash pins (`coreVectorSetHash` / `fullVectorSetHash` in `conformance/SUITE-MANIFEST.json`), and passing verification across independent oracles (`conformance/verify.py` pure-Python stdlib verifier, C2SP `x509-limbo`, and OpenSSL differential checks where applicable).
+3. **Slow Spec Cadence vs. Fast SDK Cadence:** `SPEC.md 1.0.0` is frozen as an immutable baseline (strict security errata only). New optional capabilities land as modular profiles (`SPEC-ENTITY-CARD.md`, `did:webvh`, workload identity, auditability) with **one rolled-up row per merged PR** in [SPEC-CHANGES.md](./SPEC-CHANGES.md), while `@kya-os/mcp` runtime hardening ships continuously on semver releases with non-normative behavior documented in [REFERENCE-IMPLEMENTATION.md](./REFERENCE-IMPLEMENTATION.md).
+4. **Repository Ownership & Multi-Org Stewardship:** Path-level review ownership is structured in [`.github/CODEOWNERS`](./.github/CODEOWNERS) to separate specification/conformance editors from TypeScript SDK maintainers as additional non-affiliated DIF TAAWG co-maintainers join the project.
+
 ## Becoming a Maintainer
 
 To become a maintainer:

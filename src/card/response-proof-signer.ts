@@ -34,8 +34,9 @@ import { requestProofDigest } from '../proof/request-proof-digest.js';
 import type { CryptoProvider } from '../providers/base.js';
 import { WebCryptoProvider } from '../providers/web-crypto.js';
 import type { DetachedProof } from '../types/protocol.js';
+import { sameCanonicalJson } from '../utils/canonical-json.js';
 import { isRecord } from '../utils/guards.js';
-import type { ProofGateResult } from './middleware.js';
+import { readCardProof, type ProofGateResult } from './middleware.js';
 
 /** Options for {@link createResponseProofSigner}. */
 export interface ResponseProofSignerOptions {
@@ -101,7 +102,8 @@ export interface AllowedCardResponseProofCall extends CardResponseProofCallBase 
    * the request proof it carries (`verified.requestProof`): on an allowed call a response proof
    * names a request proof only when the server verified it as the call's own (SPEC.md §7.8).
    * Required under `bindResponseProofs` unless `sessionId` names the call, and then the response
-   * proof names the session alone.
+   * proof names the session alone. Its request proof must be the one `request` carries in
+   * `params._meta`, so the pass of another call, even one with the same tool and arguments, is refused.
    */
   verified?: CardProofPass;
   /**
@@ -141,7 +143,7 @@ export interface ResponseProofSigner {
    * @throws {NoSignedFormError} under `bindResponseProofs`, for a call whose request proof has no
    *   signed form and that names no session: such a response proof would name no call.
    * @throws {TypeError} for an allowed call given a raw `requestProof`, or a `verified` that is not
-   *   a pass of `requireProof`; under `bindResponseProofs`, for an allowed call given no pass and no
+   *   a pass of `requireProof` or whose request proof is not the one `request` carries; under `bindResponseProofs`, for an allowed call given no pass and no
    *   `sessionId`; for a refusal given `verified`; and without `bindResponseProofs`, for a call that
    *   names no session, or that gives a `delegationChain`, which only `bindResponseProofs` signs.
    */
@@ -249,6 +251,17 @@ function requestProofOf(call: CardResponseProofCall, bindResponseProofs: boolean
   }
   if (!isRecord(verified) || verified.ok !== true || verified.requestProof === undefined) {
     throw new TypeError('[kya-os] createResponseProofSigner: verified must be the pass requireProof gave the call');
+  }
+  // A pass is the guard's verdict on one call. Two calls with the same tool and arguments have the
+  // same request hash but not the same request proof, whose nonce is the call's own, so a pass is
+  // held to the request proof the call carries: a host that mixed up two passes would otherwise sign
+  // a response proof that the other caller takes as its own.
+  const request: unknown = call.request;
+  const params = isRecord(request) ? request.params : undefined;
+  if (!sameCanonicalJson(readCardProof(isRecord(params) ? params._meta : undefined), verified.requestProof)) {
+    throw new TypeError(
+      "[kya-os] createResponseProofSigner: verified must be this call's pass: its request proof is not the one the call carries in params._meta",
+    );
   }
   return verified.requestProof;
 }

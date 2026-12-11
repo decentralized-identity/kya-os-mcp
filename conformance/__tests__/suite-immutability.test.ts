@@ -27,9 +27,19 @@ const INVARIANT =
 interface SuiteManifest {
   suiteVersion: string;
   vectorSetHash: string;
+  fullVectorSetHash: string;
+  coreVectorSetHash: string;
   vectorCount: number;
+  coreVectorCount: number;
+  adversarialVectorCount: number;
   files: [string, string][];
   pinnedAt: { package: string; packageVersion: string };
+}
+
+interface CoreTierManifest {
+  suiteVersion: string;
+  tier: 'core';
+  vectorIds: string[];
 }
 
 const sha256 = (bytes: Buffer | string): string =>
@@ -59,9 +69,40 @@ describe('conformance vector-set immutability (SUITE-MANIFEST.json)', () => {
     ).toEqual({ package: pkg.name, packageVersion: pkg.version });
   });
 
-  it('recomputed vectorSetHash matches the committed manifest', () => {
+  it('recomputed vectorSetHash and fullVectorSetHash match the committed manifest', () => {
     const recomputed = `sha256:${sha256(canonicalizeJSON(committedFiles))}`;
     expect(recomputed, INVARIANT).toBe(manifest.vectorSetHash);
+    expect(manifest.fullVectorSetHash, INVARIANT).toBe(manifest.vectorSetHash);
+  });
+
+  it('recomputed coreVectorSetHash and tier counts match core-tier.json and SUITE-MANIFEST.json', () => {
+    const coreTier = JSON.parse(
+      readFileSync(join(VECTORS_DIR, '..', 'core-tier.json'), 'utf8'),
+    ) as CoreTierManifest;
+    expect(coreTier.suiteVersion, INVARIANT).toBe(manifest.suiteVersion);
+
+    const byId = new Map<string, unknown>();
+    for (const name of committedNames) {
+      const parsed = JSON.parse(readFileSync(join(VECTORS_DIR, name), 'utf8')) as {
+        vectors: Array<{ id: string }>;
+      };
+      for (const vector of parsed.vectors) {
+        byId.set(vector.id, vector);
+      }
+    }
+
+    const sortedIds = [...coreTier.vectorIds].sort();
+    expect(coreTier.vectorIds, 'core-tier.json vectorIds must be sorted').toEqual(sortedIds);
+    expect(new Set(sortedIds).size, 'core-tier.json vectorIds must be unique').toBe(sortedIds.length);
+    const corePairs: [string, string][] = sortedIds.map((id) => {
+      const vector = byId.get(id);
+      expect(vector, `core-tier.json references unknown vector id "${id}"`).toBeDefined();
+      return [id, sha256(canonicalizeJSON(vector))];
+    });
+    const recomputedCore = `sha256:${sha256(canonicalizeJSON(corePairs))}`;
+    expect(recomputedCore, INVARIANT).toBe(manifest.coreVectorSetHash);
+    expect(manifest.coreVectorCount, INVARIANT).toBe(sortedIds.length);
+    expect(manifest.adversarialVectorCount, INVARIANT).toBe(manifest.vectorCount - sortedIds.length);
   });
 
   it('every committed vector file appears in the manifest (no untracked additions)', () => {

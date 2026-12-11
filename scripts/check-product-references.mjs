@@ -15,14 +15,17 @@ import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import process from 'node:process';
 
-/** The names checked in source, each matched anywhere in a line, in any case. */
-const IN_SOURCE = [/kta/i, /bouncer/i, /argus/i, /agentshield/i, /knowthat/i];
+/**
+ * The names checked in source, each matched anywhere in a line, in any case. The last is a hosted
+ * wallet's domain, written as the domain is, so `kya-os.org` and a `kya.identity` member pass.
+ */
+const IN_SOURCE = [/kta/i, /bouncer/i, /argus/i, /agentshield/i, /knowthat/i, /kya\.id(?![a-z0-9-])/i];
 
 /**
  * The names checked in prose: those of {@link IN_SOURCE}, with "kta" only as a word of its own, so
  * "Okta" passes, and "vouched" too, except in a maintainer's contact address.
  */
-const IN_PROSE = [/\bkta\b/i, /bouncer/i, /argus/i, /agentshield/i, /knowthat/i, /(?<!@)vouched/i];
+const IN_PROSE = [/\bkta\b/i, /bouncer/i, /argus/i, /agentshield/i, /knowthat/i, /(?<!@)vouched/i, /kya\.id(?![a-z0-9-])/i];
 
 /** The names `path` is checked for, or none when it is not checked. */
 function namesFor(path) {

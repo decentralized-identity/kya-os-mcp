@@ -42,6 +42,15 @@ export type VectorCategory =
 export type ExpectedOutcome = 'pass' | 'fail';
 
 /**
+ * Conformance suite tier selector:
+ * - `core`: Tier A (KYA-OS Core Conformant) — positive paths and essential security invariants.
+ * - `adversarial`: Tier B (Adversarial Hardening) — parser differentials, boundary/limit vectors,
+ *   optional extensions (e.g. `did:webvh`), and exhaustive KYC/KYB attestation permutations.
+ * - `all`: Full suite (Tier A + Tier B).
+ */
+export type VectorTier = 'core' | 'adversarial' | 'all';
+
+/**
  * A single, self-contained conformance vector. `input` is category-specific and
  * carries fully-formed, pre-signed artifacts so the vector is reproducible
  * against ANY implementation without re-signing.
@@ -59,6 +68,47 @@ export interface ConformanceVector {
   reason: string;
   /** Category-specific input. Validated structurally by the loader. */
   input: unknown;
+  /**
+   * OPTIONAL, for an `entity-card` vector (suite 1.17.0 or later): what the verifier must report of
+   * the Card's attestations, requirements and capability credentials, and the code of a Card it
+   * refuses. The runner holds the adapter's `report` to it and never gives it to the adapter, which
+   * is given `input` alone. Present, the vector passes only when the adapter's outcome is
+   * `expected` and its `report` is given and matches this in every member given, a refused Card's
+   * included; an adapter that gives no `report` fails it. Where a credential or the Card breaks more
+   * than one rule, a code here may be a list, of which the report may give any one
+   * ({@link ExpectedCode}).
+   */
+  expectedReport?: EntityCardExpectation;
+  /**
+   * Never stated in a file under `conformance/vectors/`: what the reference implementation reports
+   * of the Card, which the loader's `loadReferenceVectors` reads from `conformance/reference/`, the
+   * reference suite, which is not normative. Each code is the one REFERENCE-IMPLEMENTATION.md's
+   * verifier gives, and `didResolutions` how many DIDs it resolves. Present, the runner holds the
+   * adapter's `report` to it as well as to `expectedReport`.
+   */
+  referenceReport?: EntityCardExpectation;
+}
+
+/**
+ * A file of the reference suite, under `conformance/reference/`, which is not normative: for
+ * vectors of the file under `conformance/vectors/` it names, the report the reference
+ * implementation gives of each ({@link ConformanceVector.referenceReport}), and whole vectors that
+ * hold only what the reference does where the specification leaves the Verifier a choice.
+ */
+export interface ReferenceFile {
+  /**
+   * The suite version of the file it overlays. The file itself changes with the reference
+   * implementation, in any release of `@kya-os/mcp`, and `SUITE-MANIFEST.json` does not pin it.
+   */
+  version: string;
+  /** Category of every vector `reports` names and every vector of `vectors`. */
+  category: VectorCategory;
+  /** The name of the file under `conformance/vectors/` whose vectors `reports` names. */
+  overlays: string;
+  /** For each vector named, the reference's report of it. */
+  reports: { id: string; referenceReport: EntityCardExpectation }[];
+  /** Vectors the normative suite does not hold, each `expectedReport` the reference's report. */
+  vectors: ConformanceVector[];
 }
 
 /** A versioned file of vectors as stored on disk under `conformance/vectors/`. */
@@ -79,6 +129,12 @@ export interface AdapterResult {
   outcome: ExpectedOutcome;
   /** Optional human-readable reason (especially useful on rejection). */
   detail?: string;
+  /**
+   * For an `entity-card` vector (suite 1.17.0 or later): what the implementation reports of the
+   * Card, on either outcome. An `entity-card` vector that states `expectedReport` passes only
+   * when this is given and matches it ({@link ConformanceVector.expectedReport}); others ignore it.
+   */
+  report?: EntityCardReport;
 }
 
 // ── Category-specific input shapes ────────────────────────────────────────────
@@ -339,15 +395,190 @@ export interface EntityCardAccountabilityInput {
  * are the remaining serializable verify deps.
  */
 export interface EntityCardInput {
-  /** The EntityCard to parse + verify. */
+  /**
+   * The EntityCard to parse + verify. A string (suite 1.17.0 or later) is the Card's JSON text, which
+   * the verifier parses as SPEC-ENTITY-CARD.md §4.1.2 reads one: of the members of one object that
+   * share a name, the lexically last.
+   */
   card: unknown;
-  /** Trusted issuer allowlist (default: the implementation's own default). */
+  /**
+   * Trusted issuer allowlist (default: the implementation's own default). It is the issuers trusted
+   * for capability credentials (SPEC-ENTITY-CARD.md §9.5), never for an attestation.
+   */
   trustedIssuers?: string[];
-  /** For a card carrying `responsibleParty`: the delegation chain + context to recompute. */
+  /**
+   * For a card carrying `responsibleParty`: the delegation chain + context to recompute. Absent, the
+   * verifier has no means to check the `responsibleParty`, so its accountability check refuses it as
+   * `configuration_error`.
+   */
   accountability?: EntityCardAccountabilityInput;
+  /**
+   * OPTIONAL (suite 1.17.0 or later): `true` when the verifier's accountability check gets no
+   * answer, as when what it reads the Card's delegation chain from does not answer in time. The
+   * check then cannot decide for now, and refuses the Card's `responsibleParty` with a transient
+   * code, whatever `accountability` gives; the reference's accountability verifier does not answer
+   * within its deadline (`deadline_exceeded`).
+   */
+  accountabilityUnanswered?: boolean;
   /** Echoes the caller's CIMD L1 key-possession evidence. */
   cimdKeyProven?: boolean;
+  /**
+   * OPTIONAL (suite 1.17.0 or later): the relying party's requirements of attestations
+   * (SPEC-ENTITY-CARD.md §4.1.2, "Required kinds"), in order. Absent, the verifier checks no
+   * attestation, and none refuses the Card.
+   */
+  requireAttestations?: EntityCardRequirement[];
+  /**
+   * OPTIONAL (suite 1.17.0 or later): the status-list credentials the verifier reads, keyed by
+   * the URL each is served at; a URL not given answers 404, so its status cannot be read
+   * (`status_unavailable`). A list given as a string, such as one secured as a compact JWT, is
+   * served as that text, and any other as its JSON. Present, the verifier reads every entry of the
+   * purpose `revocation` or `suspension` (§4.1.2 rule 7), and the Card's own `revocation` entry,
+   * from these, holding each list to its proof and its keeper (SPEC.md §6.6). Absent, it has no
+   * status-list checker, so a credential or a Card that states such an entry is refused as
+   * `configuration_error`.
+   */
+  statusLists?: Record<string, unknown>;
+  /**
+   * OPTIONAL (suite 1.17.0 or later): the DID documents the vector serves, keyed by DID. The runner
+   * never hands them to the adapter: it serves them through {@link resolveDid}, which counts each
+   * request. A did:key resolves from the DID itself; any other DID this does not list resolves to
+   * nothing, so a credential from it is refused as `did_unavailable`.
+   */
+  didDocuments?: Record<string, unknown>;
+  /**
+   * Given by the runner (suite 1.17.0 or later) in place of `didDocuments`: the document the vector
+   * serves for `did`, a copy of its own, or `null` for a DID it serves none for. The adapter's
+   * verifier resolves every DID but a did:key through it, a status list's issuer included, and a
+   * did:key from the DID itself. The runner counts each call, and holds the adapter to that count
+   * where a vector states `didResolutions` ({@link EntityCardExpectation}).
+   */
+  resolveDid?: (did: string) => Promise<Record<string, unknown> | null>;
+  /**
+   * OPTIONAL (suite 1.17.0 or later): the verifier's clock, in epoch milliseconds, which a
+   * credential's window and a status list's are read against.
+   */
+  nowMs?: number;
+  /**
+   * OPTIONAL (suite 1.17.0 or later): the caller's per-request proof, held as a `card-proof`
+   * vector holds one. A met requirement speaks for the caller only when this proof verifies and its
+   * DID is the Card's `id` (§4.1.2).
+   */
+  callerProof?: CardProofInput;
 }
+
+/**
+ * A relying party's requirement of an attestation (SPEC-ENTITY-CARD.md §4.1.2, "Required kinds"),
+ * suite 1.17.0 or later.
+ */
+export interface EntityCardRequirement {
+  /** The kind required: `KYCCredential` or `KYBCredential`. */
+  type: string;
+  /** Whose credential: the Entity's, or the Card's `responsibleParty`'s. */
+  subject: 'entity' | 'responsibleParty';
+  /** The DIDs of the issuers trusted for this kind and this party, at least one. */
+  issuers: string[];
+  /** For a `KYCCredential`, the lowest `verificationLevel` it takes: `IAL1`, `IAL2` or `IAL3`. */
+  minLevel?: string;
+  /** Whether the Card must meet it to be accepted; `true` when left out. */
+  required?: boolean;
+}
+
+/**
+ * What a verifier reports of a Card (SPEC-ENTITY-CARD.md §4.1.2, "Refusing the Card" and "Deciding
+ * a requirement"; §9.2; §11.1), suite 1.17.0 or later: plain JSON, which an adapter builds from its
+ * implementation's own result and returns as {@link AdapterResult.report}, on either outcome.
+ */
+export interface EntityCardReport {
+  /** One entry per attestation on the Card, in the Card's order. */
+  attestations: EntityCardAttestationReport[];
+  /** One entry per requirement the verifier was given, in their order; given when it was given any. */
+  requiredAttestations?: EntityCardRequirementReport[];
+  /** The names of the capabilities whose credentials verified (§9.2), in the Card's order. */
+  verifiedCapabilities: string[];
+  /** The code a refused Card carries (§11.1); absent for a Card the verifier accepts. */
+  code?: string;
+  /** For a refused Card, whether its code is transient, so the verifier could not decide (§4.1.2). */
+  transient?: boolean;
+}
+
+/**
+ * What an `entity-card` vector says a verifier reports of its Card. The runner compares
+ * `attestations`, `requiredAttestations` and `code` always, an absent `requiredAttestations`
+ * meaning the report lists no requirement and an absent `code` that it has none, each
+ * attestation's `checked`, `verified` and `code` always, its `recognized` where the report states
+ * it and its `transient` when it is given, and `verifiedCapabilities`, each name in its place, and `transient` when they are
+ * given; and `didResolutions`, when it is given, with how many times the adapter called the
+ * runner's `resolveDid`, which the runner counts itself. A code given as a list is met by any code
+ * it lists. Beside a list that holds both transient codes and codes that are not, the vector gives
+ * no `transient`, and the report's `transient` must say whether the code it gives is transient.
+ */
+export interface EntityCardExpectation {
+  /** One entry per attestation on the Card, in the Card's order. */
+  attestations: EntityCardAttestationExpectation[];
+  /**
+   * One entry per requirement of `requireAttestations`, in its order; given when it is, and where
+   * it is not, the report lists no requirement.
+   */
+  requiredAttestations?: EntityCardRequirementExpectation[];
+  /**
+   * The names of the capabilities whose credentials verified (§9.2), in the Card's order; given
+   * where the vector checks them.
+   */
+  verifiedCapabilities?: string[];
+  /** The code a refused Card carries (§11.1), or the codes it may carry; absent for a Card the verifier accepts. */
+  code?: ExpectedCode;
+  /** For a refused Card, whether its code is transient; given where `code` is, but beside a list of both kinds. */
+  transient?: boolean;
+  /**
+   * How many times the verifier may call the runner's `resolveDid` while it verifies the Card, which
+   * the runner counts, never the adapter; given only as `0`, and only in the reference suite
+   * (`conformance/reference/`), where the reference refuses or skips every credential before its
+   * issuer is resolved. When a Verifier resolves an issuer is not normative.
+   */
+  didResolutions?: number;
+}
+
+/**
+ * A code a vector expects: the one code a report must give, or, where a credential or the Card
+ * breaks more than one rule and SPEC-ENTITY-CARD.md leaves to the Verifier which of their codes it
+ * reports, the codes it may give, in code-point order, of which a report gives any one.
+ */
+export type ExpectedCode = string | readonly string[];
+
+/** What a vector says a verifier reports of one attestation: {@link EntityCardAttestationReport}, its code an {@link ExpectedCode}. */
+export type EntityCardAttestationExpectation = Omit<EntityCardAttestationReport, 'code'> & { code?: ExpectedCode };
+
+/** What a vector says a verifier reports of one requirement: {@link EntityCardRequirementReport}, its code an {@link ExpectedCode}. */
+export type EntityCardRequirementExpectation =
+  | { met: true; forCaller: boolean }
+  | { met: false; code: ExpectedCode; transient?: boolean };
+
+/** What a verifier reports of one attestation on the Card. */
+export interface EntityCardAttestationReport {
+  /**
+   * Whether its kind is one this version defines (§4.1.2): `false` for any other, which is not
+   * checked, has no code and has nothing resolved for it. Every vector states it; a report may
+   * leave it out, since §4.1.2 lets a verifier report a kind it does not recognise as unrecognised
+   * and does not require it, and the runner compares it only where the report states it.
+   */
+  recognized?: boolean;
+  /** Whether the verifier checked it: `false` for one no requirement asks for, which has no code. */
+  checked: boolean;
+  /** Whether it verified. */
+  verified: boolean;
+  /** For one checked that did not verify, the code of a rule of §4.1.2 its credential broke. */
+  code?: string;
+  /** For one with a code, whether that code is transient, so the verifier could not decide. */
+  transient?: boolean;
+}
+
+/**
+ * How a verifier decides one requirement: met, with whether it speaks for the caller, or not met,
+ * with the code the first step of "Deciding a requirement" that applies gives it and whether that
+ * code is transient.
+ */
+export type EntityCardRequirementReport = { met: true; forCaller: boolean } | { met: false; code: string; transient?: boolean };
 
 export interface AuditIntegrityInput {
   event: unknown;

@@ -27,10 +27,11 @@ function section(title: string): void {
 }
 
 /**
- * A stub capability verifier. A real one resolves each attestation VC and checks
- * its signature + trusted issuer + expiry (e.g. an adapter over `validateLevel2`).
- * Here we simply treat any capability carrying an attestation as "attested" and
- * any bare-string capability as self-declared (L1).
+ * A stub capability verifier, since the attestations below are placeholders, not
+ * signed credentials. A real host passes `createCapabilityVerifier({ didResolver })`,
+ * which checks each capability credential's type, subject, capability name,
+ * window, trusted issuer, proof and status. Here any capability carrying an
+ * attestation counts as "attested" and a bare-string capability as self-declared (L1).
  */
 const checkAttestations: CapabilityVerifier = async (capabilities) => {
   const verified: string[] = [];

@@ -29,6 +29,18 @@ const encoder = new TextEncoder();
  */
 export class CanonicalJsonError extends TypeError {}
 
+/** How {@link canonicalizeJson} writes a value. */
+export interface CanonicalJsonOptions {
+  /**
+   * Write an integer outside the safe range, beyond 2^53 - 1 either way, as RFC 8785 §3.2.2.3 writes
+   * any finite number, as ECMA-262 does, rather than refuse it. RFC 8785 asks only that such an
+   * integer SHOULD be avoided (its Appendix B), so a credential a third party signs may hold one.
+   * By default it is refused, as the library's own signed objects never hold one: a reader that
+   * holds integers exactly would read it as another number than the IEEE 754 double RFC 8785 signs.
+   */
+  readonly unsafeIntegers?: boolean;
+}
+
 /** Validate that a value has an unambiguous JSON representation. */
 export function assertCanonicalJsonValue(
   value: unknown,
@@ -51,6 +63,7 @@ class Serializer {
   constructor(
     private readonly root: string,
     readonly ancestors: WeakSet<object>,
+    readonly unsafeIntegers = false,
   ) {}
 
   /** Step into an array's element at an index, or an object's member by its key. */
@@ -96,7 +109,7 @@ function serialize(value: unknown, s: Serializer): void {
 
   if (typeof value === 'number') {
     if (!Number.isFinite(value)) s.fail('non-finite number', `: ${value}`);
-    if (Number.isInteger(value) && !Number.isSafeInteger(value)) s.fail('unsafe integer', `: ${value}`);
+    if (!s.unsafeIntegers && Number.isInteger(value) && !Number.isSafeInteger(value)) s.fail('unsafe integer', `: ${value}`);
     // The shortest form that reads back as the number, as JSON.stringify
     // writes it: -0 is written as 0.
     s.out.push(String(value));
@@ -238,16 +251,16 @@ function objectMembers(object: object, s: Serializer): JsonMember[] {
   return jsonMembers(object).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
 }
 
-/** Canonicalize a strict JSON value according to RFC 8785. */
-export function canonicalizeJson(value: unknown): string {
-  const s = new Serializer('$', new WeakSet<object>());
+/** Canonicalize a strict JSON value according to RFC 8785, as `options` say. */
+export function canonicalizeJson(value: unknown, options: CanonicalJsonOptions = {}): string {
+  const s = new Serializer('$', new WeakSet<object>(), options.unsafeIntegers === true);
   serialize(value, s);
   return s.out.join('');
 }
 
 /** Canonical UTF-8 bytes for hashing or signing. */
-export function canonicalizeJsonBytes(value: unknown): Uint8Array {
-  return encoder.encode(canonicalizeJson(value));
+export function canonicalizeJsonBytes(value: unknown, options: CanonicalJsonOptions = {}): Uint8Array {
+  return encoder.encode(canonicalizeJson(value, options));
 }
 
 /**

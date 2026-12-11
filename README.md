@@ -54,6 +54,27 @@ npm install @kya-os/mcp
 
 ---
 
+## Start here
+
+To implement KYA-OS, or to check an implementation against it, read the documents in this order:
+
+1. [CONFORMANCE.md](./CONFORMANCE.md): the conformance levels of each ladder (Core, Entity Card and Audit Assurance Profile), what each level requires, and the tests and vectors that check it.
+   Pick the level you are building to, then read the specifications below for what it covers.
+2. [SPEC.md](./SPEC.md): the core protocol, covering agent and server DIDs, delegation credentials, proofs and revocation.
+   The other specifications build on it.
+3. [SPEC-ENTITY-CARD.md](./SPEC-ENTITY-CARD.md): the Entity Card, the typed identity an agent, server or other party publishes, and the proof a caller sends with each request.
+   Read it for the Card levels of CONFORMANCE.md.
+4. [SPEC-MCP-EXTENSION.md](./SPEC-MCP-EXTENSION.md) (draft): how an MCP client and server declare KYA-OS support as an MCP extension.
+5. [AUDITABILITY.md](./AUDITABILITY.md), then [SPEC-AUDIT-READ.md](./SPEC-AUDIT-READ.md) (draft), if you record audit trails: how a recorder turns proofs and other events into a signed, append-only ledger, and how a reader retrieves and re-verifies it.
+6. [SPEC-PQ.md](./SPEC-PQ.md) (draft for TAAWG review), if your signatures must stay trustworthy once Ed25519 can be forged: post-quantum companion signatures beside the Ed25519 ones, which a 1.x implementation may ignore.
+
+[SPEC-CHANGES.md](./SPEC-CHANGES.md) lists every edit to the specifications since KYA-OS v1 was ratified, and what each asks of implementations.
+[REFERENCE-IMPLEMENTATION.md](./REFERENCE-IMPLEMENTATION.md) describes what `@kya-os/mcp` does where the specifications leave the choice to an implementation; it is not normative.
+
+To use `@kya-os/mcp` in an MCP server, start with [Migrate any MCP server in 2 lines](#migrate-any-mcp-server-in-2-lines) below, and read [UPGRADING.md](./UPGRADING.md) when you move between releases.
+
+---
+
 ## Upgrading to 1.20: proofs need a KYA-OS transport
 
 > **Breaking for servers without a KYA-OS transport.** From 1.20, every response proof (under the default body profile as under the envelope profile) is made where the KYA-OS transport sends the result, after the MCP SDK has finished it. While no KYA-OS transport is open for the middleware, `wrapWithProof`, `wrapWithDelegation`, `withPolicyGate` and `proveOutcome` throw before they run anything.
@@ -389,7 +410,7 @@ implementation for **every** runtime-state seam — the nonce cache
 flows, and sessions are shared across instances and survive restarts.
 
 Delegation grants must retain their original signed evidence: `credentialJwt` for VC-JWTs, or `delegationCredential` for object VCs.
-`wrapWithDelegation` revalidates that evidence with the same verifier as a directly presented credential on every reuse, including chain resolution, audience, scope, expiry, and configured status/revocation checks.
+`wrapWithDelegation` revalidates that evidence with the same verifier as a directly presented credential on every reuse, including chain resolution, audience, scope, expiry, and the configured status, revocation and operator's list checks.
 Store providers must preserve these fields and return only active grants; cache availability alone does not authorize a request.
 Grant expiry is bounded by the earliest credential or constraint expiry in the verified chain.
 
@@ -411,13 +432,29 @@ The `issuerDid` inside a credential is only a claim, so the chain walk also chec
 Set `delegation.trustedRootIssuers` to the DIDs allowed to issue root delegations, the Responsible Party for the whole chain.
 With it set, a chain whose root is signed by any other DID is rejected, including when a stored grant is reused.
 The list must be an array of DIDs, each a string that starts with `did:` and has no white space around it, compared whole with the root's `issuer`; creating the middleware with any other value throws a `TypeError`.
-Before it resolves any DID, reads any status list or checks any signature, the gate checks every link of the chain and then that the root's `issuer` is on the list, for object credentials and VC-JWTs alike.
+To accept grants people make in a wallet you trust, set `delegation.trustedRootWallets` to the wallets' DIDs.
+A root that `trustedRootIssuers` does not name is then admitted when the call carries an entry note for it from a listed wallet, in `params._meta` under `org.kya-os/entry-note` or as the `_kyaos_entry_note` argument.
+The note is a compact JWS, typed `kya-entry-note+jwt`, that the wallet signs with the `#entry-note` key its DID document lists under `assertionMethod`; it names the presented VC-JWT by its `jti`, its issuer, its status entry and the SHA-256 of the JWT as presented, and the person's DID document must name the wallet as its one `#list-signer` service.
+Either list meets the gate's rule that a server names whose roots it takes, and only `trustedRootIssuers` pins a root: the wallet list admits any person whose DID document names a listed wallet as its list signer.
+A note says that the grant is that person's own, made in that wallet, and nothing of what the person may do on your server: decide that yourself from the person's DID, which a tool handler is given as `context.principal.responsibleParty`.
+A root a note admits must state the server it is for, as `constraints.audience`, and an end, as the JWT's `exp`, `expirationDate` or `constraints.notAfter`; one that states either not at all is refused as `untrusted_root` before any DID is read, with a reason that says which.
+A grant the gate binds keeps its note, which each reuse checks again.
+A wallet's DID is read as a pinned root's is; the person's, whose root a note admits, is not pinned and is read under the private-network rule.
+The note's format and the order of its checks are in [REFERENCE-IMPLEMENTATION.md](./REFERENCE-IMPLEMENTATION.md#a-root-admitted-by-a-wallets-entry-note), which is non-normative: no specification requires a verifier to take a note.
+Only the credential the call presents can be admitted so: a root that `resolveDelegationChain` returns needs `trustedRootIssuers`.
+The status list the root's own entry names is kept by the wallet, so a list the wallet signed is read with no `statusListIssuers` entry.
+Before it reads any status list or checks any credential's signature, the gate checks every link of the chain and then that the root is admitted, for object credentials and VC-JWTs alike; only an entry note's check reads a DID before then, the wallet's and the person's.
 It then verifies each credential root first, with a key from its issuer's DID document, and reads a credential's status list only after that signature verifies, so a listed issuer still needs a valid signature.
 For a re-delegation, the chain comes from `resolveDelegationChain`, which runs before these checks and must bound its own I/O.
 Without it, any issuer would be accepted, including an agent signing a delegation for itself, so outside development `wrapWithDelegation` throws when it wraps a tool, with an error that names every fix.
 In local development, set `development: true`; to accept any issuer on purpose, set `delegation.allowAnyRootIssuer: true`.
 Either runs with one warning.
 A root whose `issuerDid` is not the `issuer` of its credential is refused, with or without the list and before any DID is resolved, so the `issuerDid` of an accepted root is the DID that signed it.
+
+**The operator's list:** to refuse grants your server has denied, beside the status lists their issuers keep, pass `delegation.operatorList`, an object whose `isDenied({ grantId, agentDid })` answers whether the list denies a grant or the agent it was granted to.
+The gate asks it about every credential of a verified chain, root first, after `revocationChecker`, for a presented delegation and a reused grant alike.
+`grantId` is the id the call is recorded by, and `agentDid` the DID the credential was granted to.
+Only `false` lets the call through: `true` refuses it as `delegation_revoked`, and a list that throws, answers anything else or does not answer within `dependencyTimeoutMs` refuses it too, so a list that cannot be read refuses.
 
 **Nonce providers:** give your `NonceCacheProvider` an atomic `consume(nonce, ttlSeconds, agentDid?)`.
 It must record an unseen `(agentDid, nonce)`, return literal `true` only to the call that recorded it, and reject on storage failure.
@@ -463,7 +500,7 @@ under `src/integrations/`") — contributions welcome.
 
 The built-in DID resolvers and status-list readers bound what a delegation or a request proof can make a verifier fetch, parse and keep.
 They refuse an identifier, document, list or response over a limit, never cut it to fit, and give up on one that is too slow.
-[SPEC.md §4.4.2](./SPEC.md#442-reference-implementation-resource-policy) lists every limit, and the Upgrading notes in the changelog say what changes for callers.
+[REFERENCE-IMPLEMENTATION.md](./REFERENCE-IMPLEMENTATION.md#specmd-442-resource-limits) lists every limit, and the Upgrading notes in the changelog say what changes for callers.
 Check that your DID documents and status lists are within those limits before you upgrade.
 A custom `FetchProvider` may return a `Response` whose `body` is a WHATWG `ReadableStream`, which the readers read as it streams, or a response with a `text()` or `json()` method, such as what `createSafeFetch` returns, which they read through it under the same limits.
 Verifiers bound how long they wait for any `DIDResolver` and check the document it returns, but a custom resolver must bound its own fetching and parsing.
@@ -492,9 +529,27 @@ DID-Linked Resource helpers, live testnet E2E) lives in
 [src/integrations/cheqd/README.md](./src/integrations/cheqd/README.md); see
 [examples/cheqd-dlr](./examples/cheqd-dlr/) for a complete operator flow.
 
+### SPIFFE and WIMSE: the workload an agent runs as
+
+`@kya-os/mcp/spiffe` verifies the SPIFFE identity of the workload that calls: a JWT-SVID, or the X.509-SVID of a mutual TLS peer.
+`@kya-os/mcp/wimse` verifies a WIMSE workload identity token with its proof, and accepts every form by one rule.
+Trust bundles come through the SPIFFE Workload API, which the library reads with a client of its own, over Node's `node:http2`, with no gRPC package:
+
+```typescript
+import { workloadApiBundles } from '@kya-os/mcp/spiffe';
+import { connectWorkloadApi } from '@kya-os/mcp/spiffe/workload-api';
+
+const bundles = workloadApiBundles(connectWorkloadApi()); // at SPIFFE_ENDPOINT_SOCKET
+```
+
+The full reference (the calls, how each one waits, what the operator reads, and how each one fails) lives in [src/integrations/spiffe/README.md](./src/integrations/spiffe/README.md); see [examples/spiffe/spire](./examples/spiffe/spire/) for a run against a real SPIRE server and agent.
+
+`issueAgentDeployment` and `verifyAgentDeployment` pair an agent's DID with the workload it runs as, in one credential its accountable entity signs.
+That credential is experimental: the specification does not define it yet, so its shape may change in a minor release until it does.
+
 ## Links
 
-- [Spec](./SPEC.md) | [Card Profile](./SPEC-ENTITY-CARD.md) | [Spec changes](./SPEC-CHANGES.md) | [Changelog](./CHANGELOG.md) | [DIF TAAWG](https://identity.foundation/working-groups/trusted-agents.html) | [npm](https://www.npmjs.com/package/@kya-os/mcp)
+- [Spec](./SPEC.md) | [Card Profile](./SPEC-ENTITY-CARD.md) | [Post-Quantum Profile (draft)](./SPEC-PQ.md) | [Spec changes](./SPEC-CHANGES.md) | [Reference implementation notes](./REFERENCE-IMPLEMENTATION.md) | [Changelog](./CHANGELOG.md) | [DIF TAAWG](https://identity.foundation/working-groups/trusted-agents.html) | [npm](https://www.npmjs.com/package/@kya-os/mcp)
 - [CONTRIBUTING.md](./CONTRIBUTING.md) | [CONFORMANCE.md](./CONFORMANCE.md) | [SECURITY.md](./SECURITY.md) | [GOVERNANCE.md](./GOVERNANCE.md)
 
 ## License

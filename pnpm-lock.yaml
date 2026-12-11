@@ -11,9 +11,6 @@ importers:
       jose:
         specifier: ^6.2.8
         version: 6.2.12
-      json-canonicalize:
-        specifier: 3.0.1
-        version: 3.0.1
       zod:
         specifier: ^4.4.3
         version: 4.6.5
@@ -63,6 +60,9 @@ importers:
       express:
         specifier: ^5.2.1
         version: 5.2.1
+      json-canonicalize:
+        specifier: 3.0.1
+        version: 3.0.1
       tsx:
         specifier: ^4.23.12
         version: 4.23.15

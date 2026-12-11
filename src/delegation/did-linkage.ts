@@ -1,5 +1,5 @@
 import type { DIDDocument } from './vc-verifier.js';
-import { isRecord } from '../utils/index.js';
+import { isListOf, isName, isRecord, isStringList } from '../utils/guards.js';
 
 export interface VerifyDidLinkageOptions {
   primaryDid: string;
@@ -74,6 +74,16 @@ export function normalizeDid(did: string): string {
   return did.trim();
 }
 
+/** Whether a value is a verification method as far as a DID document is read: a record with an `id` of 1 to 2,048 characters. */
+const isMethod = (method: unknown): method is { id: string } => isRecord(method) && isName(method.id);
+
+/**
+ * Whether a resolver's answer is a DID document as every reader of this package reads one: a
+ * record with an `id` that is not blank, the other names it is also known as, when it gives any,
+ * in a list of text, and its verification methods, when it has any, in a list of records that each
+ * have an `id`, as DID Core §5.2 requires of every verification method, of 1 to 2,048 characters.
+ * A list with a hole in it is no list of anything.
+ */
 export function isDidDocument(value: unknown): value is DIDDocument {
   if (!isRecord(value)) {
     return false;
@@ -81,9 +91,10 @@ export function isDidDocument(value: unknown): value is DIDDocument {
   if (typeof value['id'] !== 'string' || value['id'].trim().length === 0) {
     return false;
   }
-  if (value['alsoKnownAs'] !== undefined) {
-    return Array.isArray(value['alsoKnownAs']) &&
-      value['alsoKnownAs'].every((entry) => typeof entry === 'string');
+  const { alsoKnownAs, verificationMethod } = value;
+  if (alsoKnownAs !== undefined && !isStringList(alsoKnownAs)) {
+    return false;
   }
-  return true;
+  return verificationMethod === undefined || isListOf(verificationMethod, isMethod);
 }
+

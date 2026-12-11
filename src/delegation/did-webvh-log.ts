@@ -30,7 +30,7 @@ import { logger } from '../logging/index.js';
 import { loggedWords } from '../utils/thrown-words.js';
 import { DeadlineExceededError } from '../utils/deadline.js';
 import { admitParsedDidDocument } from './did-document-walk.js';
-import { hasIdTypeAndController } from './verification-method-shape.js';
+import { hasWellFormedMethods } from './verification-method-shape.js';
 import { didwebvh, linesOf, logRefusal, noEntryInForce, versionIdsOf, type WebvhMethod, type WebvhMethodResult } from './did-webvh-method.js';
 import type { DidWebvhResolveOptions } from './did-webvh-policy.js';
 import type { CheckedWebvhLog, WebvhVersionStore } from './did-webvh-seen.js';
@@ -53,7 +53,10 @@ import { admitWithin, keepVersion, storeUnansweredReason, warnStoreFailed } from
 export interface WebvhLogOptions extends DidWebvhResolveOptions, WebvhSessionBounds {
   readonly requireWitnesses?: boolean;
   readonly versionsSeen: WebvhVersionStore;
-  /** `did` is a root the verifier's operator pins, which the store is told as it keeps its version. */
+  /**
+   * `did` is a root the verifier's operator pins: the store is told so as it keeps its version, and
+   * its log is checked in a slot kept back for pinned roots (`./did-webvh-slots`).
+   */
   readonly pinned?: boolean;
   /**
    * `did`'s log as an earlier resolution verified it, which the caller has held to the last version
@@ -112,12 +115,6 @@ function namesWitnesses(witness: unknown): boolean {
   const { witnesses, threshold } = witness as { witnesses?: unknown; threshold?: unknown };
   const required = Number(threshold);
   return Array.isArray(witnesses) && witnesses.length > 0 && Number.isInteger(required) && required >= 1;
-}
-
-/** Whether `document` states its `verificationMethod`, when it states one, as methods each with an `id`, a `type` and a `controller`. */
-function hasWellFormedMethods(document: DIDDocument): boolean {
-  const methods: unknown = (document as unknown as Record<string, unknown>)['verificationMethod'];
-  return methods === undefined || (Array.isArray(methods) && methods.every((method) => hasIdTypeAndController(method)));
 }
 
 /**

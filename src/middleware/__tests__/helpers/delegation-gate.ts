@@ -5,7 +5,9 @@
  * the `error` of a refusal or a challenge, with its reason; in a session, whether the answer carries
  * the server's response proof, and whether that proof verifies as its client checks a refusal's.
  */
+import { vi } from 'vitest';
 import type { AuditTrailService } from '../../../audit/service.js';
+import { logger } from '../../../logging/index.js';
 import type { DIDResolver } from '../../../delegation/vc-verifier.types.js';
 import type { CryptoProvider, FetchProvider } from '../../../providers/base.js';
 import type { GrantStore } from '../../../providers/grant-store.js';
@@ -15,12 +17,31 @@ import type { KyaOsDelegationConfig } from '../../with-kya-os.config-types.js';
 import type { KyaOsCallContext } from '../../with-kya-os.types.js';
 import { crypto, handshake, proofOf, served, verifyReceived } from './received-proof.js';
 
+/** How the operator's log line for a delegation the gate refused begins, before the refusal's reason. */
+const REFUSED_LINE = '[kya-os] Delegation verification failed for "orders.place": ';
+
 /** How the gate resolves an issuer's DID: through a resolver, or by fetching a did:web document itself. */
 export type Resolution = { readonly didResolver: DIDResolver } | { readonly fetchProvider: FetchProvider };
 
+/** A server's identity: its did:key, and the key pair that DID is of. */
+export interface GateServer {
+  readonly did: string;
+  readonly keys: { readonly publicKey: string; readonly privateKey: string };
+}
+
+/** A fresh server identity, for a case whose delegation names its server as its audience before the gate is built. */
+export async function gateServer(): Promise<GateServer> {
+  const keys = await crypto.generateKeyPair();
+  return { did: generateDidKeyFromBase64(keys.publicKey), keys };
+}
+
 export interface GateOptions {
-  /** The issuers the gate trusts as roots. */
-  readonly trustedRootIssuers: string[];
+  /** The server's identity (default: a fresh one). */
+  readonly server?: GateServer;
+  /** The issuers the gate trusts as roots, if any: `config` may pin the root otherwise. */
+  readonly trustedRootIssuers?: string[];
+  /** The middleware's `development` switch (default: off). */
+  readonly development?: boolean;
   readonly resolution?: Resolution;
   /** The server's crypto (default: Node's). */
   readonly provider?: CryptoProvider;
@@ -33,7 +54,14 @@ export interface GateOptions {
   readonly config?: KyaOsDelegationConfig;
 }
 
+/** What a call carries beside its delegation: further arguments, such as `_kyaos_entry_note`, and its `params._meta`. */
+export interface Carried {
+  readonly args?: Record<string, unknown>;
+  readonly requestMeta?: Record<string, unknown>;
+}
+
 export async function delegationGate({
+  server: identity,
   trustedRootIssuers,
   resolution,
   provider = crypto,
@@ -41,14 +69,15 @@ export async function delegationGate({
   record,
   grantStore,
   config,
+  development,
 }: GateOptions) {
-  const server = await crypto.generateKeyPair();
-  const did = generateDidKeyFromBase64(server.publicKey);
+  const { did, keys: server } = identity ?? (await gateServer());
   const kyaos = await served(createKyaOsMiddleware(
     {
       identity: { did, kid: `${did}#${didKeyFragment(did)}`, ...server },
       session: { sessionTtlMinutes: 60 },
-      delegation: { ...config, ...resolution, trustedRootIssuers },
+      delegation: { ...config, ...resolution, ...(trustedRootIssuers === undefined ? {} : { trustedRootIssuers }) },
+      ...(development === undefined ? {} : { development }),
       ...(record === undefined ? {} : { audit: { record } }),
       ...(grantStore === undefined ? {} : { grantStore }),
     },
@@ -65,15 +94,68 @@ export async function delegationGate({
       return { content: [{ type: 'text', text: 'placed' }] };
     },
   );
-  /** The answer to a call in `sessionId` (default: none) with `delegation`, or with none when it is undefined. */
-  const answer = async (delegation: unknown, sessionId?: string) => {
-    const result = await handler(delegation === undefined ? {} : { _kyaos_delegation: delegation }, sessionId);
+  /**
+   * The answer to a call in `sessionId` (default: none) with `delegation`, or with none when it is undefined, and with what
+   * `carried` adds.
+   */
+  const answer = async (delegation: unknown, sessionId?: string, carried: Carried = {}) => {
+    const args = { ...(delegation === undefined ? {} : { _kyaos_delegation: delegation }), ...carried.args };
+    const result = await handler(args, sessionId, carried.requestMeta === undefined ? undefined : { requestMeta: carried.requestMeta });
     const text = result.content[0]!.text;
     const denial = text === 'placed' ? undefined : (JSON.parse(text) as { error: string; reason?: string });
     return { result, outcome: denial?.error ?? 'ran', reason: denial?.reason };
   };
   return {
     call: async (delegation: unknown) => (await answer(delegation)).outcome,
+    /**
+     * The gate's answer to a call with `delegation`: `ran`, or, for a refusal, the code it logged
+     * for the operator, which the client is not told. It watches the logger's warnings for the
+     * call alone, so a test that watches them itself does not use it.
+     */
+    coded: async (delegation: unknown) => {
+      const warn = vi.spyOn(logger, 'warn').mockImplementation(() => undefined);
+      try {
+        const { outcome } = await answer(delegation);
+        if (outcome === 'ran') return outcome;
+        const logged = warn.mock.calls.find(([line]) => String(line).startsWith(REFUSED_LINE));
+        return logged === undefined ? `${outcome}, with no code logged` : (logged[1] as { code: string }).code;
+      } finally {
+        warn.mockRestore();
+      }
+    },
+    /**
+     * The gate's answer to a call with `delegation`, or with none, and with what `carried` adds, in `sessionId` when one is
+     * given: `ran`; for a refusal of the delegation, the code the gate logged for the operator, with `(transient)` after it
+     * when the log says it is; or, for any other refusal, its `error`. It watches the logger's warnings for the call alone.
+     */
+    logged: async (delegation: unknown, carried: Carried = {}, sessionId?: string) => {
+      const warn = vi.spyOn(logger, 'warn').mockImplementation(() => undefined);
+      try {
+        const { outcome } = await answer(delegation, sessionId, carried);
+        if (outcome === 'ran') return outcome;
+        const logged = warn.mock.calls.find(([line]) => String(line).startsWith(REFUSED_LINE));
+        if (logged === undefined) return outcome;
+        const { code, transient } = logged[1] as { code: string; transient?: boolean };
+        return transient === true ? `${code} (transient)` : code;
+      } finally {
+        warn.mockRestore();
+      }
+    },
+    /**
+     * The reason the gate logged for the operator, whole, as it refused a call with `delegation` and with what `carried`
+     * adds; `ran` for a call it let through, and `undefined` for a refusal it logged no reason for.
+     */
+    loggedReason: async (delegation: unknown, carried: Carried = {}) => {
+      const warn = vi.spyOn(logger, 'warn').mockImplementation(() => undefined);
+      try {
+        const { outcome } = await answer(delegation, undefined, carried);
+        if (outcome === 'ran') return outcome;
+        const line = warn.mock.calls.map(([line]) => String(line)).find((line) => line.startsWith(REFUSED_LINE));
+        return line?.slice(REFUSED_LINE.length);
+      } finally {
+        warn.mockRestore();
+      }
+    },
     /** The gate's answer in `sessionId`, to a call with `delegation`, or with none. */
     callIn: async (sessionId: string, delegation?: unknown) => (await answer(delegation, sessionId)).outcome,
     /** The gate's answer, and its reason for a refusal. */

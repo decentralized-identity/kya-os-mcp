@@ -32,7 +32,7 @@ jobs:
 
       # Run coverage on the PR branch (json reporter gives us test counts for free)
       - name: Run coverage (PR)
-        run: npx vitest run --coverage --coverage.reporter=json-summary --reporter=json --outputFile=/tmp/pr-vitest-output.json --coverage.reportOnFailure
+        run: pnpm exec vitest run --coverage --coverage.reporter=json-summary --reporter=json --outputFile=/tmp/pr-vitest-output.json --coverage.reportOnFailure
         continue-on-error: true
 
       - name: Save PR coverage and test count
@@ -58,7 +58,7 @@ jobs:
           rm -rf coverage
 
       - name: Run coverage (base)
-        run: npx vitest run --coverage --coverage.reporter=json-summary --coverage.reportOnFailure
+        run: pnpm exec vitest run --coverage --coverage.reporter=json-summary --coverage.reportOnFailure
         continue-on-error: true
 
       - name: Save base coverage

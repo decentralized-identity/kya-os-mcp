@@ -1,9 +1,22 @@
 # Adjust handles/teams as needed; @H0BB5 is a safe default owner.
+# Add non-affiliated DIF TAAWG co-maintainers to the Specification & Conformance
+# lines as multi-organization maintainership expands (see GOVERNANCE.md).
 #
 # Default owner for everything in the repo.
 * @H0BB5
 
-# ── Security-critical paths (explicit ownership) ──────────────────────────────
+# ── Specification & Language-Neutral Conformance Surface ─────────────────────
+# Slow-moving DIF TAAWG specifications, schemas, and language-neutral vectors;
+# kept distinct from fast-moving TypeScript SDK implementation paths below.
+/SPEC*.md                   @H0BB5
+/AUDITABILITY.md            @H0BB5
+/CONFORMANCE.md             @H0BB5
+/GOVERNANCE.md              @H0BB5
+/schemas/                   @H0BB5
+/conformance/               @H0BB5
+/submission/                @H0BB5
+
+# ── Security-critical SDK paths (explicit ownership) ─────────────────────────
 # Cryptographic primitives, proof signing/verification, and canonicalization.
 /src/proof/                 @H0BB5
 /src/utils/crypto-service.ts @H0BB5
@@ -11,9 +24,9 @@
 /src/providers/node-crypto.ts @H0BB5
 /src/providers/web-crypto.ts @H0BB5
 
-# Delegation, DID resolution (did:key / did:web), status-list revocation,
-# chain enforcement, audience binding, and holder binding — the authorization
-# and SSRF-adjacent surface.
+# Delegation, DID resolution (did:key / did:web / did:webvh), status-list
+# revocation, chain enforcement, audience binding, and holder binding — the
+# authorization and SSRF-adjacent surface.
 /src/delegation/            @H0BB5
 
 # Authentication handshake and authorization subsystems.
@@ -24,10 +37,8 @@
 # Session management (nonce replay, session identity state).
 /src/session/               @H0BB5
 
-# The independent conformance harness and its test vectors — changes here alter
-# what "conformant" means for every implementation.
-/conformance/               @H0BB5
-
-# CI, governance, and dependency automation.
+# Adopters, reference implementation guide, CI, governance, and automation.
+/adopters/                  @H0BB5
+/REFERENCE-IMPLEMENTATION.md @H0BB5
 /.github/                   @H0BB5
 /CODEOWNERS                 @H0BB5

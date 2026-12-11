@@ -4,11 +4,60 @@ This file holds the detail behind the Upgrading entries in CHANGELOG.md: the ste
 Each release has one section, newest first, and declares every change of behaviour against the release before it.
 CHANGELOG.md says what changed and names the section here that says what to do about it.
 
+## From 1.28.0
+
+### Do I need to do anything?
+
+Most apps need nothing.
+Check these, where they apply to you:
+
+- You set `delegation.trustedRootWallets`, pass `trustedRootWallets` to `validateDelegationChain`, or write a wallet whose entry notes such a server takes: [A root a note admits states its audience and its end](#a-root-a-note-admits-states-its-audience-and-its-end).
+- You verify X.509-SVIDs for a trust domain whose root or intermediates another CA signs: [A CA limited by its extended key usages issues no X.509-SVID](#a-ca-limited-by-its-extended-key-usages-issues-no-x509-svid).
+
+### A root a note admits states its audience and its end
+
+A wallet list pins no root: a note admits a grant by any person whose DID document names a listed wallet.
+A note carries no audience and no end of its own, so in 1.28.0 a grant that stated neither was one for every server that listed the wallet, for good.
+
+A root that an entry note admits must now state both, and one that states either not at all is refused as `untrusted_root`, before any DID is read.
+The audience is the credential's `constraints.audience`; an absent one, or an empty string, is none.
+The end is any one of the VC-JWT's `exp`, the credential's `expirationDate` and its `constraints.notAfter`, each of which the gate already refuses a grant past, and keeps a grant until.
+The refusal's reason says which is missing: `it states no constraints.audience`, `it states no end (exp, expirationDate or constraints.notAfter)`, or both, joined by `and no`, each followed by `which a root an entry note admits must`.
+
+| You | Do this |
+| --- | --- |
+| Take grants under `delegation.trustedRootWallets` | Nothing, where the wallets you list write an audience and an end into each grant. A grant that states either not at all is refused, and a stored grant made from one is not reused: the gate asks for a delegation anew. |
+| Write a wallet whose notes a server takes | State the server's DID as `constraints.audience`, and an end as `exp`, `expirationDate` or `constraints.notAfter`, in every grant you give a note for. |
+| Pin your roots with `trustedRootIssuers` alone | Nothing: a root that list names is asked for neither, as before. |
+
+What the gate does with a bound a root states is unchanged.
+A stated audience that leaves the server out is still refused as `chain_invalid`, and a stated end that has passed as `delegation_expired`, each after the note has held.
+`validateDelegationChain` applies the same rule under its `trustedRootWallets`.
+
+### A CA limited by its extended key usages issues no X.509-SVID
+
+`verifyX509Svid` now reads the extended key usage extension of every CA on a path, the trust anchor included, where 1.28.0 read the leaf's alone.
+A CA that states the extension states `id-kp-clientAuth` or `anyExtendedKeyUsage` in it, or the path through it is refused as `trust-domain`, and the operator's log gives the cause as "a signing certificate its chain names may not issue for it".
+A CA that does not state the extension is not limited, and is read as before.
+
+The CA certificates SPIRE writes itself state no extended key usages, so a trust domain whose SPIRE server signs its own CA needs nothing.
+Check a trust domain whose root or intermediates another CA signs, such as an upstream authority or a cloud provider's private CA: `openssl x509 -noout -text -in ca.pem` prints a certificate's extensions, and a CA that states extended key usages has an `X509v3 Extended Key Usage` line among them.
+A CA whose line names neither `TLS Web Client Authentication` nor `Any Extended Key Usage` is reissued without the extension, or with client authentication in it.
+
+### verifyCard warns when its attestation verifier is given no requirement
+
+Nothing changes in what `verifyCard` answers.
+A verifier is asked only about an attestation a requirement of `requireAttestations` names, as since 1.28.0: see [Attestations are checked against their own credential, and refuse the Card only where required](#attestations-are-checked-against-their-own-credential-and-refuse-the-card-only-where-required).
+Given an `attestationVerifier` and no requirement, `verifyCard` now warns once for the process through `logger.warn`, the first time that leaves an attestation of a kind this version defines unchecked.
+
+If you see the warning, state in `requireAttestations` the kinds, parties and issuers you require, or pass no verifier on the calls where you require none.
+To have a Card's KYC or KYB credential checked without refusing a Card that carries none, state the requirement with `required: false`.
+
 ## From 1.27.0
 
 ### Do I need to do anything?
 
-Most apps need nothing: code written for 1.26.0 compiles against this version unchanged, and a 1.26.0 client still works against it.
+Most apps need nothing: code written for 1.27.0 compiles against this version unchanged, except where a case below says otherwise, and a 1.27.0 client still works against it.
 Check these, where they apply to you:
 
 - You verify Card request proofs for a call with no params, such as `tools/list`: [A Card request proof covers a call with no params by its method](#a-card-request-proof-covers-a-call-with-no-params-by-its-method).
@@ -16,7 +65,11 @@ Check these, where they apply to you:
 - You read the handshake response, or send `clientProtocolVersion`: [The handshake states its protocol version](#the-handshake-states-its-protocol-version).
 - You keep response proofs as evidence of your calls, or run an Entity Card server: [A response proof can name the call it answers](#a-response-proof-can-name-the-call-it-answers).
 - You read `ProofMeta.sessionId`, or call `ProofGenerator.generateProof` with a session of your own: [ProofMeta.sessionId is optional](#proofmetasessionid-is-optional).
+- You issue KYC or KYB credentials, verify Card attestations, gate anything on a Card's attestations, or show them: [Attestations are checked against their own credential, and refuse the Card only where required](#attestations-are-checked-against-their-own-credential-and-refuse-the-card-only-where-required).
 - You load the Card or detached proof schema by its `$id`, implement the conformance adapter, mount a did:webvh Card, run several processes that resolve did:webvh DIDs, or resolve did:webvh on Node 20: [A Card DID may be a did:webvh](#a-card-did-may-be-a-didwebvh).
+- You check a delegation's status with `StatusList2021Manager.checkStatus` or `CheqdStatusListResolver`, and act on why it refuses: [A status entry no list could answer is refused before any list is read](#a-status-entry-no-list-could-answer-is-refused-before-any-list-is-read).
+- You gate tools on a delegation and match the words the gate throws or warns when no setting names whose roots it takes, accept grants people make in a wallet you trust, keep a list of the grants you deny, or keep grants in a `GrantStore` of your own: [Roots admitted by a wallet's entry note, and the operator's list](#roots-admitted-by-a-wallets-entry-note-and-the-operators-list).
+- You run the conformance suite against an adapter of your own: [Conformance suite 1.17.0](#conformance-suite-1170).
 
 ### A Card request proof covers a call with no params by its method
 
@@ -137,6 +190,165 @@ Code that reads `meta.sessionId` as a string handles `undefined`, which a respon
 `validateDetachedProof` and the verifier accept a proof with no `sessionId` that carries a `requestProofDigest`, and refuse one that carries neither.
 `schemas/detached-proof.json` moves to `https://schema.kya-os.org/v1/protocol/proof/detached/v1.3.0` to say so; v1.2.0 is unchanged.
 
+### Attestations are checked against their own credential, and refuse the Card only where required
+
+A Card's `attestations` admitted two kinds, `IdentityVerification` and `CapabilityAttestation`, and the schema refused any other, so a Card carrying a kind that a later version or a profile adds was refused whole.
+An attestation's `subject` and `issuer` were labels the Card stated: `verifyCard` handed the `attestationVerifier` the label `subject` as the party to check the credential against, so a genuine credential about any party passed when the Card labelled that party its subject, the unverified `principal` included.
+And an attestation that did not verify refused the whole Card.
+
+SPEC-ENTITY-CARD §4.1.2 now has an attestation checked against what its credential states, and it refuses the Card only where the relying party requires its kind:
+
+- An attestation is `{ type, vc }`, and `type` is one of the types the credential states for itself.
+  This version defines `KYCCredential`, about a person, with `verificationLevel` one of `IAL1`, `IAL2` and `IAL3`, and `KYBCredential`, about an organisation.
+  A credential lists one of them, not both, and lists `https://kya-os.org/ns/attestation/v1` in its `@context` right after a base context; that context defines each kind and member as a full IRI, and the library exports it as `ATTESTATION_CONTEXT_DOCUMENT`.
+- A credential a Card carries, an attestation's or a capability's, is a Verifiable Credential of one data model: its `type` lists `VerifiableCredential`, its `@context` lists the model's base context first, it states its window with that model's members, `validFrom` and `validUntil` in VC Data Model 2.0, `issuanceDate`, which 1.1 requires, and `expirationDate` in 1.1, and as a JWT it is a 1.1 credential in a VC-JWT's `vc` claim or a 2.0 credential as the payload.
+  Any other is `attestation_malformed`.
+- The issuer and the subject are read from the credential.
+  The subject must be the Entity, or the Card's `responsibleParty` once the accountability check has verified it and while the Card is not revoked, and is never the `principal`.
+  When neither check decided whether the Card binds the party, a credential about it takes the first of their codes, the accountability check's then the revocation check's, that is not transient, such as `configuration_error`, else the accountability check's.
+  A `KYCCredential` about the Entity counts only where the Card's `entityType` is `human`, and a `KYBCredential` about the Entity only where it is not.
+- `verifyCard` checks an attestation only where one of your requirements asks for it.
+  One of a kind no requirement names, or about a party of the Card no requirement of its kind names, is reported `{ type, verified: false, checked: false }`, with no code and nothing resolved for it; one about a party is reported with the `issuer`, `subject` and `expiresAt` its credential states.
+- The issuers trusted for KYC and KYB are the ones your requirements of the kind name for the party the credential is about, and no others: an issuer you name for the responsible party's KYC verifies no KYC about the Entity, and `trustedIssuers` is for capability credentials only.
+- `verifyCard` reads each credential it checks, holds it to its label, its kind, its context, the Card and the issuers your requirements of its kind name for its subject, and only then asks the `attestationVerifier`, with the credential's own subject as `subjectDid` and those issuers as `trustedIssuers`.
+  The `attestationVerifier` reads the validity window at its own clock.
+- No attestation changes the level, and none changes `ok` unless a requirement of `requireAttestations` needs it.
+  Each is reported with whether it verified and, when it did not, the code of why.
+- An attestation of a kind the verifier does not recognise is not checked, and is reported as `{ type, verified: false, recognized: false, checked: false }`.
+
+The library now ships the verifiers to pass: `createAttestationVerifier` checks a KYC or KYB credential, and `createCapabilityVerifier` each capability's `CapabilityAttestationCredential`, each from a trusted issuer, under a key its DID document lists for `assertionMethod`, and against its status list when it states one.
+Each trusts an issuer only as the credential spells it in normal form, a `did:web` host, or a `did:webvh` DID's after its SCID, in lower case and each segment with every character but ASCII letters, digits, `.`, `-` and `_` percent-encoded in upper-case hex, so a Card cannot make it resolve one trusted issuer once per spelling.
+Credentials checked at once share one resolution of an issuer, and copies of one credential on one Card, the same JSON member order aside, are checked once: `verifyCard` asks your `attestationVerifier` once about each attestation however many times the Card carries it, and reports each copy with that answer.
+`signCardCredential` signs such a credential as its issuer.
+
+The Card schema moves to `identity/card/v1.3.0`, the version [A Card DID may be a did:webvh](#a-card-did-may-be-a-didwebvh) names too: one version carries both changes.
+It admits any non-empty `type`, and keeps an attestation's `subject` and `issuer`, deprecated and not read, so every Card valid under `identity/card/v1.2.0` is valid under it.
+
+| | Before | Now |
+| --- | --- | --- |
+| An attestation of a known kind that does not verify | `ok: false` | `ok` unchanged unless its kind is required; the entry is `verified: false`, with `code`, `transient` and `reason` |
+| A KYC or KYB credential you require | Read from `ok`, which passed a Card with none | `requireAttestations`, naming the kind, whose credential (`subject`), the issuers you trust for it (`issuers`) and, for KYC, `minLevel`; the Card is `ok` only when one met each, and `requiredAttestations` says why not |
+| The issuers trusted for KYC and KYB | `trustedIssuers`, default `did:web:example.com` | The `issuers` of your requirements of the kind about the credential's subject; `trustedIssuers` is for capability credentials only |
+| An attestation of a kind no requirement names, or about a party no requirement of its kind names | Passed to the `attestationVerifier` | Not checked: `checked: false`, no code, and the `attestationVerifier` is not asked |
+| An attestation of another kind | Refused by the schema | Parses; reported `recognized: false` and `checked: false`, and not passed to the `attestationVerifier` |
+| An `IdentityVerification` or `CapabilityAttestation` attestation | One of the two kinds | A kind this version does not recognise, so it counts for nothing |
+| An attestation's `subject` and `issuer` | Labels; `subject` was the verifier's `ctx.subjectDid`, the Card's `id` when absent | Deprecated and not read; `ctx.subjectDid` is the subject the credential states, already held to the Card |
+| A credential about the `principal`, or about a party the Card is not bound to | Verified when the `attestationVerifier` said so | `attestation_subject_mismatch`, and the `attestationVerifier` is not asked |
+| An expired credential, or one not yet valid | As the `attestationVerifier` decided | Still the `attestationVerifier`'s to decide, at its own clock; `createAttestationVerifier` refuses it as `attestation_expired` or `attestation_not_yet_valid` |
+| What the `attestationVerifier` answers | `boolean` | An `AttestationVerdict`, `{ verified, code?, reason? }`; a `boolean`, or any other answer, is `configuration_error` |
+| An `attestationVerifier` that throws | `verifyCard` rejects | That entry is `verified: false`, with `runtime_error` or the code the thrown refusal carries |
+| An entry of `VerifyCardResult.attestations` | `{ type, subject?, verified }` | `CardAttestationResult`: `{ type, verified, checked?, recognized?, issuer?, subject?, expiresAt?, claims?, code?, transient?, reason? }` |
+| `Attestation['type']` | `'IdentityVerification' \| 'CapabilityAttestation'` | `string`; `KNOWN_ATTESTATION_TYPES` and `isKnownAttestationType` name the kinds this version defines |
+
+The new refusal codes are `attestation_malformed`, `attestation_subject_mismatch`, `attestation_expired`, `attestation_not_yet_valid`, `attestation_revoked`, `attestation_suspended`, `untrusted_issuer` and `attestation_required`; none is transient.
+`RefusalCode` gains them, so a `Record<RefusalCode, string>` or an exhaustive `switch` over `RefusalCode` no longer compiles until it names them.
+`Attestation['type']` is now a `string`, so code that assigns it to the old union `'IdentityVerification' | 'CapabilityAttestation'` no longer compiles, nor does an exhaustive `switch` over the two old kinds whose `default` assigns the kind to `never` (`const exhaustive: never = a.type`), nor a function with a declared return type, or any function under `noImplicitReturns`, that returns from a `switch` over the two old kinds with no `default`.
+Without either, such a function still compiles and returns `undefined` for an attestation of a new kind, as does a `switch` that does not return from each case, which matches none of them, so search for the two old names as well.
+Neither old kind counts for anything now, so remove that code, or give the `switch` a `default` that handles a kind it does not name, in place of one that asserts there is none.
+For the same reason `AttestationSchema.shape.type` is a `ZodString`, with no `options`; read the kinds this version defines from `KNOWN_ATTESTATION_TYPES`.
+
+What to do, where it applies to you:
+
+- **You issue KYC or KYB credentials.**
+  Issue a `KYCCredential` whose `credentialSubject` is `{ id, verificationLevel, provider? }`, stating the identity assurance level the check met, or a `KYBCredential` whose `credentialSubject` is `{ id, provider? }`.
+  Make `id` the Entity's DID or its responsible party's, never the principal's, and put it on the Card as `{ type: 'KYCCredential', vc }` or `{ type: 'KYBCredential', vc }`, without `subject` or `issuer`.
+  List `https://www.w3.org/ns/credentials/v2` first and `https://kya-os.org/ns/attestation/v1` second in its `@context`, list `VerifiableCredential` and one kind in its `type`, state its window as `validFrom` and `validUntil`, and spell your DID as its `issuer` in normal form, a `did:web` host in lower case.
+  A VC Data Model 1.1 credential lists `https://www.w3.org/2018/credentials/v1` first instead, states `issuanceDate` and `expirationDate`, and as a JWT goes in a VC-JWT's `vc` claim; a 2.0 credential as a JWT is the payload itself, and states its `issuer`, which VC Data Model 2.0 requires, so a JWT's `iss` alone, which names the issuer of a 1.1 VC-JWT, does not name it (`attestation_malformed`).
+  Write each date with its offset from UTC, a 1.1 date too, although 1.1 lets a date leave it out: one without it is `attestation_malformed`.
+  A 1.1 credential as an object should also list after the attestation context `https://www.w3.org/ns/credentials/status/v1` when it states a `BitstringStatusListEntry`, then `https://w3id.org/security/data-integrity/v2`, and `signCardCredential` adds each to one that does not.
+  State a proof's `created`, when you state one, as an RFC 3339 date-time with its offset from UTC and its `T` and `Z` in upper case, the `dateTimeStamp` VC Data Integrity requires: any other is refused as `invalid_proof` before your DID is resolved, and `signCardCredential` refuses to sign with one.
+  Make the proof's `verificationMethod` your DID, as the credential's `issuer` spells it, then `#` and the key's fragment, with no path or query, and state no `previousProof`: a member of a proof chain is not one proof, and either is refused before your DID is resolved.
+  You may carry your `eddsa-jcs-2022` proof in a proof set, a `proof` that is an array of objects, beside a proof of another suite, such as a post-quantum one: a verifier reads each `eddsa-jcs-2022` proof of the set and no other, needs at least one, and refuses the credential when any proof it reads fails, so a proof you add of a suite this version does not define is neither read nor refused.
+  Sign the `@context` you state: a credential whose proof states an `@context` other than the credential's own, such as one with a context appended after it was signed, is refused as `attestation_malformed`, and `signCardCredential` signs the whole `@context`.
+  Sign a JWT with the `alg` `EdDSA`, or `Ed25519`, the name RFC 9864 registers for the same signature, give it no `kid`, or one written as a `verificationMethod` is or as `#` and the key's fragment alone, and state neither `crit` nor `b64` in its header, which RFC 7797 forbids a JWT; any other is refused before your DID is resolved.
+  Serve each status list as a credential as an object with its `eddsa-jcs-2022` proof embedded, as SPEC.md §6.6 reads one: a verifier refuses a list served as a compact JWT as `status_signer_untrusted`.
+  State the key you sign credentials and lists under in the first of `publicKeyJwk`, `publicKeyMultibase` and `publicKeyBase58`, in that order, its verification method states, a `publicKeyMultibase` as a Multikey, with its header `0xed 0x01`, and a `publicKeyJwk`'s `x` as RFC 7515 §2 writes base64url, with no padding, no white space and no set bits past its last byte: a verifier reads the key from that member alone, whatever the others state, reads no other member of a JWK, such as `key_ops`, and refuses a key that member does not give as `did_invalid`.
+  Serve your DID document as a document of your DID, as W3C Controlled Identifiers v1.0 §2.2 writes one: its `id` your DID, and each of its `verificationMethod` a map whose `id`, `type` and `controller` are non-empty strings, in a list; a verifier refuses any other as `did_invalid`, whichever method your proof names and whichever resolver read it, where a malformed method your proof did not name was let through.
+  Make the method you sign under one whose `controller` is your DID, listed once by its `id`, under `verificationMethod` or embedded under `assertionMethod`: a verifier finds no key in a method of another controller, in an `id` two methods have, or in a method embedded under another relationship alone, and refuses the credential as `key_not_authorized`.
+  Leave out a member you do not state rather than writing it as `null`: a `credentialStatus`, or a JWT's `exp` or `nbf`, of `null` is `attestation_malformed`, and a `proof` of `null` is `invalid_proof`.
+  Name each member of a JWT's header and payload once: of the members that share a name a verifier reads the lexically last, as SPEC.md §7.8 reads a VC-JWT's.
+  Write each `statusListCredential` as a `URI` as RFC 3986 §3 writes one, with nothing before or after it: one with white space, a character outside ASCII or a `%` that opens no two hexadecimal digits is `attestation_malformed`.
+  Give each status entry a `type`, and a `BitstringStatusListEntry` its `statusPurpose`; a verifier reads only a `BitstringStatusListEntry` of the purpose `revocation` or `suspension`, and refuses a credential with another entry as `configuration_error`, which it cannot show holds.
+  A verifier on an earlier release refuses a Card that carries either kind, since its schema admits only the two old ones, so carry them only for verifiers that have upgraded.
+- **You issue capability credentials.**
+  List `https://kya-os.org/ns/capability/v1` second in a `CapabilityAttestationCredential`'s `@context`, right after its base context, as SPEC-ENTITY-CARD §9.2 now requires; `createCapabilityVerifier` refuses one that does not, and `CAPABILITY_CONTEXT_DOCUMENT` is that context's document.
+  Its other rules are those of a KYC or KYB credential above: `VerifiableCredential` in its `type`, the window members of its data model, and your DID as its `issuer` in normal form.
+- **You verify Cards.**
+  Pass `attestationVerifier: createAttestationVerifier({ didResolver, statusListChecker })` and `capabilityVerifier: createCapabilityVerifier({ didResolver, statusListChecker })`, with the issuers you trust for capability credentials as `trustedIssuers`.
+  A credential that states a status needs the `statusListChecker`, and is reported `configuration_error` without one.
+  Build it with `verifyStatusList`, which reads each list only from its keeper: both factories throw a `TypeError` for a `createRevocationChecker` without it, as `statusListChecker` or `suspensionChecker`, since that checker reads whatever list the entry's URL serves, and a list nobody signed would show a revoked credential as clear.
+  They also throw a `TypeError` for a `createRevocationChecker` built with a `statusPurpose` other than the one it is asked about, `revocation` for `statusListChecker` and `suspension` for `suspensionChecker`, since it would refuse every entry it reads as malformed.
+  A checker you write yourself is taken as it is, and must hold each list to its keeper (SPEC.md §6.6) itself.
+  A checker built with `verifyStatusList` refuses a list served as a compact JWT, which it cannot verify, as `status_signer_untrusted`, where it gave `status_unavailable`, for a credential's list and for the Card's own; asking again does not change it.
+  Give such a checker a `fetch` that answers `text()`, as `createSafeFetch` does: through one that answers only `json()`, a list that is not JSON, a compact JWT among them, cannot be told from a JWT, and is `configuration_error`, where it was `status_unavailable`.
+  A checker built with `verifyStatusList: createStatusListProofVerifier(...)` reads the key a list is signed under as a credential's is read, for a credential's list, the Card's own and a delegation hop's: a list whose proof names a key its signer lists that is not a usable Ed25519 key is `did_invalid`, as that code's documentation says, where the checker gave `status_signer_untrusted`.
+  A `publicKeyMultibase` without its Multikey header, which the checker read before, is such a key; the function `createStatusListProofVerifier` returns still resolves `false` for such a list, as it does on every failure.
+  A credential JWT whose signature is not 64 bytes, the length of an Ed25519 signature, is `invalid_proof` before its issuer is resolved, where an issuer that could not be reached made it `did_unavailable`.
+  An issuer or list signer that is a `did:key` not decoding to an Ed25519 public key, such as a P-256 `did:key`, is `did_invalid` from the DID alone, and your `didResolver` is not asked for it, where a resolver that found it no document and said no why made it the transient `did_unavailable`; a delegation's issuer is held to the same rule.
+  A `did:webvh` DID with no location after its SCID, which did:webvh v1.0 does not allow, has no normal form, so `didNormalForm` throws a `URIError` for it, it is never a trusted issuer, and a credential about it is about no party, where it was read as a DID whose location is empty.
+  One that states a `suspension` entry, as Bitstring Status List v1.0 lets an issuer pause a credential it may later restore, also needs a `suspensionChecker`, such as `createRevocationChecker` given `statusPurpose: 'suspension'` and the same `verifyStatusList`; a set bit is `attestation_suspended`.
+  A `BitstringStatusListEntry` of purpose `refresh` or `message` is not read; an entry of another type is never left unread for its purpose, and is `configuration_error`, below.
+  Entries are read in the credential's order, and the first set bit decides, though a list before it could not be read; only when no bit is set does a list that could not be read refuse the credential, with that list's code.
+  An entry whose index is at or past the end of its list names no bit, and is `attestation_malformed`, which asking again does not change.
+  So is an entry no list could answer, which the checker refuses before it fetches the list: a `statusListIndex` that is not a string of ASCII digits, which may open with zeros, a `statusListCredential` that is not an absolute URL, or an `id` that is the URL of its list.
+  An absolute URL is a `URI` as RFC 3986 §3 writes one, with nothing before or after it, whether or not its host can be reached: one with a port past 65535 is read, and its list could not be read (`status_unavailable`).
+  A list at an `http` URL your checker's configuration does not bind is `host_refused`, before any request.
+  An entry that states no `type`, or a `BitstringStatusListEntry` that states no `statusPurpose`, is `attestation_malformed`, and its issuer is not resolved.
+  An entry whose `type` is an array is a `BitstringStatusListEntry` when the array lists that type.
+  An entry of another type, such as a `StatusList2021Entry`, or of a purpose Bitstring Status List v1.0 does not define, which it lets an issuer name, is `configuration_error`: the verifier has no checker to read it, and a system that scores Entities does not count it against the Entity.
+  A credential as an object is canonicalized as RFC 8785 writes it, so an integer beyond 2^53, which the library's own signed objects refuse, verifies in a credential a Card carries.
+  A credential whose arrays and objects nest more than 64 levels deep, the protocol's nesting bound, is `attestation_malformed`; one nested exactly 64 deep is read.
+  A credential's `eddsa-jcs-2022` proof that states no `@context` is checked with none, as W3C vc-di-eddsa §3.3.2 checks it, so the 1.x allowance for a proof that signed the document's `@context` without stating it, which delegations and status lists keep, does not reach it (`invalid_proof`).
+  A `did:web` subject or issuer is compared with its host's ASCII letters in either case, and no other character folded.
+  Each verifier gives the check of one credential, the resolution of its issuer and each read of its status together, its `dependencyTimeoutMs`, 5 seconds by default, and answers within it, so `verifyCard` adds no deadline of its own to a verifier passed to it directly whose deadline is no longer than its own; give `verifyCard` a longer one than a verifier you wrap in a function of your own ([Deadlines](#a-dependency-that-can-take-longer-than-5-seconds-to-answer)).
+  Name the issuers you trust for KYC and KYB in your requirements, below; `trustedIssuers` does not reach attestations.
+- **You require a verified KYC or KYB credential, or relied on `ok: false` for a Card whose KYC or KYB did not verify.**
+  Say so to `verifyCard`, and gate on `ok` and on whether each met requirement speaks for the caller:
+
+  ```ts
+  const result = await verifyCard(card, {
+    ...deps,
+    requireAttestations: [{ type: 'KYCCredential', subject: 'entity', issuers: ['did:web:kyc.example'], minLevel: 'IAL2' }],
+  });
+  const admitted = result.ok && result.requiredAttestations!.every((requirement) => requirement.required === false || (requirement.met && requirement.forCaller));
+  ```
+
+  The Card is then `ok` only when a `KYCCredential` about the Entity, from `did:web:kyc.example`, at `IAL2` or above verified.
+  A Card is public, so whoever presents one gets the same `ok`: `forCaller` is `true` only when `result.proof` verified and its `did` is the Card's `id`, so the caller holds the Entity's key, and `admitted` above acts on a met requirement only then; it skips a requirement with `required: false`, which refuses nothing, so a Card that carries such a credential admits whom the same Card without it would.
+  For the credential of the Card's responsible party, such as an agent's operator, say `subject: 'responsibleParty'`; to trust one issuer for the Entity and another for its responsible party, state two requirements.
+  Otherwise it is refused with the code of one that would have met the requirement had it verified, a transient one first, so a `did_unavailable` says to ask again, or with `attestation_required` when none could; `result.requiredAttestations` has one entry per requirement, saying whether it was met and why not.
+  A `KYBCredential` takes no `minLevel`.
+  A requirement without an `attestationVerifier`, of a kind this version does not define, with a `subject` other than `entity` or `responsibleParty`, with no `issuers` or one that is not a DID, with a `minLevel` that is not a level, with a `required` that is not a boolean, or with a member other than `type`, `subject`, `issuers`, `minLevel` and `required` makes `verifyCard` reject with a `TypeError`.
+  To check a KYC or KYB credential where a Card carries one, without refusing a Card that carries none, add `required: false` to the requirement: it is checked and reported in `requiredAttestations` as any other, and leaves `ok` as it is.
+  Without a requirement of its kind, no KYC or KYB credential is checked.
+  To compare two DIDs as `verifyCard` does, use `didNormalForm` and `sameDid` from `@kya-os/mcp/card`; the package root's `normalizeDid` only trims whitespace.
+- **You wrote an `attestationVerifier`.**
+  It is now asked only about a credential that a requirement of `requireAttestations` asks for: without one, `verifyCard` never calls it, and reports every attestation `checked: false`.
+  To have it check a Card's KYC or KYB credential without refusing a Card that carries none, state a requirement with `required: false`.
+  It is asked only about a credential `verifyCard` has read, held to the Card and found from an issuer that requirement names for its subject, which it receives as `ctx.trustedIssuers`.
+  It answers an `AttestationVerdict`, `{ verified, code?, reason? }`, and no longer a boolean: one that answers a boolean no longer compiles, and a boolean answer is refused as `configuration_error`, as is a verdict whose `verified` is `true` and that states a `code`, which contradicts itself.
+  A verdict is an object, so a refusal is truthy: a verifier composed as `(await inner(attestation, ctx)) && other` would answer `true` for `inner`'s refusal and pass a forgery, which is why a boolean is never read.
+  Read `verdict.verified === true`, and never test a verdict itself: `async (a, ctx) => { const verdict = await inner(a, ctx); return verdict.verified ? await sanctionsCheck(ctx.subjectDid) : verdict; }`, where `sanctionsCheck` answers a verdict too.
+  Since `verifyCard` asks it only under a requirement, which is new in this release, a verifier that answers a boolean is never asked until you state one.
+  It reads the validity window at its own clock.
+  Answer `{ verified: false, code, reason }` to say why one did not verify.
+  If it throws, `verifyCard` no longer rejects: that one entry is reported unverified, with `runtime_error` or the code the thrown refusal carries.
+- **You call a function typed `AttestationVerifier` yourself.**
+  Its answer is an `AttestationVerdict`, an object, so code that keeps it as a `boolean`, as `const ok: boolean = await verify(attestation, ctx)`, no longer compiles.
+  Code that tests the answer itself, as `if (await verify(attestation, ctx))` or `(await verify(attestation, ctx)) ? accept() : refuse()`, still compiles, and now always takes the first branch, a refusal included.
+  Read `(await verify(attestation, ctx)).verified === true` instead.
+- **You show a Card's attestations.**
+  State a requirement, with `required: false` where the Card need not carry the credential, for each kind and party you show: an attestation no requirement asks for is not checked, so it is never `verified: true`.
+  Show as verified only an entry whose `verified` is `true`, and never one with `recognized: false`.
+  An entry with `checked: false` was not checked, so count it neither for nor against the Entity.
+  Count no transient code, nor `configuration_error` or `host_refused`, against the Entity: each says the verifier could not decide, the last by its own policy on a host.
+
+### A status entry no list could answer is refused before any list is read
+
+`StatusList2021Manager.checkStatus` and `CheqdStatusListResolver.checkStatus` now hold a delegation's status entry to SPEC.md §6.6 before they read any list, as the Card's checkers do.
+An entry whose `statusListCredential` is not an absolute URL, a `URI` as RFC 3986 §3 writes one with nothing before or after it, or whose `id` is the URL of its list, which each read like any other before, throws a `RefusalError` with the code `delegation_malformed`.
+An index that is not a string of ASCII digits, a `statusListCredential` that is not a string, and a `statusSize` other than 1 throw as before, with the same messages.
+
 ### A Card DID may be a did:webvh
 
 | If you | Do this |
@@ -196,7 +408,7 @@ It holds every log to the process store unless `didWebvh.versionsSeen` names ano
 Its `SafeFetch` must answer `text()`, since a log is read as text; a did:webvh resolution through one that does not is refused.
 `bindClientId` maps a did:webvh to its location's URL, one way: `didFromClientId` never yields a did:webvh, so a did:webvh client declares its DID in its CIMD document's `_meta["org.kya-os/did"]`.
 
-`schemas/kya-os-card.schema.json` moves to `https://schema.kya-os.org/v1/protocol/identity/card/v1.3.0`, since its five DID members accept did:webvh DIDs the schema published at `identity/card/v1.2.0` refuses.
+`schemas/kya-os-card.schema.json` moves to `https://schema.kya-os.org/v1/protocol/identity/card/v1.3.0`, since its five DID members accept did:webvh DIDs the schema published at `identity/card/v1.2.0` refuses; the same version admits any attestation `type` ([Attestations are checked against their own credential, and refuse the Card only where required](#attestations-are-checked-against-their-own-credential-and-refuse-the-card-only-where-required)).
 `v1.2.0` stays published as it is.
 `schemas/detached-proof.json` moves on to `https://schema.kya-os.org/v1/protocol/proof/detached/v1.4.0` too, since its `meta.did` accepts a did:webvh DID the schema published at `proof/detached/v1.3.0` refuses; `v1.3.0` stays published.
 A refusal of a DID of another method now says `uses "did:ion", not did:key, did:web or did:webvh`.
@@ -207,12 +419,67 @@ On Node 20, which has been past its end of life since April 2026, each of them i
 A project on Node 20 that needs did:webvh adds `didwebvh-ts@3.2.1` to its own dependencies: npm installs it with an `EBADENGINE` warning and pnpm without a word, and its own tests and this library's did:webvh tests pass there, while yarn 1 needs `--ignore-engines`.
 Where the package cannot be loaded, every did:webvh DID fails closed: it is refused as unavailable before anything is read, with a reason that names `didwebvh-ts` and the Node it declares, and no other DID method is affected.
 
+### Roots admitted by a wallet's entry note, and the operator's list
+
+| If you | Do this |
+| --- | --- |
+| Accept grants people make in a wallet you trust | Set `delegation.trustedRootWallets` to the wallets' DIDs, beside `delegation.trustedRootIssuers` or in its place, and have the client carry each grant's entry note. |
+| Keep a list of grants or agents your server refuses, beside the status lists their issuers keep | Pass it as `delegation.operatorList`, whose `isDenied({ grantId, agentDid })` answers `true` or `false`, and throws when it cannot answer. |
+| Match the words `wrapWithDelegation` throws or warns when no setting names whose roots it takes | Expect them to name `delegation.trustedRootWallets` too, after the same opening, `delegation.trustedRootIssuers is not set`. |
+| Keep grants in a `GrantStore` of your own | Keep the new `entryNote` member of each `Grant` as you keep `credentialJwt`. |
+
+`delegation.trustedRootWallets` admits a chain's root, beside the DIDs `trustedRootIssuers` names, when the call carries an entry note for it that holds for a listed wallet.
+The note rides `params._meta` under `org.kya-os/entry-note`, or the `_kyaos_entry_note` argument; where a call carries both, `params._meta` is read, as for the delegation.
+A note is a compact JWS of at most 8,192 characters, each segment base64url as RFC 7515 writes it, with a 64-byte signature.
+Its header is exactly `{ "alg": "EdDSA", "typ": "kya-entry-note+jwt", "kid": "<wallet>#entry-note" }`.
+Its payload is exactly `{ iss, sub, iat, grantIssuer, grantSha256, credentialStatus }`: the wallet's DID, which the list must name; the `jti` of the presented VC-JWT; a whole number of seconds since the epoch, at least 0, which nothing else reads; the JWT's `iss`, which is its credential's issuer; the SHA-256 of the JWT exactly as presented, in base64url; and the credential's status entry, member for member.
+The gate checks the note's form and members first, with nothing read.
+It then reads the wallet's DID document, as a pinned root's is read, and verifies the note's signature with the key of the `#entry-note` method it lists under `assertionMethod`.
+It then reads the person's DID document, the root issuer's, which must hold exactly one service with the id `#list-signer`, relative or under the person's DID, of type `KyaOsStatusListSigner`, whose `serviceEndpoint` is the wallet's DID.
+A note that fails any of these is refused as `untrusted_root`; one that cannot be checked because either document does not resolve is refused as the resolution is, `did_unavailable`, or `deadline_exceeded` for one that does not answer within `dependencyTimeoutMs`, both transient.
+Each entry of the list is a DID, as `trustedRootIssuers` takes one; creating the middleware with any other value throws a `TypeError`.
+The list meets the gate's rule that a server names whose roots it takes, so `wrapWithDelegation` needs no `trustedRootIssuers` beside it, and `allowAnyRootIssuer: true` beside it throws a `TypeError`.
+It pins no root: it admits any person whose DID document names a listed wallet as its list signer.
+A note says that the grant is that person's own, made in that wallet, and nothing of what the person may do on your server: decide that yourself from the person's DID, which a tool handler is given as `context.principal.responsibleParty`, and as the `did` of `context.responsibleParty`.
+A root a note admits is not pinned: the person's DID document is read under the private-network rule, so one on a private or local host is refused outside development, and nothing that trusts a pinned root, such as the status list a pinned root's credential names, trusts it.
+A grant the gate binds from a VC-JWT keeps the note as `Grant.entryNote`, and each reuse checks it again, reading both DID documents anew, so a wallet that stops naming itself the person's list signer ends the grant's reuse.
+The status list the root's own `credentialStatus` names, byte for byte, is kept by the note's wallet: a list there that the wallet signed is read with no `statusListIssuers` entry, and must state that URL as its `id`, and one any other issuer signed is refused.
+A `statusListIssuers` binding of that URL or its origin to the same wallet changes nothing, and one to another issuer refuses the call as `configuration_error`.
+**A limit:** a note admits only the credential the call presents, as a VC-JWT, a chain of one.
+A root that `resolveDelegationChain` returns for a re-delegation is admitted only by `trustedRootIssuers`, so a re-delegated chain under a person's root is refused as `untrusted_root` for now.
+`validateDelegationChain` takes `trustedRootWallets`, and the note as `entryNote`, of the type `@kya-os/mcp/delegation` exports as `EntryNoteCheck`, beside `trustedRootIssuers`, and the package root and `@kya-os/mcp/middleware` export `KYA_OS_ENTRY_NOTE_META_KEY`.
+The note's format is the library's own, stated in [REFERENCE-IMPLEMENTATION.md](./REFERENCE-IMPLEMENTATION.md#a-root-admitted-by-a-wallets-entry-note): no specification requires a verifier to take a note, or a wallet to give one.
+
+`delegation.operatorList` is asked about every credential of a chain that has verified, root first, after `revocationChecker`, for a presented delegation and a reused grant alike, each answer within `dependencyTimeoutMs`.
+It is asked by `grantId`, the credential's id as SPEC.md §7.8 reads it from the form it came in, which is the id the call is recorded by, and by `agentDid`, the DID the credential was granted to.
+Only `false` lets the call through: `true` refuses it as `delegation_revoked`, a throw as `status_unavailable`, or with the code of a `RefusalError` it throws, any other answer as `status_unavailable`, and no answer in time as `deadline_exceeded`, so a list that cannot be read refuses.
+A reused grant the list denies authorizes nothing, and the gate asks for a delegation anew, as for any grant that no longer verifies.
+Creating the middleware throws a `TypeError` for a value without an `isDenied` function.
+`validateDelegationChain` takes `operatorList` too, and the package root and `@kya-os/mcp/delegation` export the types `OperatorList` and `OperatorListEntry`.
+
 ### Conformance suite 1.16.0
 
 The suite adds thirty-nine did:webvh vectors in four files, for 270 vectors, and the category `did-webvh-resolution`, with the adapter method `resolveDidWebvh`.
 An adapter written for suite 1.15.0 or earlier does not type-check against `conformance/types.ts` until it implements that method.
 The `delegation-chain` input may now carry `didLogs`, the log of each did:webvh DID, from which its issuer resolves.
 CONFORMANCE.md has the input of each vector and what each negative breaks.
+
+### Conformance suite 1.17.0
+
+The suite adds 271 `entity-card` vectors in `entity-card-attestation.json`, for 541 vectors: each rule of SPEC-ENTITY-CARD.md §4.1.2 a credential can break, each step of deciding a requirement, and the capability context of §9.2.
+It adds no adapter method, so an adapter written for suite 1.16.0 still type-checks against `conformance/types.ts`.
+The `entity-card` input may now carry `requireAttestations`, `statusLists`, `didDocuments`, `nowMs`, `callerProof` and `accountabilityUnanswered`, a vector may carry `expectedReport` beside its `expected` outcome, never given to your adapter, and `AdapterResult` may carry `report`, a plain `EntityCardReport` of the Card: each attestation `checked` and `verified`, and `recognized` where your implementation reports it, with its `code` and whether it is `transient`, each requirement, the verified capabilities, and a refused Card's `code` and `transient`.
+The runner hands your adapter `resolveDid` in place of `didDocuments`, and counts each call.
+A vector may give `card` as the Card's JSON text: parse it keeping, of the members of one object that share a name, the lexically last, as `JSON.parse` does, before you verify it.
+Every vector of the file states `expectedReport`, and the runner passes it only when your outcome is the vector's `expected` and your `report` matches `expectedReport`, a refused Card's `code` included, so an adapter that returns no `report` fails every vector of the file.
+Where a credential breaks more than one rule, or a Card is refused for more than one reason, `expectedReport` gives the code as a list of the codes your verifier may give, in code-point order, and the runner passes any of them.
+Beside a list whose codes differ in whether they are transient, it gives no `transient`, and your `report` must say whether the code you give is transient.
+`expectedReport` never gives `didResolutions`, so the suite does not count how many DIDs your verifier resolves, or when.
+If your own code reads `expectedReport`, read each code as a string or a list of strings (`ExpectedCode` in `conformance/types.ts`); `AdapterResult` and `EntityCardReport` are unchanged.
+The reference suite holds twenty more, in `conformance/reference/`, and the reference's own report of many of the file's vectors: the order in which it makes its checks, the code it gives where several apply, which failed candidate a requirement reports, and how many DIDs it resolves.
+It is not normative, and a verifier that fails only its vectors still conforms; run it with `pnpm run conformance --reference`, or with `loadReferenceVectors()` in place of `loadVectors()`, to see where yours differs from the reference.
+Wire your attestation and capability verifiers, and the signer of each status list, to a resolver that reads a did:key from the DID itself and any other DID through `resolveDid`, whose calls the runner counts, your status-list checkers to the vector's `statusLists`, a list given as a string served as that text, your accountability check to no answer where `accountabilityUnanswered` is `true`, and your clock to `nowMs`, and return what your verifier reports of the Card as `report` on either outcome, as the `entity-card` section of CONFORMANCE.md says.
+`pnpm run conformance:generate:card-attestation` writes the file and the reference suite's, the same bytes on every run.
 
 ## From 1.25.0
 
@@ -1847,6 +2114,11 @@ It is one option with one name on every entry point below, and its default is 5,
 It must be a number greater than 0 and at most 2,147,483,647, the longest delay a timer holds, about 24.8 days.
 Any other value, such as `0`, a negative number, `NaN`, `Infinity`, a numeric string or `null`, throws a `TypeError` that names the option where the verifier is built, and nothing is converted.
 
+Two deadlines nest when `verifyCard` asks an `attestationVerifier` or `capabilityVerifier` from `createAttestationVerifier` or `createCapabilityVerifier`.
+The verifier gives the check of each credential one `dependencyTimeoutMs`, 5 seconds by default, for the resolution of its issuer and each read of its status together, checks the credentials of one call at once, and answers within that deadline.
+`verifyCard` gives each call of a verifier its own `dependencyTimeoutMs`, also 5 seconds by default, but adds none to a verifier from either factory passed to it directly whose deadline is no longer than its own, so that the verifier's answer, such as the code of the first status entry it could not read, is not lost to a deadline that ends at the same moment.
+A verifier whose deadline is longer than `verifyCard`'s, or one you wrap in a function of your own, is still held to `verifyCard`'s: give `verifyCard` a longer `dependencyTimeoutMs` than such a verifier, so that its deadline does not end a check the verifier still has time for.
+
 | Entry point | The waits its `dependencyTimeoutMs` sets |
 | --- | --- |
 | `delegation.dependencyTimeoutMs` of `withKyaOs` and `createKyaOsMiddleware` | every wait of the delegation gate: its DID resolution, a did:web read through the fetch provider it builds, `statusListResolver`, `resolveDelegationChain` and `revocationChecker`; a bad value is refused at startup as `delegation.dependencyTimeoutMs` |
@@ -1854,7 +2126,8 @@ Any other value, such as `0`, a negative number, `NaN`, `Infinity`, a numeric st
 | the dependencies of `validateDelegationChain` | `resolveDelegationChain` and `RevocationChecker.isRevoked`; a bad value returns `{ valid: false }` with its reason, as a bad `trustedRootIssuers` does |
 | the dependencies of `verifyRequestDelegation` and `requireDelegation` | `resolveDelegationChain`, `verifyHopProof` and `checkRevocation`; the first rejects with the `TypeError`, the second throws it when the guard is built |
 | the context of `evaluateDelegationChain`, and a new third argument of `evaluateRevocationChain`, `{ dependencyTimeoutMs }` | each answer of the revocation checker; each rejects with the `TypeError` |
-| the dependencies of `verifyCard` | `capabilityVerifier`, `accountabilityVerifier`, `attestationVerifier`, `proofVerifier` and `statusListChecker`; it rejects with the `TypeError` |
+| the dependencies of `verifyCard` | `capabilityVerifier`, `accountabilityVerifier`, `attestationVerifier`, `proofVerifier` and `statusListChecker`, each call as a whole; it rejects with the `TypeError` |
+| `createAttestationVerifier` and `createCapabilityVerifier` | the check of one credential: the resolution of its issuer's DID and each read of its status together |
 | the dependencies of `verifyCardProof` and `requireProof` | `resolveKey`, `resolveDidKeys` and `consumeNonceIfFresh`; the first rejects with the `TypeError`, the second throws it when the guard is built |
 | `createRevocationChecker` | one check, its list read and its `verifyStatusList` together |
 | `createDelegationProofVerifier` and `createStatusListProofVerifier` | the DID resolver |

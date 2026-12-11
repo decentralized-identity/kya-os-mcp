@@ -78,7 +78,9 @@ export const REFUSAL_CODES = Object.freeze({
    * redirect: a private or local host, a scheme the reader does not read, or a redirect it does not
    * follow. In local development, `development: true` admits private and local hosts. A name that
    * resolves to a private address is not refused with this code: the lookup decided that, so it is
-   * refused as a name that does not resolve is, and the log says `host_refused`.
+   * refused as a name that does not resolve is, and the log says `host_refused`. Not transient, it
+   * still says the verifier could not decide, by its own policy, so `verifyCard` never takes it to
+   * decide that a Card does not bind its `responsibleParty` (SPEC-ENTITY-CARD.md §4.1.2).
    */
   host_refused: 'host_refused',
   /** The chain's root is issued by a DID that `trustedRootIssuers` does not list, or that is not the `resourceOwner` the verifier pins. */
@@ -114,16 +116,72 @@ export const REFUSAL_CODES = Object.freeze({
   status_signer_untrusted: 'status_signer_untrusted',
   /**
    * An Entity Card's accountability, or one of its attestations, did not verify: the verifier the
-   * host supplies for it answered no.
+   * host supplies for it answered no, and gave no other code.
    */
   claim_unverified: 'claim_unverified',
+  /**
+   * An Entity Card attestation's credential, or a capability credential, is not one of the kind its
+   * `type` names, or a status entry it states cannot be read (SPEC-ENTITY-CARD.md §4.1.2 rules 1, 2
+   * and 7, Appendix D.6): it is not a credential the verifier reads, as an object or a compact JWT,
+   * its own `type` does not list the attestation's or lists another attestation kind too, its
+   * `@context` does not list a base context first and the attestation context, it names no issuer
+   * DID or not exactly one subject with an `id`, it carries no proof, a time it states is not a
+   * date, a member its kind requires is missing or not one the kind allows, or a status entry it
+   * states states no `type`, or is a `BitstringStatusListEntry` with no string `statusPurpose`; or
+   * the checker cannot read an entry it states, whose `statusListIndex` is not a string of ASCII
+   * digits or names a bit past 2^53 - 1, whose `statusListCredential` is not an absolute URL, whose
+   * `statusSize` is not 1, or whose `id` is the URL of its list (rule 7(c)); or an entry's index is
+   * at or past the end of the list it reads (rule 7(e)). An entry of a type or purpose the verifier
+   * has no checker for is `configuration_error`, not this.
+   */
+  attestation_malformed: 'attestation_malformed',
+  /**
+   * An Entity Card attestation's credential is about a party the Card is not bound to: neither the
+   * Entity itself, the Card's `id`, where its kind may be about an Entity of the Card's
+   * `entityType`, nor the Card's `responsibleParty` once the accountability check has verified it
+   * and while the Card's credential is not revoked. A credential copied from another Card is refused
+   * with this code. One about a responsible party whose binding a check could not decide carries
+   * that check's code instead.
+   */
+  attestation_subject_mismatch: 'attestation_subject_mismatch',
+  /** An Entity Card attestation's credential, or a capability's, is past an end it states. */
+  attestation_expired: 'attestation_expired',
+  /** An Entity Card attestation's credential, or a capability's, is before a start it states. */
+  attestation_not_yet_valid: 'attestation_not_yet_valid',
+  /**
+   * An Entity Card attestation's credential, or a capability's, is revoked: the bit of a status
+   * entry of purpose `revocation` is set.
+   */
+  attestation_revoked: 'attestation_revoked',
+  /**
+   * An Entity Card attestation's credential, or a capability's, is suspended: the bit of a status
+   * entry of purpose `suspension` is set. Its issuer may lift a suspension, so the credential may
+   * verify again once that bit is clear.
+   */
+  attestation_suspended: 'attestation_suspended',
+  /**
+   * An Entity Card attestation's credential, or a capability's, is issued by a DID the verifier does
+   * not trust, or by one it trusts but spelled otherwise than `didNormalForm` writes it. A capability
+   * credential's issuers are the verifier's `trustedIssuers`; an attestation's are those the
+   * relying party's requirements of its kind name for the party it is about. An attestation no
+   * requirement asks for is not checked, and carries no code.
+   */
+  untrusted_issuer: 'untrusted_issuer',
+  /**
+   * An Entity Card lacks an attestation its relying party requires (`requireAttestations`): it
+   * carries none of the kind required about the party required from an issuer the requirement
+   * names at the identity assurance level required, verified or not. A requirement that an
+   * attestation would have met had it verified is refused with the code of one of those instead.
+   */
+  attestation_required: 'attestation_required',
   /**
    * The verifier is not set up to decide: it has no DID resolver or signature verifier, no status list
    * resolver for a credential that has a status, no `resolveDelegationChain` for a re-delegated
    * credential, no verifier for an Entity Card's accountability or attestations, or no status list
    * checker for an Entity Card that declares a revocation entry; an option such as `trustedRootIssuers`, `maxChainLength` or `dependencyTimeoutMs` has
-   * a value it cannot use; or a checker that wraps a library checker passed on neither the context
-   * nor the entry it was given. For `caveatRefusal`, also a verdict that carries no `caveats` and
+   * a value it cannot use; a checker that wraps a library checker passed on neither the context
+   * nor the entry it was given; or a status list checker with `verifyStatusList` whose fetch answers
+   * no `text()`, for a body that is not JSON, which it cannot tell from a list secured as a compact JWT. For `caveatRefusal`, also a verdict that carries no `caveats` and
    * `unknownCaveats` to hold the call to, or a caveat the library does not interpret that the host
    * does not enforce.
    */

@@ -1,6 +1,6 @@
 {
   "name": "@kya-os/mcp",
-  "version": "1.27.0",
+  "version": "1.28.0",
   "description": "Reference implementation of the KYA-OS protocol for Model Context Protocol servers: identity, delegation, proofs, sessions, and verifiable audit trails",
   "license": "MIT",
   "type": "module",
@@ -77,6 +77,26 @@
       "types": "./dist/integrations/cheqd/index.d.ts",
       "default": "./dist/integrations/cheqd/index.js"
     },
+    "./spiffe": {
+      "types": "./dist/integrations/spiffe/index.d.ts",
+      "default": "./dist/integrations/spiffe/index.js"
+    },
+    "./spiffe/testing": {
+      "types": "./dist/integrations/spiffe/testing.d.ts",
+      "default": "./dist/integrations/spiffe/testing.js"
+    },
+    "./spiffe/workload-api": {
+      "types": "./dist/integrations/spiffe/workload-api-client.d.ts",
+      "default": "./dist/integrations/spiffe/workload-api-client.js"
+    },
+    "./wimse": {
+      "types": "./dist/integrations/wimse/index.d.ts",
+      "default": "./dist/integrations/wimse/index.js"
+    },
+    "./wimse/testing": {
+      "types": "./dist/integrations/wimse/testing.d.ts",
+      "default": "./dist/integrations/wimse/testing.js"
+    },
     "./schemas/*.json": "./schemas/*.json",
     "./package.json": "./package.json"
   },
@@ -93,16 +113,20 @@
   ],
   "scripts": {
     "build": "tsc",
+    "bench": "node scripts/bench.mjs",
     "test": "vitest run",
     "test:adopters": "node adopters/run.mjs",
     "test:released-verifiers": "node adopters/released-verifiers.mjs",
+    "test:x509-limbo": "node scripts/fetch-x509-limbo.mjs && vitest run --config vitest.x509-limbo.config.mts",
     "test:e2e:cheqd:testnet": "vitest run src/integrations/cheqd/__tests__/registrar.live.test.ts",
     "test:watch": "vitest",
     "test:coverage": "vitest run --coverage",
     "typecheck": "tsc --noEmit",
     "conformance": "tsx conformance/bin.ts",
+    "conformance:differential": "tsx conformance/card-attestation-differential.ts",
     "conformance:generate": "tsx conformance/generate-vectors.ts",
     "conformance:generate:card": "tsx conformance/card-vectors.ts",
+    "conformance:generate:card-attestation": "tsx conformance/card-attestation-vectors.ts",
     "conformance:generate:key-relationship": "tsx conformance/key-relationship-vectors.ts",
     "conformance:generate:request-binding": "tsx conformance/request-binding-vectors.ts",
     "conformance:generate:response-proof": "tsx conformance/response-proof-vectors.ts",
@@ -111,7 +135,7 @@
     "conformance:generate:webvh": "tsx conformance/webvh-vectors.ts",
     "conformance:verify:crosslang": "python3 conformance/verify.py",
     "conformance:typecheck": "tsc --noEmit -p conformance/tsconfig.json",
-    "lint": "eslint src adopters/run.mjs adopters/released-verifiers.mjs adopters/runner scripts/check-product-references.mjs --ext .ts",
+    "lint": "eslint src adopters/run.mjs adopters/released-verifiers.mjs adopters/runner scripts/check-product-references.mjs scripts/fetch-x509-limbo.mjs --ext .ts",
     "clean": "rm -rf dist",
     "changie": "npx --yes changie@1.26.0",
     "prepublishOnly": "npm run clean && npm run build && npm run test",
@@ -133,9 +157,11 @@
     "example:consent-persistence:cross-instance": "npx tsx --tsconfig tsconfig.examples.json examples/consent-persistence/scripts/scenario-cross-instance.ts",
     "example:consent-persistence:restart": "npx tsx --tsconfig tsconfig.examples.json examples/consent-persistence/scripts/scenario-restart.ts"
   },
+  "engines": {
+    "node": ">=20.0.0"
+  },
   "dependencies": {
     "jose": "^6.2.8",
-    "json-canonicalize": "3.0.1",
     "zod": "^4.4.3"
   },
   "optionalDependencies": {
@@ -166,6 +192,7 @@
     "esbuild": "^0.28.1",
     "eslint": "^10.8.1",
     "express": "^5.2.1",
+    "json-canonicalize": "3.0.1",
     "tsx": "^4.23.12",
     "typescript": "^6.0.3",
     "typescript-eslint": "^8.67.0",

@@ -23,6 +23,7 @@ import {
   parseVCJWT,
   requireExtension,
   type DIDDocument,
+  type DIDResolver,
   type CredentialStatus,
   acceptEntrySize,
   acceptStatusList,
@@ -52,8 +53,13 @@ import {
   verifyCardProof as verifyCardProofPrimitive,
   verifyCard,
   parseCard,
+  createAttestationVerifier,
+  createCapabilityVerifier,
   InMemoryNonceCache,
+  type AttestationRequirement,
+  type CardProofVerifier,
   type VerifyCardDeps,
+  type VerifyCardResult,
 } from '../src/card/index.js';
 import type { ToolRequest } from '../src/proof/generator.js';
 import type {
@@ -89,11 +95,13 @@ import {
   didOfKid,
   didWebUrl,
   didWebvhUrls,
+  entityCardReportOf,
   isUsableEd25519Document,
   listsAssertionKey,
   makeAccountabilityVerifier,
   makeMultiResolver,
   resolveJwksKey,
+  statusListCheckers,
   toEd25519PublicJwk,
 } from './adapter-helpers.js';
 
@@ -163,6 +171,105 @@ class StaticFetchProvider extends FetchProvider {
       headers: { 'content-type': 'application/json' },
     });
   }
+}
+
+/**
+ * The card-proof verifier a `card-proof` vector, or an `entity-card` vector's `callerProof`, is held
+ * by: the package's `verifyCardProof`, its keys from the vector's JWKS, with a single-use nonce
+ * cache of its own and the vector's clock.
+ */
+function cardProofVerifier(input: CardProofInput): CardProofVerifier {
+  const keys = input.jwks.keys.map(toEd25519PublicJwk);
+  // A fresh single-use nonce cache per vector: race-free consume, pinned clock.
+  const nonceCache = new InMemoryNonceCache({ now: () => input.nowMs });
+  return (proof, request) =>
+    verifyCardProofPrimitive(proof, request, {
+      resolveKey: (kid) => resolveJwksKey(keys, kid),
+      resolveDidKeys: (did) => keys.filter((k) => didOfKid(k.kid) === did),
+      expectedAudience: input.expectedAudience,
+      // Omit the seam for the nonce-seam-missing vector; the verifier MUST fail closed without it.
+      ...(input.omitNonceSeam ? {} : { consumeNonceIfFresh: nonceCache.consume }),
+      now: () => input.nowMs,
+      skewSec: input.skewSeconds,
+      ...(input.tokenCnfJkt !== undefined ? { tokenCnfJkt: input.tokenCnfJkt } : {}),
+    });
+}
+
+/**
+ * What the package's `verifyCard` reports of an `entity-card` vector's Card. Its credentials, the
+ * capability credentials and the attestations, are checked by the package's
+ * `createCapabilityVerifier` and `createAttestationVerifier`, whose issuers resolve offline (a
+ * did:key from the DID itself; any other through the runner's `resolveDid`, or, called with the
+ * vector's input as it is, from its `didDocuments`, or else from nothing), at
+ * the vector's `nowMs`. The vector's `statusLists`, when it gives them, are the only lists its credentials' and
+ * its Card's status entries are read from, each held to its proof, a list given as a string served
+ * as that text; without them there is no status-list checker. Its `accountability` is the chain the
+ * accountability verifier recomputes, and without it there is no accountability verifier; where
+ * `accountabilityUnanswered` is `true`, the accountability verifier never answers. Its
+ * `callerProof` is held as a `card-proof` vector is. Throws for a Card `parseCard` refuses, and for
+ * requirements `verifyCard` cannot take.
+ */
+export async function entityCardReport(input: EntityCardInput): Promise<VerifyCardResult> {
+  return (await entityCardVerification(input)).result;
+}
+
+/** How long `verifyCard` waits on each seam where an `entity-card` vector's accountability check gets no answer. */
+const UNANSWERED_DEADLINE_MS = 50;
+
+/**
+ * The resolver a vector's credentials are verified with: a did:key from the DID itself, and any
+ * other DID through `resolveDid`, which says no why. The verifiers never ask it for a did:key that
+ * does not decode to an Ed25519 key, which they refuse as `did_invalid` from the DID alone
+ * (SPEC-ENTITY-CARD.md Appendix D.6), so it need not say why it finds none.
+ */
+function runnerResolver(resolveDid: (did: string) => Promise<Record<string, unknown> | null>): DIDResolver {
+  const didKey = createDidKeyResolver();
+  return {
+    resolve: async (did: string): Promise<DIDDocument | null> =>
+      did.startsWith('did:key:') ? didKey.resolve(did) : ((await resolveDid(did)) as DIDDocument | null),
+  };
+}
+
+/** What {@link entityCardReport} reports. */
+async function entityCardVerification(input: EntityCardInput): Promise<{ result: VerifyCardResult }> {
+  // A Card given as its JSON text is read as the library reads a fetched one, with JSON.parse, which
+  // keeps the lexically last of the members that share a name (SPEC-ENTITY-CARD.md §4.1.2).
+  const card = parseCard(typeof input.card === 'string' ? JSON.parse(input.card) : input.card); // throws on a malformed card → fail-closed
+  const nowMs = input.nowMs;
+  const now = nowMs === undefined ? undefined : (): number => nowMs;
+  const didResolver = input.resolveDid === undefined
+    ? makeMultiResolver(input.didDocuments ?? {}, new StaticFetchProvider({}))
+    : runnerResolver(input.resolveDid);
+  const lists = input.statusLists === undefined ? undefined : statusListCheckers(input.statusLists, didResolver, now);
+  const credentials = {
+    didResolver,
+    ...(now ? { now } : {}),
+    ...(lists ? { statusListChecker: lists.revocation, suspensionChecker: lists.suspension } : {}),
+  };
+  const caller = input.callerProof;
+  const deps: VerifyCardDeps = {
+    ...(input.trustedIssuers ? { trustedIssuers: input.trustedIssuers } : {}),
+    ...(input.cimdKeyProven !== undefined ? { cimdKeyProven: input.cimdKeyProven } : {}),
+    // An accountability verifier that never answers, under a deadline short enough that the vector
+    // does not wait on it; the deadline holds every seam, so such a vector asks no other that could take as long.
+    ...(input.accountabilityUnanswered === true
+      ? { accountabilityVerifier: (): Promise<never> => new Promise<never>(() => {}), dependencyTimeoutMs: UNANSWERED_DEADLINE_MS }
+      : input.accountability
+        ? { accountabilityVerifier: makeAccountabilityVerifier(input.accountability) }
+        : {}),
+    capabilityVerifier: createCapabilityVerifier(credentials),
+    attestationVerifier: createAttestationVerifier(credentials),
+    // verifyCard holds each requirement to its rules, and rejects one it cannot take.
+    ...(input.requireAttestations
+      ? { requireAttestations: input.requireAttestations as readonly AttestationRequirement[] }
+      : {}),
+    ...(lists ? { statusListChecker: lists.revocation } : {}),
+    ...(caller
+      ? { proof: caller.proof, request: caller.request as ToolRequest, proofVerifier: cardProofVerifier(caller) }
+      : {}),
+  };
+  const result = await verifyCard(card, deps);
+  return { result };
 }
 
 export class ReferenceConformanceAdapter implements ConformanceAdapter {
@@ -421,39 +528,24 @@ export class ReferenceConformanceAdapter implements ConformanceAdapter {
 
   async verifyCardProof(input: CardProofInput): Promise<AdapterResult> {
     try {
-      const keys = input.jwks.keys.map(toEd25519PublicJwk);
-      // A fresh single-use nonce cache per vector: race-free consume, pinned clock.
-      const nonceCache = new InMemoryNonceCache({ now: () => input.nowMs });
-      const result = await verifyCardProofPrimitive(input.proof, input.request as ToolRequest, {
-        resolveKey: (kid) => resolveJwksKey(keys, kid),
-        resolveDidKeys: (did) => keys.filter((k) => didOfKid(k.kid) === did),
-        expectedAudience: input.expectedAudience,
-        // Omit the seam for the nonce-seam-missing vector; the verifier MUST fail closed without it.
-        ...(input.omitNonceSeam ? {} : { consumeNonceIfFresh: nonceCache.consume }),
-        now: () => input.nowMs,
-        skewSec: input.skewSeconds,
-        ...(input.tokenCnfJkt !== undefined ? { tokenCnfJkt: input.tokenCnfJkt } : {}),
-      });
+      const result = await cardProofVerifier(input)(input.proof, input.request as ToolRequest);
       return result.ok ? PASS : fail(result.reasons.join(', '));
     } catch (error) {
       return fail(`verifyCardProof threw: ${asMessage(error)}`);
     }
   }
 
+  /**
+   * `pass` when the reference accepts the Card, with what it reports of the Card on either outcome,
+   * which the runner holds to the vector's `expected` where it states one.
+   */
   async verifyEntityCard(input: EntityCardInput): Promise<AdapterResult> {
     try {
-      const card = parseCard(input.card); // throws on a malformed card → fail-closed
-      const deps: VerifyCardDeps = {
-        ...(input.trustedIssuers ? { trustedIssuers: input.trustedIssuers } : {}),
-        ...(input.cimdKeyProven !== undefined ? { cimdKeyProven: input.cimdKeyProven } : {}),
-        ...(input.accountability
-          ? { accountabilityVerifier: makeAccountabilityVerifier(input.accountability) }
-          : {}),
-      };
-      const result = await verifyCard(card, deps);
+      const { result } = await entityCardVerification(input);
+      const report = entityCardReportOf(result);
       return result.ok
-        ? PASS
-        : fail(`card rejected (level ${result.conformanceLevel})`);
+        ? { outcome: 'pass', report }
+        : { outcome: 'fail', detail: `card rejected (level ${result.conformanceLevel})`, report };
     } catch (error) {
       return fail(`verifyEntityCard rejected: ${asMessage(error)}`);
     }

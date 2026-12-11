@@ -117,6 +117,14 @@ describe('the W3C vc-di-eddsa eddsa-jcs-2022 example (Appendix B.3), verbatim', 
     expect(await cryptosuiteVerifies({ ...W3C_SIGNED_CREDENTIAL, proof: legacyProof }, jwk)).toBe(true);
   });
 
+  it('is refused without its proof @context when the legacy shape is not read, as a Card credential is not', async () => {
+    const { '@context': _context, ...legacyProof } = W3C_SIGNED_CREDENTIAL.proof;
+    const proof = { ...W3C_SIGNED_CREDENTIAL, proof: legacyProof };
+    const signature = base58Decode(String(legacyProof.proofValue).slice(1));
+    expect(await eddsaJcs2022Verifies(proof, legacyProof, signature, jwk, undefined, false)).toBe(false);
+    expect(await eddsaJcs2022Verifies(W3C_SIGNED_CREDENTIAL, W3C_SIGNED_CREDENTIAL.proof, base58Decode(String(W3C_SIGNED_CREDENTIAL.proof.proofValue).slice(1)), jwk, undefined, false)).toBe(true);
+  });
+
   it('is refused once a member it signs changes, in the document or in the proof @context', async () => {
     const renamed = { ...W3C_SIGNED_CREDENTIAL, name: 'Another Credential' };
     const proof = { ...W3C_SIGNED_CREDENTIAL.proof, '@context': ['https://www.w3.org/ns/credentials/v2'] };

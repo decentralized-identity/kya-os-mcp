@@ -89,9 +89,20 @@ export interface VerifyDelegationVCOptions {
   skipStatus?: boolean;
   didResolver?: DIDResolver;
   statusListResolver?: StatusListResolver;
+  /**
+   * What the credential's status check is told beside its issuer: the wallet whose entry note
+   * admitted the chain's root, and the list the root's own entry names, which that wallet keeps
+   * (`StatusCheckContext`). The delegation chain walk passes it for the root a note admitted.
+   */
+  statusContext?: Pick<StatusCheckContext, 'rootWallet' | 'rootWalletList'>;
 }
 
 export interface DIDResolver {
+  /**
+   * The DID document of `did`, or `null` when none is found. The verifiers never ask it for a
+   * did:key that does not decode to an Ed25519 public key: they refuse that DID as `did_invalid`
+   * from the DID alone, whatever a resolver would answer (SPEC-ENTITY-CARD.md Appendix D.6).
+   */
   resolve(did: string): Promise<DIDDocument | null>;
   /**
    * The DID methods this resolver serves, by name, as `['webvh']`. Optional, and read for did:webvh

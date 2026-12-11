@@ -34,6 +34,7 @@ import type {
   StatusOutcome,
   SignatureVerificationFunction,
   DelegationVCVerificationResult,
+  VerifyDelegationVCOptions,
 } from "./vc-verifier.types.js";
 import { verificationMethodJwk } from "./verification-method-key.js";
 import {
@@ -327,7 +328,9 @@ function signatureErrorReason(error: unknown, withheld: string): string {
  * only a literal `true` DENIES as `revoked`. The resolver is
  * told `credentialIssuer`, the issuer DID of the credential, and holds the
  * status list to it; a credential that names none cannot be held to anyone, so
- * it DENIES as `status_unresolvable` without a read. The context is passed as
+ * it DENIES as `status_unresolvable` without a read. It is also told what
+ * `beside` names: the wallet whose entry note admitted the chain's root, and
+ * the list the root's own entry names. The context is passed as
  * the second argument and carried by the copy of the entry passed as the first
  * (`carryingContext`). A resolver that throws a `RefusalError` is refused with
  * its code and its message, at most `WRAPPED_REASON_LENGTH` UTF-16 code units
@@ -340,6 +343,7 @@ export async function checkCredentialStatus(
   statusListResolver: StatusListResolver | undefined,
   credentialIssuer: string | undefined,
   timeoutMs: number = DID_RESOLUTION_TIMEOUT_MS,
+  beside: VerifyDelegationVCOptions["statusContext"] = {},
 ): Promise<StatusCheck> {
   const startTime = Date.now();
   const refused = (code: RefusalCode, reason: string, outcome: StatusOutcome = "status_unresolvable"): StatusCheck => ({
@@ -363,7 +367,13 @@ export async function checkCredentialStatus(
       );
     }
 
-    const context = { credentialIssuer };
+    // Only the two members this check is told of, so nothing else rides into what the resolver reads.
+    const { rootWallet, rootWalletList } = beside;
+    const context = {
+      credentialIssuer,
+      ...(rootWallet === undefined ? {} : { rootWallet }),
+      ...(rootWalletList === undefined ? {} : { rootWalletList }),
+    };
     const answer: unknown = await answerWithinDeadline("the status list resolver", () =>
       statusListResolver.checkStatus(carryingContext(status, context), context),
     timeoutMs);

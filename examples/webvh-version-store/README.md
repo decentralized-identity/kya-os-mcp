@@ -13,6 +13,7 @@ This example keeps them in Postgres, in Redis and in Cloudflare Durable Objects,
 | `src/durable-object.ts` | A Durable Object that keeps one DID's record |
 | `src/durable-object-records.ts` | Records over the objects of that class, one for each DID |
 | `scripts/check-*.ts` | The contract run against each store |
+| `scripts/unchanged-record.ts` | What each store's compare-and-set answers for a record that is the version to keep already |
 
 ## Make a store
 
@@ -42,6 +43,9 @@ Give every verifier of the process the same store, so that calls for one DID mad
   A read from a replica or a cache can be behind; the store then fails the call, and the DID is refused as unavailable, until the read catches up.
 - Never remove or expire a record.
   A DID whose record is gone can be rolled back.
+- Compare where you write, even when there is nothing to write.
+  When the record kept is the version to keep already, `compareAndSet` may answer `true` and write nothing, and most calls are of that kind, since most logs have not changed since a verifier last saw them.
+  It still compares the record where a write would go: an answer of `true` from a replica or a cache that is behind lets a rolled-back log be taken.
 - Throw, or reject, when the storage fails.
   A `compareAndSet` that answers `true` without keeping the record leaves the older version in it, and a log rolled back to that version is then taken.
 
@@ -53,16 +57,46 @@ So these do not work:
 | A TTL, or an eviction policy that can drop the records | A forgotten DID can be rolled back |
 | A `WebvhVersionsSeen` made for each request | It has seen nothing, so it takes any log |
 
+## What the records cost
+
+The records grow by one for each DID whose log passes the method's checks, and they never shrink.
+The store keeps a DID's record whoever presented the DID and whatever the verifier then decides of it.
+A DID whose delegation the verifier refuses, or that its policy turns away, is kept all the same, since a server that later serves an older log of it is rolling it back.
+A longer log adds nothing: a DID has one record, which is replaced as its log grows.
+
+A record is the DID, its last version's `number` and `versionId`, and whether it is deactivated: about 130 bytes of data for a DID of 75 characters.
+Measured over 100,000 such records, one weighs about 300 bytes in Postgres 14, the row and its place in the primary key index together, and about 290 bytes in Redis 8.
+So a million DIDs take about 300 MB in either.
+In Durable Objects each DID is an object of its own, and this example did not measure what one weighs.
+
+The store in memory, `WebvhVersionsSeen`, is bounded, since a process's memory must be: it keeps the pinned roots, up to 65,536 deactivated DIDs and up to 16,384 others, unless it is given other bounds, and forgets the rest.
+A DID it forgets can be rolled back.
+A store over records has no bound for that reason, and its storage must drop no record.
+
+A DID costs its controller nothing to make, and the verifier's limits bound the work of one resolution, not how many DIDs it resolves over time.
+So whoever can have the verifier resolve a DID of their choosing can add a record with each one.
+An operator therefore does two things:
+
+- Watches the count of records, and how fast it grows: `SELECT count(*) FROM webvh_versions_seen` in Postgres, the keys under the prefix in Redis, and the objects of the class in Durable Objects.
+- Bounds who can have the verifier resolve a DID, by authenticating or rate-limiting a caller before the verifier resolves the DIDs it names.
+
 ## Postgres
 
 `src/postgres.ts` keeps a row for each DID in `webvh_versions_seen`.
 The insert does nothing when the DID has a row, and the update changes the row only while it holds the version read, so each compare-and-set is one statement.
+When the row read is the version to keep already, the statement is a comparison that writes nothing: an update that changes nothing would still write a new version of the row, and its WAL, for vacuum to clear later.
+Measured over 100 resolutions of one unchanged log, the update wrote 100 row versions and about 11 kB of WAL, and the comparison wrote none.
+The comparison answers only on the primary, and throws on a standby, which can be behind.
 `number` is an `integer`, which `pg` reads as a JavaScript number; a `bigint` column reads as a string, which the store refuses.
 Point the pool at the primary.
 
 ## Redis
 
 `src/redis.ts` keeps a hash for each DID and compares and sets it in one Lua script, which Redis runs whole.
+When the hash holds the version to keep already, the script answers that it is kept and writes nothing, so nothing is added to the append-only file or sent to the replicas.
+The script's first line, `#!lua`, makes it one that may write, which Redis 7 and later run on the primary alone: a read-only replica refuses it before it reads the hash.
+Without that line a replica runs the script as far as its first write, so it would answer from its own older hash whenever nothing is written.
+Redis 6 and earlier refuse a script that begins with it.
 Point the client at the primary, and keep the records from being lost:
 
 - `maxmemory-policy noeviction`, or a `volatile-*` policy, since the records have no TTL and `allkeys-*` policies evict them.
@@ -74,6 +108,7 @@ Point the client at the primary, and keep the records from being lost:
 `src/durable-object.ts` is a Durable Object class that keeps one DID's record, and the Worker names one object for each DID, so the calls for one DID go to one object and other DIDs never wait on it.
 A Durable Object delivers no other call while one waits on its storage, so `compareAndSet`'s read and write are one step as long as nothing else is awaited between them.
 A timer or a `fetch` between them breaks that, and the contract's checks of logs admitted at once fail.
+When the record kept is the version to keep already, the object has compared it where it is written, and writes nothing.
 
 Bind the class in the Worker's configuration and export it from the Worker:
 
@@ -115,6 +150,10 @@ assertWebvhVersionStoreContract(report);
 ```
 
 The checks that admit logs of one DID at once fail a store that reads and writes in two steps on most runs, but a pass does not prove a store atomic, so build `compareAndSet` as one step either way.
+
+The contract admits logs through a store, and a store over one server never reads behind its record, so the contract cannot see what `compareAndSet` answers for a record behind the one kept.
+`scripts/unchanged-record.ts` checks the records for that: a compare-and-set of the record kept, as the version to keep, answers `true`; one of a record behind it answers `false` and keeps the record; and a deactivation of the version kept is written.
+For Postgres it also checks, by the row's `xmin` and `ctid`, that the first of these wrote nothing.
 
 To run the checks in this folder, against a database and a Redis server they may write to:
 

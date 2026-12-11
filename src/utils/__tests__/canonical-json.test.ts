@@ -200,6 +200,18 @@ describe('canonicalizeJson', () => {
       expect(new RangeError('Maximum call stack size exceeded')).not.toBeInstanceOf(CanonicalJsonError);
     });
 
+    it('refuses an integer beyond 2^53 - 1 by default, and with unsafeIntegers writes it as RFC 8785 Appendix B does', () => {
+      expect(() => canonicalizeJson({ n: 2 ** 53 })).toThrow(/unsafe integer at \$\.n: 9007199254740992/);
+      // RFC 8785 Appendix B: 4340000000000000 is 9007199254740992, and 4430000000000000 (about 2**68) is 295147905179352830000.
+      const written = canonicalizeJson({ m: 2 ** 68, n: 2 ** 53, o: -(2 ** 53) }, { unsafeIntegers: true });
+      expect(written).toBe('{"m":295147905179352830000,"n":9007199254740992,"o":-9007199254740992}');
+      expect(written).toBe(canonicalize({ m: 2 ** 68, n: 2 ** 53, o: -(2 ** 53) }));
+      expect(new TextDecoder().decode(canonicalizeJsonBytes({ n: 2 ** 53 }, { unsafeIntegers: true }))).toBe('{"n":9007199254740992}');
+      // Only the safe-integer bound moves: a number that is not finite and a lone surrogate are refused either way, as RFC 8785 asks.
+      expect(() => canonicalizeJson({ n: Number.POSITIVE_INFINITY }, { unsafeIntegers: true })).toThrow(/non-finite number/);
+      expect(() => canonicalizeJson({ s: 'a\uD800' }, { unsafeIntegers: true })).toThrow(/lone surrogate/);
+    });
+
     it('names the path under a caller-supplied root', () => {
       expect(() => assertCanonicalJsonValue({ a: Number.NaN }, '$.content')).toThrow(
         /non-finite number at \$\.content\.a: NaN/,

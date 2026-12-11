@@ -70,6 +70,12 @@ delegation's signature is checked under the key its issuer lists; the card
 proof of `card-proof/did-webvh-kid` is checked as the golden one is, and the
 kid of `did-webvh-kid-of-parallel-did-web` names another DID than its proof's.
 
+Every credential an `entity-card-attestation` vector carries, its status lists included, is checked
+by attestation_proofs.py: each eddsa-jcs-2022 proof over its RFC 8785 form, an integer beyond
+2^53 - 1 written as RFC 8785 writes it, and each JWT, under its issuer's key, a did:key from the DID
+and any other from the vector's DID documents. Every one must verify but those the vectors are made
+so that they do not, and each of those must not.
+
 Zero external dependencies: SHA-256 via `hashlib`, JCS via an exact RFC 8785 serializer
 (ECMAScript number formatting and UTF-16 code-unit object-key ordering, covering the full admitted
 value space including fractional numbers and non-BMP keys), and Ed25519 verification via the
@@ -93,16 +99,20 @@ name. What it checks with is in the modules beside it, one job to each:
     delegation_cases.py  the cases the readings of 7.8 are held to beyond the vectors
     proof_cases.py       the cases a response proof is held to beyond the vectors
     status_list.py       a status list's authority, its proofs, its window and the bit an entry indexes
+    attestation_proofs.py  the signatures of the credentials an entity-card-attestation vector carries
+    attestation_codes.py   what each entity-card-attestation vector reports, by a second reading of the spec
     webvh_log.py         a did:webvh DID resolved from its log (SPEC-ENTITY-CARD.md 5.5)
 
     run:  python3 conformance/verify.py   (npm run conformance:verify:crosslang)
     exit: 0 on full parity, 1 on any mismatch.
 """
 
+import argparse
 import json
 import sys
 import tempfile
 from pathlib import Path
+from typing import Optional, Sequence
 
 HERE = Path(__file__).resolve().parent
 
@@ -111,6 +121,10 @@ HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 sys.dont_write_bytecode = True
 
+from attestation_codes import mismatches as attestation_code_mismatches
+from attestation_codes import normative_mismatches as attestation_normative_mismatches
+from attestation_codes import reference_only_mismatches, with_reference
+from attestation_proofs import mismatches as attestation_proof_mismatches
 from audit_merkle import audit_root, audit_verify_consistency, audit_verify_inclusion
 from base64url import b64url_nopad, padded_base64url_bytes
 from card_proof import (card_proof_request_hash, card_proof_request_hash_binds, covered_claims,
@@ -191,7 +205,79 @@ def vector_by_id(vector_file: dict, vector_id: str) -> dict:
     raise SystemExit(f"FAIL: no vector {vector_id!r}")
 
 
-def main() -> int:
+def verify_audit_vector(audit: dict) -> bool:
+    """Independently verify one audit-integrity vector (JCS, domain digest, RFC 9162 Merkle proofs)."""
+    try:
+        leaves = audit["leaves"]
+        inclusion = audit["inclusion"]
+        consistency = audit["consistency"]
+        if jcs(audit["event"]).decode("utf-8") != audit["eventCanonical"]:
+            return False
+        if domain_digest(b"org.kya-os.audit.event.v1\x00", audit["event"]) != audit["eventDigest"]:
+            return False
+        canonicalization = audit.get("canonicalization")
+        if canonicalization is not None:
+            if jcs(canonicalization["value"]).decode("utf-8") != canonicalization["canonical"]:
+                return False
+        if audit_root(leaves) != audit["root"]:
+            return False
+        if not audit_verify_inclusion(
+            leaves[inclusion["leafIndex"]],
+            inclusion["leafIndex"],
+            len(leaves),
+            audit["root"],
+            inclusion["auditPath"],
+        ):
+            return False
+        return audit_verify_consistency(
+            consistency["oldSize"],
+            len(leaves),
+            consistency["oldRoot"],
+            audit["root"],
+            consistency["auditPath"],
+        )
+    except (KeyError, IndexError, TypeError, ValueError):
+        return False
+
+
+CORE_CHECK_LABELS = frozenset({
+    "requestHash JCS+SHA-256 recompute",
+    "requestHash of a call with no params, from the call as it travels",
+    "detached EdDSA JWS over JCS(coveredClaims)",
+    "RFC 9421 httpSig over the signature base",
+    "RFC 7638 cnf.jkt thumbprint fusion",
+    "audit event JCS canonical bytes",
+    "domain-separated audit event digest",
+    "RFC 9162 audit Merkle root",
+    "RFC 9162 audit inclusion proof",
+    "RFC 9162 audit consistency proof",
+    "every audit-integrity vector has the verdict it expects",
+    "delegation chain digest signed by an allowed call's proof",
+    "delegation chain digest signed by a refusal's proof, held as a refusal",
+    "re-issued hop under the same id changes the chain digest",
+    "holder request proof naming the delegation presented beside it",
+    "holder request proof naming another delegation, or one re-issued under the same id",
+    "holder request proof stating no delegation, alone or beside one",
+    "response proof that names the request proof its call carried, held to it",
+    "response proof held to the request proof of another call with the same tool and arguments",
+    "response proof that names no request proof, held to one",
+    "response proof whose request proof digest was swapped after signing",
+    "Entity Card response proof with no session names its request proof, and one that names neither is none",
+})
+
+
+def main(argv: Optional[Sequence[str]] = None) -> int:
+    parser = argparse.ArgumentParser(description="KYA-OS independent cross-language conformance verifier")
+    parser.add_argument(
+        "--tier",
+        choices=("core", "adversarial", "all"),
+        default="all",
+        help="Conformance tier to report: core | adversarial | all (default: all)",
+    )
+    args = parser.parse_args(argv)
+    tier = args.tier
+    core_ids = set(read_vector_file(HERE / "core-tier.json")["vectorIds"])
+
     vector_file = read_vector_file(HERE / "vectors" / "card-proof.json")
     vector = positive_vector(vector_file)
     proof = vector["proof"]
@@ -237,7 +323,7 @@ def main() -> int:
                     rfc7638_thumbprint(key) == proof.get("cnf", {}).get("jkt")))
 
     audit_file = read_vector_file(HERE / "vectors" / "audit-integrity.json")
-    audit = positive_vector(audit_file)
+    audit = vector_by_id(audit_file, "audit-integrity/rfc9162-three-leaf")
     audit_leaves = audit["leaves"]
     inclusion = audit["inclusion"]
     consistency = audit["consistency"]
@@ -264,6 +350,9 @@ def main() -> int:
                         consistency["oldSize"], len(audit_leaves),
                         consistency["oldRoot"], audit["root"],
                         consistency["auditPath"])))
+    results.append(("every audit-integrity vector has the verdict it expects",
+                    all(verify_audit_vector(item["input"]) == (item["expected"] == "pass")
+                        for item in audit_file["vectors"])))
 
     # Every status-list vector, positive AND negative, has an independently
     # derived verdict: authority, credential/list signatures, the list's
@@ -582,7 +671,7 @@ def main() -> int:
     # Of the members of one object that share a name the last is read (7.8), as JSON.parse
     # reads it, at any depth: in a VC-JWT payload (among the ids further down) and in a
     # credential object (among the digests).
-    results.append(("of members that share a name the last is read, as JSON.parse reads it",
+    results.append(("of members that share a name the last is read, as SPEC.md 7.8 reads them",
                     read_json('{"a":1,"b":{"c":2,"c":3},"a":[4]}') == {"a": [4], "b": {"c": 3}}))
 
     # The tables of delegation_cases.py, which the TypeScript tests hold their reading to as well.
@@ -678,11 +767,40 @@ def main() -> int:
                     and card_proof_signed("did-webvh-kid-of-parallel-did-web")
                     and not kid_names_proof_did("did-webvh-kid-of-parallel-did-web")))
 
-    print(f"KYA-OS cross-language verifier (Python {sys.version.split()[0]}, stdlib-only)")
+    attestation_vectors = read_vector_file(HERE / "vectors" / "entity-card-attestation.json")
+    # The reference suite (conformance/reference/, not normative): the reference's report of the
+    # normative suite's vectors, and the vectors it alone holds.
+    attestation_reference = read_vector_file(HERE / "reference" / "entity-card-attestation.json")
+    reference_suite = with_reference(attestation_vectors, attestation_reference)
+    attestation_mismatches = attestation_proof_mismatches(reference_suite)
+    for mismatch in attestation_mismatches:
+        print(f"  entity-card-attestation: {mismatch}", file=sys.stderr)
+    results.append(("entity-card attestation credentials: every eddsa-jcs-2022 proof and JWT signature verifies, but those made not to",
+                    not attestation_mismatches))
+    code_mismatches = attestation_normative_mismatches(attestation_vectors) + reference_only_mismatches(attestation_reference)
+    for mismatch in code_mismatches:
+        print(f"  entity-card-attestation: {mismatch}", file=sys.stderr)
+    results.append(("entity-card attestation codes: each vector's verdicts, requirements and the codes the normative suite allows, by a second reading of the specification",
+                    not code_mismatches))
+    reference_mismatches = attestation_code_mismatches(reference_suite)
+    for mismatch in reference_mismatches:
+        print(f"  entity-card-attestation (reference suite): {mismatch}", file=sys.stderr)
+    results.append(("entity-card attestation codes, reference suite: each code the reference gives, by the same reading",
+                    not reference_mismatches))
+
+    if tier == "core":
+        shown_results = [(label, passed) for label, passed in results if label in CORE_CHECK_LABELS or label in core_ids]
+    elif tier == "adversarial":
+        shown_results = [(label, passed) for label, passed in results if label not in CORE_CHECK_LABELS and label not in core_ids]
+    else:
+        shown_results = results
+
+    tier_suffix = "" if tier == "all" else f", tier={tier}"
+    print(f"KYA-OS cross-language verifier (Python {sys.version.split()[0]}, stdlib-only{tier_suffix})")
     print(f"  proof: {proof['prf']}  did: {proof['did']}")
-    for label, ok in results:
+    for label, ok in shown_results:
         print(f"  [{'PASS' if ok else 'FAIL'}] {label}")
-    ok = all(ok for _, ok in results)
+    ok = all(ok for _, ok in shown_results)
     print(f"RESULT: {'PASS - cross-language JCS + Ed25519 parity confirmed' if ok else 'FAIL'}")
     return 0 if ok else 1
 

@@ -2,33 +2,40 @@
  * How many did:webvh logs the process checks at once (SPEC.md §4.4.2): at most
  * MAX_CONCURRENT_WEBVH_VERIFICATIONS, each from the read of its log to the end of its checks;
  * at most MAX_WAITING_WEBVH_VERIFICATIONS more wait for one to end, within their own deadlines, and
- * any beyond them is refused as unavailable before it checks a signature. Every signature check
- * here waits on a gate the test opens, so the checks under way can be held and counted.
+ * any beyond them is refused as unavailable before it checks a signature. A root the operator pins
+ * is checked in a slot kept back for pinned roots, at most MAX_CONCURRENT_PINNED_WEBVH_VERIFICATIONS
+ * at once, whatever the other DIDs hold. Every signature check here waits on a gate the test opens,
+ * so the checks under way can be held and counted, but for the checks under a key the test lets
+ * through.
  */
 
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import type { FetchProvider } from '../../providers/base.js';
 import { DidWebvhResolver } from '../did-webvh-resolver.js';
-import { MAX_CONCURRENT_WEBVH_VERIFICATIONS, MAX_WAITING_WEBVH_VERIFICATIONS } from '../did-webvh-slots.js';
+import { MAX_CONCURRENT_PINNED_WEBVH_VERIFICATIONS, MAX_CONCURRENT_WEBVH_VERIFICATIONS, MAX_WAITING_WEBVH_VERIFICATIONS } from '../did-webvh-slots.js';
 import { WebvhVersionsSeen } from '../did-webvh-seen.js';
 import { createWebvhLog, webvhKey, webvhLogText, webvhLogUrl, webvhWitnessFile, webvhWitnessUrl, type WebvhLog } from './helpers/webvh-logs.js';
 
-/** The signature checks begun, and what each waits on before it is made. */
-const gate: { started: number; held: Promise<void> } = { started: 0, held: Promise.resolve() };
+/** The signature checks begun, what each waits on before it is made, and the keys whose checks are neither counted nor held. */
+const gate: { started: number; held: Promise<void>; readonly passing: Set<string> } = { started: 0, held: Promise.resolve(), passing: new Set() };
 
 vi.mock('../../card/proof/canonical.js', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../../card/proof/canonical.js')>();
   return {
     ...actual,
     ed25519VerifyRaw: async (...args: Parameters<typeof actual.ed25519VerifyRaw>) => {
-      gate.started += 1;
-      await gate.held;
+      if (!gate.passing.has(args[0].x)) {
+        gate.started += 1;
+        await gate.held;
+      }
       return actual.ed25519VerifyRaw(...args);
     },
   };
 });
 
 const updateKey = webvhKey('concurrency-update-1');
+/** The update key of a log whose checks the gate lets through. */
+const passingKey = webvhKey('concurrency-passing-update-1');
 const witnessKey = webvhKey('concurrency-witness-1');
 const documentKey = webvhKey('concurrency-document-1');
 
@@ -53,16 +60,19 @@ function serving(logs: readonly WebvhLog[]): FetchProvider & { requests: string[
   } as unknown as FetchProvider & { requests: string[] };
 }
 
-/** A resolver of `logs` that caches nothing, with a deadline of `dependencyTimeoutMs`. */
-function resolverOf(provider: FetchProvider, dependencyTimeoutMs = 60_000): DidWebvhResolver {
-  return new DidWebvhResolver(provider, { cacheTtl: 0, dependencyTimeoutMs, versionsSeen: new WebvhVersionsSeen() });
+/** A resolver of `logs` that caches nothing, with a deadline of `dependencyTimeoutMs`, whose operator pins `trustedRootIssuers`. */
+function resolverOf(provider: FetchProvider, dependencyTimeoutMs = 60_000, trustedRootIssuers: readonly string[] = []): DidWebvhResolver {
+  return new DidWebvhResolver(provider, { cacheTtl: 0, dependencyTimeoutMs, versionsSeen: new WebvhVersionsSeen(), trustedRootIssuers });
 }
 
 /** Let every resolution started run until it waits on the gate or on a slot. */
 const settle = (): Promise<void> => new Promise((resolve) => setTimeout(resolve, 50));
 
 let logs: WebvhLog[];
+/** A log whose checks the gate lets through. */
+let passing: WebvhLog;
 beforeAll(async () => {
+  passing = await createWebvhLog({ location: { host: 'pinned-root.example.com' }, updateKey: passingKey, documentKey, created: '2026-01-01T00:00:00Z' });
   const count = MAX_CONCURRENT_WEBVH_VERIFICATIONS + MAX_WAITING_WEBVH_VERIFICATIONS + 2;
   logs = await Promise.all(
     Array.from({ length: count }, (_, index) =>
@@ -74,6 +84,7 @@ beforeAll(async () => {
 afterEach(() => {
   gate.started = 0;
   gate.held = Promise.resolve();
+  gate.passing.clear();
 });
 
 describe('how many did:webvh logs the process checks at once', { timeout: 30_000 }, () => {
@@ -180,5 +191,49 @@ describe('how many did:webvh logs the process checks at once', { timeout: 30_000
     const after = logs.slice(MAX_CONCURRENT_WEBVH_VERIFICATIONS, 2 * MAX_CONCURRENT_WEBVH_VERIFICATIONS + 1);
     const documents = await Promise.all(after.map((log) => resolverOf(provider, 1_000).resolve(log.did)));
     expect(documents.map((document) => document?.id)).toEqual(after.map((log) => log.did));
+  });
+
+  it('checks a root the operator pins at once, while every other slot is taken and as many others wait as may', async () => {
+    const open = hold();
+    gate.passing.add(passingKey.publicJwk.x);
+    const provider = serving([...logs, passing]);
+    const resolver = resolverOf(provider);
+    const admitted = logs.slice(0, MAX_CONCURRENT_WEBVH_VERIFICATIONS + MAX_WAITING_WEBVH_VERIFICATIONS);
+    const documents = Promise.all(admitted.map((log) => resolver.resolve(log.did)));
+    await vi.waitFor(() => expect(provider.requests).toHaveLength(admitted.length));
+    await settle();
+    // A verifier whose operator does not pin the DID checks it with the others, and refuses it with them.
+    const unpinning = resolverOf(provider, 1_000);
+    expect(await unpinning.resolve(passing.did)).toBeNull();
+    expect(unpinning.lastFailure(passing.did)).toMatchObject({ cause: 'unavailable' });
+    expect(unpinning.lastFailure(passing.did)?.detail).toMatch(/checking as many did:webvh logs as it checks at once/);
+    // One whose operator pins it checks it in a slot kept back for pinned roots, with no other check ended.
+    const pinning = resolverOf(provider, 1_000, [passing.did]);
+    expect((await pinning.resolve(passing.did))?.id).toBe(passing.did);
+    expect(gate.started).toBe(MAX_CONCURRENT_WEBVH_VERIFICATIONS);
+    open();
+    expect((await documents).map((document) => document?.id)).toEqual(admitted.map((log) => log.did));
+  });
+
+  it('checks at most MAX_CONCURRENT_PINNED_WEBVH_VERIFICATIONS pinned roots at once, and holds one that waits to its deadline', async () => {
+    const open = hold();
+    const provider = serving(logs);
+    const roots = logs.slice(0, MAX_CONCURRENT_PINNED_WEBVH_VERIFICATIONS + 2);
+    const pinned = roots.map((log) => log.did);
+    const [hurried, patient, ...held] = roots;
+    const busy = Promise.all(held.map((log) => resolverOf(provider, 60_000, pinned).resolve(log.did)));
+    await vi.waitFor(() => expect(gate.started).toBe(MAX_CONCURRENT_PINNED_WEBVH_VERIFICATIONS));
+    const waiting = resolverOf(provider, 60_000, pinned).resolve(patient!.did);
+    const late = resolverOf(provider, 200, pinned);
+    expect(await late.resolve(hurried!.did)).toBeNull();
+    expect(late.lastFailure(hurried!.did)).toMatchObject({ cause: 'unavailable' });
+    expect(late.lastFailure(hurried!.did)?.detail).toMatch(/no check of a did:webvh log ended within 200 ms/);
+    expect(gate.started).toBe(MAX_CONCURRENT_PINNED_WEBVH_VERIFICATIONS);
+    // The other lane is free all the while.
+    gate.passing.add(passingKey.publicJwk.x);
+    expect((await resolverOf(serving([passing]), 1_000).resolve(passing.did))?.id).toBe(passing.did);
+    open();
+    expect((await busy).map((document) => document?.id)).toEqual(held.map((log) => log.did));
+    expect((await waiting)?.id).toBe(patient!.did);
   });
 });

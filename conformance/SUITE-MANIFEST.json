@@ -1,95 +1,103 @@
 {
-  "suiteVersion": "1.16.0",
-  "vectorSetHash": "sha256:f80eaf35d56bac4aeb52cd489299dbadce012b9df2c9372a19501516dc812bf4",
-  "vectorCount": 270,
+  "suiteVersion": "1.18.0",
+  "vectorSetHash": "sha256:fecb9e50f2b3c36b7de1c4ab6ec99842614002d7610d3f42d8fbe123241dc738",
+  "fullVectorSetHash": "sha256:fecb9e50f2b3c36b7de1c4ab6ec99842614002d7610d3f42d8fbe123241dc738",
+  "coreVectorSetHash": "sha256:a3e8668c53c4f1e2b14f5f08f5daa843b2a56e75ee8a6b23be6a9f8698dd9bf5",
+  "vectorCount": 545,
+  "coreVectorCount": 86,
+  "adversarialVectorCount": 459,
   "files": [
     [
       "audit-integrity.json",
-      "f5be41ab0badb7cd209eeea5c2db8ee2089a1860da91a1b06bdf158fa70df3d6"
+      "c90e1c4659dc55be0a32b6bb4871adebf90816b97a8b4f96c14555e3b9ed2702"
     ],
     [
       "card-proof-webvh.json",
-      "d0be2624ed5aeaa3d0fc1e2c8607849db5df0c4bb0fbf17f1e62ed29dedf1ef1"
+      "add3576bbd5e70372ebbb8ee018715d32444882189da10c6e0415abfb8d56e2c"
     ],
     [
       "card-proof.json",
-      "5c316cdec9d20c35b53254e6bacbf159a0e45370f9dff2ee24188ac644464fb0"
+      "a624405ba32505e9af6aa066377b2b25e23abe4df9e0c3100b52567435e8d219"
     ],
     [
       "delegation-chain-key-relationship.json",
-      "812224484421c2fa00f5b1aaa5aa5dfee1a385137826fa3caaa929c3998a1e19"
+      "c6e3331a8b7ecfe9e18839e2abf6cc8a9559c6497e431ee683e3bc86a0f546ea"
     ],
     [
       "delegation-chain-parent-commitment.json",
-      "17489702c9abb051c7cabe222ad99e8ad9c2043f67933ef4fc38a68808fa66ed"
+      "e7a59934d7e35f358a3796d931990bdc0a2f4552b8492ad6cb744012b172165f"
     ],
     [
       "delegation-chain-webvh.json",
-      "5d23ba691276fd7f1a65efeab537b044066e25d573fd1a1ca8ddb9b8436f8204"
+      "fd21971393858870ddbba2993e4cc41d5728948c9619c27f62ab743d796aea94"
     ],
     [
       "delegation-chain.json",
-      "97fb45c9886fef52b594810d986e43274dc375166db859cf5bcc2cae3f291790"
+      "8d081ebb361109662c41a113b6a7d159c07e9c8aff18d2ba6acae32399a6c6cb"
     ],
     [
       "did-key-resolution.json",
-      "aa3e38f40a7e5b98bf636a1d7b47cbc4a8e9097e3e82ed5783e3e8bf556c056a"
+      "8dad461de49e95565b51276a537e3601d94071c4111955ca3a6b334043426948"
     ],
     [
       "did-web-resolution.json",
-      "5b0b2a5fb1b220ef513de30abdb9d5e61a3d630666ed00c2a5e05c2929133901"
+      "c6f22e915f3c8814e5ac01404786d35f5471f483f454f02543686cecd72006a8"
     ],
     [
       "did-webvh-resolution.json",
-      "c9adf1d24d33dcf3c28a312f2b3415c944a1b2d0a04d03d2a9df495d9811cd58"
+      "97ec8739406ac133870294d7e4a168beb7d9a55bb45f5c8ad81fb6db72b87322"
+    ],
+    [
+      "entity-card-attestation.json",
+      "5e3437291ff4e1b04342bf318c8b250dd946ea3188a9b74df7ea54a74a3bd490"
     ],
     [
       "entity-card-webvh.json",
-      "4a9fcc9e30b244f6a82556d64c927c827d69f38844487cf961bd4d6e969803e4"
+      "5151f1d66360b5f16a6eb05d0614a1bf6d11215f02db11724d84723c1e76091b"
     ],
     [
       "entity-card.json",
-      "ae0e4c96a6a38d7559028dbb41bac166864b161fdb9f455e2c868a6a9cfb0801"
+      "d6d33e0d94246488bce1b4a72a48ff833347d0bd7d2cfcab1623d17f1ddbad92"
     ],
     [
       "negotiation.json",
-      "f9363feded1728df62fdc89db44a7ec9049068e060150afc9f116af8d650ccb2"
+      "2a25782f118f4cadba34ad2c6cdffe112e574ad30a441fe5b994b71b23ad5d6b"
     ],
     [
       "signed-proof-key-relationship.json",
-      "ad9f4988104719db8f475dcfa532e856099b3d1172ebfb4b6b6b37e186763b36"
+      "5bdbf8c5a1ba901d952183a3eda27ebe34355858482b7753e5f0bf295e03e706"
     ],
     [
       "signed-proof-request-binding.json",
-      "bb90111687ef7bcb1a010ba8a7abbab38119f50725740f6be901ae82c4c0a428"
+      "574c6a090bc4345ea0c8aecc9cd0573edc7490f213de05a5712defe28dc98e44"
     ],
     [
       "signed-proof-response-proof.json",
-      "047479e965c6acd81aaa01e3a1142cdec8859eed128246e196542b5d1f221be3"
+      "0bb84f822f2c1582907631e88dd8193e626b7ba6f88a0ed9141cfdcbeb1e728c"
     ],
     [
       "signed-proof.json",
-      "82a2c4910eeecdd637377da4b120edf34fd9ff858cff8d2f411ca915b4d13ab4"
+      "48a4b280aa46c5da3cc39ced27845faeeb700d4c604f90c3b28df47596e25b18"
     ],
     [
       "status-list-authority.json",
-      "01834f8be414ad35a5d98b992f78179f6be71722071f28ee80f6b3fb0d4120a6"
+      "807026fdddffbd5deaa7f4b073a674835475776cd74aae28514c26e0877f693c"
     ],
     [
       "status-list-key-relationship.json",
-      "9ce236a62c12b14fa5dd306ea91d6c56e809fe0cc934eda05b32ffcbc7be8f60"
+      "7eb3f29c6cad0109fa4437ebd00375480f96289f460c8bafd793ced3bb5c8a35"
     ],
     [
       "status-list-validity.json",
-      "1fad6003745dd04e270c4f5e78c3609e6bcd71871a77e10e07dea74a1def07ba"
+      "9782f5ae9f2a961d571857f1c677d5865eea0d159098e715e29ee3b6cf4d97e8"
     ],
     [
       "status-list.json",
-      "fd5825d57334cc2fd2b17de67cb60262a662245674cf20f5e7329043db64d858"
+      "ec62ef215156622d171a161acd14b47f9a665333b85cff63ec30b3bde329516e"
     ]
   ],
   "pinnedAt": {
     "package": "@kya-os/mcp",
-    "packageVersion": "1.27.0"
+    "packageVersion": "1.28.0"
   }
 }

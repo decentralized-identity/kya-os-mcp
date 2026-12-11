@@ -29,10 +29,12 @@ function daysIn(year: number, month: number): number {
  * The instant an RFC 3339 date-time names, in epoch milliseconds, or `undefined` for anything that
  * is not one, a value that is not a string included. Its zone is given, as `Z` or as an offset, so
  * it names one instant wherever it is read. A fraction of a second has one digit or more, as §5.6
- * writes it (`time-secfrac = "." 1*DIGIT`), and is cut to the millisecond, never rounded up past
- * the instant it states. A leap second is refused: an instant in milliseconds cannot hold one.
+ * writes it (`time-secfrac = "." 1*DIGIT`), and a fraction finer than a millisecond is rounded
+ * `down` to the millisecond before the instant, as an end is read, or `up` to the one after it, as
+ * a start is, so a window read in milliseconds is never wider than the one stated. A leap second is
+ * refused: an instant in milliseconds cannot hold one.
  */
-export function parseDateTime(value: unknown): number | undefined {
+export function parseDateTime(value: unknown, rounding: 'down' | 'up' = 'down'): number | undefined {
   if (typeof value !== 'string') return undefined;
   const fields = DATE_TIME.exec(value);
   if (fields === null) return undefined;
@@ -45,7 +47,8 @@ export function parseDateTime(value: unknown): number | undefined {
   // Set as a full year, so a year before 100 is not read as one of the twentieth century.
   instant.setUTCFullYear(year, month - 1, day);
   instant.setUTCHours(hour, minute, second, Number(fraction.padEnd(3, '0').slice(0, 3)));
-  return instant.getTime() - (sign === '-' ? -offset : offset) * 60_000;
+  const finer = rounding === 'up' && /[1-9]/.test(fraction.slice(3)) ? 1 : 0;
+  return instant.getTime() + finer - (sign === '-' ? -offset : offset) * 60_000;
 }
 
 /**

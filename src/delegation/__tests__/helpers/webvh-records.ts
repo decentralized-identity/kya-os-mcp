@@ -29,3 +29,19 @@ export class MemoryWebvhRecords implements WebvhVersionRecords {
     return true;
   }
 }
+
+/**
+ * Records that compare as {@link MemoryWebvhRecords} does, and write nothing when the record kept
+ * is the version to keep already, as storage may that compares the record where it writes it.
+ */
+export class SparingWebvhRecords extends MemoryWebvhRecords {
+  override async compareAndSet(did: string, expected: SeenWebvhVersion | undefined, next: SeenWebvhVersion): Promise<boolean> {
+    await turn();
+    const kept = this.kept.get(did);
+    if (kept?.versionId !== expected?.versionId) return false;
+    if (kept !== undefined && kept.number === next.number && kept.versionId === next.versionId && kept.deactivated === next.deactivated) return true;
+    this.writes += 1;
+    this.kept.set(did, next);
+    return true;
+  }
+}

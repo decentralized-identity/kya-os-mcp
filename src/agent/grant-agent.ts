@@ -231,13 +231,6 @@ export function createGrantAgent<Result>(options: GrantAgentOptions<Result>): Gr
     return { answer, needed };
   }
 
-  /** The approval that is open for `scopes`, if one is, by the wallet's word. */
-  async function openApproval(scopes: readonly string[]): Promise<GrantApproval | undefined> {
-    const approval = await approvals.get(scopes.join(' '));
-    const now = await approval?.collect();
-    return now === undefined || now.state === 'ended' || now.state === 'held' ? undefined : approval;
-  }
-
   /** Have a person asked for what `request`, which is checked and travels as `signed`, asks. */
   async function askPerson(request: ReadGrantRequest, signed: string, wallet: string): Promise<GrantApproval> {
     const address = await walletAddress(wallet, caller);
@@ -271,11 +264,18 @@ export function createGrantAgent<Result>(options: GrantAgentOptions<Result>): Gr
     };
   }
 
-  /** The approval for a request the server signed: the one that is open for the same, or a new one. */
-  async function approvalFor(request: ReadGrantRequest, signed: string, wallet: string): Promise<GrantApproval> {
-    const open = await openApproval(request.scopes);
-    if (open !== undefined) return open;
+  /**
+   * The approval for a request the server signed: the one that is open for the same scopes, by the
+   * wallet's word, or a new one; or `undefined` where the open one's grant came meanwhile.
+   */
+  async function approvalFor(request: ReadGrantRequest, signed: string, wallet: string): Promise<GrantApproval | undefined> {
     const key = request.scopes.join(' ');
+    if (approvals.has(key)) {
+      const open = await approvals.get(key)!;
+      const { state } = await open.collect();
+      if (state === 'held') return undefined;
+      if (state !== 'ended') return open;
+    }
     const asked = approvals.get(key) ?? askPerson(request, signed, wallet);
     approvals.set(key, asked);
     asked.catch(() => approvals.delete(key));
@@ -289,9 +289,6 @@ export function createGrantAgent<Result>(options: GrantAgentOptions<Result>): Gr
     if (covering !== undefined) {
       const outcome = await underGrant(made, covering);
       if (outcome !== undefined) return outcome;
-    } else if (known !== undefined) {
-      const open = await openApproval(known);
-      if (open !== undefined) return { state: 'approval-needed', approval: open };
     }
 
     const { answer, needed } = await withoutGrant(made);
@@ -308,11 +305,12 @@ export function createGrantAgent<Result>(options: GrantAgentOptions<Result>): Gr
     const asked = await checkedRequest(needed.signedRequest, { server: asking, agentDid: identity.did, dialled, fetchProvider, timeoutMs });
     needs.set(named, asked.scopes);
     const enough = grantFor(asked.scopes);
-    const outcome = enough === undefined || enough === covering ? undefined : await underGrant(made, enough);
+    const outcome = enough === undefined ? undefined : await underGrant(made, enough);
     if (outcome !== undefined) return outcome;
     const wallet = asked.aud.find((did) => wallets === undefined || wallets.includes(did));
     if (wallet === undefined) throw new GrantAgentError('wallet_not_allowed', `The server at ${dialled.host} takes grants of no wallet this agent may go to`);
-    return { state: 'approval-needed', approval: await approvalFor(asked, needed.signedRequest as string, wallet) };
+    const approval = await approvalFor(asked, needed.signedRequest as string, wallet);
+    return approval === undefined ? request(made) : { state: 'approval-needed', approval };
   }
 
   return {

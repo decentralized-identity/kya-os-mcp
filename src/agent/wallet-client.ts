@@ -13,6 +13,7 @@ import { logger } from '../logging/index.js';
 import type { ProofAgentIdentity } from '../proof/generator.js';
 import type { CryptoProvider, FetchProvider } from '../providers/base.js';
 import { readCappedBody } from '../utils/bounded-read.js';
+import { answerWithinDeadline } from '../utils/deadline.js';
 import { describeValue } from '../utils/describe-value.js';
 import { given } from '../utils/guards.js';
 import { admittingPrivateHosts, underPrivateNetworkRule } from '../utils/private-network-rule.js';
@@ -140,7 +141,7 @@ async function post(
   const proof = await generateRequestProof({ identity, crypto, toolName, args, audience, delegation: 'none' });
   const transport = underPrivateNetworkRule(development ? admittingPrivateHosts(fetchProvider) : fetchProvider);
   const signal = AbortSignal.timeout(timeoutMs);
-  try {
+  const ask = async (): Promise<{ status: number; body: unknown }> => {
     const response = await transport.fetch(url, {
       method: 'POST',
       headers: { 'content-type': 'application/json', accept: 'application/json' },
@@ -151,6 +152,10 @@ async function post(
       ? new Uint8Array()
       : await readCappedBody(response.body, { maxBytes: MOST_BYTES, signal, tooLarge: () => new Error(`the answer is longer than ${MOST_BYTES} bytes`) });
     return { status: response.status, body: jsonOf(bytes) };
+  };
+  try {
+    // A host's own provider may not heed the signal.
+    return await answerWithinDeadline('the wallet', ask, timeoutMs);
   } catch (error) {
     logger.warn(`[kya-os] A wallet could not be asked at ${url}: ${loggedWords(error)}`);
     throw unavailable(wallet.did, 'it could not be reached');

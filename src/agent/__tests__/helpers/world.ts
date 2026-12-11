@@ -203,6 +203,7 @@ export async function aWorld() {
 
   /** The status of the person's grants on the wallet's list: a case stops them, or has the list not read. */
   const list: { state: 'clear' | 'stopped' | 'down' } = { state: 'clear' };
+  const network = new Network();
   const kyaos = await served(createKyaOsMiddleware(
     {
       identity: shopKey,
@@ -211,6 +212,7 @@ export async function aWorld() {
       delegation: {
         trustedRootWallets: [WALLET],
         holderBinding: 'enforce',
+        requestBinding: 'require',
         didResolver: { resolve: async (did) => documents.get(did) ?? null },
         statusListResolver: {
           checkStatus: async () => {
@@ -245,7 +247,7 @@ export async function aWorld() {
 
   /** An agent of this world, with what a case changes. */
   const agentWith = (changed: Partial<GrantAgentOptions<ToolResult>> = {}) =>
-    createGrantAgent<ToolResult>({ identity: agent, crypto, serverUrl: SHOP_URL, send: shop, fetchProvider: new Network(), ...changed });
+    createGrantAgent<ToolResult>({ identity: agent, crypto, serverUrl: SHOP_URL, send: shop, fetchProvider: network, ...changed });
 
   /** Whether the proof `request` carries binds the agent to the request named `name` with `args`, at the shop. */
   const binds = async (request: AgentRequest, name: string, args: Record<string, unknown>): Promise<string> =>
@@ -257,7 +259,7 @@ export async function aWorld() {
       proofVerifier: proofVerifier(),
     })).status;
 
-  return { binds, agent, shop, shopKey, wallet: walletServer, documents, exchanges, sent, ran, list, agentWith };
+  return { crypto, network, binds, agent, shop, shopKey, wallet: walletServer, documents, exchanges, sent, ran, list, agentWith };
 }
 
 export type World = Awaited<ReturnType<typeof aWorld>>;

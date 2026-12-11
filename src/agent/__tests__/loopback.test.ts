@@ -3,6 +3,7 @@
  * sent there by the wallet's page brings, over real sockets, and what anything else gets.
  */
 import { request as httpRequest } from 'node:http';
+import { connect } from 'node:net';
 import { afterEach, describe, expect, it } from 'vitest';
 import { openLoopback, type Loopback } from '../loopback.js';
 
@@ -52,6 +53,13 @@ describe('openLoopback', () => {
     expect(page.body).not.toContain('K7M2X9QD');
   });
 
+  it('gives a return to everyone who waits for it', async () => {
+    const loopback = await aLoopback();
+    const both = Promise.all([loopback.returnFor(ID), loopback.returnFor(ID)]);
+    await ask(`${loopback.address}?request=${ID}&code=K7M2X9QD`);
+    expect(await both).toEqual([{ state: 'approved', code: 'K7M2X9QD' }, { state: 'approved', code: 'K7M2X9QD' }]);
+  });
+
   it('gives a refusal', async () => {
     const loopback = await aLoopback();
     const back = loopback.returnFor(ID);
@@ -98,6 +106,26 @@ describe('openLoopback', () => {
     for (const id of ids) await ask(`${loopback.address}?request=${id}&code=K7M2X9QD`);
     expect(await soFar(loopback.returnFor(ids[0]!))).toBe('waits');
     expect(await soFar(loopback.returnFor(ids[16]!))).toEqual({ state: 'approved', code: 'K7M2X9QD' });
+  });
+
+  it('listens at 127.0.0.1 alone, and holds no process open', async () => {
+    const holding = () => process.getActiveResourcesInfo().filter((resource) => resource === 'TCPServerWrap').length;
+    const before = holding();
+    const loopback = await aLoopback();
+    expect(holding()).toBe(before);
+    await expect(ask(loopback.address.replace('127.0.0.1', '[::1]'))).rejects.toThrow();
+  });
+
+  it('closes at once, whoever is connected', async () => {
+    const loopback = await aLoopback();
+    const { port } = new URL(loopback.address);
+    const half = connect(Number(port), '127.0.0.1');
+    half.on('error', () => undefined);
+    await new Promise<void>((resolve) => half.write('GET / HTTP/1.1\r\n', () => resolve()));
+    await ask(loopback.address);
+    const closed = loopback.close().then(() => 'closed');
+    expect(await Promise.race([closed, new Promise((resolve) => setTimeout(() => resolve('still open'), 1000))])).toBe('closed');
+    half.destroy();
   });
 
   it('answers nobody once it is closed', async () => {

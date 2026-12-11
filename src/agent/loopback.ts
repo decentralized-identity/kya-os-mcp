@@ -42,7 +42,7 @@ function returnOf(asked: IncomingMessage, host: string, path: string): { id: str
   const [pathname, query = ''] = (asked.url ?? '').split('?', 2);
   const params = new URLSearchParams(query);
   const id = params.get('request');
-  if (pathname !== path || id === null || id === '') return undefined;
+  if (pathname !== path || id === null) return undefined;
   if (params.get('state') === 'declined') return { id, brought: { state: 'declined' } };
   const code = readGrantCode(params.get('code'));
   return code === undefined ? undefined : { id, brought: { state: 'approved', code } };

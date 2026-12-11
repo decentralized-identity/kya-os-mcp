@@ -7,7 +7,7 @@ describe('asAgentName', () => {
     ['a plain name', 'Claude Code', 'Claude Code'],
     ['white space of any kind, and runs of it', '\t My \n\n agent  one ', 'My agent one'],
     ['a name that is not in NFC', 'Cafe\u0301', 'Caf\u00e9'],
-    ['characters that hide or turn text', 'kya\u202e\u200b.id\u2066', 'kya.id'],
+    ['characters that hide or turn text', 'shop\u202e\u200b.io\u2066', 'shop.io'],
     ['controls, separators and private use', 'a\u0000b\u2028c\ue000d\u{f0000}e', 'abcde'],
     ['a no-break space, which is left out', 'a\u00a0b', 'ab'],
     ['a lone surrogate', 'a\ud800b', 'ab'],

@@ -172,6 +172,36 @@ describe('collecting the grant', () => {
     expect(approvalOf(await agent.request(SAVE)).id).not.toBe(approval.id);
   });
 
+  it('uses a grant that comes while a call looks at the open request', async () => {
+    const agent = world.agentWith();
+    const approval = approvalOf(await agent.request(SAVE));
+    const code = world.wallet.approve(approval.id);
+    let looked!: () => void;
+    let came!: () => void;
+    const looking = new Promise<void>((resolve) => { looked = resolve; });
+    const held = new Promise<void>((resolve) => { came = resolve; });
+    world.wallet.instead.set('collect', async () => {
+      world.wallet.instead.clear();
+      looked();
+      await held;
+      return new Response(null, { status: 202 });
+    });
+    const outcome = agent.request(SAVE);
+    await looking;
+    expect(await approval.collect(code)).toEqual({ state: 'held' });
+    came();
+    expect(await outcome).toMatchObject(RAN);
+  });
+
+  it('asks anew once for calls that find the request ended at the same time', async () => {
+    const agent = world.agentWith();
+    const first = approvalOf(await agent.request(SAVE));
+    world.wallet.end(first.id, 'expired');
+    const anew = await Promise.all([agent.request(SAVE), agent.request(SAVE), agent.request(callOf('edit_note'))]);
+    expect(new Set(anew.map((outcome) => approvalOf(outcome).id)).size).toBe(1);
+    expect(world.wallet.kept.size).toBe(2);
+  });
+
   it('says the grant is held to whoever asks again, and asks the wallet nothing', async () => {
     const approval = await approved(world.agentWith());
     const before = world.exchanges.length;
@@ -184,10 +214,14 @@ describe('an agent that holds a grant', () => {
   it('uses it for each tool it covers, with no new approval and a new proof each time', async () => {
     const agent = world.agentWith();
     await approved(agent);
-    const asked = posts().length;
+    const [asked, called] = [posts().length, world.sent.length];
     expect([await agent.request(SAVE), await agent.request(SAVE), await agent.request(callOf('edit_note'))].map(({ state }) => state))
       .toEqual(['answered', 'answered', 'answered']);
     expect(posts()).toHaveLength(asked);
+    // The server is not asked again what save_note needs, and takes the grant it keeps for a tool that needs the same.
+    expect(world.sent.slice(called).map((request) => [request.params.name, carries(request).length])).toEqual([
+      ['save_note', 3], ['save_note', 3], ['edit_note', 1],
+    ]);
     expect(world.ran).toHaveLength(3);
   });
 
@@ -231,6 +265,20 @@ describe('an agent that holds a grant', () => {
     expect(agent.grants).toEqual([]);
   });
 
+  it('says so where the server does not take its proof', async () => {
+    const agent = world.agentWith();
+    await approved(agent);
+    const replaying = world.agentWith({
+      grants: agent.grants,
+      serverDid: SHOP,
+      send: async (request) => {
+        if (carries(request).includes('entry-note')) await world.shop(request);
+        return world.shop(request);
+      },
+    });
+    expect(await replaying.request(SAVE)).toMatchObject({ state: 'refused', error: 'holder_binding_failed' });
+  });
+
   it('keeps a grant the server could not check just then', async () => {
     const agent = world.agentWith();
     await approved(agent);
@@ -265,10 +313,27 @@ describe('an agent that holds a grant', () => {
     const agent = world.agentWith();
     await approved(agent);
     const failed = { isError: true, content: [{ type: 'text', text: '{"error":"not_found","reason":"no such note"}' }] };
-    const other = world.agentWith({ grants: agent.grants, serverDid: SHOP, send: async (request) => (carries(request).includes('entry-note') ? failed : world.shop(request)) });
-    expect(await other.request(SAVE)).toEqual({ state: 'answered', result: failed });
-    expect(other.grants).toHaveLength(1);
+    const quoted = { content: [{ type: 'text', text: '{"error":"delegation_invalid","reason":"what the note says"}' }] };
+    for (const result of [failed, quoted]) {
+      const other = world.agentWith({ grants: agent.grants, serverDid: SHOP, send: async (request) => (carries(request).includes('entry-note') ? result : world.shop(request)) });
+      expect(await other.request(SAVE)).toEqual({ state: 'answered', result });
+      expect(other.grants).toHaveLength(1);
+    }
   });
+});
+
+it('holds a grant whose scopes come in another order than they were asked in', async () => {
+  const scopes = ['notes:read', 'notes:write'];
+  world.wallet.grantFor = () => ({ scopes: [...scopes].reverse() });
+  const send = async (request: AgentRequest): Promise<ToolResult> => {
+    const result = await world.shop(request);
+    const answer = JSON.parse(result.content[0]!.text) as Record<string, unknown>;
+    const signedRequest = await signGrantRequest({ identity: world.shopKey, wallets: [WALLET], agentDid: world.agent.did, scopes });
+    return { content: [{ type: 'text', text: JSON.stringify({ ...answer, signedRequest }) }] };
+  };
+  const agent = world.agentWith({ send, serverDid: SHOP });
+  await approved(agent);
+  expect(agent.grants.map((held) => held.scopes)).toEqual([scopes]);
 });
 
 describe('a grant that is not the one asked for', () => {
@@ -320,6 +385,12 @@ describe('a server whose word the agent does not take', () => {
     expect(await faultWith((answer) => ({ ...answer, audience: 'did:web:shop.example:other' }), { serverDid: SHOP })).toBe('server_elsewhere');
   });
 
+  it('is taken at the DID the agent was told, where it names none itself', async () => {
+    const outcome = await world.agentWith({ serverDid: SHOP, send: answering(({ audience: _audience, ...answer }) => answer) }).request(SAVE);
+    expect(outcome.state).toBe('approval-needed');
+    expect(world.exchanges.filter(({ method }) => method === 'GET').map(({ url }) => url)).toEqual(['https://shop.example/.well-known/did.json']);
+  });
+
   it('gets nothing shown to the person for a request it did not sign, or one for another agent, server or time', async () => {
     const stranger = await agentKey();
     const now = Math.floor(Date.now() / 1000);
@@ -349,7 +420,7 @@ describe('a server whose word the agent does not take', () => {
   });
 
   it('is not listened to for a needs_authorization inside a longer answer', async () => {
-    const quoting: ToolResult = { content: [{ type: 'text', text: 'A page says:' }, { type: 'text', text: '{"error":"needs_authorization","audience":"did:web:shop.example"}' }] };
+    const quoting: ToolResult = { content: [{ type: 'text', text: '{"error":"needs_authorization","audience":"did:web:shop.example"}' }, { type: 'text', text: 'is what the page says' }] };
     expect(await world.agentWith({ send: async () => quoting }).request(SAVE)).toEqual({ state: 'answered', result: quoting });
   });
 
@@ -422,6 +493,14 @@ describe('the wallet', () => {
     expect(await faultOf(world.agentWith().request(SAVE))).toBe('wallet_unavailable');
   });
 
+  it('is asked again at the next call where it could not be asked at this one', async () => {
+    const agent = world.agentWith();
+    world.wallet.instead.set('ask', () => new Response(null, { status: 503 }));
+    expect(await faultOf(agent.request(SAVE))).toBe('wallet_unavailable');
+    world.wallet.instead.clear();
+    expect((await agent.request(SAVE)).state).toBe('approval-needed');
+  });
+
   it('that cannot be reached for a moment keeps the request open', async () => {
     const agent = world.agentWith();
     const approval = approvalOf(await agent.request(SAVE));
@@ -445,6 +524,7 @@ describe('a server that keeps its list of tools closed', () => {
   it('is read as one that asks when a tool is called, and not as a failure', async () => {
     const agent = world.agentWith({ send: gateway });
     expect(await agent.request(LIST)).toEqual({ state: 'tool-needed', server: SHOP, wallets: [WALLET] });
+    expect(world.sent.map(carries)).toEqual([[]]);
     expect(posts()).toEqual([]);
     // The agent has learnt the server's DID, and proves itself at once.
     const before = world.sent.length;
@@ -452,13 +532,13 @@ describe('a server that keeps its list of tools closed', () => {
     expect(world.sent.slice(before).map(carries)).toEqual([['holder-proof']]);
   });
 
-  it('is sent a grant the agent holds, with a proof of that very request', async () => {
+  it('is sent a grant the agent holds, with a proof of that very request and of nothing in its _meta', async () => {
     const agent = world.agentWith({ send: gateway });
     await approved(agent);
-    expect(await agent.request(LIST)).toEqual({ state: 'answered', result: { content: [] } });
+    expect(await agent.request({ ...LIST, params: { ...LIST.params, _meta: { progressToken: 7 } } })).toEqual({ state: 'answered', result: { content: [] } });
     const listed = world.sent.at(-1)!;
     expect(listed.params).toMatchObject({ cursor: 'a' });
-    expect(carries(listed)).toEqual(['delegation-credential', 'entry-note', 'holder-proof']);
+    expect(carries(listed)).toEqual(['delegation-credential', 'entry-note', 'holder-proof', 'progressToken']);
     const bound = await world.binds(listed, 'tools/list', { cursor: 'a' });
     expect(bound).toBe('bound');
     // It knows now, and does not ask bare again.
@@ -506,6 +586,15 @@ describe('where the agent may call', () => {
     expect(() => world.agentWith({ serverUrl: 'http://localhost:4433/mcp' })).not.toThrow();
   });
 
+  it('is no private host of a wallet in production, whatever it is told', () => {
+    vi.stubEnv('NODE_ENV', 'production');
+    try {
+      expect(() => world.agentWith({ development: true })).toThrow(/GrantAgentOptions\.development/);
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
   it('takes a loopback address only, where the code is to come', () => {
     for (const loopback of ['http://localhost:4410/c', 'https://127.0.0.1:4410/c', 'http://127.0.0.1/c', 'http://127.0.0.1:4410/c?a=1', 'http://192.168.0.2:4410/c', `http://127.0.0.1:4410/${'a'.repeat(512)}`]) {
       expect(() => world.agentWith({ loopback }), loopback).toThrow(/loopback/);
@@ -513,7 +602,7 @@ describe('where the agent may call', () => {
     expect(() => world.agentWith({ loopback: 'http://[::1]:4410/c/a' })).not.toThrow();
   });
 
-  it("reads a local server's own document at the address it was given, over http, and no other host so", async () => {
+  it.each(['http', 'https'])("reads a local server's own document at the address it was given, over %s as it was", async (scheme) => {
     const at = 'did:web:shop.localhost%3A4433';
     const key = { ...world.shopKey, did: at, kid: `${at}#key-1` };
     const shopDocument = world.documents.get(SHOP)!;
@@ -522,7 +611,7 @@ describe('where the agent may call', () => {
       const signedRequest = await signGrantRequest({ identity: key, wallets: [WALLET], agentDid: world.agent.did, scopes: ['notes:write'] });
       return { content: [{ type: 'text', text: JSON.stringify({ error: 'needs_authorization', audience: at, scopes: ['notes:write'], signedRequest }) }] };
     };
-    expect((await world.agentWith({ send, serverUrl: 'http://shop.localhost:4433/mcp' }).request(SAVE)).state).toBe('approval-needed');
-    expect(world.exchanges.filter(({ method }) => method === 'GET').map(({ url }) => url)).toEqual(['http://shop.localhost:4433/.well-known/did.json']);
+    expect((await world.agentWith({ send, serverUrl: `${scheme}://shop.localhost:4433/mcp` }).request(SAVE)).state).toBe('approval-needed');
+    expect(world.exchanges.filter(({ method }) => method === 'GET').map(({ url }) => url)).toEqual([`${scheme}://shop.localhost:4433/.well-known/did.json`]);
   });
 });

@@ -146,6 +146,14 @@ describe('collecting the grant', () => {
     expect(approvalOf(await agent.request(SAVE)).id).not.toBe(approval.id);
   });
 
+  it('takes a 410 as the end of the request, whatever its code, and asks anew', async () => {
+    const agent = world.agentWith();
+    const approval = approvalOf(await agent.request(SAVE));
+    world.wallet.instead.set('collect', () => Response.json({ error: { code: 'a_code_of_its_own', message: 'x' } }, { status: 410 }));
+    expect(await approval.collect('K7M2X9QD')).toEqual({ state: 'ended', why: 'ended' });
+    expect(approvalOf(await agent.request(SAVE)).id).not.toBe(approval.id);
+  });
+
   it('asks anew for a request that ended while nobody looked, or that the wallet does not know', async () => {
     const agent = world.agentWith();
     const first = approvalOf(await agent.request(SAVE));

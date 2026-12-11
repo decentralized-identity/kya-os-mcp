@@ -94,13 +94,13 @@ describe('what the one rule refuses', () => {
     const elsewhere = await createTestTrustDomain('elsewhere.example', { now: () => T0 });
     const verifier = createWorkloadIdentityVerifier(options(domain));
     expect(await verifier.verify({ svid: await domain.issueJwtSvid({ path: PLANNER, audience: 'spiffe://prod.example/other' }) })).toEqual(
-      refused('svid-audience', 'chain_invalid'),
+      refused('svid-audience', 'audience_mismatch'),
     );
     expect(await verifier.verify({ x509Svid: testTlsPeer((await elsewhere.issueX509Svid({ path: PLANNER })).chain) })).toEqual(refused('x509-trust-domain', 'key_not_authorized'));
-    expect(await verifier.verify({ x509Svid: 'a chain' })).toEqual(refused('x509-malformed', 'delegation_malformed'));
-    expect(await verifier.verify({ wit: 'a.b.c', proof: 'a.b.c', request: { method: 'POST', path: '/mcp' } })).toEqual(refused('wit-malformed', 'delegation_malformed'));
+    expect(await verifier.verify({ x509Svid: 'a chain' })).toEqual(refused('x509-malformed', 'workload_malformed'));
+    expect(await verifier.verify({ wit: 'a.b.c', proof: 'a.b.c', request: { method: 'POST', path: '/mcp' } })).toEqual(refused('wit-malformed', 'workload_malformed'));
     const presented = await presentWorkloadProof(await domain.issueWit({ path: PLANNER }), { target: `${GATEWAY_URL}/mcp`, method: 'POST' }, { now: () => T0 });
-    for (const request of [null, 'POST /mcp']) expect(await verifier.verify({ ...presented, request })).toEqual(refused('proof-request', 'delegation_malformed'));
+    for (const request of [null, 'POST /mcp']) expect(await verifier.verify({ ...presented, request })).toEqual(refused('proof-request', 'workload_malformed'));
   });
 
   it.each<[string, unknown]>([
@@ -120,7 +120,7 @@ describe('what the one rule refuses', () => {
     ],
   ])('refuses %s as no form', async (_name, presented) => {
     const domain = await createTestTrustDomain('prod.example', { now: () => T0 });
-    expect(await createWorkloadIdentityVerifier(options(domain)).verify(presented)).toEqual(refused('form', 'delegation_malformed'));
+    expect(await createWorkloadIdentityVerifier(options(domain)).verify(presented)).toEqual(refused('form', 'workload_malformed'));
   });
 
   it('refuses an X.509-SVID handed over as bytes, however valid, unless it is told the host vouches for them', async () => {
@@ -205,9 +205,9 @@ describe('a WIT and its proof, checked once their bundle has answered', () => {
     const within = await afterAWait(34);
     expect((await within.verifier.verify(within.presented)).ok).toBe(true);
     const proofOver = await afterAWait(40);
-    expect(await proofOver.verifier.verify(proofOver.presented)).toEqual(refused('proof-expired', 'delegation_expired'));
+    expect(await proofOver.verifier.verify(proofOver.presented)).toEqual(refused('proof-expired', 'workload_expired'));
     const witOver = await afterAWait(40, 20);
-    expect(await witOver.verifier.verify(witOver.presented)).toEqual(refused('wit-expired', 'delegation_expired'));
+    expect(await witOver.verifier.verify(witOver.presented)).toEqual(refused('wit-expired', 'workload_expired'));
   });
 
   it('are refused for the clock only once it is read: what refuses a WIT before then keeps its own reason', async () => {
@@ -216,7 +216,7 @@ describe('a WIT and its proof, checked once their bundle has answered', () => {
     const verifier = createWorkloadIdentityVerifier(options(domain, { now: () => Number.NaN }));
     const present = async (from: TestTrustDomain) => presentWorkloadProof(await from.issueWit({ path: PLANNER }), { target: `${GATEWAY_URL}/mcp`, method: 'POST' }, { now: () => T0 });
     expect(await verifier.verify(await present(domain))).toEqual(refused('wit-clock', 'runtime_error'));
-    expect(await verifier.verify({ ...(await present(domain)), wit: 'a.b.c' })).toEqual(refused('wit-malformed', 'delegation_malformed'));
+    expect(await verifier.verify({ ...(await present(domain)), wit: 'a.b.c' })).toEqual(refused('wit-malformed', 'workload_malformed'));
     const warn = vi.spyOn(logger, 'warn').mockImplementation(() => undefined);
     expect(await verifier.verify(await present(elsewhere))).toMatchObject({ reason: 'wit-trust-domain' });
     warn.mockRestore();

@@ -5,6 +5,10 @@
  */
 
 import { signEddsaJcs2022 } from '../../../../card/data-integrity.js';
+import { sha256 } from '../../../../card/proof/canonical.js';
+import { base58Encode } from '../../../../utils/base58.js';
+import { base64urlDecodeToBytes } from '../../../../utils/base64.js';
+import { canonicalizeJsonBytes } from '../../../../utils/canonical-json.js';
 import {
   issueAgentDeployment,
   type AgentDeploymentCredential,
@@ -49,4 +53,33 @@ export async function resigned(
   const { proof: _proof, ...unsigned } = structuredClone(credential) as Record<string, any>;
   change(unsigned);
   return signEddsaJcs2022(unsigned, signer, { proofPurpose: 'assertionMethod', created: new Date(T0).toISOString() });
+}
+
+/**
+ * A credential signed again by `signer` with a proof whose configuration holds `extra` beside what
+ * `signEddsaJcs2022` writes, such as an `expires`, each signed as VC-DI-EDDSA §3.3.1 signs a proof
+ * configuration's members. `extra` may also drop a member the package writes, as `undefined`.
+ */
+export async function resignedWithProof(
+  credential: object,
+  signer: TestIdentity['signer'],
+  extra: Record<string, unknown>,
+): Promise<Record<string, unknown>> {
+  const { proof: _proof, ...unsigned } = structuredClone(credential) as Record<string, any>;
+  const configuration: Record<string, unknown> = {
+    type: 'DataIntegrityProof',
+    cryptosuite: 'eddsa-jcs-2022',
+    created: new Date(T0).toISOString(),
+    verificationMethod: signer.kid,
+    proofPurpose: 'assertionMethod',
+    '@context': unsigned['@context'],
+    ...extra,
+  };
+  for (const [name, value] of Object.entries(configuration)) if (value === undefined) delete configuration[name];
+  const configurationHash = await sha256(canonicalizeJsonBytes(configuration));
+  const documentHash = await sha256(canonicalizeJsonBytes(unsigned));
+  const data = new Uint8Array([...configurationHash, ...documentHash]);
+  if (signer.signRaw === undefined) throw new Error('a test identity signs with signRaw');
+  const signature = base64urlDecodeToBytes(await signer.signRaw(data));
+  return { ...unsigned, proof: { ...configuration, proofValue: `z${base58Encode(signature)}` } };
 }

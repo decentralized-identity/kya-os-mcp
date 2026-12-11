@@ -66,7 +66,7 @@ describe('a deployment credential handed over as something other than plain data
     ],
   ])('refuses one with %s as malformed, and does not throw', async (_name, handed) => {
     const { options, deploy } = await world();
-    expect(await verifyAgentDeployment(handed(await deploy()), options)).toEqual({ ok: false, reason: 'malformed', ...coded('delegation_malformed') });
+    expect(await verifyAgentDeployment(handed(await deploy()), options)).toEqual({ ok: false, reason: 'malformed', ...coded('deployment_malformed') });
   });
 
   it('holds one that answers one thing when it is read and another when its members are looked at to the one reading its signature was checked against', async () => {
@@ -89,7 +89,7 @@ describe('a deployment credential handed over as something other than plain data
         return name === 'id' && descriptor !== undefined ? { ...descriptor, value: `urn:${'x'.repeat(MAX_DOCUMENT_WEIGHT)}` } : descriptor;
       },
     });
-    expect(await verifyAgentDeployment(heavy, options)).toEqual({ ok: false, reason: 'malformed', ...coded('delegation_malformed') });
+    expect(await verifyAgentDeployment(heavy, options)).toEqual({ ok: false, reason: 'malformed', ...coded('deployment_malformed') });
   });
 });
 
@@ -105,7 +105,7 @@ describe('a deployment credential that names __proto__, as JSON it was read from
     const { options, deploy, acme } = await world();
     const credential = await resigned(await deploy(), acme.signer, change);
     const detail = 'A member is named "__proto__", which a copy drops without a word';
-    expect(await verifyAgentDeployment(credential, options)).toEqual({ ok: false, reason: 'malformed', detail, ...coded('delegation_malformed') });
+    expect(await verifyAgentDeployment(credential, options)).toEqual({ ok: false, reason: 'malformed', detail, ...coded('deployment_malformed') });
     const directory = { byAgent: async () => [credential], byWorkload: async () => [credential] };
     expect(await resolveAgentDeployments({ workload: WORKLOAD }, directory, options)).toEqual([]);
   });

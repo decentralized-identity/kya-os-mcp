@@ -44,7 +44,7 @@ type NoAuthority = { ok: false; reason: 'trust-domain' } & Coded;
 /**
  * The authorities a token is checked against, one or more, or why there are none: `trust-domain`
  * when the trust domain has none for it, and `unavailable` when its bundle could not be read, with
- * `deadline_exceeded` when the source did not answer in time and `did_unavailable` otherwise.
+ * `deadline_exceeded` when the source did not answer in time and `bundle_unavailable` otherwise.
  */
 export type AuthoritiesLookup = { ok: true; authorities: JWK[] } | NoAuthority | ({ ok: false; reason: 'unavailable' } & Coded);
 
@@ -114,6 +114,6 @@ export async function signedByAuthority(
     }
   }
   if (!unusable) return noAuthority(asked, 'no authority of this kind its bundle holds verifies its signature');
-  if (keyChosenBy(asked.kid) === 'source') return { ok: false, reason: 'unavailable', ...coded('did_unavailable') };
+  if (keyChosenBy(asked.kid) === 'source') return { ok: false, reason: 'unavailable', ...coded('bundle_unavailable') };
   return noAuthority(asked, 'the authority the credential names by its key ID cannot verify any signature');
 }

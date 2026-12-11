@@ -41,10 +41,10 @@ describe('a proof presented again', () => {
     const { settings, present } = await setup();
     const presented = await present();
     expect((await checkAt(presented, settings, T0)).ok).toBe(true);
-    expect(await checkAt(presented, settings, T0 + 1000)).toEqual(refused('proof-replayed', 'holder_binding_failed'));
+    expect(await checkAt(presented, settings, T0 + 1000)).toEqual(refused('proof-replayed', 'workload_replayed'));
     // A new proof with the same jti is the same proof to the store.
     const again = await present(decodeJwt(presented.proof).jti);
-    expect(await checkAt(again, settings, T0)).toEqual(refused('proof-replayed', 'holder_binding_failed'));
+    expect(await checkAt(again, settings, T0)).toEqual(refused('proof-replayed', 'workload_replayed'));
   });
 
   it('is refused by every verifier that shares the store, and taken once by one that keeps its own', async () => {
@@ -57,7 +57,7 @@ describe('a proof presented again', () => {
       { ...SHARED, bundles: testTrustBundles(first.domain) },
     );
     expect((await checkAt(presented, first.settings, T0)).ok).toBe(true);
-    expect(await checkAt(presented, second, T0)).toEqual(refused('proof-replayed', 'holder_binding_failed'));
+    expect(await checkAt(presented, second, T0)).toEqual(refused('proof-replayed', 'workload_replayed'));
     expect((await checkAt(presented, own, T0)).ok).toBe(true);
   });
 
@@ -86,10 +86,10 @@ describe('a proof presented again', () => {
     // The lagging replica accepts a proof until its own clock reads exp and the skew: 40 seconds from now by the store's clock.
     for (const later of [1_000, 34_999, 36_000, 39_999]) {
       real = T0 + later;
-      expect(await checkAt(presented, settings, real - behind)).toEqual(refused('proof-replayed', 'holder_binding_failed'));
+      expect(await checkAt(presented, settings, real - behind)).toEqual(refused('proof-replayed', 'workload_replayed'));
     }
     real = T0 + 40_001;
-    expect(await checkAt(presented, settings, real - behind)).toEqual(refused('proof-expired', 'delegation_expired'));
+    expect(await checkAt(presented, settings, real - behind)).toEqual(refused('proof-expired', 'workload_expired'));
   });
 
   it('is not recorded when anything else refuses it', async () => {
@@ -108,7 +108,7 @@ describe('a proof presented again', () => {
     ['one', 1],
   ])('is taken for a replay when the store answers %s', async (_name, answer) => {
     const { settings, present } = await setup({ consume: async () => answer as boolean });
-    expect(await checkAt(await present(), settings, T0)).toEqual(refused('proof-replayed', 'holder_binding_failed'));
+    expect(await checkAt(await present(), settings, T0)).toEqual(refused('proof-replayed', 'workload_replayed'));
   });
 });
 
@@ -165,14 +165,14 @@ describe('a proof the replay store answers for late', () => {
 
   it('is refused as expired once the clock reads past its exp and the skew, and its jti stays used', async () => {
     const { store, settings, presented, result } = await lateCheck(T0 + 65_000);
-    expect(result).toEqual(refused('proof-expired', 'delegation_expired'));
+    expect(result).toEqual(refused('proof-expired', 'workload_expired'));
     expect(store.consume).toHaveBeenCalledTimes(1);
-    expect(await checkAt(presented, settings, T0)).toEqual(refused('proof-replayed', 'holder_binding_failed'));
+    expect(await checkAt(presented, settings, T0)).toEqual(refused('proof-replayed', 'workload_replayed'));
   });
 
   it('is refused for its WIT when the WIT expired first while the store was awaited', async () => {
     // The WIT lives 30 seconds: past 35 from T0 it is expired, while its proof still holds.
-    expect((await lateCheck(T0 + 35_000, 30)).result).toEqual(refused('wit-expired', 'delegation_expired'));
+    expect((await lateCheck(T0 + 35_000, 30)).result).toEqual(refused('wit-expired', 'workload_expired'));
     expect((await lateCheck(T0 + 34_999, 30)).result.ok).toBe(true);
   });
 

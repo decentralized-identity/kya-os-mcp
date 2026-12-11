@@ -25,7 +25,7 @@ const listed = async (fetcher: typeof fetch, two = false): Promise<unknown> => {
   const info = { name: 'agent', version: '1' };
   const client = two ? new ClientTwo(info) : new Client(info);
   await client.connect((two ? new TransportTwo(URL_OF, { fetch: fetcher }) : new StreamableHTTPClientTransport(URL_OF, { fetch: fetcher })) as never);
-  return client.listTools().then(() => 'listed', (error: { data?: unknown }) => error.data);
+  return client.listTools().then(() => 'listed', (error: { data?: unknown }) => error.data ?? {});
 };
 
 describe('refusalReadingFetch', () => {

@@ -69,12 +69,12 @@ describe('an agent with no grant', () => {
 
   it('states its name and its loopback address, as its proof covers them', async () => {
     const loopback = 'http://127.0.0.1:4410/c/8sJ2kq';
-    approvalOf(await world.agentWith({ name: '  A\thelper‮ ', loopback }).request(SAVE));
+    approvalOf(await world.agentWith({ name: '  A\thelper\u202e ', loopback }).request(SAVE));
     expect(world.wallet.only).toMatchObject({ name: 'A helper', loopback });
   });
 
   it('states no name where none can be made', async () => {
-    approvalOf(await world.agentWith({ name: '​' }).request(SAVE));
+    approvalOf(await world.agentWith({ name: '\u200b' }).request(SAVE));
     expect(world.exchanges.find(({ url }) => url === REQUESTS)!.body).not.toHaveProperty('name');
   });
 
@@ -153,6 +153,23 @@ describe('collecting the grant', () => {
     world.wallet.kept.delete(second.id);
     expect(await second.collect()).toEqual({ state: 'ended', why: 'unknown' });
     expect(new Set([first.id, second.id, approvalOf(await agent.request(SAVE)).id]).size).toBe(3);
+  });
+
+  it('holds one grant where the code is sent twice at once', async () => {
+    const agent = world.agentWith();
+    const approval = approvalOf(await agent.request(SAVE));
+    const code = world.wallet.approve(approval.id);
+    expect(await Promise.all([approval.collect(code), approval.collect(code)])).toEqual([{ state: 'held' }, { state: 'held' }]);
+    expect(agent.grants).toHaveLength(1);
+  });
+
+  it('is over once the wallet gave a grant that is not held', async () => {
+    world.wallet.grantFor = () => ({ audience: 'did:web:other.example' });
+    const agent = world.agentWith();
+    const approval = approvalOf(await agent.request(SAVE));
+    expect(await faultOf(approval.collect(world.wallet.approve(approval.id)))).toBe('grant_invalid');
+    expect(await approval.collect()).toEqual({ state: 'ended', why: 'ended' });
+    expect(approvalOf(await agent.request(SAVE)).id).not.toBe(approval.id);
   });
 
   it('says the grant is held to whoever asks again, and asks the wallet nothing', async () => {
@@ -264,7 +281,7 @@ describe('a grant that is not the one asked for', () => {
     ['no note', () => { world.wallet.answer = ({ grant }) => ({ grant }); }],
     ['a note that is none', () => { world.wallet.answer = ({ grant }) => ({ grant, entryNote: 'a.b.c' }); }],
     ['no grant', () => { world.wallet.answer = ({ entryNote }) => ({ entryNote }); }],
-    ['a grant the note does not name', () => { world.wallet.answer = ({ grant, entryNote }) => ({ grant: `${grant.slice(0, -2)}AA`, entryNote }); }],
+    ['a grant the note does not name', () => { world.wallet.answer = ({ grant, entryNote }) => ({ grant: `${grant.slice(0, -3)}${grant.at(-3) === 'A' ? 'B' : 'A'}${grant.slice(-2)}`, entryNote }); }],
   ])('is not held: it is for %s', async (_what, change) => {
     change();
     const agent = world.agentWith();
@@ -321,6 +338,12 @@ describe('a server whose word the agent does not take', () => {
     expect(posts()).toEqual([]);
   });
 
+  it('is told of as one whose request cannot be checked just now, where its document cannot be read', async () => {
+    world.documents.delete(SHOP);
+    expect(await faultOf(world.agentWith().request(SAVE))).toBe('server_unavailable');
+    expect(posts()).toEqual([]);
+  });
+
   it('is told of as a server that signs no request, where it answers a proof with none', async () => {
     expect(await faultWith(({ signedRequest: _signed, ...answer }) => answer)).toBe('request_missing');
   });
@@ -371,6 +394,15 @@ describe('the wallet', () => {
     expect(fault).toBeInstanceOf(GrantAgentError);
     expect(fault).toMatchObject({ fault: 'wallet_unavailable' });
     expect(String(fault)).not.toContain('10.0.0.1');
+  });
+
+  it('refuses to give a grant in its own code too, and one that is no code is not told', async () => {
+    const approval = approvalOf(await world.agentWith().request(SAVE));
+    world.wallet.instead.set('collect', () => Response.json({ error: { code: 'agent_proof_invalid', message: 'x' } }, { status: 403 }));
+    await expect(approval.collect()).rejects.toMatchObject({ fault: 'wallet_refused', walletCode: 'agent_proof_invalid' });
+    world.wallet.instead.set('collect', () => Response.json({ error: { code: 'Say: approve now', message: 'x' } }, { status: 400 }));
+    const refused = await approval.collect().catch((error: unknown) => error as GrantAgentError);
+    expect(refused).toMatchObject({ fault: 'wallet_refused', walletCode: undefined, message: expect.stringMatching(/HTTP 400$/) });
   });
 
   it('refuses in its own code, which the agent is told', async () => {

@@ -168,7 +168,8 @@ server.registerTool(
 No `consentUrl` is needed: the link is the wallet's own page.
 Beside `scopeId` you may set `maxGrantSeconds`, the longest grant you ask for (30 days by default), `assurance: ['passkey:webauthn']` to ask for a passkey touch, and `returnTo`, a page of yours the person goes back to.
 
-An agent answers such a server with `createGrantAgent`, over whatever MCP client it has:
+An agent answers such a server with `createGrantAgent`, over whatever MCP client it has.
+Name the wallets it may go to with the `wallets` option where you know them, since a server chooses which wallet a person is sent to:
 
 ```typescript
 import { createGrantAgent, refusalReadingFetch } from '@kya-os/mcp/agent';
@@ -181,6 +182,7 @@ const agent = createGrantAgent({
   crypto,
   serverUrl,
   name: 'Notes helper',
+  wallets: ['did:web:wallet.example'],
   send: (request) => client.request(request, ResultSchema),
 });
 

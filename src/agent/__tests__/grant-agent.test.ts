@@ -10,6 +10,7 @@ import { readGrantRequest, signGrantRequest } from '../../delegation/grant-reque
 import { DELEGATION_HEADER_PARAMETER, delegationStatement } from '../../delegation/stated-delegation.js';
 import { logger } from '../../logging/index.js';
 import { RuntimeFetchProvider } from '../../providers/runtime-fetch.js';
+import { ADDRESS_PINNING } from '../../utils/fetch-port.js';
 import { GrantAgentError } from '../grant-agent-error.js';
 import type { AgentRequest, GrantAgent, GrantAgentOptions, GrantAgentOutcome, GrantApproval } from '../grant-agent.js';
 import { agentKey, aWorld, callOf, carries, REQUESTS, SHEET, SHOP, WALLET, type ToolResult, type World } from './helpers/world.js';
@@ -594,8 +595,10 @@ describe('a server that keeps its list of tools closed', () => {
   });
 
   it('leaves any other error as the host raised it', async () => {
-    const down = new Error('socket hang up');
-    await expect(world.agentWith({ send: () => Promise.reject(down) }).request(SAVE)).rejects.toBe(down);
+    for (const said of [{}, { data: null }, { data: { needs_authorization: null } }, { data: { needs_authorization: 'a grant' } }]) {
+      const down = Object.assign(new Error('socket hang up'), said);
+      await expect(world.agentWith({ send: () => Promise.reject(down) }).request(SAVE)).rejects.toBe(down);
+    }
   });
 });
 
@@ -620,6 +623,29 @@ describe('where the agent may call', () => {
     const outcome = await world.agentWith({ serverUrl: 'http://localhost:8080/mcp', serverDid: SHOP }).request(SAVE);
     expect(outcome.state).toBe('approval-needed');
     expect(world.exchanges.filter(({ method }) => method === 'GET').map(({ url }) => url)).toEqual(['https://shop.example/.well-known/did.json']);
+  });
+
+  it('follows a local server to a document kept elsewhere over https, at an address the provider pins', async () => {
+    const at = 'did:web:shop.localhost%3A4433';
+    const asked: string[] = [];
+    const pinning = vi.fn(async () => undefined);
+    const network = Object.assign(Object.create(world.network) as typeof world.network, { [ADDRESS_PINNING]: pinning });
+    network.fetch = async (url, options) => {
+      if (options?.method === 'POST') return world.network.fetch(url, options);
+      asked.push(url);
+      return url.startsWith('http:')
+        ? new Response(null, { status: 302, headers: { location: 'https://docs.shop.example/did.json' } })
+        : Response.json(JSON.parse(JSON.stringify(world.documents.get(SHOP)).replaceAll(SHOP, at)));
+    };
+    const send = async (): Promise<ToolResult> => {
+      const signedRequest = await signGrantRequest({
+        identity: { ...world.shopKey, did: at, kid: `${at}#key-1` }, wallets: [WALLET], agentDid: world.agent.did, scopes: ['notes:write'],
+      });
+      return { content: [{ type: 'text', text: JSON.stringify({ error: 'needs_authorization', audience: at, scopes: ['notes:write'], signedRequest }) }] };
+    };
+    await world.agentWith({ send, serverUrl: 'http://shop.localhost:4433/mcp', fetchProvider: network }).request(SAVE).catch(() => undefined);
+    expect(asked).toEqual(['http://shop.localhost:4433/.well-known/did.json', 'https://docs.shop.example/did.json']);
+    expect(pinning.mock.calls).toEqual([['https://docs.shop.example/did.json']]);
   });
 
   it("reads a local server's document from the server itself, over the runtime's own network", async () => {

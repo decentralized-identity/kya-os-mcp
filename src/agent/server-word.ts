@@ -10,7 +10,7 @@ import { didHost, readGrantRequest, verifyGrantRequestSignature, type ReadGrantR
 import type { DIDResolver } from '../delegation/vc-verifier.types.js';
 import type { FetchProvider } from '../providers/base.js';
 import { describeValue } from '../utils/describe-value.js';
-import type { PrivateNetworkTransport } from '../utils/fetch-port.js';
+import { ADDRESS_PINNING, type PrivateNetworkTransport } from '../utils/fetch-port.js';
 import { isPrivateHost } from '../utils/private-network-rule.js';
 import { GrantAgentError } from './grant-agent-error.js';
 
@@ -80,14 +80,30 @@ export async function checkedRequest(signedRequest: unknown, expected: RequestEx
 }
 
 /**
+ * `fetchProvider`, asking the host `dialled` over http, as the agent calls it, where a DID names it by
+ * https alone. Any other host is asked over https: what stands on the local host may be a tunnel to a
+ * server whose document is elsewhere, and read over http that document would be anyone's to change.
+ */
+function overHttpTo(dialled: URL, fetchProvider: PrivateNetworkTransport): PrivateNetworkTransport {
+  const pinning = fetchProvider[ADDRESS_PINNING]?.bind(fetchProvider);
+  return {
+    ...(pinning === undefined ? {} : { [ADDRESS_PINNING]: pinning }),
+    async fetch(url, options) {
+      if (new URL(url).host !== dialled.host) return fetchProvider.fetch(url, options);
+      const response = await fetchProvider.fetch(url.replace(/^https:/, 'http:'), options);
+      // The reader holds the address a response names to the one it asked for, to see a redirect that was followed.
+      return Object.defineProperty(response, 'url', { value: response.url.replace(/^http:/, 'https:') });
+    },
+  };
+}
+
+/**
  * Resolves the DID of the server the agent was given the address of. Whoever runs the agent named that
- * host, so its document is read wherever it is, a local host included, and over http where the agent
- * calls it so.
+ * server, so its document is read wherever it is, a local host included, and over http from the host
+ * the agent calls so.
  */
 function serverResolver({ server, dialled, fetchProvider, timeoutMs }: RequestExpected): DIDResolver {
-  const transport: PrivateNetworkTransport = dialled.protocol === 'https:'
-    ? fetchProvider
-    : { fetch: (url, options) => fetchProvider.fetch(url.replace(/^https:/, 'http:'), options), allowPrivateNetworkHosts: true };
+  const transport = dialled.protocol === 'http:' ? overHttpTo(dialled, fetchProvider) : fetchProvider;
   const named = { trustedRootIssuers: [server], dependencyTimeoutMs: timeoutMs };
   return isDidWeb(server) ? createDidWebResolver(transport, named) : createDidWebvhResolver(transport, named);
 }

@@ -350,7 +350,7 @@ Text that a tool returns can be a stranger's, so an agent that skipped them coul
 4. The wallet is the first of `aud` that the agent may go to, and its address is the one its DID document names.
 5. The grant's subject is the agent, its audience is the request's `iss`, its scopes are exactly the request's, and its entry note names it and is by the wallet the agent asked.
 
-A server whose transport refuses the call itself, such as a gateway that answers HTTP 401, carries the same answer as `data.needs_authorization` of the JSON-RPC error.
+A server whose transport refuses the call itself, such as a gateway that answers HTTP 401, carries the same members as `data.needs_authorization` of the JSON-RPC error, whose place says what it is, so it needs no `error` member.
 Its answer to a request that names no tool, such as `tools/list`, has no `signedRequest`, since it knows no scope yet.
 The agent reads that as an answer and not as a failure: it calls the tool it wants, and is asked then.
 

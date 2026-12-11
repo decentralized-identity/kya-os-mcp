@@ -46,7 +46,12 @@ function soleJson(result: unknown): Record<string, unknown> | undefined {
   }
 }
 
-const namesError = (value: unknown, error: string): value is Record<string, unknown> => given(value, 'error') === error;
+/** The `needs_authorization` object of an answer: in a JSON-RPC error known by its place, and in a result by its `error`. */
+function needsObjectIn(answer: Answer<unknown>): unknown {
+  if ('thrown' in answer) return given(given(answer.thrown, 'data'), 'needs_authorization');
+  const places = [given(answer.result, 'structuredContent'), soleJson(answer.result)];
+  return places.find((place) => given(place, 'error') === KYA_OS_ERROR_CODES.needs_authorization);
+}
 
 /**
  * What the server says it needs, or `undefined` where the answer is not `needs_authorization`: the
@@ -54,12 +59,9 @@ const namesError = (value: unknown, error: string): value is Record<string, unkn
  * A tool's own answer can read like one, so nothing in it is taken but by the checks of `./server-word.ts`.
  */
 export function needsGrantIn(answer: Answer<unknown>): NeedsGrant | undefined {
-  const places = 'thrown' in answer
-    ? [given(given(answer.thrown, 'data'), 'needs_authorization')]
-    : [given(answer.result, 'structuredContent'), soleJson(answer.result)];
-  const said = places.find((place) => namesError(place, KYA_OS_ERROR_CODES.needs_authorization));
-  if (said === undefined) return undefined;
-  const { audience, wallets, signedRequest } = said as Record<string, unknown>;
+  const said = needsObjectIn(answer);
+  if (!isRecord(said)) return undefined;
+  const { audience, wallets, signedRequest } = said;
   return {
     ...(typeof audience === 'string' ? { audience } : {}),
     wallets: isStringList(wallets) ? wallets : [],

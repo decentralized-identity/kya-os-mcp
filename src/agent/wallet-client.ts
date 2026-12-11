@@ -107,8 +107,10 @@ export async function collect(wallet: WalletAddress, id: string, code: string | 
   if (status === 200) return { state: 'granted', body };
   if (status === 202) return { state: 'waiting' };
   const refused = COLLECT_REFUSALS.get(refusalCode(body));
-  if (refused === undefined) throw refusedBy(wallet, status, body);
-  return refused;
+  if (refused !== undefined) return refused;
+  // Gone, for a reason of the wallet's own: asked again, it would answer the same for good.
+  if (status === 410) return { state: 'ended', why: 'ended' };
+  throw refusedBy(wallet, status, body);
 }
 
 const refusalCode = (body: unknown): string | undefined => {

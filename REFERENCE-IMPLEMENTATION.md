@@ -335,7 +335,7 @@ To a collect the wallet answers the state of the request:
 | 202 | The person has not answered |
 | 403 `agent_code_required` | They approved, and the call carries no code |
 | 403 `agent_code_wrong` | The code is wrong. The fifth ends the request |
-| 410 `agent_request_declined`, `agent_request_expired` or `agent_request_ended` | The request is over |
+| 410 `agent_request_declined`, `agent_request_expired` or `agent_request_ended` | The request is over. So it is with a 410 of any other code |
 | 404 `agent_request_not_found` | The wallet has no such request of this agent |
 
 #### What the agent checks

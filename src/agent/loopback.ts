@@ -18,7 +18,11 @@ export type LoopbackReturn = { readonly state: 'approved'; readonly code: string
 export interface Loopback {
   /** The address to give {@link createGrantAgent} as `loopback`. One serves every request of the agent. */
   readonly address: string;
-  /** What the browser brings for the request `id`, an approval's id. It waits until the browser comes, which may be never. */
+  /**
+   * What the browser brings for the request `id`, an approval's id. It waits until the browser comes,
+   * which may be never. Collect with the code at once: a wallet that sees no collect within a few
+   * seconds shows the person the code, to type.
+   */
   returnFor(id: string): Promise<LoopbackReturn>;
   /** Close the address. What is still waited for never comes. */
   close(): Promise<void>;

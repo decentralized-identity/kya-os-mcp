@@ -252,7 +252,8 @@ The server answers without `signedRequest`, and its log says why, in these cases
 Its `consentUrl` may be left out where the first listed wallet is a did:web or a did:webvh: the link is then that wallet's sheet, or its host while its DID document names no sheet.
 A server with a gate of its own adds the same members with `offerGrantRequest`, and `verifyOrHints` adds them where its `grantRequest` is set.
 
-A request states no budget and no amount limit, so one for a scope whose policy sets either does not say so to the person.
+A request has no member for a budget or an amount limit, so a person asked for a scope that has one would not be told of it.
+The library does not see a limit that a server's own policy sets: a server that sets one on a scope answers for that scope from a gate of its own, and signs no request for it.
 
 #### The format
 
@@ -355,12 +356,12 @@ The agent reads that as an answer and not as a failure: it calls the tool it wan
 
 #### What the wallet checks
 
-`readGrantRequest`, `grantRequestFault` and `verifyGrantRequestSignature` make a wallet's checks, in this order, so that it reads a DID document a stranger chose only for a request that has passed every other check:
+A wallet makes its checks in this order, so that it reads a DID document a stranger chose only for a request that has passed every other check:
 
-1. The request is in the format and names the wallet in `aud`; its `iat` is at most 30 seconds ahead and its `exp` has not passed; and the wallet knows its `rules` and can meet every word of its `assurance`.
-2. The agent's proof verifies by the key of `sub`.
+1. The request is in the format and names the wallet in `aud`; its `iat` is at most 30 seconds ahead and its `exp` has not passed; and the wallet knows its `rules` and can meet every word of its `assurance` (`readGrantRequest`, then `grantRequestFault`).
+2. The agent's proof verifies by the key of `sub` (`assertHolderBinding`).
 3. The wallet has taken no request with this `iss` and `jti`.
-4. The signature verifies by the server's DID document, read under the private-network rule ([SPEC.md §4.4.2 Resource limits](#specmd-442-resource-limits)).
+4. The signature verifies by the server's DID document, read under the private-network rule ([SPEC.md §4.4.2 Resource limits](#specmd-442-resource-limits)) (`verifyGrantRequestSignature`).
 
 A document that cannot be read in time is a transient refusal, and the same request may verify later.
 Where the wallet keeps documents, it reads one anew before it refuses a signature, since the server may have replaced its key.

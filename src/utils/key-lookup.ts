@@ -28,13 +28,12 @@ export function isKeyId(kid: unknown): kid is string | undefined {
 export type KeyLookup<K> = { ok: true; key: K } | { ok: false; reason: 'issuer' } | { ok: false; reason: 'unavailable'; late: boolean };
 
 /**
- * The refusal code of a token whose key lookup found none: `untrusted_root` for an issuer the
- * lookup does not accept, and for a lookup that did not answer, `deadline_exceeded` when a
- * deadline passed and `did_unavailable` otherwise, both transient.
+ * The refusal code of a workload credential whose trust bundle lookup did not answer:
+ * `deadline_exceeded` when a deadline passed and `bundle_unavailable` otherwise, both transient
+ * (SPEC-WORKLOAD.md §3.2 rule 4).
  */
-export function keyLookupCode(looked: Exclude<KeyLookup<unknown>, { ok: true }>): RefusalCode {
-  if (looked.reason === 'issuer') return 'untrusted_root';
-  return looked.late ? 'deadline_exceeded' : 'did_unavailable';
+export function keyLookupCode(looked: Extract<KeyLookup<unknown>, { reason: 'unavailable' }>): RefusalCode {
+  return looked.late ? 'deadline_exceeded' : 'bundle_unavailable';
 }
 
 /**

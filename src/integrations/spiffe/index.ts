@@ -19,9 +19,8 @@
  * - `resolveAgentDeployments` looks the pairing up from either side, the agent or the
  *   workload, and believes nothing a directory answers until it has verified.
  *
- * The deployment credential is experimental: the KYA-OS specification does not define it yet,
- * so its shape may change in a minor release until it does. The SVID verifiers follow the SPIFFE
- * specifications and are not.
+ * The SVID verifiers follow the SPIFFE specifications. The KYA-OS workload identity profile,
+ * SPEC-WORKLOAD.md, specifies the deployment credential, and what KYA-OS adds to each SVID's rules.
  *
  * Nothing here talks to SPIRE or to the network: the Workload API client, which does, is an entry of
  * its own, so this one loads no socket. Trust bundles and DID documents are injected, so the same

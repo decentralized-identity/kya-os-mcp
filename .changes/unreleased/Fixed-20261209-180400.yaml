@@ -1,0 +1,13 @@
+kind: Fixed
+body: |-
+    **`verifyAgentDeployment` holds a deployment credential to its
+    proof's `expires`.** A Data Integrity proof may state when it stops
+    holding, and the signature covers it, but the verifier did not read
+    it, so a credential whose proof had expired was accepted until its
+    `validUntil`. The window now ends at the earlier of the two, a
+    credential past it is refused as `expired` (`deployment_expired`),
+    the result's `validUntil` is that end, and a `proof.expires` that is
+    not a date is refused as `malformed`, as SPEC-WORKLOAD.md §6.1 now
+    requires. `issueAgentDeployment` writes none. See UPGRADING.md, "A
+    deployment credential is held to the profile's rules".
+time: 2026-12-09T18:04:00.000000-06:00

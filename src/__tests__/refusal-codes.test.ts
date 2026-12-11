@@ -12,7 +12,7 @@ import { KYA_OS_ERROR_CODES } from '../errors.js';
 import { REFUSAL_CODES, RefusalError, isRefusalCode, isTransientRefusal, type RefusalCode } from '../index.js';
 
 /** The codes that say the verifier could not decide, because a dependency failed. */
-const TRANSIENT: readonly RefusalCode[] = ['did_unavailable', 'status_unavailable', 'deadline_exceeded', 'runtime_error'];
+const TRANSIENT: readonly RefusalCode[] = ['did_unavailable', 'bundle_unavailable', 'status_unavailable', 'deadline_exceeded', 'runtime_error'];
 
 describe('the refusal code catalog', () => {
   it('names each code by the string it is, and cannot be changed', () => {

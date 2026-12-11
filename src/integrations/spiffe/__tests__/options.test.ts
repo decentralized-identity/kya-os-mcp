@@ -60,7 +60,7 @@ describe('the most a verifier may be told to allow', () => {
     const after = (sec: number) => verifyJwtSvid(token, { ...options, clockToleranceSec: 300, now: () => T0 + (300 + sec) * 1000 });
     // A token is held to its expiry as `jose` holds it: the second it names is past it.
     expect((await after(299)).ok).toBe(true);
-    expect(await after(300)).toEqual({ ok: false, reason: 'expired', ...coded('delegation_expired') });
+    expect(await after(300)).toEqual({ ok: false, reason: 'expired', ...coded('workload_expired') });
   });
 
   it.each<[string, number, string]>([

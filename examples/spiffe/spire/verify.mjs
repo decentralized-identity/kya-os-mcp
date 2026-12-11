@@ -40,6 +40,8 @@ const bundles = bundleDocumentSource({ trustDomain: TRUST_DOMAIN, read: () => re
 const firstWitAuthorities = read('bundle.json').keys.filter((key) => key.use === 'wit-svid').map((key) => key.kid);
 
 let failed = 0;
+/** What a verifier refused with, its reason and its refusal code (SPEC-WORKLOAD.md Appendix A), or that it did not refuse. */
+const refusal = (result) => (result.ok ? 'verified' : [result.reason, result.code]);
 const check = (name, got, want) => {
   const ok = JSON.stringify(got) === JSON.stringify(want);
   if (!ok) failed += 1;
@@ -50,7 +52,7 @@ const jwtSvid = read('jwt-svid.json')[0].svids[0].svid;
 const svid = await verifyJwtSvid(jwtSvid, { bundles, audience: AUDIENCE });
 check('a JWT-SVID from SPIRE verifies', svid.ok ? svid.svid.spiffeId.id : svid.reason, WORKLOAD);
 const elsewhere = await verifyJwtSvid(jwtSvid, { bundles, audience: 'https://another.lab.example' });
-check('the same JWT-SVID at another audience is refused', elsewhere.ok ? 'verified' : elsewhere.reason, 'audience');
+check('the same JWT-SVID at another audience is refused', refusal(elsewhere), ['audience', 'audience_mismatch']);
 
 /** The WIT-SVID in `name`, held with the key SPIRE made for it, as the workload holds them. */
 const heldWit = (name) => {
@@ -69,11 +71,11 @@ const proof = await proofFor(held);
 const first = await verifier.verify({ wit: held.token, proof, request });
 check('a WIT-SVID from SPIRE verifies with a proof for this request', first.ok ? [first.identity.spiffeId, first.identity.form] : [first.reason, first.detail], [WORKLOAD, 'wit']);
 const again = await verifier.verify({ wit: held.token, proof, request });
-check('the same proof presented again is refused', again.ok ? 'verified' : again.reason, 'proof-replayed');
+check('the same proof presented again is refused', refusal(again), ['proof-replayed', 'workload_replayed']);
 const moved = await verifier.verify({ wit: held.token, proof: await proofFor(held, '/records/export'), request });
-check('a proof made for another path is refused', moved.ok ? 'verified' : moved.reason, 'proof-audience');
+check('a proof made for another path is refused', refusal(moved), ['proof-audience', 'audience_mismatch']);
 const bare = await verifier.verify({ wit: held.token });
-check('a WIT with no proof is refused', bare.ok ? 'verified' : bare.reason, 'proof-request');
+check('a WIT with no proof is refused', refusal(bare), ['proof-request', 'workload_malformed']);
 
 // The binding: a deployment issuer says which workload the agent runs as, and the verifier holds the
 // workload SPIRE attested to it. The agent's Responsible Party, the root issuer of its chain, is
@@ -110,7 +112,7 @@ const other = await heldWit('wit-svid-intruder.json');
 const intruder = await verifier.verify({ wit: other.token, proof: await proofFor(other), request });
 check('another workload of the same trust domain verifies as itself', intruder.ok ? intruder.identity.spiffeId : intruder.reason, `spiffe://${TRUST_DOMAIN}/workloads/intruder`);
 const elsewhereBound = await bound(intruder.ok ? intruder.identity.spiffeId : undefined);
-check('the agent is not bound to that workload', elsewhereBound.ok ? 'bound' : elsewhereBound.reason, 'workload');
+check('the agent is not bound to that workload', refusal(elsewhereBound), ['workload', 'deployment_mismatch']);
 
 // The server rotates its authorities: the same verifier takes a WIT its next authority signed, from
 // the document as it reads now, an authority the document did not hold when the run began.

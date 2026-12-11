@@ -111,7 +111,7 @@ class WalletServer {
 
   private async ask({ request, name, loopback, ...body }: Record<string, unknown>): Promise<Response> {
     const read = readGrantRequest(request);
-    if (read === undefined || !read.aud.includes(WALLET)) return refusalOf(400, 'agent_request_invalid');
+    if (read === undefined || !read.aud.some((did) => did === WALLET)) return refusalOf(400, 'agent_request_invalid');
     const args = { request, ...(name === undefined ? {} : { name }), ...(loopback === undefined ? {} : { loopback }) };
     if (!(await this.proved(body, read.sub, 'agent-request', args))) return refusalOf(403, 'agent_proof_invalid');
     const signed = await verifyGrantRequestSignature(request, { didResolver: { resolve: async () => this.shopDocument() } });

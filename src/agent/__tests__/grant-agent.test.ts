@@ -635,7 +635,7 @@ describe('where the agent may call', () => {
     network.fetch = async (url, options) => {
       if (options?.method === 'POST') return world.network.fetch(url, options);
       asked.push(url);
-      return url.startsWith('http:')
+      return new URL(url).protocol === 'http:'
         ? new Response(null, { status: 302, headers: { location: 'https://docs.shop.example/did.json' } })
         : Response.json(JSON.parse(JSON.stringify(world.documents.get(SHOP)).replaceAll(SHOP, at)));
     };

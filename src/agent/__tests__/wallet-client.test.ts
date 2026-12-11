@@ -56,7 +56,7 @@ describe("an agent's calls of a wallet", () => {
 
   it('are not carried on to another origin, and keep to POST on their own', async () => {
     const moved = await aWallet({
-      answer: (url) => (url.endsWith('/agent-requests') ? new Response(null, { status: 308, headers: { location: '/v2/requests' } }) : Response.json(moved.taken, { status: 201 })),
+      answer: (url) => (new URL(url).pathname === '/agent-requests' ? new Response(null, { status: 308, headers: { location: '/v2/requests' } }) : Response.json(moved.taken, { status: 201 })),
     });
     expect(await moved.ask()).toMatchObject({ id: ID });
     expect(moved.sent.map(({ url, init }) => [new URL(url).pathname, init.method, init.redirect])).toEqual([

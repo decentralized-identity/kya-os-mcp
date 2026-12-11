@@ -135,7 +135,7 @@ describe('whose proof a call without a grant carries', () => {
       }
     }
     expect(await host(new Down()).provenAgent(await bareProof())).toBeUndefined();
-    expect(logged.filter((line) => line.includes('orders.place'))).toHaveLength(1);
+    expect(logged.filter((line) => line.includes('without a grant'))).toHaveLength(1);
   });
 });
 

@@ -245,6 +245,6 @@ describe('what the instance keeps', () => {
 
   it('leaves the list to a statusListResolver its host gives', async () => {
     const check = instance({ delegation: { statusListResolver: { checkStatus: async () => true } } });
-    expect([await answer(check, tea), asked.includes(LIST)]).toEqual(['grant, delegation_revoked', false]);
+    expect([await answer(check, tea), asked.filter((url) => url === LIST)]).toEqual(['grant, delegation_revoked', []]);
   });
 });

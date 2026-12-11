@@ -1,0 +1,20 @@
+{
+  "name": "@kya-os/example-wallet-agent",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "An agent that has a person approve from their wallet when an MCP server asks for a grant, and a small server to call",
+  "scripts": {
+    "start": "npx tsx src/terminal.ts",
+    "server": "npx tsx src/server.ts"
+  },
+  "dependencies": {
+    "@kya-os/mcp": "file:../..",
+    "@modelcontextprotocol/sdk": "^1.32.2",
+    "zod": "^4.4.3"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.11",
+    "typescript": "^7.0.2"
+  }
+}

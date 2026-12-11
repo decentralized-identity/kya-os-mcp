@@ -191,6 +191,21 @@ describe('validateDelegationChain (CRISP attenuation, fail-closed)', () => {
   });
 
   // ── The required broken-continuity rejection ──
+  it('accepts a delegate granting narrower authority to its own DID (SPEC.md §6.4)', () => {
+    const toItself = child({ invoker: AGENT_A });
+    const result = validateDelegationChain([root(), toItself], ownerCtx);
+    expect(result.ok).toBe(true);
+    expect(result.leafInvoker).toBe(AGENT_A);
+    expect(result.allowedAction).toEqual(['payments.transfer']);
+  });
+
+  it('accepts a root that delegates to its own DID (SPEC.md §6.4)', () => {
+    const result = validateDelegationChain([root({ invoker: OWNER })], ownerCtx);
+    expect(result.ok).toBe(true);
+    expect(result.responsibleParty).toBe(OWNER);
+    expect(result.leafInvoker).toBe(OWNER);
+  });
+
   it('REJECTS broken continuity: the child issuer is not the parent invoker', () => {
     const rogue = child({ issuer: ATTACKER }); // AGENT_A delegated to AGENT_B, not ATTACKER
     const result = validateDelegationChain([root(), rogue], ownerCtx);

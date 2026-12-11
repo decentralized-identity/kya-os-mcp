@@ -772,6 +772,10 @@ Delegations form a directed acyclic graph (DAG):
 - A re-delegation that states `parentCredentialDigest` (§6.2) MUST state the digest of its parent credential, and a delegation with no `parentId` MUST NOT state one; a verifier MUST reject a chain in which either rule is broken
 - The root delegation's `issuerDid` MUST equal the `issuer` of its `DelegationCredential`, the DID whose key signs it (§6.2), and a verifier MUST reject a chain whose root names any other DID, so the Responsible Party is always a DID that signed
 - Every chain MUST terminate at a Responsible Party. The Responsible Party's DID is the `issuerDid` of the root `DelegationCredential` and is the entity ultimately accountable for actions taken under any descendant delegation. In personal use the Responsible Party equals the Principal; in organizational use the Responsible Party is the parent organization while the Principal is the immediate human delegator (see §2).
+  Where an agent re-delegates, the agent is its delegate's Principal: the Principal is any party whose DID issued the delegation a party holds, such as a person, an organization, a service account or another agent.
+- A delegation's subject MAY be its own issuer: a delegator MAY grant itself a narrower delegation, for one invocation say, so that the call carries no more authority than it needs.
+  Such a delegation is held to every rule of this section as any other is.
+  The graph is acyclic in its delegations, not in its DIDs, so one DID may be the subject of more than one delegation of a chain.
 
 **Chain length (non-normative).** The §6.2 profile does not limit how many times authority may be re-delegated.
 Separately, a verifier may cap how many credentials it will verify for one request, as a local resource limit: each credential costs a signature check and possibly a DID resolution.
@@ -863,6 +867,18 @@ issuing short-lived delegations (so revocation by expiration is the
 primary mechanism) and polling status lists frequently. The unavoidable
 race is the same trade-off familiar from PKI: short certificate lifetimes
 reduce the window during which a compromised credential can be used.
+
+#### 6.5.3 The Verifier's Own Denials
+
+A verifier MAY keep a list of its own of the delegations it refuses, beside the status lists their issuers keep.
+It names each by the id §7.8 reads from the credential in the form it was presented, the id a call that the credential authorized is recorded by, or by the DID the credential was granted to.
+
+A verifier that keeps one asks it about every credential of a chain that has verified, root first, once the issuers' lists have answered, and refuses the chain as revoked for a denial of any of them.
+The list fails closed as a status list does: a verifier that cannot read it refuses the chain as `status_unavailable`, one that gets no answer within the time it gives the chain refuses it as out of time, and neither reads the chain as standing.
+A denial is the verifier's own decision: it ends what the chain authorizes at that verifier alone, revokes nothing at any other, and needs no signature, since no one but the verifier relies on it.
+
+A verifier that is the resource a chain's root delegated, or acts for it, needs nothing else to withdraw what it granted: the list is its own state, keyed by the credential's id.
+Status lists exist for the delegators a verifier does not run, in other organizations, who cannot write to its state and must still be able to revoke what they granted (§6.5.1), and for every other verifier that relies on the same credential.
 
 ### 6.6 Status List Revocation
 
@@ -2210,6 +2226,9 @@ Two normative invariants close the confused-deputy class on the invocation path:
 2. **Audience-on-redelegation default (§this section).** Non-root credentials
    in a delegation chain MUST carry an `audience` constraint binding them to a
    specific verifying server.
+
+Both bind the authority a call carries to the server it invokes.
+A resource the call names as an argument, for the server to act on for the caller, is not covered by them: SPEC-ENTITY-CARD §10.6 asks the server to act on it only with a delegation of authority over it from the caller.
 
 ### 11.7 Downgrade Attacks
 

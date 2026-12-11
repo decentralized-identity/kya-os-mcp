@@ -144,6 +144,13 @@ describe("validateDelegationChain", () => {
     expect((await validateDelegationChain(root, baseDeps)).valid).toBe(true);
   });
 
+  it("accepts a delegator granting narrower authority to its own DID (SPEC.md §6.4)", async () => {
+    const root = cred({ id: "root", issuerDid: "did:a", subjectDid: "did:agent", scopes: ["read", "write"] });
+    const toItself = cred({ id: "self", issuerDid: "did:agent", subjectDid: "did:agent", parentId: "root", audience: SERVER, scopes: ["read"] });
+    const r = await validateDelegationChain(toItself, { ...baseDeps, resolveDelegationChain: async () => [root, toItself] });
+    expect(r.valid).toBe(true);
+  });
+
   it("rejects when the audience constraint excludes the server", async () => {
     const root = cred({ id: "root", issuerDid: "did:a", subjectDid: "did:agent", audience: "did:web:other" });
     const r = await validateDelegationChain(root, baseDeps);

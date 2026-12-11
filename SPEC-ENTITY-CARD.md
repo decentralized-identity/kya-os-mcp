@@ -157,9 +157,9 @@ model. See also the per-delegation-keys note (§13).
 | **Entity** | A first-class, DID-identified principal of exactly one `entityType` (§3). Each Entity has its own DID and its own Card. |
 | **Entity Card** (Card) | The typed, DID-anchored identity object of §4. It ASSERTS identity + type + declared capabilities; everything trust-bearing is PROVEN by referenced credentials (claim-minimalism, §4.2). |
 | **Responsible Party** | The entity **ultimately accountable** for an Entity's actions: the **root issuer** of its delegation chain (`issuer` of the root `DelegationCredential`). Carried on the Card as `responsibleParty`; verified as `responsibleParty === issuer(rootVC)`, never self-asserted (§10.2). |
-| **Principal** | The **immediate** delegator - typically the authorizing human - when it differs from the Responsible Party. Carried as `principal`. |
+| **Principal** | The **immediate** delegator, when it differs from the Responsible Party: any party whose DID issued the delegation the Entity holds, such as a person, an organization, a service account or another agent. A workload identity, such as a SPIFFE ID, is not one: it names where the software runs, not who delegated. Carried as `principal`. |
 | **Delegation Chain** | An ordered sequence of `DelegationCredential`s from the root delegator to the current Entity, each hop's delegate being the next hop's issuer (§10.1). |
-| **Capability** (Card field) | A declared operation NAME: what an Entity says it can do. Declaring one conveys no authority - authority is conveyed only by a delegation chain (§10), where the ZCAP-LD capability (the signed credential) is the authority object. A bare string is L1 (self-declared); an object `{ name, attestations }` is L2 (attested by a Verifiable Credential) (§4.1, §9). |
+| **Capability** (Card field) | A declared operation NAME: what an Entity says it can do, a function it offers. Declaring one conveys no authority - authority is conveyed only by a delegation chain (§10), where the ZCAP-LD capability (the signed credential) is the authority object. A bare string is L1 (self-declared); an object `{ name, attestations }` is L2 (attested by a Verifiable Credential) (§4.1, §9). The schema fixes the field's name; where this document means a grant of authority, it says delegation, never capability alone. |
 | **Holder-of-Key Proof** | The per-request, sender-constrained `org.kya-os/proof.v1` object (§8) that proves the caller currently controls the DID key bound to the Card. |
 | **Audience** | The intended recipient of a proof - the recipient Entity's DID, read from its Card. Binds a proof to THIS recipient (anti-relay / anti-confused-deputy, §8.4). |
 | **`cnf.jkt`** | An RFC 7638 [RFC7638] JWK thumbprint used as an RFC 9449 [RFC9449] confirmation-key sender-constraint. The fusion anchor of §8.6. |
@@ -199,9 +199,14 @@ An Entity Card MUST declare exactly one `entityType` from this closed set:
 
 Each type is a first-class principal with its own DID and its own Card.
 
+An organization is not an `entityType`.
+It takes part as the Responsible Party of the Entities it is accountable for (§2.2): its `did:web` or `did:webvh` DID signs the root of their delegation chains (§10.2), and a KYB attestation shows that it was checked (§10.4).
+A person who acts for an organization is the Principal under it, as SPEC.md §6.4 sets out: the organization is the chain's root, and the person its immediate delegator.
+A Card of an organization's own is an open item (§15.7).
+
 ### 3.2 Sub-resources are not entities
 
-`tool` and `skill` are **sub-resources** - capabilities *of* an `mcp` or `agent` - and MUST appear
+`tool` and `skill` are **sub-resources**, functions *of* an `mcp` or `agent`, and MUST appear
 inside `capabilities` (§4.1), never as a standalone `entityType`. There is no standalone `tool`
 card and no standalone `skill` card.
 
@@ -232,13 +237,18 @@ top-level properties.
 | `capabilities` | array of (string \| `{name, attestations[≥1]}`) | MAY | Declared capabilities. A bare string is **L1**; an object with `attestations` is **L2** (§9). |
 | `conformanceLevel` | enum `L1`\|`L2`\|`L3` | MAY | **DERIVED** summary. A Verifier MUST ignore this on input and RECOMPUTE it (§9, §11). |
 | `responsibleParty` | DID | MAY | Root-accountable Entity (§2.2, §10.2). SHOULD be `did:web` or `did:webvh`. |
-| `principal` | DID | MAY | Immediate human delegator, when distinct. |
+| `principal` | DID | MAY | Immediate delegator, when distinct from `responsibleParty`: any party whose DID issued the Entity's delegation, such as a person, an organization, a service account or another agent (§2.2). |
 | `delegationRef` | string | MAY | Locator for the signed delegation chain backing `responsibleParty`/`principal` (e.g. `vc_root>del_123`, hops joined by `>`); resolved, not inlined on the Card. A request may carry the chain itself instead (§10.5). |
 | `attestations` | array of `{type, vc}` | MAY | Signed credentials about the Entity or its verified `responsibleParty`, such as KYC or KYB. `type` is the type the credential states for itself (§4.1.2). An attestation's `subject` and `issuer` are deprecated and not read. |
 | `didDocument` | string | MAY | URL of the DID document (for `did:web`, otherwise derivable, §5.3), or of a `did:webvh`'s log (§5.4). |
 | `proofProfile` | literal `"org.kya-os/proof.v1"` | MAY | Names the per-request proof profile the Entity's requests carry (§8). The proof itself is NEVER on the Card. |
 | `cimd` | `{clientId, jwksUri}` | MAY | CIMD on-ramp coordinates (§7). |
 | `revocation` | `{statusListCredential, statusListIndex}` | MAY | W3C Bitstring Status List v1.0 entry for the Card's backing credential, on a list the Entity signs, or the issuer the Verifier's configuration binds the list's URL to (§10.3). |
+
+**Capability names.** A capability's name SHOULD be the name the Entity's own interface gives the function it declares: for an `mcp` Entity, the name of a tool as its `tools/list` result gives it, and for an `agent`, the `id` of a skill its A2A AgentCard lists (§6.2).
+A Verifier, or a person, can then match a declared capability to a call the Entity accepts by comparing two strings, rather than by reading free text.
+An Entity whose interface names no such function MAY name a capability as it chooses, and a Verifier MUST NOT refuse a Card for a name it cannot match.
+A capability credential names the capability as the Card does (§9.2), so an L2 attestation is of the same name.
 
 ### 4.1.1 DID members
 
@@ -424,6 +434,7 @@ A Card ASSERTS only identity + type + declared capabilities + accountability *lo
 trust-bearing - accountability (`responsibleParty` verified via `delegationRef`), attested
 capabilities (L2), KYC/KYB (`attestations`) - MUST be PROVEN by referenced, signed credentials that
 a Verifier resolves and checks, and MUST NOT be treated as true merely because the Card asserts it.
+This holds at L1 too, where the Card proves only that its DID's key is held (§9.1): a capability declared as a bare string is the Entity's word alone, which a Verifier MAY show and MUST NOT treat as attested.
 A Card builder MUST NOT set `conformanceLevel` on emit.
 
 ### 4.3 The proof is never on the Card
@@ -443,7 +454,7 @@ Verifier should expect; a stripped `proofProfile` MUST NOT be treated as a failu
   A `did:web` Entity is domain-anchored: its DID document is served from its own origin, and the Card gains
   the holder-of-key + Verifiable-Credential layer **on top of** DNS+TLS namespace trust.
 - **`did:webvh`** (did:webvh v1.0 [DID-WEBVH]) is domain-anchored as `did:web` is, its log served from its own location, and adds a verifiable history.
-  Its DID names the hash of its log's first entry, each later entry is signed by a key the log holds in force, and its DID document is the `state` of an entry of a log a Verifier checks whole (§5.5).
+  Its DID names the hash of its log's first entry, each later entry is signed by an update key that the entries before it authorize (§5.5 rule 3), and its DID document is the `state` of an entry of a log a Verifier checks whole (§5.5).
   It takes every place this profile gives `did:web`: an Entity's `id`, `responsibleParty` and `principal`, a proof's `kid` (§8.2), and the issuer of a delegation credential or of a status list (§10).
 - **`did:key` is permitted** for development / ephemeral Entities and for `human` principals. A
   `did:key` Card is self-asserted (identity + type + L1 capabilities + holder-of-key-on-use only);
@@ -510,9 +521,13 @@ This section states what a Verifier of this profile does; the log's formats and 
 It reads those two URLs and no other, both derived from the DID alone: a URL beside them that the method would have it read, on another host or path or with a query, is refused before it is read.
 A log it cannot read resolves nothing.
 Each line of the log is one entry, as JSON Lines writes it, so a log with a blank line between two entries is refused.
+
 A Verifier SHOULD bound the work a log can ask of it: the entries it holds, the signatures it checks, entry proofs and witness proofs together, and the time the whole resolution takes.
 That work comes before the signature the DID names a key for is checked, and a `did:webvh` DID costs nothing to mint, so whoever can send a Verifier a DID, in a `kid` or a Card `id`, can ask it for that work.
 A deadline bounds that work only where the Verifier's clock advances while it computes; on a runtime whose clock advances only at I/O, such as Cloudflare Workers, a deadline bounds the reads and other waits, and the bound on signatures checked is the bound on the CPU spent.
+A bound refuses a log for what it costs the Verifier, not for a fault in it, so a sound log can outgrow one: a DID whose keys rotate daily writes some 365 entries a year.
+A Verifier that checks only the entries added since it last verified the log (**Caching and rollback**, below) spends on each read the work of those entries, whatever the log's length.
+
 A Verifier SHOULD also bound how many logs it checks at once, so that a flood of new DIDs waits, or is refused as unavailable, rather than spending its CPU without limit.
 
 **Verifying.** A Verifier MUST refuse the DID unless all of these hold:
@@ -541,8 +556,14 @@ An approval of an entry approves every entry before it, so a Verifier needs, of 
 It MUST NOT serve a cached document of a version older than the last version of the DID's log it has seen since.
 It MAY cache a log it has verified the same way, by the DID alone, and resolve the DID at another signing time from it without reading or checking the log again, under the same rule: a cached log older than the last version seen is not used.
 Evidence signed at many times then costs one verification of each DID's log, not one for each signing time.
+A Verifier that holds a log it has verified MAY check a later read of the same DID's log from the first entry after the last one it verified, where the later read holds, at that last entry's place, the same `versionId`.
+Check 2 makes that `versionId` fix every entry before it, so checks 1 to 6 still hold of them and need not be run again for the log to be verified whole: the Verifier runs checks 2 to 6 on the new entries alone, taking the last entry it verified as the entry before the first of them, and check 7 on the entry it uses.
+A bound on the work of one read then bounds the entries added since the last, not the log.
+did:webvh v1.0 has no way to shorten a log, replacing entries no Verifier needs to read with a proof that they verified; that is for the method to define (§15.7).
+
 It MUST keep the last version it has seen of each DID's log, its number, its `versionId` and whether it deactivates the DID, once the log passes checks 1 to 6 above, whatever it then decides of the DID, so that a log whose last entry deactivates the DID, whose document check 7 refuses, or that its policy refuses, is still a version seen.
 It MUST refuse a log that ends before that version, holds another entry at it, or does not end in a deactivation it has seen, for a live request and at any signing time alike.
+
 A server that serves an older copy of the log, from before a key was rotated out or the DID deactivated, or a rewritten one, then gets the DID refused, never resolved to that older entry, and a DID once seen deactivated never resolves for a live request again.
 A Verifier SHOULD hold every resolution it makes, by any of its parts, to one record of these versions, and a Verifier that runs as several processes, or restarts, SHOULD keep that record where it outlives each process.
 A Verifier that forgets a DID's last version loses rollback protection for it (§12.8).
@@ -736,12 +757,14 @@ stateless proof construction, never stateless verification.
 
 Two orthogonal proof profiles may appear on one server, each under its OWN `_meta` key: the
 **legacy session-bound** `ProofMeta` (carrying `sessionId` + a handshake nonce; retained untouched
-for 1.x back-compat) under `_meta["org.kya-os/response-proof"]` (previously `org.kya-os/proof`,
+for 1.x backward compatibility) under `_meta["org.kya-os/response-proof"]` (previously `org.kya-os/proof`,
 read-accepted for one major version per SPEC.md §7.6), and the **self-contained** `org.kya-os/proof.v1`
 specified here under `_meta["org.kya-os/request-proof"]` - the carrier key names the slot by role,
 pairing with the response proof's `org.kya-os/response-proof`, and the profile VERSION lives inside
 the object, in its `prf` field. Keys carry no versions and no `@` (which MCP's `_meta` key grammar
-forbids in a name segment anyway). Distinct keys let both regimes coexist without either guard seeing -
+forbids in a name segment anyway).
+
+Distinct keys let both regimes coexist without either guard seeing -
 or rejecting - the other's proof (a shared key made them mutually exclusive: a legacy proof failed
 the card schema and a card proof failed the legacy structure check). A Verifier reads the key for
 the profile it implements; the object still carries `prf` as a self-describing discriminator. This
@@ -756,7 +779,7 @@ profile id, and MAY additionally mirror the proof under the legacy key when targ
 older than this revision (the same one-major-version allowance as SPEC.md §7.6). When both keys
 are present, the canonical key wins.
 
-### 8.2 Object
+### 8.2 The proof object
 
 ```jsonc
 {
@@ -775,9 +798,15 @@ are present, the canonical key wins.
 }
 ```
 
+The proof does not carry the request it signs.
+It rides inside that request, in `params._meta`, and `requestHash` is the digest of the request with `_meta` removed (§8.3), which the Verifier recomputes from the request it received.
+
 Lifetime: `expires > created`, and `expires - created` MUST NOT exceed **60 seconds**
 (`MAX_TTL_SEC`; default 60). Freshness is checked with a default clock skew of **±5 seconds**
 (`DEFAULT_SKEW_SEC`).
+The window is short because a Verifier keeps each nonce it accepts for as long as a proof carrying it could still be fresh (§11.2 step 8, §12.2).
+A longer window makes that store larger, and leaves a captured proof usable for longer wherever a nonce store is not shared, such as at another instance of the same Verifier.
+A proof is minted for one request and sent at once, so a minute leaves room for clock skew and network delay.
 
 ### 8.3 Request binding (`requestHash`, RFC 8785 + RFC 9421)
 
@@ -887,8 +916,9 @@ token.cnf.jkt  ===  proof.cnf.jkt  ===  thumbprint( resolve(kid) )
 for **L3**. If the AS supplies no token `cnf`, verification degrades to **L3-minus** (still bound by
 request + audience + nonce + key). If the AS supplies a token `cnf` but the proof carries none, that
 is a downgrade attempt and MUST fail closed (`cnf_required_by_token`, §11.2, §12.7). One DID key thus
-threads L1 token possession (§7) to L3 per-request proof-of-possession: **a stolen bearer token is
-inert without live possession of the DID key.**
+threads L1 token possession (§7) to L3 per-request proof-of-possession: **a stolen bearer token
+authorizes nothing unless its holder also holds the DID's private key**, since every request must
+carry a proof that key signs, and the token names that key's thumbprint.
 
 Where a proof DOES carry a `cnf` but the verifier is given no token `cnf.jkt` to fuse it against, the
 degradation to L3-minus is legitimate but easy to cause by misconfiguration (a verifier that simply
@@ -1064,6 +1094,7 @@ One `DelegationCredential` per delegation hop; a chain runs `root → … → le
 being the next hop's issuer, under the `https://kya-os.org/ns/delegation/v1` JSON-LD context. A
 chain is valid only if every hop attenuates its parent (actions, caveats, validity) and preserves
 continuity and a constant `invocationTarget`; any broadening hop invalidates the whole chain.
+A hop's delegate MAY be the hop's own issuer, as when a delegator grants itself a narrower delegation for one invocation (SPEC.md §6.4).
 Shape, fields, worked example, and the full invariant list: SPEC.md §6.10.
 
 ### 10.2 The join - recomputed, asserted nowhere
@@ -1088,9 +1119,11 @@ fail-closed (an unreachable or malformed list, or one outside the validity windo
 accepts a cached non-revoked verdict, L3 requires a live one (§9). The chain walk is cascading: a revoked
 ancestor invalidates the subtree. Mechanics, the `RevocationChecker` seam, and the fail-closed
 rules: SPEC.md §6.10.
+
 Each bound of the list's window MUST be a date as SPEC.md §6.6 defines one, an RFC 3339 date-time with its offset from UTC.
 A bound with no offset names no single instant, so a list that states one reads as revoked, with the code `status_unavailable`, on every Verifier alike, whatever time zone it runs in.
 A Verifier MAY hold each bound with a clock tolerance of no more than 600 seconds (SPEC.md §6.6), so that a list issued a moment ago by an issuer whose clock runs ahead of the Verifier's is read.
+
 A Card that declares `revocation` is verified only with a checker to read it: a Verifier with none cannot show the Card is not revoked, so it MUST refuse the Card (§11.1 step 4).
 A Card that declares no `revocation` is not checked.
 A checker that verifies the list's proof reads the Card's list only when the list's `issuer` is the one keeper of the URL the Card's `revocation` entry names (SPEC.md §6.6), which is the first of these that applies:
@@ -1106,17 +1139,26 @@ A responsible party reported without a URL keeps only what the configuration bin
 An accountability verifier that reports the URL MUST read it from the root credential whose proof it verified, and a Verifier MUST ignore a URL reported beside a verdict that is not a literal `{ verified: true }`, or one that is not a non-empty string.
 Where the configuration binds the URL to another issuer, the configuration decides.
 With no `responsibleParty`, or one that did not verify, the same two rules apply and no root is named.
+
 The Entity's list may state no `id` only when the Entity keeps the URL by the second rule, no responsible party is verified and the configuration names no other issuer, and any other list MUST state the `statusListCredential` URL, byte for byte, as its `id`.
 Card verification runs the accountability check before the revocation check, so a Verifier names the responsible party to the checker only once verified, never as the Card states it.
+
 The injected `accountabilityVerifier` is a trusted authority boundary.
 A literal `true` (or `{ verified: true }`) has the Card's `responsibleParty` named as that root, so that the list at the URL it reports and the lists the configuration binds to it count for the Card; a truthy value that is not `true` does not.
+
 Before granting this authority the accountability verifier MUST verify every delegation hop's proof, check the chain's continuity, attenuation, expiry and required revocation status, bind the resolved chain to `delegationRef` and the Card's Entity, confirm the root equals `responsibleParty`, and perform the live leaf/proof join when `proofDid` is supplied.
 It MUST also authorize that root for this Card under the Verifier's own policy; the Card's claim and a structurally valid chain alone do not establish this authority.
 A root allowlist, a resource-owner pin or an authenticated Card-to-root registry can supply that decision inside the seam.
 `trustedIssuers` governs capability credentials and does not automatically pin accountability roots.
 Returning a root DID in place of a boolean would still require all these checks.
+
 A bare boolean cannot communicate freshness; implementations SHOULD return `{ verified, fresh }`, and MUST NOT claim `fresh: true` unless every required chain status was read live under the Verifier's freshness policy.
 A Verifier reads a `fresh` that is present and not a boolean as `false`, which demotes L3 to L2 as a stale chain does, and an omitted `fresh` as unknown, which demotes nothing.
+
+A Verifier MAY also keep its own list of the delegations it refuses, and ask it about every credential of a chain, as SPEC.md §6.5.3 sets out.
+A credential that list denies is revoked for that Verifier, with the code `delegation_revoked` (§11.4 step 7, Appendix D.5).
+A Verifier that is itself the resource whose owner signs a chain's root needs only such a list to withdraw what it granted; the status lists of this section are for delegators it does not run, who cannot write to its state.
+
 The checker holds each hop's list to the keeper of the URL the hop's entry names (SPEC.md §6.6): the issuer its configuration binds the URL or its origin to, else the chain's root issuer when the Verifier pins it (the resource owner, or a trusted root issuer as in §11.4) and the root hop's own entry names the same URL, else the hop's issuer; and every list MUST state its `id` unless the hop's own issuer signed it and keeps the URL as that issuer, not by a binding, no other root is pinned and the configuration names no other issuer.
 
 ### 10.4 KYC/KYB
@@ -1141,6 +1183,8 @@ This is the cross-organizational case: a resource server can verify an agent act
    The caller controls its length, and each hop can cost a DID resolution and a status-list fetch, so a Verifier MUST hold what a chain can make it read, and for how long, by two rules.
    It MUST keep the order of §11.4: it resolves no hop's issuer before the chain's root is admitted and every hop above that hop has verified, reads no status list before every hop has verified, and stops at the first failure.
    Each DID it resolves is then one a verified hop delegated to, and of the hosts of other parties that a chain's hops name, one is read, not each.
+   Where the Verifier pins the root, as the resource owner or among its trusted root issuers, a chain under any other root is refused by a local comparison before anything is read (§11.4 steps 2 and 4), whatever its length, so only a delegate of a root it pins can make it walk a long chain.
+   A Verifier that pins no root accepts a chain that any party roots, and the time bound below is then what holds its cost.
    It MUST bound the time it spends on one chain, since hosts the chain's own signers serve can each answer slowly.
    A Verifier MAY also bound the length as local policy, as in SPEC.md §6.10, and one that does MUST apply the bound before it parses any entry.
    Every DID and status-list URL in a carried chain is caller-chosen, so each fetch it triggers goes through SafeFetch (§6.6).
@@ -1163,6 +1207,21 @@ This is the cross-organizational case: a resource server can verify an agent act
 By reference remains valid: when a request carries no chain, a Verifier MAY resolve one for the proof's DID (for example from the Card's `delegationRef`).
 Once the chain is obtained, verification is identical whichever way it arrived (§11.4).
 Carrying a chain discloses each hop's issuer and delegate to the Verifier; the chain-disclosure guidance of SPEC-MCP-EXTENSION.md §11 applies.
+
+### 10.6 Resources a call names
+
+A call may name, among its arguments, a resource the invoked Entity is to act on for the caller: a file to read, an account to charge, an endpoint to send to.
+The chain of §10.5 authorizes the call, the action at the invoked Entity, and nothing about a resource the call names.
+An Entity that acts on such a resource with authority of its own, granted to it for other callers or for itself, can be made to act for a caller who holds no authority over that resource.
+That is the confused deputy of §12.3, reached through an argument rather than through the delegation.
+
+1. An Entity that acts on a resource a call names SHOULD do so only under a delegation of authority over that resource from the caller to the Entity: a chain under the rules of SPEC.md §6.10 whose `invocationTarget` is the resource and whose last hop is issued by the caller, the call's verified `proof.did`, to the Entity's DID.
+   It SHOULD refuse the call when the caller presents none.
+2. An Entity MAY act with its own authority on a resource it serves to every caller alike, such as a public one, and on the resource the call's own chain names as its `invocationTarget`.
+3. An Entity that acts on its own authority for a resource a caller names takes the decision to do so on itself: this profile does not check it, and a Verifier of the Entity's own calls to the resource sees the Entity, not the caller, as the party that holds the authority.
+
+How a call carries a delegation for a resource it names, beside the chain of §10.5, is not yet defined (§15.7).
+Until it is, an Entity reads such a delegation by a means it documents, or acts on a resource a call names only as rule 2 allows.
 
 ---
 
@@ -1292,8 +1351,9 @@ A Verifier that authorizes a call by delegation runs these steps after §11.2 su
 5. **Hop signatures.** Root to leaf, each hop's proof verifies (§10.5 rule 3); a failing or throwing check ⇒ `delegation_invalid`.
 6. **Action.** The invoked action is in the leaf's `allowedAction`, else `action_not_delegated`.
 7. **Revocation.** Root to leaf, cascading and fail-closed (§10.3), else `delegation_revoked`.
+   A Verifier that keeps its own list of the delegations it refuses (SPEC.md §6.5.3) asks it here too, after the issuers' lists, and a denial, or a list that does not answer, is `delegation_revoked`.
 
-Steps 2-4 are local; step 5 may resolve DIDs; step 7 fetches status lists.
+Steps 2-4 are local; step 5 may resolve DIDs; step 7 reads the issuers' status lists, and the Verifier's own list where it keeps one, which may be in its own state.
 The order keeps a Verifier from spending network work on a chain a local check already rejects.
 It is also what holds a chain of any length (§10.5 rule 2): step 5 resolves a hop's issuer only once the hops above it have verified, step 7 reads a status list only once every hop has, and the first failure ends each.
 A Verifier out of the time it gives one chain rejects it as it rejects a check that did not answer: `delegation_unresolvable` at step 1, `delegation_invalid` at step 5, `delegation_revoked` at step 7.
@@ -1309,9 +1369,13 @@ A rejection with `delegation_missing` is 401-shaped, so a server MAY answer it w
 
 Verification work is distributed across boundaries. **The Entity process** holds its own Ed25519
 secret key; compromise there compromises every chain it can sign under (mitigations are platform
-key-custody choices: software, proxy-managed, or TEE-bound). **The Verifier** is in the trusted
+key-custody choices: software, proxy-managed, or TEE-bound).
+
+**The Verifier** is in the trusted
 computing base for any resource it gates when it verifies at the edge (L1); moving verification into
-the resource boundary (L2+) shrinks that TCB. **The resource owner** decides accepted scopes and
+the resource boundary (L2+) shrinks that TCB.
+
+**The resource owner** decides accepted scopes and
 trusted issuers; the cryptographic checks (delegation, proof) are load-bearing while the registry is
 a friction signal. Services SHOULD be addressable by a DID and mutually authenticated before
 sensitive payloads flow.
@@ -1342,13 +1406,15 @@ itself as the expected `invocationTarget` (SPEC.md §6.10); the `leafInvoker ===
 (§10.2) prevents a delegation to key A being exercised by key B. For re-delegated credentials, the
 core protocol's per-hop `audience` constraint (SPEC.md §11.6) applies unchanged alongside this
 profile.
+These bind the authority a call carries to the Entity it invokes.
+A resource the call names as an argument, on which the Entity then acts, is covered by §10.6.
 
 ### 12.4 Session-carry / stolen bearer token
 
 A bearer token captured in transit or from a log is replayed by an attacker. Mitigation: the
 `cnf.jkt` fusion (§8.6) sender-constrains the token to the DID key; a Verifier asserts `token.cnf.jkt
-=== proof.cnf.jkt === thumbprint(resolve(kid))`, so the token is **inert without live possession of
-the DID key**. Residual where the AS does not emit RFC 9449 `cnf`: L3-minus (still request-,
+=== proof.cnf.jkt === thumbprint(resolve(kid))`, so a stolen token **authorizes nothing unless its
+holder also holds the DID's private key**. Residual where the AS does not emit RFC 9449 `cnf`: L3-minus (still request-,
 audience-, nonce-, and key-bound).
 
 ### 12.5 Key compromise
@@ -1664,6 +1730,7 @@ The A2A extension-URI registration venue (§14.2); MCP registry acceptance of un
 key-pin (§12.8); the per-route nonce policy (§12.2, §12.9); and whether the Card should carry a
 field enumerating the access-control mechanisms an Entity supports (raised in review; today the
 mechanisms are implied by `proofProfile`, `cimd`, and the delegation locators rather than named).
+Raised in the same review: an `organization` `entityType`, for a Card of an organization's own, which extends the closed set of §3.1 and so needs the version bump §3.3 requires; and a way to shorten a `did:webvh` log's history, which did:webvh itself would define (§5.5); and how a call carries a delegation for a resource it names as an argument, beside the chain that authorizes the call (§10.6).
 
 ---
 
@@ -1843,7 +1910,7 @@ Retained for the legacy session-bound path (§15.5): `handshake_failed`, `sessio
 | `delegation_unresolvable` | 403 | By-reference resolution failed: the registry was unreachable or refused. |
 | `delegation_invalid` | 403 | The chain is malformed or over the length bound, breaks the SPEC.md §6.10 rules, names another leaf delegate, is not the one the request proof states (§8.4), has an untrusted root, or a hop's proof does not verify. |
 | `action_not_delegated` | 403 | The leaf does not grant the invoked action. |
-| `delegation_revoked` | 403 | A hop is revoked, or its status could not be proven (fail-closed). |
+| `delegation_revoked` | 403 | A hop is revoked, by its issuer's status list or by the Verifier's own list (SPEC.md §6.5.3), or its status could not be proven (fail-closed). |
 
 `delegation_invalid` and `delegation_revoked` keep the meaning they have in the legacy profile (D.4).
 

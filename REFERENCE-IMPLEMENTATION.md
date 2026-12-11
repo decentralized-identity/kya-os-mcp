@@ -195,12 +195,13 @@ Without them, a grant by any person of a listed wallet would be one for every se
 A note admits only the credential the call presents, presented as a VC-JWT, a chain of one.
 A root that `resolveDelegationChain` returns for a re-delegation is admitted only by `trustedRootIssuers`, so a re-delegated chain under a person's root is refused as `untrusted_root`.
 
-For a root that `trustedRootIssuers` does not name, the gate makes these checks in order, before it verifies any credential's signature or reads any status list, and stops at the first that fails:
+For a root that `trustedRootIssuers` does not name, the gate makes these checks in order, before it verifies any credential's signature or reads any status list, and stops at the first that fails.
+Before them, as for every root, it refuses as `chain_invalid` a credential whose stated audience leaves this server out: `constraints.audience`, or the `aud` of the VC-JWT.
 
 1. With nothing read: the call carries a note, the credential was presented as a VC-JWT, the note is in the format above, its `iss` is a listed wallet, and it names the credential's `jti`, its issuer, its status entry and its SHA-256, asked in that order; then the credential states an audience and an end.
    A credential that states no status entry has none for a note to name, and is refused here.
    An audience that is absent or an empty string is none, and the refusal's reason says which of the two the credential does not state.
-   A stated audience that leaves this server out is refused later, as `chain_invalid`, and a stated end that has passed as `delegation_expired`.
+   A stated end that has passed is refused later, as `delegation_expired`.
 2. The wallet's DID document resolves, and the note's signature verifies under the key of the `#entry-note` method that the document lists under `assertionMethod`.
    The middleware names the listed wallets to its resolvers with the roots it pins, so a wallet's document is read wherever its host is.
    A key of small order verifies no note.
@@ -211,6 +212,11 @@ For a root that `trustedRootIssuers` does not name, the gate makes these checks 
 A note that fails a check is refused as `untrusted_root`.
 One that cannot be checked because a DID document does not resolve is refused with the code of the resolution, `did_unavailable` or `deadline_exceeded` among them, each resolution within `dependencyTimeoutMs`.
 The root is then verified as any root is, with a key of the person's own DID document.
+
+The call must then carry the proof of the agent the grant was made to, as SPEC.md §11.8 has one made, whatever `delegation.holderBinding` says.
+The agent is a did:key, and the proof names the grant, as under `requestBinding: 'require'`.
+A call without one is refused as `holder_binding_failed`, and a grant the gate kept is not reused.
+Each proof is taken once, so the middleware refuses to start with `trustedRootWallets` and a `nonceCache` that has no atomic `consume()`.
 
 A grant the gate binds from a VC-JWT keeps the note as `Grant.entryNote`, and each reuse checks it again, reading both DID documents anew.
 A person's document that no longer names the wallet as its list signer ends the grant's reuse.

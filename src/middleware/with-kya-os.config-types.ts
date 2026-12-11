@@ -189,7 +189,11 @@ export interface KyaOsDelegationConfig {
    * resolver returns needs `trustedRootIssuers`. A root a note admits must state the server it is
    * for, as `constraints.audience`, and an end, as the JWT's `exp`, `expirationDate` or
    * `constraints.notAfter`: one that states either not at all is `untrusted_root`, with nothing
-   * read. A wallet's DID is read as a pinned root's is, wherever it is; a root a note admits is not
+   * read. The call must carry the agent's own proof of it too (`org.kya-os/holder-proof` in
+   * `params._meta`, or `_kyaos_proof`), whatever `holderBinding` and `requestBinding` say: the agent is a
+   * did:key, and its proof names the grant. So the list needs a nonce store that takes each proof
+   * once: creating the middleware with a `nonceCache` that has no atomic `consume()` throws a
+   * `TypeError`. A wallet's DID is read as a pinned root's is, wherever it is; a root a note admits is not
    * pinned, so the person's DID is read under the private-network rule. The list the root's own
    * status entry names is kept by the note's wallet, and a status list resolver's
    * `statusListIssuers` binding of it to another signer is a `configuration_error`. Each entry is a
@@ -266,6 +270,9 @@ export interface KyaOsDelegationConfig {
    * A request proof is EdDSA, so only an Ed25519 did:key can be bound:
    * `'enforce'` refuses a did:key subject of any other key, a P-256 one say, or
    * one that does not decode, since no proof can bind it.
+   *
+   * It does not decide for a root an entry note admitted (`trustedRootWallets`): such a delegation
+   * always needs its agent's proof, and one made to a subject that is not a did:key is refused.
    */
   holderBinding?: "off" | "warn" | "enforce";
   /**
@@ -286,6 +293,8 @@ export interface KyaOsDelegationConfig {
    *   `none` for a call that presents no delegation while the grants retained
    *   for its subject hold more than one. Opt in once every caller states its
    *   delegation. Version 2.0.0 makes it the default.
+   *
+   * A root an entry note admitted is held to `'require'`, whatever this says.
    *
    * Any other value is refused at startup with a `TypeError`.
    */

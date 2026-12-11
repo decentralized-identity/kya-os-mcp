@@ -1,0 +1,13 @@
+kind: Added
+body: |-
+    **`createPresentedGrantCheck`, the gate's check of a presented grant
+    for a host that authorizes calls itself.** It verifies the delegation,
+    its entry note and its holder proof as `wrapWithDelegation` does, by
+    the same code, and answers with the grant, its agent, its root, the
+    wallet that admitted it and its scopes, or with the stage that refused
+    it and why. The server, the roots and wallets it trusts and its
+    operator's list are given with each call, so one instance serves many
+    servers: used proofs are kept by server DID, DID documents and status
+    lists are kept for as long as the host sets, and no answer is kept.
+    Exported from the package root and `@kya-os/mcp/middleware`.
+time: 2026-12-11T10:03:00.000000-06:00

@@ -150,7 +150,11 @@ interface PresentedGrantRefusal {
   transient: boolean;
 }
 
-/** The answer of a {@link PresentedGrantCheck}. */
+/**
+ * The answer of a {@link PresentedGrantCheck}. A denial by the server's `operatorList` comes as stage
+ * `grant` with the code `delegation_revoked`, as a status list's revocation does, so a host that must
+ * tell the two apart does it by what its own list answered.
+ */
 export type PresentedGrantVerdict =
   | {
       valid: true;

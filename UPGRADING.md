@@ -4,6 +4,31 @@ This file holds the detail behind the Upgrading entries in CHANGELOG.md: the ste
 Each release has one section, newest first, and declares every change of behaviour against the release before it.
 CHANGELOG.md says what changed and names the section here that says what to do about it.
 
+## From 1.29.0
+
+### Do I need to do anything?
+
+Most apps need nothing.
+Check this, where it applies to you:
+
+- You call `wrapDelegationAsVC` with its `scopes` option: [Scopes given to wrapDelegationAsVC are the only ones granted](#scopes-given-to-wrapdelegationasvc-are-the-only-ones-granted).
+
+### Scopes given to wrapDelegationAsVC are the only ones granted
+
+A delegation credential can state its scopes as `delegation.scopes` and as `delegation.constraints.scopes`, and a verifier grants what either one states.
+`wrapDelegationAsVC(record, { scopes })` wrote the scopes it was given to the first and left the record's own in the second, so the credential granted those too.
+
+The scopes given now take the place of the record's in both, and an empty list leaves none.
+A record with no `constraints.scopes` still gets none there.
+`constraints.crisp.scopes` is kept as it is, and its matchers are still granted beside the scopes given.
+
+| You | Do this |
+| --- | --- |
+| Pass `scopes` to narrow what the record states | Nothing in your code. A credential you signed before this release still grants the record's own scopes: revoke it and issue it anew. |
+| Pass `scopes` to add to what the record states | Pass the whole list, the record's own scopes included. |
+| Pass the record's own scopes, or no `scopes` | Nothing. |
+| Issue with `DelegationCredentialIssuer` | Nothing: it takes the record's scopes alone. |
+
 ## From 1.28.0
 
 ### Do I need to do anything?

@@ -70,6 +70,17 @@ describe('signGrantRequest', () => {
     expect(payload).toMatchObject({ scopes: ['a:a', 'a:z', 'b:b'] });
   });
 
+  it('writes a return in the one spelling a URL has', async () => {
+    const [, payload] = decoded(await signGrantRequest(input({ returnTo: 'HTTPS://Shop.example' })));
+    expect(payload).toMatchObject({ returnTo: 'https://shop.example/' });
+  });
+
+  it('signs no request longer than a reader takes', async () => {
+    const wallets = [1, 2, 3, 4].map((n) => `did:web:w${n}.example:${'a'.repeat(1900)}`);
+    await expect(signGrantRequest(input({ wallets }))).rejects.toThrow(/8192/);
+    expect(readGrantRequest(await signGrantRequest(input({ wallets: wallets.slice(0, 2) })))).toBeDefined();
+  });
+
   it('gives each request an id of its own', async () => {
     const ids = await Promise.all(Array.from({ length: 8 }, async () => (decoded(await signGrantRequest(input()))[1] as { jti: string }).jti));
     expect(new Set(ids).size).toBe(8);
@@ -152,6 +163,7 @@ describe('readGrantRequest', () => {
     ['a return to another host', { returnTo: 'https://other.example/' }],
     ['a return to another port', { returnTo: 'https://shop.example:8443/' }],
     ['a return with a user', { returnTo: 'https://a@shop.example/' }],
+    ['a return with a password', { returnTo: 'https://:b@shop.example/' }],
     ['a return with a fragment', { returnTo: 'https://shop.example/#a' }],
     ['a return with an empty fragment', { returnTo: 'https://shop.example/#' }],
     ['a return spelled another way', { returnTo: 'https://SHOP.example/' }],
@@ -202,14 +214,24 @@ describe('readGrantRequest', () => {
   });
 
   it('reads 8,192 characters and no more', async () => {
-    const path = (length: number) => ({ returnTo: `https://shop.example/${'a'.repeat(length)}` });
-    const lengthAt = async (length: number) => (await signedBy(key, headerOf(key), payloadFor(agent, path(length)))).length;
-    let most = 5000;
-    while ((await lengthAt(most + 1)) <= 8192) most += 1;
-    const longest = await signedBy(key, headerOf(key), payloadFor(agent, path(most)));
+    const wallet = (n: number, length: number) => `did:web:w${n}.example:${'a'.repeat(length)}`;
+    const ofLength = (length: number) =>
+      signedBy(key, headerOf(key), payloadFor(agent, { aud: [wallet(1, 1900), wallet(2, 1900), wallet(3, length)] }));
+    let length = 1500;
+    while ((await ofLength(length + 1)).length <= 8192) length += 1;
+    const longest = await ofLength(length);
     expect(longest.length).toBeGreaterThan(8190);
     expect(readGrantRequest(longest)).toBeDefined();
-    expect(readGrantRequest(await signedBy(key, headerOf(key), payloadFor(agent, path(most + 2))))).toBeUndefined();
+    expect(readGrantRequest(await ofLength(length + 1))).toBeUndefined();
+  });
+
+  it('reads a name of 2,048 characters and no more', async () => {
+    const at = async (length: number) => {
+      const returnTo = 'https://shop.example/'.padEnd(length, 'a');
+      return readGrantRequest(await signedBy(key, headerOf(key), payloadFor(agent, { returnTo })));
+    };
+    expect(await at(2048)).toBeDefined();
+    expect(await at(2049)).toBeUndefined();
   });
 });
 
@@ -240,6 +262,7 @@ describe('grantRequestFault', () => {
     expect(await faultOf({ aud: ['did:web:other.example'] })).toBe('for another wallet');
     expect(await faultOf({ rules: 'kya-person-grant-2' })).toBe('unknown rules');
     expect(await faultOf({ assurance: ['hardware:key'] })).toBe('assurance not met');
+    expect(await faultOf({ assurance: ['passkey:webauthn', 'hardware:key'] })).toBe('assurance not met');
     expect(await faultOf({ assurance: ['passkey:webauthn'] }, NOW, [])).toBe('assurance not met');
   });
 });

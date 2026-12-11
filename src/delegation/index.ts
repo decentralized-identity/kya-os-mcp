@@ -44,6 +44,7 @@ export * from './holder-binding.js';
 export * from './chain-enforcement.js';
 export type { OperatorList, OperatorListEntry } from './operator-list.js';
 export type { EntryNoteCheck } from './wallet-admission.js';
+export * from './grant-request.js';
 export {
   delegationCredentialDigest,
   delegationChainDigest,

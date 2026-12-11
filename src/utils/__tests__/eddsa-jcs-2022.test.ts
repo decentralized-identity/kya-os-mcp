@@ -70,6 +70,8 @@ describe('eddsa-jcs-2022 shared cryptosuite primitives', () => {
     expect(proofContextStartsDocumentContext(docCtx.slice(0, 2), docCtx)).toBe(false);
     expect(proofContextStartsDocumentContext('https://example.org/ctx', 'https://example.org/ctx')).toBe(true);
     expect(proofContextStartsDocumentContext('https://example.org/ctx', ['https://example.org/other'])).toBe(false);
+    expect(proofContextStartsDocumentContext(undefined, ['https://example.org/other'])).toBe(false);
+    expect(proofContextStartsDocumentContext('https://example.org/ctx', undefined)).toBe(true);
   });
 
   it('computes identical 64-byte hash data under WebCrypto and NodeCryptoProvider', async () => {
@@ -172,5 +174,18 @@ describe('eddsa-jcs-2022 shared cryptosuite primitives', () => {
     let deep: Record<string, unknown> = { leaf: 1 };
     for (let i = 0; i < 66; i += 1) deep = { nested: deep };
     expect(eddsaJcs2022EmbeddedProofRefusal({ ...baseDoc, deep }, baseProof, issuer)?.code).toBe('invalid_proof');
+
+    expect(eddsaJcs2022EmbeddedProofRefusal(baseDoc, { ...baseProof, '@context': [Number.NaN] }, issuer)?.code).toBe('invalid_proof');
+    const badContext = new Proxy([], { get() { throw new Error('boom'); } });
+    expect(() => eddsaJcs2022EmbeddedProofRefusal(baseDoc, { ...baseProof, '@context': badContext }, issuer)).toThrow('boom');
+
+    const badBody = await prepareEddsaJcs2022Verification({ ...baseDoc, bad: Number.NaN }, baseProof, { issuerDid: issuer });
+    expect('code' in badBody && badBody.code === 'invalid_proof').toBe(true);
+    await expect(
+      prepareEddsaJcs2022Verification(baseDoc, baseProof, {
+        issuerDid: issuer,
+        sha256: async () => { throw new Error('hash failed'); },
+      }),
+    ).rejects.toThrow('hash failed');
   });
 });

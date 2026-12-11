@@ -183,6 +183,12 @@ describe('Dual-format delegation credential verification (eddsa-jcs-2022 + legac
     const result = await verifier.verifyDelegationCredential(vc);
     expect(result.valid).toBe(true);
     expect(await verifyEddsaJcs2022(vc as unknown as Record<string, unknown>, didResolver, 'assertionMethod')).toBe(true);
+
+    const signFn = createEddsaJcs2022SigningFunction({ crypto, privateKey: issuer.privateKey });
+    await expect(signFn('{}', issuer.did, 'did:web:other.example#key-1')).rejects.toThrow(/is not a verification method/);
+    await expect(signFn('{}', issuer.did, '#bad key')).rejects.toThrow(/is not a verification method/);
+    const noContextProof = await signFn('{"id":"urn:test"}', issuer.did, issuer.kid);
+    expect(noContextProof['@context']).toBeUndefined();
   });
 
   it.each(['created', 'expires'] as const)('validates the signed %s timestamp on issuance and verification', async (field) => {

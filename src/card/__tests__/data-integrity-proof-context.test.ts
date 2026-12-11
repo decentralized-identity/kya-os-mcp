@@ -14,7 +14,7 @@ import { canonicalize } from 'json-canonicalize';
 import { describe, expect, it } from 'vitest';
 import { createDidKeyResolver } from '../../delegation/did-key-resolver.js';
 import { base58Decode } from '../../utils/base58.js';
-import { eddsaJcs2022Verifies } from '../data-integrity.js';
+import { checkEddsaJcs2022Proof, checkEddsaJcs2022ProofForm, eddsaJcs2022Verifies, verifyEddsaJcs2022Proof } from '../data-integrity.js';
 import { DELEGATION_CONTEXT_V2 } from '../delegation.js';
 import { createDelegationProofVerifier, signDelegationCredential } from '../delegation-proof.js';
 import { ed25519SignerFromJwk } from '../proof/signer.js';
@@ -226,5 +226,30 @@ describe('verifying an eddsa-jcs-2022 proof by where it states @context', () => 
     expect(await verifyHop(signed)).toBe(true);
     expect(await verifyHop(restated([DELEGATION_CONTEXT_V2]))).toBe(false);
     expect(await verifyHop(restated([OTHER_CONTEXT]))).toBe(false);
+  });
+
+  it('handles non-canonical document bodies, proof sets, and form context checks safely', async () => {
+    const { acme, hop } = acmeDocuments();
+    const signed = signEddsaJcs2022(hop, acme);
+    expect(await verifyEddsaJcs2022Proof({ ...signed, invalid: Number.NaN }, didResolver, 'assertionMethod')).toBe(false);
+
+    expect(checkEddsaJcs2022ProofForm(signed, 'assertionMethod')).toEqual({ valid: true });
+    expect(
+      checkEddsaJcs2022ProofForm(
+        { ...signed, proof: { ...signed.proof, '@context': [OTHER_CONTEXT] } },
+        'assertionMethod',
+      ),
+    ).toMatchObject({ valid: false, code: 'invalid_proof' });
+
+    const uncanonicalProof = { ...signed.proof, bad: Number.NaN };
+    await expect(
+      checkEddsaJcs2022Proof(
+        { ...signed, proof: [uncanonicalProof, signed.proof] },
+        didResolver,
+        'assertionMethod',
+        undefined,
+        { cardCredential: true },
+      ),
+    ).rejects.toThrow();
   });
 });

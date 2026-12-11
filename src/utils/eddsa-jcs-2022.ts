@@ -168,19 +168,13 @@ export function concatEddsaJcs2022Hashes(
   return data;
 }
 
-/** Split `document`/`proof` into `{ unsecured, config }` with vc-di-eddsa §3.3.2 step 4 `@context` alignment. */
-export function splitEddsaJcs2022Inputs(
+function alignInputs(
   document: Record<string, unknown>,
   proof: Record<string, unknown>,
-  canonical?: CanonicalJsonOptions,
-): { readonly unsecured: Record<string, unknown>; readonly config: Record<string, unknown> } | undefined {
+): { readonly unsecured: Record<string, unknown>; readonly config: Record<string, unknown> } {
   const documentMembers = descriptorsWithout(document, 'proof');
   const config: Record<string, unknown> = Object.defineProperties({}, descriptorsWithout(proof, 'proofValue'));
-
   if (Object.hasOwn(config, '@context') && config['@context'] !== undefined) {
-    if (!proofContextStartsDocumentContext(document['@context'], config['@context'], canonical)) {
-      return undefined;
-    }
     documentMembers['@context'] = {
       value: config['@context'],
       enumerable: true,
@@ -188,8 +182,35 @@ export function splitEddsaJcs2022Inputs(
       writable: true,
     };
   }
-
   return { unsecured: Object.defineProperties({}, documentMembers), config };
+}
+
+/** Split `document`/`proof` into `{ unsecured, config }` with vc-di-eddsa §3.3.2 step 4 `@context` alignment. */
+export function splitEddsaJcs2022Inputs(
+  document: Record<string, unknown>,
+  proof: Record<string, unknown>,
+  canonical?: CanonicalJsonOptions,
+): { readonly unsecured: Record<string, unknown>; readonly config: Record<string, unknown> } | undefined {
+  if (
+    Object.hasOwn(proof, '@context') &&
+    proof['@context'] !== undefined &&
+    !proofContextStartsDocumentContext(document['@context'], proof['@context'], canonical)
+  ) {
+    return undefined;
+  }
+  return alignInputs(document, proof);
+}
+
+async function hashSplitInputs(
+  split: { readonly unsecured: Record<string, unknown>; readonly config: Record<string, unknown> },
+  sha256: Sha256Bytes,
+  canonical?: CanonicalJsonOptions,
+): Promise<Uint8Array> {
+  const [configurationHash, documentHash] = await Promise.all([
+    jcsSha256(split.config, sha256, canonical),
+    jcsSha256(split.unsecured, sha256, canonical),
+  ]);
+  return concatEddsaJcs2022Hashes(configurationHash, documentHash);
 }
 
 /** Compute `SHA-256(JCS(proofConfig)) || SHA-256(JCS(unsecuredDoc))` per vc-di-eddsa §3.3.2. */
@@ -203,12 +224,7 @@ export async function eddsaJcs2022HashData(
 ): Promise<Uint8Array | undefined> {
   const split = splitEddsaJcs2022Inputs(document, proof, options.canonical);
   if (split === undefined) return undefined;
-  const sha256 = options.sha256 ?? webCryptoSha256Bytes;
-  const [configurationHash, documentHash] = await Promise.all([
-    jcsSha256(split.config, sha256, options.canonical),
-    jcsSha256(split.unsecured, sha256, options.canonical),
-  ]);
-  return concatEddsaJcs2022Hashes(configurationHash, documentHash);
+  return hashSplitInputs(split, options.sha256 ?? webCryptoSha256Bytes, options.canonical);
 }
 
 interface EddsaJcs2022InspectionOptions {
@@ -324,16 +340,11 @@ export async function prepareEddsaJcs2022Verification(
   if ('code' in checked) return checked;
 
   try {
-    const data = await eddsaJcs2022HashData(document, proof, {
-      sha256: options.sha256,
-      canonical: options.canonical,
-    });
-    if (data === undefined) {
-      return {
-        code: 'invalid_proof',
-        reason: "The proof's @context is not the start of the document's @context",
-      };
-    }
+    const data = await hashSplitInputs(
+      alignInputs(document, proof),
+      options.sha256 ?? webCryptoSha256Bytes,
+      options.canonical,
+    );
     return { data, signature: checked.signature };
   } catch (error) {
     if (error instanceof CanonicalJsonError) {

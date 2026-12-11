@@ -168,4 +168,26 @@ describe('embeddedSignatureVerifier', () => {
     expect(await verify(withProofValue(''), jwk)).toEqual({ valid: false, reason: 'Missing proofValue in proof' });
     expect(await verify(credential, { kty: 'OKP' })).toEqual({ valid: false, reason: 'No x field in publicKeyJwk', code: 'did_invalid' });
   });
+
+  it('refuses unsupported proof suites and small-order Ed25519 keys directly', async () => {
+    const { credential, jwk } = await signed();
+    const unsupported = {
+      ...credential,
+      proof: { ...credential.proof!, type: 'DataIntegrityProof', cryptosuite: 'eddsa-rdfc-2022' },
+    };
+    expect(await verify(unsupported, jwk)).toMatchObject({ valid: false, code: 'invalid_proof', transient: false });
+
+    const confused = {
+      ...credential,
+      proof: { ...credential.proof!, cryptosuite: 'eddsa-jcs-2022' },
+    };
+    expect(await verify(confused, jwk)).toMatchObject({ valid: false, code: 'invalid_proof', transient: false });
+
+    const smallOrder = Buffer.from([1, ...new Array<number>(31).fill(0)]).toString('base64url');
+    expect(await verify(credential, { ...jwk, x: smallOrder })).toMatchObject({
+      valid: false,
+      code: 'did_invalid',
+      transient: false,
+    });
+  });
 });

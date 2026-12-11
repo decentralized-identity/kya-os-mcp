@@ -140,6 +140,11 @@ describe("a needs_authorization answer of a server that lists wallets", () => {
     expect(readGrantRequest((await call({ note: 1 }, await proof())).answer.signedRequest)).toMatchObject(terms);
   });
 
+  it('takes a returnTo as its author spells it, and signs the one spelling the format has', async () => {
+    const { call } = await shop({ tool: { returnTo: 'https://Shop.example' } });
+    expect(readGrantRequest((await call({ note: 1 }, await proof())).answer.signedRequest)?.returnTo).toBe('https://shop.example/');
+  });
+
   it('hands formatChallenge the request', async () => {
     const seen: NeedsAuthorizationError[] = [];
     const { call } = await shop({
@@ -181,8 +186,9 @@ describe('a server that lists wallets and cannot sign a request', () => {
     expect(told()).toHaveLength(1);
   });
 
-  it('says nothing where it can', async () => {
+  it('says nothing where it can, or where no wallet is listed', async () => {
     await shop();
+    await shop({ identity: await keyed(), delegation: { trustedRootIssuers: [SHOP] } });
     expect(told()).toEqual([]);
   });
 

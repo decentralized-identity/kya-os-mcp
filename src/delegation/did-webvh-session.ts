@@ -93,6 +93,12 @@ export interface WebvhSessionBounds {
   readonly maxSignatureChecks?: number;
   /** The DID's log as an earlier resolution verified it, read from here and not again. */
   readonly verifiedLog?: VerifiedWebvhLog;
+  /**
+   * The DID is a root the verifier's operator pins: its log is checked in a slot kept back for
+   * pinned roots (`./did-webvh-slots`), so no number of other DIDs has it wait for a slot or refused.
+   * Only the verifier's configuration sets it, never what a caller sends.
+   */
+  readonly pinned?: boolean;
 }
 
 /** The two files a did:webvh resolution reads, derived from the DID string alone. */
@@ -279,12 +285,18 @@ export class WebvhSession {
     };
   }
 
-  /** Take a slot to check the log in, within what is left of the deadline, or refuse the DID as unavailable. */
+  /**
+   * Take a slot to check the log in, within what is left of the deadline, or refuse the DID as
+   * unavailable: a slot kept back for pinned roots when the DID is one, and one of every other
+   * DID's otherwise.
+   */
   private async takeSlot(url: string): Promise<void> {
     if (this.freeSlot !== undefined) return;
-    const slot = await verificationSlot(this.timeLeft());
+    const pinned = this.bounds.pinned === true;
+    const slot = await verificationSlot(this.timeLeft(), pinned);
     if (slot === 'busy') {
-      this.stop({ kind: 'unavailable', reason: 'the verifier is checking as many did:webvh logs as it checks at once, and as many wait', url });
+      const logs = pinned ? 'did:webvh logs of the roots it pins' : 'did:webvh logs';
+      this.stop({ kind: 'unavailable', reason: `the verifier is checking as many ${logs} as it checks at once, and as many wait`, url });
     } else if (slot === 'late') {
       this.stop({ kind: 'unavailable', reason: `no check of a did:webvh log ended within ${describeTimeout(this.bounds.timeoutMs)} for this one to begin`, url });
     } else {

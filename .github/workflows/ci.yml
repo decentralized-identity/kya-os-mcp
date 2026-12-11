@@ -39,7 +39,7 @@ jobs:
         run: pnpm exec tsc --noEmit
 
       - name: Lint
-        run: npm run lint
+        run: pnpm run lint
 
       - name: Build
         run: pnpm build
@@ -48,7 +48,7 @@ jobs:
         run: pnpm test
 
       - name: Coverage
-        run: npx vitest run --coverage
+        run: pnpm run test:coverage
 
       # Keeps the names of proprietary products and services out of the
       # open specification and its reference implementation: the TypeScript
@@ -148,6 +148,36 @@ jobs:
       # attestation_codes.py, which must agree field for field (conformance/card-attestation-differential.ts).
       - name: Differential check of the attestation rules
         run: pnpm run conformance:differential
+
+  # The X.509-SVID verifier's path rules, held to C2SP's x509-limbo: 9,807
+  # chains with the verdict a path validator should give each. The suite is
+  # 42 MB, so it is fetched at the commit and SHA-256 that
+  # src/integrations/spiffe/__tests__/x509-limbo.pin.json names, and a copy
+  # that differs is not run. Every case the verifier's reading and the suite
+  # disagree on is explained in
+  # src/integrations/spiffe/__tests__/helpers/x509-limbo-scope.ts, and one
+  # that is not, or an explanation that explains nothing, fails the job.
+  # The comparison with OpenSSL runs in the build job, with the other tests.
+  x509-limbo:
+    name: X.509 path validation (x509-limbo)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: pnpm/action-setup@v6
+        with:
+          version: 9
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '22.x'
+          cache: 'pnpm'
+
+      - name: Install dependencies
+        run: pnpm install
+
+      - name: Run x509-limbo
+        run: pnpm run test:x509-limbo
 
   # Installs the packed library into a new project and runs the apps in
   # adopters/ against it, as an adopter's app runs: through the package's

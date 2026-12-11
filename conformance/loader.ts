@@ -16,12 +16,15 @@
 import { readdirSync, readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
-import type { ConformanceVector, ReferenceFile, VectorCategory, VectorFile } from './types.js';
+import type { ConformanceVector, ReferenceFile, VectorCategory, VectorFile, VectorTier } from './types.js';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 
 /** Absolute path to the bundled `conformance/vectors/` directory. */
 export const VECTORS_DIR = join(HERE, 'vectors');
+
+/** Absolute path to the Tier-A (`core`) vector classification manifest. */
+export const CORE_TIER_PATH = join(HERE, 'core-tier.json');
 
 const VALID_CATEGORIES: readonly VectorCategory[] = [
   'signed-proof',
@@ -323,6 +326,33 @@ function assertReferenceFile(file: unknown, source: string, vectorsDir: string):
   for (const v of file['vectors'] as unknown[]) {
     assertVector(v, file['category'] as VectorCategory, source);
   }
+}
+
+/** Load the pinned set of Tier-A (`core`) vector IDs from {@link CORE_TIER_PATH}. */
+export function loadCoreVectorIds(coreTierPath: string = CORE_TIER_PATH): ReadonlySet<string> {
+  const parsed = readJsonFile(coreTierPath, 'Core tier manifest');
+  if (!isPlainObject(parsed) || !Array.isArray(parsed['vectorIds'])) {
+    throw new Error(`Core tier manifest ${coreTierPath} is missing a "vectorIds" array`);
+  }
+  const ids = new Set<string>();
+  for (const id of parsed['vectorIds'] as unknown[]) {
+    if (typeof id !== 'string' || id.length === 0) {
+      throw new Error(`Core tier manifest ${coreTierPath} contains a non-string vector id`);
+    }
+    ids.add(id);
+  }
+  return ids;
+}
+
+/** Filter conformance vectors by tier (`core`, `adversarial`, or `all`). */
+export function filterVectorsByTier(
+  vectors: readonly ConformanceVector[],
+  tier: VectorTier,
+  coreIds: ReadonlySet<string> = loadCoreVectorIds(),
+): ConformanceVector[] {
+  if (tier === 'all') return [...vectors];
+  if (tier === 'core') return vectors.filter((v) => coreIds.has(v.id));
+  return vectors.filter((v) => !coreIds.has(v.id));
 }
 
 /** Absolute path to the bundled `conformance/reference/` directory, the reference suite, which is not normative. */

@@ -1,8 +1,0 @@
-kind: Fixed
-body: |-
-    **The conformance runner reads a member of an Entity Card report given
-    as `null` as one left out**, so an adapter, such as a bridge from
-    another language, that reports `code: null` for an attestation that
-    verified, or for a Card it accepted, passes the vectors it meets, where
-    the runner failed it.
-time: 2026-12-08T21:00:00.000000-06:00

@@ -26,6 +26,7 @@ import { statusListGzipCodec } from './statuslist-gzip.js';
 /** The refusal of a body larger than `maxBytes`, as SafeFetch refuses a declared length over its cap: a read that came back too large. */
 const overCap = (maxBytes: number): ReadFailureError =>
   new ReadFailureError('too_large', `safe-fetch: response body exceeds size cap ${maxBytes}`);
+const UTF8_DECODER = new TextDecoder('utf-8', { ignoreBOM: true });
 
 /*
  * Node built-ins are loaded LAZILY (never at the module top level), so this
@@ -224,7 +225,7 @@ async function readCapped(response: Response, maxBytes: number, signal: AbortSig
 
 /** A RawResponse of `status` and `headers` whose body is `bytes`, answered as they are and as UTF-8 text. */
 function rawResponse(status: number, headers: RawResponse['headers'], bytes: Uint8Array): RawResponse {
-  const body = Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength).toString('utf8');
+  const body = UTF8_DECODER.decode(bytes);
   return {
     status,
     headers,

@@ -8,6 +8,9 @@ Editors: Dylan Hobbs ([@H0BB5](https://github.com/H0BB5)), KYA-OS Working Group
 Repository: https://github.com/decentralized-identity/kya-os-mcp
 Binds: the KYA-OS Protocol Specification ([SPEC.md](./SPEC.md)) and the Entity Card profile ([SPEC-ENTITY-CARD.md](./SPEC-ENTITY-CARD.md)) to the Model Context Protocol Extensions framework (SEP-2133)
 
+This binding is for implementers of MCP clients and servers that declare KYA-OS support through the MCP extensions framework.
+Read [SPEC.md](./SPEC.md) and [SPEC-ENTITY-CARD.md](./SPEC-ENTITY-CARD.md) before it, since it binds what they define to MCP.
+
 > **Condensed edition.** A venue-shaped condensation of this binding is maintained at [submission/decentralized-authority.md](./submission/decentralized-authority.md) for MCP Extensions Track review. This document is authoritative on any conflict until an MCP extension repository adopts the binding, and changes to either document are mirrored in the same change set.
 
 ---
@@ -84,6 +87,9 @@ The reverse-DNS `_meta` keys used by this extension are the keys registered in S
 | `org.kya-os/card` (and nested `org.kya-os/cardRef`) | inline Entity Card summary or lazy card reference on discovery documents | discovery |
 | `org.kya-os/did` | the Entity's DID inside a CIMD document | discovery |
 | `org.kya-os/delegation-chain` | the caller's `DelegationCredential` chain, root to leaf, carried with the request so the server needs no out-of-band lookup (SPEC-ENTITY-CARD §10.5) | request (caller to server) |
+
+The draft post-quantum profile ([SPEC-PQ.md](./SPEC-PQ.md) §3.1) would add `org.kya-os/request-proof-pq` and `org.kya-os/response-proof-pq`, which carry post-quantum companion signatures beside the two proofs.
+They are not registered while that profile is a draft.
 
 These keys coexist with the MCP-reserved `io.modelcontextprotocol/*` keys and the W3C Trace Context keys (`traceparent`, `tracestate`, `baggage`) under the coexistence rules of SPEC.md §7.6.
 A KYA-OS verifier MUST NOT reject a message because `_meta` carries foreign namespaced keys, and MUST NOT include any non-KYA-OS `_meta` key in a hash or signature computation (SPEC.md §7.6).

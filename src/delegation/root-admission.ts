@@ -31,9 +31,9 @@ export interface RootAdmission {
   /**
    * The wallets whose entry notes may admit the chain's root, beside `trustedRootIssuers`: a root
    * that list does not name is admitted when it is the presented credential, presented as a VC-JWT,
-   * and `entryNote` carries a note that holds for it from one of these (./wallet-admission.ts). With
-   * either set, any other root is refused before the credential is verified. A list that is not one
-   * refuses every chain, as for `trustedRootIssuers`.
+   * `entryNote` carries a note that holds for it from one of these, and it states an audience and
+   * an end (./wallet-admission.ts). With either set, any other root is refused before the
+   * credential is verified. A list that is not one refuses every chain, as for `trustedRootIssuers`.
    */
   trustedRootWallets?: readonly string[];
   /** The entry note the call carries, what it was carried beside, and the resolver to check it with. Read only under `trustedRootWallets`. */

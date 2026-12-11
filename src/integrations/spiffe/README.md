@@ -157,9 +157,35 @@ A connection whose agent is down holds nothing once its calls have failed.
   A CA that constrains any other type of name, or gives a subtree a minimum or a maximum, refuses every path through it.
 - Every CA's `pathLenConstraint` is applied, the trust anchor's included, and a self-issued intermediate is not counted.
 - An intermediate is a CA with `keyCertSign`, and a bundle entry is a CA with `keyCertSign` or with no key usage at all.
+- A CA that states extended key usages states client authentication or `anyExtendedKeyUsage` among them, and so does a bundle entry.
+  A CA limited to another usage, such as email protection or server authentication alone, issues no X.509-SVID: the path through it is refused as `trust-domain`.
+  A CA that states none is not limited.
+  X509-SVID §4.4 lets a signing certificate state the extension and notes that X.509 libraries differ on whether it limits what is issued below; this verifier applies the limit, as OpenSSL does and go-spiffe does not.
 - A CA that carries a SPIFFE ID marks its key usage critical, and each SPIFFE ID it carries has no path and, on an intermediate, names the leaf's trust domain.
 - An issuer is found by comparing the DER bytes of its subject with the issuer the certificate below states, not by RFC 5280's name comparison.
 - No CRL or OCSP is read.
+
+### How the path rules are tested
+
+The rules above are held to two references the library shares no code with.
+
+[x509-limbo](https://github.com/C2SP/x509-limbo) is C2SP's suite of certificate chains, each with the verdict a path validator should give it.
+`npm run test:x509-limbo` fetches the suite at the commit and SHA-256 that `__tests__/x509-limbo.pin.json` names and reads all 9,807 cases with the verifier's parser, its key rules and its path search.
+The suite's leaves are web server certificates with no SPIFFE ID, so the rules for an X.509-SVID leaf are not asked of them.
+The run fails on a case where the verifier and the suite disagree and `__tests__/helpers/x509-limbo-scope.ts` gives no reason, and on a reason there that no longer explains any case.
+Of the 9,807 cases the verifier agrees with the suite on 8,853.
+It refuses 806 the suite accepts: 799 pass through a CA that constrains a type of name the verifier does not apply, 3 through a CA whose extended key usages leave out client authentication, 3 are signed with ML-DSA, and 1 is checked 5 ms after its leaf expires.
+It accepts 148 the suite refuses: 82 are refused by the suite for the host name or address the leaf should carry, which the verifier does not match, and 66 turn on a rule the list above does not make, such as CRLs, certificate policies, key identifiers and the Web PKI's rules for server certificates.
+The scope file gives the reason for each.
+Four of the 148 are cases the suite ranks high: each turns on a CRL, one of them a revoked certificate, and the verifier reads no CRL.
+It refuses every case the suite ranks critical, and every case the suite marks as a denial of service.
+CI runs the suite as a job of its own.
+
+`__tests__/x509-openssl-differential.test.ts` draws chains from a seed, each a chain a trust domain could issue with up to three changes made to it, and gives every one to `verifyX509Svid` and to the OpenSSL that Node is built with, through a TLS handshake in the test's process.
+It fails on a chain the verifier accepts and OpenSSL refuses, on a chain with a fault that the verifier accepts, and on a valid chain that either refuses.
+The verifier differs from OpenSSL in one way the test states: it takes `anyExtendedKeyUsage` on a leaf or a CA as allowing client authentication, as RFC 5280 §4.2.1.12 reads, and OpenSSL asks for `id-kp-clientAuth` itself.
+A root rotated under its own name is drawn only with key identifiers: the verifier tries each issuer of a name, and OpenSSL tells two of one name apart by their key identifiers alone.
+The test runs with the others, on each operating system and Node version CI builds on.
 
 ## Agent deployments
 

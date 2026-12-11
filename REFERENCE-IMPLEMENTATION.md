@@ -1,10 +1,12 @@
 # KYA-OS reference implementation notes
 
 Status: non-normative.
-Applies to: `@kya-os/mcp`, the TypeScript reference implementation of the KYA-OS MCP binding, from the release after 1.27.0.
+Applies to: `@kya-os/mcp`, the TypeScript reference implementation of the KYA-OS MCP binding, from 1.28.0.
 
 This document describes how `@kya-os/mcp` behaves where the specifications leave a choice to the implementation: the order it runs its checks in, which code it reports when one input breaks more than one rule, the limits and defaults it applies, and the options it offers.
 It changes with the package, not with the specifications.
+It is for developers who use `@kya-os/mcp` and need its exact limits, defaults and options, and for implementers who compare their own implementation with it.
+Read the section of the specification each part annotates before that part.
 
 The specifications are normative and always take precedence: [SPEC.md](./SPEC.md), [SPEC-ENTITY-CARD.md](./SPEC-ENTITY-CARD.md), [SPEC-MCP-EXTENSION.md](./SPEC-MCP-EXTENSION.md) and [SPEC-AUDIT-READ.md](./SPEC-AUDIT-READ.md).
 Where this document and a specification differ, the specification governs, and the difference is a bug in the library, to be fixed in the library.
@@ -37,7 +39,7 @@ These are limits of `@kya-os/mcp`, not requirements of the specification, and no
 | Entries of a did:webvh log | 1,000 lines by default, counted before any entry is checked; the operator can set another as `maxLogEntries`, and lower it where the logs it expects are short, since a did:webvh DID costs nothing to mint and its log is read and checked before the signature it names a key for |
 | Signatures one did:webvh resolution checks, entry proofs and witness proofs together | 8,192 by default, or another the operator sets as `maxSignatureChecks`, the witness proofs checked to choose one of each witness included; a witness file inside the bound on witness proof checks below can still exceed it once the entry proofs are counted, and then refuses the DID |
 | Witness proofs a did:webvh witness file holds | One of each witness the log names: the first of its proofs that verifies, those of the latest version of the log first; proofs of versions the log does not hold, of DIDs it names no witness, and not in the form the method verifies are dropped unchecked; a file whose proofs kept would ask more than 8,192 witness proof checks of the method, or more than `maxSignatureChecks` where the operator sets that lower, each counted once for each entry it can approve, is refused before the method checks any |
-| did:webvh logs the process checks at once | 8, all its verifiers together, each from the read of its log to the end of its checks, holding none while a file is read; 256 more resolutions wait for one to end, each within its own deadline, and a resolution beyond them, or whose deadline passes while it waits, is refused as unavailable before it checks a signature, which is never remembered |
+| did:webvh logs the process checks at once | In two lanes that share nothing, all its verifiers together: 8 logs of DIDs no operator pins, and 2 logs of the roots an operator pins, as `trustedRootIssuers` names them and, on the delegation gate, `delegation.trustedRootWallets` too, in slots no other DID takes. Each check holds its slot from the read of its log to the end of its checks, holding none while a file is read. In each lane 256 more resolutions wait for a check of the lane to end, first come first, each within its own deadline, and a resolution beyond them, or whose deadline passes while it waits, is refused as unavailable before it checks a signature, which is never remembered. So no flood of DIDs no operator pinned has a pinned root wait for a slot or refused. The checks under way share one thread and each may run until its own deadline, which is why a pinned root has slots of its own and is not only served first; its check still shares that thread with the checks under way, 10 at most. Only the operator's configuration pins a DID; a caller can have a pinned root resolved at many signing times, each of which takes a slot of the pinned lane, so that lane bounds those that wait too |
 | did:webvh refusals a resolver remembers | 1,024 refusals of a log, each for 30 seconds or the resolver's TTL, whichever is shorter: a check of the log or of its witness file, a bound above, the witness policy, a rollback or a deactivation; a failed read, a missed deadline and a record of the versions seen that fails or gives no answer are never remembered |
 | did:webvh logs whose last version seen the in-memory record keeps (SPEC-ENTITY-CARD.md §5.5) | In the record every verifier of the process shares unless given another: the roots the operator pins, never forgotten; 65,536 deactivated DIDs, unless the operator sets another bound, forgetting the least recently held of them first, which no other DID can push out; and 16,384 other DIDs, unless the operator sets another bound, forgetting first the DIDs seen at version 1 alone, then the least recently held |
 | Each built-in network resolver's cache | 128 documents and 8 MiB of compact JSON, plus its TTL, evicting the least recently used |
@@ -156,6 +158,69 @@ Annotates [SPEC.md §6.4](./SPEC.md#64-delegation-graph) and [§6.4.1](./SPEC.md
 What it bounds by default is the time of one check, since a chain of any length is then held by its time: 30 seconds for the chain's resolution, every credential's verification and every revocation answer together, unless the host sets another as `totalTimeoutMs` ([SPEC.md §4.4.2 Resource limits](#specmd-442-resource-limits)).
 
 Each tool wrapped with `wrapWithDelegation` is registered with a fixed `scopeId`; invocations carry the wrapped tool's name, and the verifier requires the delegation's scopes to contain that exact `scopeId` before the handler runs.
+
+### A root admitted by a wallet's entry note
+
+SPEC.md §6.4 has every chain end at a Responsible Party, and which roots a verifier takes is the verifier's own policy.
+`@kya-os/mcp` takes the roots its `delegation.trustedRootIssuers` option names, and, with `delegation.trustedRootWallets`, a root that a listed wallet's entry note admits.
+The entry note, the `params._meta` key it rides under, its JOSE type and the DID service it reads are the library's own: no specification defines them, the normative conformance suite holds no implementation to them, and another implementation need not offer them.
+
+`trustedRootWallets` lists the DIDs of wallets.
+It pins no root: it admits any person whose DID document names a listed wallet as its list signer, for a grant that the wallet's note says is that person's own.
+A note says nothing of what the person may do on the server.
+The host decides that from the person's DID, which a tool handler is given as `context.principal.responsibleParty`.
+The list does meet the gate's rule that a server names whose roots it takes, so `wrapWithDelegation` needs no `trustedRootIssuers` beside it, and `allowAnyRootIssuer: true` beside it throws a `TypeError`.
+
+A call carries the note beside the credential it presents, in `params._meta` under `org.kya-os/entry-note`, or as the `_kyaos_entry_note` argument.
+Where a call carries both, `params._meta` is read.
+
+A note is a compact JWS of at most 8,192 characters, each of its three segments base64url as RFC 7515 writes it, with a signature of 64 bytes.
+Its header is exactly `{ "alg": "EdDSA", "typ": "kya-entry-note+jwt", "kid": "<wallet>#entry-note" }`, where `<wallet>` is the payload's `iss`.
+Its payload has exactly these members:
+
+| Member | Value |
+| --- | --- |
+| `iss` | The wallet's DID, which `trustedRootWallets` lists, compared whole |
+| `sub` | The `jti` of the presented VC-JWT |
+| `iat` | When the wallet gave the note: a whole number of seconds since the epoch, 0 or more, which no check reads further |
+| `grantIssuer` | The VC-JWT's `iss`, which is its credential's `issuer` |
+| `grantSha256` | The SHA-256 of the VC-JWT exactly as presented, in base64url |
+| `credentialStatus` | The credential's status entry, member for member: the two are equal in the canonical form of RFC 8785 |
+
+The signature is Ed25519, over `header.payload`, by the key of the wallet's `#entry-note` verification method.
+A note carries no audience and no end of its own: it names one credential by the SHA-256 of its exact JWT, and that credential's audience, its window and its status entry are checked as any credential's are.
+So a root a note admits must state both itself: the server it is for, as `constraints.audience`, and an end, as the JWT's `exp`, the credential's `expirationDate` or its `constraints.notAfter`, each of which the gate refuses a grant past and keeps a grant until.
+Without them, a grant by any person of a listed wallet would be one for every server that lists the wallet, for good.
+
+A note admits only the credential the call presents, presented as a VC-JWT, a chain of one.
+A root that `resolveDelegationChain` returns for a re-delegation is admitted only by `trustedRootIssuers`, so a re-delegated chain under a person's root is refused as `untrusted_root`.
+
+For a root that `trustedRootIssuers` does not name, the gate makes these checks in order, before it verifies any credential's signature or reads any status list, and stops at the first that fails:
+
+1. With nothing read: the call carries a note, the credential was presented as a VC-JWT, the note is in the format above, its `iss` is a listed wallet, and it names the credential's `jti`, its issuer, its status entry and its SHA-256, asked in that order; then the credential states an audience and an end.
+   A credential that states no status entry has none for a note to name, and is refused here.
+   An audience that is absent or an empty string is none, and the refusal's reason says which of the two the credential does not state.
+   A stated audience that leaves this server out is refused later, as `chain_invalid`, and a stated end that has passed as `delegation_expired`.
+2. The wallet's DID document resolves, and the note's signature verifies under the key of the `#entry-note` method that the document lists under `assertionMethod`.
+   The middleware names the listed wallets to its resolvers with the roots it pins, so a wallet's document is read wherever its host is.
+   A key of small order verifies no note.
+3. The person's DID document, the root issuer's, resolves, and holds exactly one service whose `id` is `#list-signer`, relative or under the person's DID.
+   That service is of type `KyaOsStatusListSigner`, and its `serviceEndpoint` is the wallet's DID.
+   The person is no party the server named, so the document is read under the private-network rule ([SPEC.md §4.4.2 Resource limits](#specmd-442-resource-limits)), and one on a private or local host is refused outside development.
+
+A note that fails a check is refused as `untrusted_root`.
+One that cannot be checked because a DID document does not resolve is refused with the code of the resolution, `did_unavailable` or `deadline_exceeded` among them, each resolution within `dependencyTimeoutMs`.
+The root is then verified as any root is, with a key of the person's own DID document.
+
+A grant the gate binds from a VC-JWT keeps the note as `Grant.entryNote`, and each reuse checks it again, reading both DID documents anew.
+A person's document that no longer names the wallet as its list signer ends the grant's reuse.
+
+The status list that the root's own status entry names, byte for byte, is kept by the note's wallet, which the person's DID document names as its list signer.
+SPEC.md §6.6 lists no such keeper: the library asks it after the pinned root and before the credential's own issuer.
+A list there that the wallet signed is read with no `statusListIssuers` entry, and must state that URL as its `id`; one that any other issuer signed, the person included, is refused.
+A `statusListIssuers` binding of that URL, or of its origin, to the same wallet changes nothing, and one to another issuer refuses the call as `configuration_error`.
+
+`validateDelegationChain` takes the same list as `trustedRootWallets`, and the note as `entryNote`: the note as the call carried it, the VC-JWT as presented, and the resolver to read both documents with.
 
 ## SPEC.md §6.5.3 The verifier's own denials
 
@@ -285,6 +350,7 @@ The reference suite, [`conformance/reference/`](./conformance/reference/), holds
 `verifyCard` applies rules 1 to 4 itself, and asks its `attestationVerifier` about the credential's own subject, naming as trusted issuers those the requirements of its kind name for that subject.
 `createAttestationVerifier` applies all seven, holding the credential to the subject `verifyCard` names in place of rule 3, and reads the window at its own clock, so one check reads one clock; it holds each bound of the window with a clock tolerance of 120 seconds.
 `verifyCard` rejects a requirement it cannot take with a `TypeError` naming the requirement, and asks nothing.
+Given an `attestationVerifier` and no requirement, it never asks the verifier, and warns once for the process, the first time that leaves an attestation of a kind this version defines unchecked.
 It reports whether a met requirement speaks for the caller as `forCaller`.
 `signCardCredential` writes the status context before the Data Integrity context on a VC Data Model 1.1 credential.
 
@@ -362,6 +428,14 @@ It asks the record within the resolution's deadline, and refuses the DID as unav
 That record keeps three kinds of DID apart, so that no kind pushes another out: the roots the operator pins, which it never forgets; up to 65,536 DIDs it has seen deactivated, forgetting the least recently held of them first; and up to 16,384 other DIDs, forgetting first the DIDs it has seen at version 1 alone, whose logs cannot be cut back, then the least recently held.
 The operator can set other bounds.
 So to have a deactivated DID resolve again from its log before the deactivation, an attacker must have the Verifier see more than 65,536 deactivated DIDs, deactivating each of its own (SPEC-ENTITY-CARD.md §12.8).
+
+The record an operator gives over storage of its own, as `createWebvhVersionStore` makes one, has no such bounds.
+It grows by one entry for each DID whose log passes the method's checks, whoever presented the DID and whatever the Verifier then decides of it, and it never shrinks, since a DID it forgot could be rolled back.
+An entry is a DID and its last version's number, `versionId` and deactivation: about 130 bytes of data for a DID of 75 characters, and about 300 bytes kept in a Postgres table or a Redis hash, so a million DIDs take about 300 MB.
+A DID costs its controller nothing to make, and the limits of [SPEC.md §4.4.2 Resource limits](#specmd-442-resource-limits) bound the work of one resolution, not how many DIDs are resolved over time.
+So an operator who gives such a record watches how many DIDs it holds, and bounds who can have the Verifier resolve a DID, by authenticating or rate-limiting a caller before the Verifier resolves the DIDs it names.
+`examples/webvh-version-store` has such records over Postgres, Redis and Durable Objects, and what an entry weighs in the first two.
+
 A resolver remembers a refusal of a log for a short while, so the same log is not read and checked again at once, and never a failed read, a missed deadline or a record that failed, which may pass at once.
 
 ## SPEC-ENTITY-CARD.md §6.6 SafeFetch

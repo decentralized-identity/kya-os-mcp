@@ -9,6 +9,18 @@
  * nothing and the log is held to the record again. A read that is behind the record, from a replica
  * or a cache, fails the call, so the DID is refused as unavailable rather than resolved to the older
  * log the stale record would take.
+ *
+ * What the records cost: they grow by one for each DID whose log passes the method's checks, whoever
+ * presented the DID and whatever the verifier then decides of it, and they never shrink. A record is
+ * a DID and its last version's number, `versionId` and deactivation: about 130 bytes of data for a
+ * DID of 75 characters, and about 300 bytes kept in a Postgres table or a Redis hash, as
+ * `examples/webvh-version-store` measured them, so a million DIDs take about 300 MB. The store in
+ * memory, `WebvhVersionsSeen`, is bounded, and a DID it forgets can be rolled back; a store over
+ * records has no bound for that reason, and its storage must drop no record. A DID costs its
+ * controller nothing to make, and the verifier's limits bound the work of one resolution, not how
+ * many DIDs it resolves over time. So an operator watches the count of the records, and bounds who
+ * can have the verifier resolve a DID, by authenticating or rate-limiting a caller before the
+ * verifier resolves the DIDs it names.
  */
 
 import { describeOptionValue } from '../utils/describe-value.js';
@@ -34,8 +46,10 @@ export const WEBVH_RECORD_ATTEMPTS = 8;
  * of its log a verifier of the deployment has seen. Each call may answer at once or with a promise,
  * and throws, or rejects, when the storage fails; the DID asked about is then refused as
  * unavailable. A record is never removed and never expires, since a DID whose record is forgotten
- * can be rolled back. Each call carries a `signal`, aborted once no resolution waits for its
- * answer, which storage that can cancel the work heeds and other storage may ignore.
+ * can be rolled back, so the storage holds a record for every DID whose log a verifier of the
+ * deployment has checked, and grows with them. Each call carries a `signal`, aborted once no
+ * resolution waits for its answer, which storage that can cancel the work heeds and other storage
+ * may ignore.
  */
 export interface WebvhVersionRecords {
   /**
@@ -49,7 +63,10 @@ export interface WebvhVersionRecords {
    * when `expected` is `undefined`, and otherwise if the record kept has `expected.versionId`. Answer
    * `true` when `next` is kept, and `false`, keeping nothing, when the record is not `expected`. The
    * comparison and the write are one step, as a conditional insert or update, a transaction or a
-   * script the storage runs whole makes them.
+   * script the storage runs whole makes them. When the record kept is `next` already, as it is for
+   * every log that has not changed since a verifier last saw it, it may answer `true` and write
+   * nothing, so long as it compared the record where a write would go, and not on a replica or a
+   * cache that can be behind.
    */
   compareAndSet(
     did: string,

@@ -97,6 +97,9 @@ describe('describeValue', () => {
 
   // The issuer rule of SPEC.md section 6.2 refuses these characters from one frozen table. A reason
   // is signed into response proofs, so it escapes the same table and not the runtime's Unicode version.
+  // The sweep is of all 1,114,112 code points: about a second of work, three under coverage, and
+  // more on a busy runner, so it carries a timeout of its own, a guard against a hang and no bound on
+  // its speed.
   it('escapes exactly the code points of the frozen table, a quote mark, a backslash and the surrogates', () => {
     const listed = (code: number): boolean => UNSEEN_CODE_POINTS.some(([first, last]) => code >= first && code <= last);
     const differ: string[] = [];
@@ -107,7 +110,7 @@ describe('describeValue', () => {
       if ((describeValue(character) !== `"${character}"`) !== escapes) differ.push(code.toString(16));
     }
     expect(differ).toEqual([]);
-  });
+  }, 60_000);
 
   it('quotes a string so that it reads apart from a type it is named by, and parses back to the value', () => {
     expect(describeValue('of type object')).toBe('"of type object"');

@@ -1,0 +1,8 @@
+kind: Documentation
+body: |-
+    **The README has a Start here section that orders the documents for an
+    implementer**, beginning with CONFORMANCE.md, then SPEC.md and the
+    profiles built on it. Each specification, CONFORMANCE.md,
+    AUDITABILITY.md and REFERENCE-IMPLEMENTATION.md opens by saying who it is
+    for and what to read before it.
+time: 2026-12-09T12:00:00.000000-06:00

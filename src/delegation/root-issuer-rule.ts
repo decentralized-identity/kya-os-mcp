@@ -1,14 +1,17 @@
 /**
  * The rule every API that accepts a delegation chain from a caller holds its options to: it must
- * pin the chain's root, the issuer accountable for the authority (SPEC §6), or say why it need not.
+ * name whose roots it takes, or say why it need not.
  *
- * `trustedRootIssuers` names the DIDs allowed to grant authority, and, where an API takes it,
- * `resourceOwner` names the one DID that owns the resource, or `trustedRootWallets` the wallets
- * whose entry notes may admit a root (no API takes both). With none of them, a delegation from any
- * issuer is accepted, including one an agent signs for itself, so the check means nothing. Outside
- * development such an API refuses to run, naming every fix; `development: true`, or
- * `allowAnyRootIssuer: true` by name, lets it run with one warning. The middleware
- * (`../middleware/with-kya-os.root-issuers.ts`) and the Entity Card guards
+ * `trustedRootIssuers` pins the chain's root, the issuer accountable for the authority (SPEC §6):
+ * it names the DIDs allowed to grant authority. Where an API takes it, `resourceOwner` pins the
+ * root too, to the one DID that owns the resource. `trustedRootWallets`, where an API takes it (none
+ * takes both), pins no root: it names the wallets whose entry notes may admit one, so it admits any
+ * person whose DID document names a listed wallet, and what that person may do is left to the host.
+ * It meets the rule all the same, since the server has said whose roots it takes. With none of
+ * them, a delegation from any issuer is accepted, including one an agent signs for itself, so the
+ * check means nothing. Outside development such an API refuses to run, naming every fix;
+ * `development: true`, or `allowAnyRootIssuer: true` by name, lets it run with one warning. The
+ * middleware (`../middleware/with-kya-os.root-issuers.ts`) and the Entity Card guards
  * (`../card/request-root-issuers.ts`) both decide by {@link rootIssuerPolicy} and say so in the
  * words built here, each with its own option names, so the two never drift apart.
  */
@@ -23,7 +26,7 @@ export interface RootIssuerOptionNames {
   readonly prefix: string;
   /** Whether the API takes `resourceOwner`, which pins the root too, so its messages name it beside the list. */
   readonly resourceOwner: boolean;
-  /** Whether the API takes `trustedRootWallets`, which pins the root too, so its messages name it beside the list. */
+  /** Whether the API takes `trustedRootWallets`, which meets the rule too, pinning no root, so its messages name it beside the list. */
   readonly rootWallets?: boolean;
 }
 
@@ -42,8 +45,9 @@ export interface RootIssuerSettings {
 /** What an API may do with a delegation chain under its settings. */
 export interface RootIssuerPolicy {
   /**
-   * `pinned` when a setting pins the root, `any-issuer` when none does but `allowAnyRootIssuer`
-   * or development lets the API run anyway, and `unpinned` when none does and nothing lets it.
+   * `pinned` when a setting meets the rule, by pinning the root or, for `trustedRootWallets`, by
+   * naming the wallets whose notes admit one; `any-issuer` when none does but `allowAnyRootIssuer`
+   * or development lets the API run anyway; and `unpinned` when none does and nothing lets it.
    */
   readonly kind: 'pinned' | 'any-issuer' | 'unpinned';
   /** The message of the `Error` an `unpinned` API throws when `entry` is about to accept a chain. */
@@ -57,8 +61,8 @@ export interface RootIssuerPolicy {
  *
  * Throws a `TypeError`, naming the option, for a `trustedRootIssuers` that is not an array of DIDs,
  * for a `trustedRootWallets` that is not an array of DIDs, where the API takes it, for an
- * `allowAnyRootIssuer` that is not a boolean, and for `allowAnyRootIssuer: true` beside a pin, an
- * empty list included, since the two contradict each other.
+ * `allowAnyRootIssuer` that is not a boolean, and for `allowAnyRootIssuer: true` beside a setting
+ * that meets the rule, an empty list included, since the two contradict each other.
  */
 export function rootIssuerPolicy(settings: RootIssuerSettings, names: RootIssuerOptionNames): RootIssuerPolicy {
   const { prefix } = names;
@@ -107,7 +111,7 @@ export function rootIssuerDevelopment(value: unknown, setting: string, names: Ro
   );
 }
 
-/** The option that pins the root, and what it trusts, or `undefined` when none does. */
+/** The option that meets the rule, and what it trusts, or `undefined` when none does. */
 function pinOf(
   settings: RootIssuerSettings,
   names: RootIssuerOptionNames,
@@ -131,7 +135,7 @@ function readAllowAnyRootIssuer(value: unknown, prefix: string): boolean {
 }
 
 /**
- * That no option pins the root, in the API's own option names. With `trustedRootWallets` it still
+ * That no option meets the rule, in the API's own option names. With `trustedRootWallets` it still
  * opens with "<prefix>trustedRootIssuers is not set", the words an operator may already look for.
  */
 function unpinned({ prefix, resourceOwner, rootWallets }: RootIssuerOptionNames): string {
@@ -140,7 +144,7 @@ function unpinned({ prefix, resourceOwner, rootWallets }: RootIssuerOptionNames)
   return `${prefix}trustedRootIssuers is not set`;
 }
 
-/** How to pin the root, in the API's own option names. */
+/** How to meet the rule, in the API's own option names. */
 function pinFix({ prefix, resourceOwner, rootWallets }: RootIssuerOptionNames): string {
   const byResource = resourceOwner ? `, or ${prefix}resourceOwner to the DID that owns the resource` : '';
   const wallets = rootWallets === true ? `, or ${prefix}trustedRootWallets to the wallets whose entry notes may admit a root` : '';

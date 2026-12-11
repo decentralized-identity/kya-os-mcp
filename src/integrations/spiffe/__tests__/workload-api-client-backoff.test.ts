@@ -42,6 +42,12 @@ const AUDIENCE = 'https://vault.example';
 /** A deadline no case moves the clock to. */
 const NEVER_MS = 60_000;
 const [FIRST_MS, SECOND_MS, THIRD_MS] = BACKOFF_STEPS_MS as [number, number, number];
+/**
+ * Node sets and fires a timer by its loop's clock, which keeps whole milliseconds. A timer set late
+ * in a millisecond is counted from that millisecond's start, so by `performance.now()`, which the
+ * agent stamps each call with, it fires up to a millisecond sooner than the wait it was set for.
+ */
+const TIMER_GRAIN_MS = 1;
 
 const bytes = (...values: number[]): Uint8Array => Uint8Array.from(values);
 const X509_SVID = { spiffeId: AGENT_ID, x509Svid: bytes(0x30, 1), x509SvidKey: bytes(0x30, 2), bundle: bytes(0x30, 3) };
@@ -290,12 +296,12 @@ describe('a JWT-SVID refused by name', () => {
 });
 
 describe('on the wall clock', () => {
-  it('a first step really waits: a stream that ended is opened again no sooner than 250 ms after', async () => {
+  it('a first step really waits: a stream that ended is opened again no sooner than 250 ms after, to the millisecond a timer keeps', async () => {
     agent = await startFakeAgent();
     agent.answer('FetchX509SVID', (_call, index) => (index === 0 ? ANSWERED_AND_ENDED : { messages: [x509SvidResponse([X509_SVID])] }));
     await expect(connected().fetchX509Svid()).resolves.toBeDefined();
     await until(() => agent.calls.length === 2);
     const [first, second] = agent.calls.map((call) => call.at);
-    expect({ asked: agent.calls.length, waitedTheStep: second !== undefined && second - first! >= FIRST_MS }).toEqual({ asked: 2, waitedTheStep: true });
+    expect({ asked: agent.calls.length, waitedTheStep: second !== undefined && second - first! > FIRST_MS - TIMER_GRAIN_MS }).toEqual({ asked: 2, waitedTheStep: true });
   });
 });

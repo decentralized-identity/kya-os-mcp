@@ -15,6 +15,7 @@ Check these, where they apply to you:
 - You set `delegation.trustedRootWallets`, and something of yours reads the `needs_authorization` answer or its link: [A server that lists wallets signs what it asks](#a-server-that-lists-wallets-signs-what-it-asks).
 - You issue delegations with code of your own, or take them from such an issuer: [A credential that states a fact twice states it the same](#a-credential-that-states-a-fact-twice-states-it-the-same), and [A VC-JWT's aud names the server](#a-vc-jwts-aud-names-the-server).
 - You verify X.509-SVIDs for a trust domain whose root or intermediates another CA signs: [A CA limited by its extended key usages issues no X.509-SVID](#a-ca-limited-by-its-extended-key-usages-issues-no-x509-svid).
+- You issue delegation credentials with an embedded proof, or cheqd status lists, with code of your own, and the proof names a `cryptosuite`: [A proof that names a cryptosuite is held to it](#a-proof-that-names-a-cryptosuite-is-held-to-it).
 
 ### A root a note admits states its audience and its end
 
@@ -98,6 +99,27 @@ A server that lists no wallet answers as before.
 | See the warning that a scope `is not one a person can be asked for`, as the tool is wrapped | Nothing, or rename the scope. A person is asked for `resource:action`, each half 1 to 128 of `A-Z`, `a-z`, `0-9`, `_`, `.` and `-`, and no request is signed for another scope, such as one with a wildcard. |
 
 `consentUrl` may now be left out of `wrapWithDelegation`'s config, so `consentUrl` has the type `string | undefined` where your code reads one from that config's type.
+
+### A proof that names a cryptosuite is held to it
+
+A delegation credential or a cheqd status list with an embedded proof may now carry a W3C Data Integrity proof: `type` `DataIntegrityProof`, `cryptosuite` `eddsa-jcs-2022`, and a `proofValue` in base58btc that starts with `z`.
+It is checked as that suite says, so the signature covers the proof's own members too, and a stated `expires` ends it.
+
+1.28.0 did not read `cryptosuite`.
+It checked every embedded proof as SPEC.md section 6.2 writes one, over the credential alone, whatever suite the proof named.
+A credential signed that way that names a suite verified in 1.28.0, and is now refused as `invalid_proof` before its issuer's DID is read.
+
+| The proof's `type` | Its `cryptosuite` | Now |
+| --- | --- | --- |
+| `Ed25519Signature2020` | none | Checked as before. |
+| `DataIntegrityProof` | none | Checked as before. |
+| `DataIntegrityProof` | `eddsa-jcs-2022` | Checked as that suite, and refused where it is signed as section 6.2 writes one. |
+| `DataIntegrityProof` | any other | Refused. |
+| `Ed25519Signature2020` | any | Refused. |
+
+Nothing this library issues names a suite unless you ask for one, and VC-JWTs are read as before, so most apps need nothing.
+If you issue with code of your own, leave `cryptosuite` out of a section 6.2 proof, or sign with `createEddsaJcs2022SigningFunction`.
+A verifier on 1.28.0 or earlier refuses a credential signed that way, so upgrade your verifiers before your issuers.
 
 ### A CA limited by its extended key usages issues no X.509-SVID
 

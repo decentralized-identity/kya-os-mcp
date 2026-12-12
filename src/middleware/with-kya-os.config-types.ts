@@ -331,8 +331,10 @@ export interface KyaOsConfig {
   session?: Omit<SessionConfig, "nonceCache">;
   /**
    * Replay-protection store, shared by the session handshake AND inbound holder
-   * binding so both draw on one nonce namespace. Defaults to an in-memory store
-   * (single-process only). For multi-instance deployments inject a shared
+   * binding so both draw on one nonce namespace. Defaults to the one in-memory
+   * store of the process, in which every server's nonces are kept under its DID,
+   * so middlewares built for several sessions of one server take each proof once
+   * between them. For multi-instance deployments inject a shared
    * {@link NonceCacheProvider} whose `consume()` is an atomic conditional insert
    * with expiry (Redis `SET NX PX`, a DynamoDB conditional write, a Durable
    * Object transaction). Eventually consistent stores such as Workers KV cannot

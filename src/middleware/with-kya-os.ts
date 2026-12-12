@@ -30,7 +30,7 @@ import {
 import { ProofVerifier } from "../proof/verifier.js";
 import { requestBindingMode } from "../delegation/stated-delegation.js";
 import { SystemClockProvider } from "../providers/system-clock.js";
-import { MemoryNonceCacheProvider } from "../providers/memory.js";
+import { ServerNonces, defaultNonceStore } from "../providers/server-nonces.js";
 import { logger } from "../logging/index.js";
 import { developmentMode } from "../utils/development-mode.js";
 import { describeValue } from "../utils/describe-value.js";
@@ -131,8 +131,9 @@ export function createKyaOsMiddleware(
   };
 
   // One replay-protection store, shared by the handshake and holder binding.
-  // Defaults to in-memory, which sweeps its own expired entries as it is written to.
-  const nonceCache = config.nonceCache ?? new MemoryNonceCacheProvider();
+  // Defaults to the process's one in-memory store, under this server's DID: a host may call this for
+  // each session, and a proof one session took must not be good in the next.
+  const nonceCache = config.nonceCache ?? new ServerNonces(defaultNonceStore(), identity.did);
   // SessionManager and ProofVerifier each check the cache at construction:
   // refused under requireAtomicNonce, otherwise one warning if not atomic.
   const requireAtomicNonce = config.requireAtomicNonce ?? false;
@@ -143,7 +144,8 @@ export function createKyaOsMiddleware(
   const sessionManager = new SessionManager(cryptoProvider, {
     ...config.session,
     serverDid: identity.did,
-    nonceCache,
+    // Given none, it reads the same default store under the same DID, and warns that it is in memory.
+    nonceCache: config.nonceCache,
     requireAtomicNonce,
   });
 

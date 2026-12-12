@@ -1,0 +1,14 @@
+kind: Security
+body: |-
+    **Every default nonce store of a process is now one store.**
+    Given no `nonceCache`, `withKyaOs`, `createKyaOsMiddleware` and
+    `SessionManager` each made a store of their own. A host that builds a
+    server for each session so took a holder proof or a handshake once in
+    each session, not once. They now share one store in the process, with
+    each server's nonces kept under its DID. A `nonceCache` you give is
+    used as given, and is still needed where you run more than one
+    process. If you cannot upgrade and build a server for each session,
+    make one `MemoryNonceCacheProvider` as the process starts and pass it
+    each time. See UPGRADING.md, "One default nonce store for the
+    process".
+time: 2026-12-11T23:40:00.000000-06:00

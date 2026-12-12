@@ -157,6 +157,8 @@
     "example:entity-card:server": "npx tsx --tsconfig tsconfig.examples.json examples/entity-card/server.ts",
     "example:chain-by-value": "npx tsx --tsconfig tsconfig.examples.json examples/chain-by-value/walkthrough.ts",
     "example:embedded-agent": "npx tsx --tsconfig tsconfig.examples.json examples/embedded-agent/walkthrough.ts",
+    "example:wallet-agent": "npx tsx --tsconfig tsconfig.examples.json examples/wallet-agent/src/terminal.ts",
+    "example:wallet-agent:server": "npx tsx --tsconfig tsconfig.examples.json examples/wallet-agent/src/server.ts",
     "example:authz-inspector": "npx @modelcontextprotocol/inspector npx tsx --tsconfig tsconfig.examples.json examples/authz-inspector/src/stdio.ts",
     "example:authz-inspector:http": "npx tsx --tsconfig tsconfig.examples.json examples/authz-inspector/src/inspector-http.ts",
     "example:authz-inspector:http:server": "npx tsx --tsconfig tsconfig.examples.json examples/authz-inspector/src/http.ts",

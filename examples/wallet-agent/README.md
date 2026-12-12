@@ -1,0 +1,270 @@
+# Wallet agent
+
+Your agent calls an MCP server, and the server answers that it needs a grant from a person.
+This example shows what the agent does next.
+It gives the person a link to their wallet, waits for the answer, collects the grant, and makes the call again.
+
+It has two programs.
+One is the agent, in a terminal where a chat with a model would be.
+The other is a small server for it to call.
+The wallet is a real one: [src/wallet.ts](src/wallet.ts) names it, and says how to check it.
+
+## Run it
+
+You need Node.js 22 or later, and a wallet you can open in a browser on the same computer.
+If you have none yet, make one first, at the site that [src/wallet.ts](src/wallet.ts) names.
+
+Start the server:
+
+```bash
+git clone https://github.com/decentralized-identity/kya-os-mcp.git
+cd kya-os-mcp
+npm install
+npm run example:wallet-agent:server
+```
+
+It says where it is, and that it keeps used proofs and grants in memory, which is right for one server on your own computer.
+Leave it running, and start the agent in a second terminal, in the same folder:
+
+```bash
+npm run example:wallet-agent
+```
+
+Type `add_note {"text":"hello"}` in the agent's terminal and press Enter.
+Open the link it prints, and approve the request in your wallet.
+
+The page says that it cannot confirm who runs this server.
+That is true of every server on `localhost`: no wallet can reach your computer to read who it is.
+You run this one yourself, so you can go on.
+
+## The lines it prints
+
+This is the whole of it, with two calls typed: `count_notes`, which needs no grant, and `add_note {"text":"hello"}`.
+
+```text
+Your agent is did:key:z6Mk.... The key is new, and is gone when you stop the agent.
+The server at http://localhost:3005/mcp has these tools: count_notes, add_note.
+Type a tool's name, then its arguments as JSON: add_note {"text":"hello"}
+count_notes answered: Notes: 0
+add_note needs your approval. The server asks for: notes:write
+Open this link, read what it asks for, and approve it with your passkey:
+  https://wallet.example/approve/#...
+The link is open until 14:05:09. If the page shows you a code, type it here.
+You approved it. Calling add_note again, with your grant.
+add_note answered: Saved. Notes: 1
+```
+
+- `did:key:z6Mk...` is your agent's own name, which the wallet shows you. A grant is made out to it, so a copy of the grant is of no use to another agent.
+- `notes:write` is the scope the server asks for. The wallet asks you for that scope and nothing more.
+- The link is open for five minutes. You can type other calls while the agent waits.
+- The next `add_note` runs at once, under the same grant.
+
+### The code
+
+When you approve, the wallet's page gives the agent a one-time code by itself, if the browser and the agent are on one computer.
+If they are not, the page shows you the code.
+Type it in the agent's terminal, and nowhere else.
+Small or capital letters, spaces and hyphens make no difference.
+
+The wallet of this example takes five wrong codes, and then closes the request.
+A line that cannot be a code is not sent, so it costs no try.
+
+## The server
+
+Four things make a server take people's grants: a DID at its own address, the wallets it accepts, one store of used proofs, and a scope on the tool.
+
+Its DID is the address it is called at, and its key is in the document it serves at `/.well-known/did.json`:
+
+```ts
+// The server's DID is the address it is called at, and its key is listed in the document served there.
+const crypto = new NodeCryptoProvider();
+const did = `did:web:${encodeURIComponent(new URL(origin).host)}`;
+const identity = { did, kid: `${did}#key-1`, ...(await crypto.generateKeyPair()) };
+const document = buildDidWebDocument({ ...identity, createdAt: new Date().toISOString() });
+```
+
+The rest is in one place:
+
+```ts
+// One for the process: an agent's proof is good for one call, whichever connection it comes by.
+const nonceCache = new MemoryNonceCacheProvider();
+const kyaos = createKyaOsMiddleware({ identity, nonceCache, delegation: { trustedRootWallets: wallets, fetchProvider } }, crypto);
+
+const notes: string[] = [];
+const addNote = kyaos.wrapWithDelegation('add_note', { scopeId: 'notes:write' }, async ({ text }) => {
+  notes.push(String(text));
+  return said(`Saved. Notes: ${notes.length}`);
+});
+
+function notesServer(): McpServer {
+  const server = new McpServer({ name: 'notes', version: '1.0.0' });
+  server.registerTool('count_notes', { description: 'How many notes there are.', inputSchema: {} }, async () => said(`Notes: ${notes.length}`));
+  server.registerTool('add_note', { description: 'Keeps a note.', inputSchema: { text: z.string() } }, toMcpToolCallback(addNote));
+  return server;
+}
+```
+
+`fetchProvider` is there for the tests, and you can leave it out.
+
+A server you put to use differs in three ways:
+
+- It has a public https address, so the wallet reads its document and checks that the request is the server's own.
+- It keeps its key. This one makes a new key each time it starts.
+- If it runs as more than one process, they share one store of used proofs, with an atomic `consume()`.
+
+If you have a public address that leads to port 3005 on your computer, give it to both programs:
+
+```bash
+npm run example:wallet-agent:server -- https://notes.example.com
+npm run example:wallet-agent -- https://notes.example.com/mcp
+```
+
+## An agent of your own
+
+```bash
+npm install @kya-os/mcp @modelcontextprotocol/sdk
+```
+
+You need `@kya-os/mcp` 1.29.0 or later.
+Copy [src/agent.ts](src/agent.ts), which is all of the code below, and write your own host in place of [src/terminal.ts](src/terminal.ts).
+
+### 1. The agent's key
+
+```ts
+const crypto = new NodeCryptoProvider();
+const identity = await generateIdentity(crypto);
+```
+
+Keep the key for as long as the agent should be one agent to the person.
+A new key is a new agent, and the person has to approve it again.
+
+This example keeps it in memory, so it is gone when the agent stops.
+An agent that lives longer keeps it in the system's keychain, or in a file that only its own user can read.
+
+### 2. The connection
+
+```ts
+const client = new Client({ name: 'wallet-agent', version: '1.0.0' });
+await client.connect(new StreamableHTTPClientTransport(new URL(serverUrl), { fetch: refusalReadingFetch() }));
+```
+
+Some servers stand behind a gateway that answers HTTP 401 before the server sees the call.
+The MCP client drops the body of a 401, and `refusalReadingFetch` keeps what it says the server needs.
+
+### 3. The agent
+
+```ts
+// Where no address can be opened on this machine, the person types the code.
+const loopback = await openLoopback().catch(() => undefined);
+
+const agent = createGrantAgent({
+  identity,
+  crypto,
+  serverUrl,
+  wallets: [wallet],
+  name: 'Wallet agent example',
+  loopback: loopback?.address,
+  fetchProvider,
+  send: (request) => client.request(request, ResultSchema),
+});
+```
+
+- `wallets` lists the wallets your agent may go to. Where the server accepts none of them, nobody is asked.
+- `name` is the agent's word for itself, which the wallet shows beside the agent's DID. Characters a wallet refuses are left out for you.
+- `loopback` is where the wallet's page brings the code.
+
+### 4. A call
+
+Make every call with `agent.request({ method: 'tools/call', params: { name, arguments } })`.
+It comes back at once, with one of these:
+
+| `state` | Meaning | Your agent |
+| --- | --- | --- |
+| `answered` | The server's own answer, a tool's error included. | Uses it. |
+| `approval-needed` | A person has to approve first. | Shows the link, waits, and makes the same call again. |
+| `tool-needed` | The server names its tools only to an agent that holds a grant. | Calls the tool it wants by name. |
+| `refused` | The server did not take the grant the agent holds. | Tells the person, and tries once more. If the server refuses again, the answer is `approval-needed`. |
+
+The agent checks that the server itself signed what it asks for before it goes to the wallet.
+It adds the grant and a new proof to each call in `params._meta`, so a model that writes the arguments sees neither.
+
+### 5. The link
+
+Show `approval.url` whole, with the scopes in `approval.scopes`, where the person already talks to your agent.
+Do not shorten it or wrap it in another address.
+A server's answer can hold a link of its own, `authorizationUrl`: do not show that one.
+
+### 6. The wait
+
+```ts
+/** Waits until the person has answered at the wallet, and says what came of it. */
+async function answerTo(approval: GrantApproval): Promise<CollectOutcome> {
+  // Once the person approves, the wallet's page brings the one-time code to the loopback address.
+  let code: string | undefined;
+  const listen = (): void => void loopback?.codeFor(approval.id).then((brought) => (code = brought));
+  listen();
+  for (;;) {
+    const outcome = await collect(approval, code);
+    if (outcome.state === 'held' || outcome.state === 'ended') return outcome;
+    // The page has made a new code since. The wallet takes few wrong ones, so the old one is sent once.
+    if (outcome.state === 'code-wrong') {
+      code = undefined;
+      listen();
+    }
+    await sleep(pollMs);
+  }
+}
+
+/** Asks the wallet once. One that cannot be reached is asked again until the request ends. */
+async function collect(approval: GrantApproval, code?: string): Promise<CollectOutcome> {
+  try {
+    return await approval.collect(code);
+  } catch (error) {
+    const passing = error instanceof GrantAgentError && error.fault === 'wallet_unavailable';
+    if (!passing || Date.now() / 1000 > approval.expires) throw error;
+    return { state: 'waiting' };
+  }
+}
+```
+
+Ask at most once a second.
+Give a code the person types to `approval.collect(code)`.
+
+| `state` | Meaning |
+| --- | --- |
+| `waiting` | The person has not answered. |
+| `code-needed` | The person approved, and the wallet wants the code. |
+| `code-wrong` | That was not the code, and one try is spent. |
+| `code-unreadable` | That is no code. It was not sent. |
+| `held` | The agent holds the grant. Make the same call again. |
+| `ended` | The request is over, and `why` says how: `declined`, `expired`, `ended` or `unknown`. |
+
+After `ended`, tell the person, and ask again only when they want to go on.
+
+## The end of a grant
+
+A grant ends at the time it states, and `agent.grants` has that time as `expires`.
+The person can stop it sooner in their wallet, which can take a few minutes to reach the server.
+The server then refuses the next call, and the agent says so.
+
+## Rules for your agent
+
+- Never open the wallet's page in a browser your agent drives, and never approve for the person.
+- Never ask for a passkey, a password or a recovery code. The one code to ask for is the one the wallet's page shows after the approval.
+- Never print the key, a grant or a proof in a log, or in anything the model reads.
+- Never make calls in a loop with a grant the server refused.
+
+## If something goes wrong
+
+| The agent says | What happened | Do this |
+| --- | --- | --- |
+| `No server answers at ...` | Nothing listens at that address. | Start the server, or check the address. |
+| `Call this server at ...` | The address leads to the server, but not to its MCP path. | Use the address it names. |
+| `The server says it is ..., which names ...` | The server's DID names another host than the one you called, such as `localhost` when you called `127.0.0.1`. | Call the server at the host it names. A server whose DID names no host cannot ask a person at all. |
+| `signed no request for this agent` | The server did not sign a request for a wallet. | Its own log says why. |
+| `takes grants of no wallet this agent may go to` | The server accepts other wallets than the one in `src/wallet.ts`. | Nobody was asked. Use a server that accepts your wallet. |
+| `cannot be asked: its DID document names no address for grant requests` | The wallet does not take such requests. | Check the DID in `src/wallet.ts`. |
+| `cannot be asked: its DID document could not be read` | The wallet's DID document did not come within five seconds, or did not hold. | Type the line again in a moment. If it stays, check the DID in `src/wallet.ts`. |
+| `cannot be asked: it could not be reached` | The wallet did not answer. | Type the line again in a moment. |
+| `is not a JSON object` | The arguments were not JSON, so nothing was called. | Type them as in `add_note {"text":"hello"}`. |
+| `The server refused the grant` | The grant was stopped or has ended, or the server could not check it just then. | Type the line again. If the server refuses again, you get a new link. |

@@ -1,0 +1,21 @@
+{
+  "status": 401,
+  "headers": {
+    "cache-control": "no-store",
+    "content-type": "application/json",
+    "www-authenticate": "Bearer scope=\"notes:write\", resource_metadata=\"https://notes.example/.well-known/oauth-protected-resource\""
+  },
+  "body": {
+    "jsonrpc": "2.0",
+    "id": 1,
+    "error": {
+      "code": -32001,
+      "message": "Authorization required",
+      "data": {
+        "needs_authorization": {
+          "audience": "did:web:notes.example"
+        }
+      }
+    }
+  }
+}

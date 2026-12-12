@@ -4,7 +4,8 @@ import { expect, it } from 'vitest';
 import { SHEET } from '../../../src/agent/__tests__/helpers/world.js';
 import { aTerminal, aWorld, requestIn } from './stand-in.js';
 
-const read = (path: string): string => readFileSync(new URL(path, import.meta.url), 'utf8');
+/** A file as text with LF line ends, as git checks it out on Windows too, where `core.autocrlf` writes CRLF. */
+const read = (path: string): string => readFileSync(new URL(path, import.meta.url), 'utf8').replace(/\r\n/g, '\n');
 const readme = read('../README.md');
 const blocksOf = (language: string): string[] => [...readme.matchAll(new RegExp(`\`\`\`${language}\\n([^]*?)\`\`\``, 'g'))].map(([, block]) => block!);
 const sources = ['agent.ts', 'server.ts', 'terminal.ts', 'wallet.ts'].map((name) => read(`../src/${name}`));

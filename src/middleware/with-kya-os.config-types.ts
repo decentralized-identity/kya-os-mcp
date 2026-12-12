@@ -203,7 +203,8 @@ export interface KyaOsDelegationConfig {
    * `TypeError`. It pins no root: it admits any person whose DID document names a listed
    * wallet as its list signer. It does meet the gate's rule that a server names whose roots it takes,
    * so `wrapWithDelegation` needs no `trustedRootIssuers` beside it, and `allowAnyRootIssuer: true`
-   * beside it throws a `TypeError`. A note says that the grant is that person's own, made in that
+   * beside it throws a `TypeError`. An empty list admits no one, and creating the middleware with one
+   * logs a warning. A note says that the grant is that person's own, made in that
    * wallet, and nothing of what the person may do on this server: the host decides that from the
    * person's DID, which a tool handler is given as `context.principal.responsibleParty`.
    */

@@ -1,0 +1,17 @@
+kind: Added
+body: |-
+    **`context.principal.wallet`, the wallet that admitted a grant's
+    root, for a tool that reports its calls.** A tool behind
+    `wrapWithDelegation` was handed the root as
+    `principal.responsibleParty` and had to decode the call's `_meta`
+    to learn which listed wallet's entry note admitted it. It is now the
+    DID of that wallet, on the first call under a grant and on a call
+    that reuses the grant the gate kept. It is absent where no wallet
+    admitted the root, such as one that `delegation.trustedRootIssuers`
+    names, even when the call also carries a note. The grant's own id is
+    `context.authorization.delegationRef`, or its digest where the id is
+    longer than 256 characters or does not print as itself. The type of
+    that context, `KyaOsCallContext`, is exported from the package root
+    and `@kya-os/mcp/middleware`, so a handler written apart from the
+    call that wraps it can be typed by it.
+time: 2026-12-11T23:00:00.000000-06:00

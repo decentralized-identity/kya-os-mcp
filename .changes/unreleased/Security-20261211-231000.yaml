@@ -1,0 +1,14 @@
+kind: Security
+body: |-
+    **`wrapDelegationAsVC` given `scopes` grants those and no others.**
+    It wrote them to `delegation.scopes` and left the record's own in
+    `constraints.scopes`, and a verifier grants what either one states.
+    So a credential wrapped with `scopes: ['orders:read']`, from a record
+    for `orders:read` and `orders:place`, granted both, and so did one
+    wrapped with an empty list. The scopes given now stand in both
+    places, and a record that states none in its constraints still gets
+    none there. Matchers in `constraints.crisp.scopes` are kept as they are.
+    `DelegationCredentialIssuer` never passed the option, so what it
+    issues is unchanged. See UPGRADING.md, "Scopes given to
+    wrapDelegationAsVC are the only ones granted".
+time: 2026-12-11T23:10:00.000000-06:00

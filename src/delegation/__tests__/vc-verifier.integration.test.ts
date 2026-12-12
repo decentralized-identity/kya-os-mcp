@@ -140,6 +140,7 @@ describe('DelegationCredentialVerifier (real crypto)', () => {
     const vc = await issueVC();
     const tampered = structuredClone(vc);
     tampered.issuer = subjectIdentity.did;
+    tampered.credentialSubject.delegation.issuerDid = subjectIdentity.did;
 
     const result = await verifier.verifyDelegationCredential(tampered, {
       skipStatus: true,
@@ -147,6 +148,7 @@ describe('DelegationCredentialVerifier (real crypto)', () => {
     });
 
     expect(result.valid).toBe(false);
+    expect(result.stage).toBe('signature');
   });
 
   it('should reject when DID resolver cannot find issuer', async () => {

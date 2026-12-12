@@ -243,3 +243,46 @@ describe('a tool with no consentUrl', () => {
     await expect(shop({ tool: { consentUrl: undefined }, delegation: { trustedRootWallets: [agent.did] } })).rejects.toThrow(/consentUrl/);
   });
 });
+
+describe('a server whose list of wallets is empty', () => {
+  const delegation: KyaOsDelegationConfig = { trustedRootWallets: [] };
+  /** The operator's log lines that name the list. */
+  const named = (): string[] => warn.mock.calls.map(([line]: unknown[]) => String(line)).filter((line: string) => line.includes('trustedRootWallets'));
+
+  it('is told so once, at its start, and answers a call as a server that lists none', async () => {
+    const { call } = await shop({ delegation });
+    const line = "[kya-os] delegation.trustedRootWallets lists no wallet, so no person's grant can be taken through one";
+    expect(named()).toEqual([line]);
+    const { answer } = await call({ note: 1 }, await proof());
+    expect(Object.keys(answer).sort()).toEqual(['authorizationUrl', 'error', 'expiresAt', 'message', 'resumeToken', 'scopes']);
+    expect(answer.authorizationUrl).toBe(CONSENT);
+    expect(named()).toEqual([line]);
+  });
+
+  it('is told so where a tool has no consentUrl, as the tool is wrapped', async () => {
+    const refused = shop({ delegation, tool: { consentUrl: undefined } });
+    await expect(refused).rejects.toThrow(
+      new TypeError(
+        `[kya-os] wrapWithDelegation("save_note"): delegation.trustedRootWallets lists no wallet, so no person's grant can be taken through one ` +
+          'and no address stands in for consentUrl. List a wallet, or set consentUrl',
+      ),
+    );
+    await expect(refused).rejects.toBeInstanceOf(TypeError);
+  });
+
+  it("is told so where a tool sets a term of a person's grant, as the tool is wrapped", async () => {
+    await expect(shop({ delegation, tool: { maxGrantSeconds: 60 } })).rejects.toThrow(
+      `[kya-os] wrapWithDelegation("save_note"): maxGrantSeconds says what a person's wallet is asked, and delegation.trustedRootWallets lists no wallet`,
+    );
+  });
+});
+
+it('a server with no list of wallets is told what a tool with no consentUrl, or with a term, needs', async () => {
+  const delegation: KyaOsDelegationConfig = { trustedRootIssuers: [SHOP] };
+  await expect(shop({ delegation, tool: { consentUrl: undefined } })).rejects.toThrow(
+    '[kya-os] wrapWithDelegation("save_note"): consentUrl may be left out only where the first of delegation.trustedRootWallets is a did:web or a did:webvh, whose address stands in for it',
+  );
+  await expect(shop({ delegation, tool: { maxGrantSeconds: 60 } })).rejects.toThrow(
+    `[kya-os] wrapWithDelegation("save_note"): maxGrantSeconds says what a person's wallet is asked, and needs delegation.trustedRootWallets`,
+  );
+});

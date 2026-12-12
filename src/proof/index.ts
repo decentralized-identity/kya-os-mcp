@@ -17,6 +17,8 @@ export {
   type ResponseProofProfile,
 } from './generator.js';
 
+export { generateDetachedProof } from './generate-detached-proof.js';
+
 export { type ExpectedContent, type ProofBindingMismatch } from './binding.js';
 
 export {

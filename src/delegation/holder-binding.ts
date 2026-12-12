@@ -34,7 +34,7 @@
 
 import { extractPublicKeyFromDidKey, publicKeyToJwk } from './did-key-resolver.js';
 import { getDidMethod, didKeyFragment } from '../utils/did-helpers.js';
-import { ProofGenerator, PROTECTED_HEADER_PARAMETERS, type InternalProofOptions } from '../proof/generator.js';
+import { generateDetachedProof, PROTECTED_HEADER_PARAMETERS, type InternalProofOptions } from '../proof/generate-detached-proof.js';
 import { isKyaOsControlArg, withoutControlArgs } from '../proof/covered-request.js';
 import { base64urlEncodeFromBytes } from '../utils/base64.js';
 import type { ProofVerifier } from '../proof/verifier.js';
@@ -114,10 +114,7 @@ export async function generateRequestProof(
   const { identity, crypto, toolName, args, audience, sessionId } = input;
   // What the proof states of its delegation (SPEC §7.8): `delegation`, or else the one in the arguments.
   const stated = await statementParameters(input.delegation, args[DELEGATION_ARG], (bytes) => crypto.hash(bytes));
-  const generator = new ProofGenerator(identity, crypto);
   const request = toHolderBindingRequest(toolName, args);
-  const nonce = base64urlEncodeFromBytes(await crypto.randomBytes(16));
-  const now = Math.floor(Date.now() / 1000);
   // `sessionId` is optional on the way in (a request proof can precede any
   // handshake), but `meta.sessionId` is a REQUIRED non-empty string in a
   // proof that names no request proof it answers, and a request proof
@@ -127,16 +124,7 @@ export async function generateRequestProof(
   // id instead, so the sessionless case (the stateless MCP core) works.
   const boundSessionId = sessionId ?? `req-${base64urlEncodeFromBytes(await crypto.randomBytes(9))}`;
   const options: InternalProofOptions = { [PROTECTED_HEADER_PARAMETERS]: stated };
-  return generator.generateProof(request, undefined, {
-    sessionId: boundSessionId,
-    audience,
-    nonce,
-    timestamp: now,
-    createdAt: now,
-    lastActivity: now,
-    ttlMinutes: 30,
-    identityState: 'anonymous',
-  }, options);
+  return generateDetachedProof({ identity, crypto, request, session: { sessionId: boundSessionId, audience }, options });
 }
 
 /**

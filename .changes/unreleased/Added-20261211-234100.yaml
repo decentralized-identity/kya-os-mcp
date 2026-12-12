@@ -1,0 +1,7 @@
+kind: Added
+body: |-
+    **`@kya-os/mcp/encoding` exports `canonicalizeJSON`, `base58Encode`,
+    `base58Decode` and `MAX_BASE58_DECODE_LENGTH`, and nothing else.** A
+    bundler reads 6 modules for them, against 466 through the package root.
+    They are the root's functions, and the root keeps them.
+time: 2026-12-11T23:41:00.000000-06:00

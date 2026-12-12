@@ -5,23 +5,10 @@
  */
 
 import { base64urlEncodeFromString } from '../utils/base64.js';
-import { canonicalizeJson } from '../utils/canonical-json.js';
 import { jwsSegmentsJson } from './jws-segment.js';
 
-/**
- * Canonicalize a JSON value using RFC 8785 (JSON Canonicalization Scheme).
- *
- * Delegates to the strict canonicalizer, which rejects values that are not
- * representable in JSON (Infinity, NaN, undefined, functions, symbols,
- * bigints) instead of coercing them to `"null"` or `"undefined"` as JSON
- * serialization does. That matters for cryptographic canonicalization, where
- * distinct inputs must produce distinct outputs.
- *
- * @throws {TypeError} If `obj` is not a valid JSON value
- */
-export function canonicalizeJSON(obj: unknown): string {
-  return canonicalizeJson(obj);
-}
+// RFC 8785 canonical JSON, as the package root and `@kya-os/mcp/encoding` export it.
+export { canonicalizeJSON } from '../utils/canonical-json.js';
 
 export interface VCJWTHeader {
   alg: 'EdDSA';

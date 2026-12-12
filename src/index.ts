@@ -465,6 +465,7 @@ export {
 
 export { NodeCryptoProvider } from './providers/node-crypto.js';
 export { SystemClockProvider } from './providers/system-clock.js';
+export { BaseRuntimeFetchProvider, type BaseRuntimeFetchProviderOptions } from './providers/runtime-fetch-base.js';
 export { RuntimeFetchProvider, NoopFetchProvider, type RuntimeFetchProviderOptions } from './providers/runtime-fetch.js';
 // The DNS and connection seams of RuntimeFetchProvider's reads, as SafeFetch takes them.
 export { fetchTransport } from './utils/safe-fetch-transports.js';

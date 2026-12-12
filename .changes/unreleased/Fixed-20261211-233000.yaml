@@ -1,0 +1,11 @@
+kind: Fixed
+body: |-
+    **An empty `delegation.trustedRootWallets` is named as such.** With an
+    empty list and a tool with no `consentUrl`, `wrapWithDelegation` threw
+    a `TypeError` about the first wallet's DID method. It now says that
+    the list names no wallet, so no person's grant can be taken through
+    one and no address stands in for `consentUrl`. A tool that sets
+    `maxGrantSeconds`, `assurance` or `returnTo` is told the same. With a
+    `consentUrl` the empty list passed in silence, and the middleware now
+    logs one warning as it is created.
+time: 2026-12-11T23:30:00.000000-06:00

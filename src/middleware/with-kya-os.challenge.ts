@@ -61,6 +61,10 @@ export interface WalletReads {
 /** The terms a tool sets, of those a grant request has. */
 const TERMS = ["maxGrantSeconds", "assurance", "returnTo"] as const;
 
+/** What an operator is told of a `trustedRootWallets` that is set and empty. */
+const LISTS_NO_WALLET = "delegation.trustedRootWallets lists no wallet";
+const TAKES_NO_PERSON = `${LISTS_NO_WALLET}, so no person's grant can be taken through one`;
+
 /**
  * The challenge result a `formatChallenge` hook returned, in either form: its
  * content alone (an array), or content with `structuredContent`, `isError` and
@@ -84,6 +88,8 @@ export function createChallengeBuilder(deps: MiddlewareDeps, { didResolver, depe
   const { identity, cryptoProvider, delegationConfig, development } = deps;
   const wallets = delegationConfig?.trustedRootWallets ?? [];
   const [firstWallet] = wallets;
+  const emptyList = delegationConfig?.trustedRootWallets !== undefined && wallets.length === 0;
+  if (emptyList) logger.warn(`[kya-os] ${TAKES_NO_PERSON}`);
   // What a request says of the server in its `rules` is true of every server that lists wallets: a grant
   // a wallet admitted needs its agent's proof, taken once (./with-kya-os.holder.ts), whatever else is set.
   const signs = wallets.length > 0 && didHost(identity.did) !== undefined;
@@ -120,10 +126,15 @@ export function createChallengeBuilder(deps: MiddlewareDeps, { didResolver, depe
       const tool = `wrapWithDelegation("${toolName}")`;
       const set = TERMS.filter((term) => config[term] !== undefined);
       if (wallets.length === 0 && set.length > 0) {
-        throw new TypeError(`[kya-os] ${tool}: ${set.join(", ")} says what a person's wallet is asked, and needs delegation.trustedRootWallets`);
+        throw new TypeError(`[kya-os] ${tool}: ${set.join(", ")} says what a person's wallet is asked, and ${emptyList ? LISTS_NO_WALLET : "needs delegation.trustedRootWallets"}`);
       }
       const terms: GrantRequestTerms = { maxGrantSeconds, assurance, returnTo };
       if (set.length > 0) assertGrantRequestTerms(identity.did, terms);
+      if (consentUrl === undefined && emptyList) {
+        throw new TypeError(
+          `[kya-os] ${tool}: ${TAKES_NO_PERSON} and no address stands in for consentUrl. List a wallet, or set consentUrl`,
+        );
+      }
       if (consentUrl === undefined && (firstWallet === undefined || didHost(firstWallet) === undefined)) {
         throw new TypeError(
           `[kya-os] ${tool}: consentUrl may be left out only where the first of delegation.trustedRootWallets is a did:web or a did:webvh, whose address stands in for it`,

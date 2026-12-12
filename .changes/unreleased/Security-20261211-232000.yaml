@@ -1,0 +1,13 @@
+kind: Security
+body: |-
+    **`DelegationCredentialVerifier` refuses a credential whose two names
+    for its issuer differ.** The key that signs a delegation credential
+    is looked up for its `issuer`, and `delegation.issuerDid` names the
+    party that gave the delegation. The chain walk compared the two, so
+    the gate and `validateDelegationChain` refused such a credential
+    already, but a host that called `verifyDelegationCredential` or
+    `verifyDelegationJwt` alone was told it was valid. It is now
+    `delegation_malformed` there, in either wire form. Every credential
+    this library issues states the two the same. See UPGRADING.md, "A
+    credential's issuer is its delegation's issuerDid".
+time: 2026-12-11T23:20:00.000000-06:00

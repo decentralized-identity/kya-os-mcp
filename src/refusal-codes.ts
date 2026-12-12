@@ -286,15 +286,6 @@ export const REFUSAL_CODES = Object.freeze({
 /** A refusal code: one of {@link REFUSAL_CODES}. */
 export type RefusalCode = (typeof REFUSAL_CODES)[keyof typeof REFUSAL_CODES];
 
-/** The codes that say the verifier could not decide, rather than refused. */
-const TRANSIENT: ReadonlySet<string> = new Set<RefusalCode>([
-  'did_unavailable',
-  'bundle_unavailable',
-  'status_unavailable',
-  'deadline_exceeded',
-  'runtime_error',
-]);
-
 const CODES: ReadonlySet<string> = new Set<string>(Object.values(REFUSAL_CODES));
 
 /** Whether `value` is one of the {@link REFUSAL_CODES}. */
@@ -302,11 +293,4 @@ export function isRefusalCode(value: unknown): value is RefusalCode {
   return typeof value === 'string' && CODES.has(value);
 }
 
-/**
- * Whether `code` is a transient refusal code: the verifier could not decide because something it
- * depends on failed, and the same request may succeed later. `false` for every other code, and for
- * a value that is not a refusal code.
- */
-export function isTransientRefusal(code: unknown): boolean {
-  return typeof code === 'string' && TRANSIENT.has(code);
-}
+export { isTransientRefusal } from './utils/transient-refusal.js';

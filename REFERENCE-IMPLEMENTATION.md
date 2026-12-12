@@ -215,6 +215,7 @@ Before them, as for every root, it refuses as `chain_invalid` a credential whose
 
 A note that fails a check is refused as `untrusted_root`.
 One that cannot be checked because a DID document does not resolve is refused with the code of the resolution, `did_unavailable` or `deadline_exceeded` among them, each resolution within `dependencyTimeoutMs`.
+Under `withKyaOs` and its defaults the caller is told `delegation_invalid` for all of these: the code named here is in the server's warning and, as `authorization.verificationCode`, in its `delegation.rejected` audit event.
 The root is then verified as any root is, with a key of the person's own DID document.
 
 The call must then carry the proof of the agent the grant was made to, as SPEC.md §11.8 has one made, whatever `delegation.holderBinding` says.
@@ -383,8 +384,26 @@ A wallet makes its checks in this order, so that it reads a DID document a stran
 
 A document that cannot be read in time is a transient refusal, and the same request may verify later.
 Where the wallet keeps documents, it reads one anew before it refuses a signature, since the server may have replaced its key.
+It may refuse without that read where its copy is recent, since anyone can send a request whose signature fails.
 
 Neither the grant nor the entry note says that a passkey was touched, so a server that asks for `passkey:webauthn` takes the listed wallet's word that the approval met it.
+
+#### Replacing the server's key
+
+A reader may check a request with a copy of the server's DID document that it already has, and a copy made before the new key was listed does not have that key.
+The library's did:web and did:webvh resolvers keep a document for `cacheTtl`, 300 seconds by default, and do not read it anew when a signature fails.
+Another reader may keep its copy longer: the format sets no limit, and `cacheTtl` has none.
+
+For readers that keep a document for at most five minutes:
+
+1. List the new key under `assertionMethod` after the old one, with an `id` of its own, and go on signing with the old one for five more minutes.
+   `buildDidWebDocument` takes both identities as an array.
+2. Sign with the new key.
+3. Keep the old key listed for ten more minutes, the longest a request it signed can be open.
+   A did:web server keeps it listed for as long as anything else it signed may have to be verified, such as a response proof (SPEC.md §11.5).
+
+A request signed with the new key before the second step is refused by a reader whose copy does not list that key.
+A key that is no longer listed is still accepted by a reader whose copy lists it, so taking a stolen key out of the document stops it only once those copies have ended.
 
 ## SPEC.md §6.6 Status lists
 
@@ -458,6 +477,8 @@ Annotates [SPEC.md §7.8](./SPEC.md#78-delegation-binding).
 
 `generateRequestProof` makes the delegation statement from the `delegation` it is given, which a call that carries its credential in `params._meta` (SPEC.md §14) passes, or else from the `_kyaos_delegation` argument a 1.x call sends, and `verifyDelegatedCallProof` holds a proof to the credential a call presented, which it takes as a required input.
 The server accepts a proof that names no credential by default, with a warning, through 1.x (`delegation.requestBinding: 'prefer'`), refuses one under `'require'`, and refuses one by default from 2.0.0.
+
+To sign any other detached proof, take `generateDetachedProof` where proofs are only made, as in a browser, and `ProofGenerator` where the same code also checks its own proofs with `verifyProof`, since a bundler keeps both methods of the class.
 
 `requestProofDigest` computes the digest of either form, `ProofVerifier.verifyProof` holds a proof to the request proof a caller passes as `requestProof`, refusing it with `REQUEST_PROOF_BINDING_MISMATCH`, and `createResponseProofSigner` signs an Entity Card response proof.
 

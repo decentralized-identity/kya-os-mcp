@@ -1,0 +1,13 @@
+kind: Added
+body: |-
+    **`BaseRuntimeFetchProvider` reads DIDs and status lists with no did:webvh
+    code in the bundle.** It is `RuntimeFetchProvider` without its did:webvh
+    resolver: did:key, did:web, status lists, its options and the
+    private-network rule are the same, and a did:webvh DID resolves only
+    through a resolver `didResolvers` names for `webvh`, such as
+    `createDidWebvhResolver`. A browser's bundle of it is 44 KB minified,
+    against 166 KB for `RuntimeFetchProvider`, which brings its resolver and
+    `didwebvh-ts`. `RuntimeFetchProvider` extends it and keeps its default.
+    See UPGRADING.md, "A bundle that reads no did:webvh DID can leave its code
+    out".
+time: 2026-12-11T23:40:00.000000-06:00

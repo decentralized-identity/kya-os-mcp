@@ -52,6 +52,7 @@ DID syntax sets no length limit, and some valid DIDs are longer than 2,048 UTF-1
 `@kya-os/mcp` refuses such a DID before it asks any resolver, so it verifies no credential or proof that such a DID issued.
 `RuntimeFetchProvider.resolveDID` asks a resolver configured for the DID's method first, and falls back to its built-in did:web or did:key resolver only when the configured one finds no document: not after it returns a document these limits refuse, nor after it misses the deadline.
 It never falls back for a did:webvh DID: a did:webvh resolver the operator configures decides it, since the built-in one, under another witness policy and another record of the versions seen, would undo its refusal.
+`BaseRuntimeFetchProvider`, which `RuntimeFetchProvider` extends, has no did:webvh resolver of its own: it resolves a did:webvh DID only through a configured one, and to nothing without one.
 The delegation gate decides a did:webvh DID with one resolver, chosen by what the host declares and never by what a resolver answers: the host's own `didResolver` when its `methods` names `webvh`, or the `webvh` entry of `didResolvers`, otherwise its built-in did:webvh resolver.
 A host that configures both is refused as the middleware is built.
 The resolver chosen decides the DID, with a document or none, and the host's own resolver that does not declare `webvh` is never asked for a did:webvh DID; where no `webvh` entry of `didResolvers` is configured either, the gate logs one warning the first time it passes that resolver over.

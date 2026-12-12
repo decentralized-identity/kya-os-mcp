@@ -42,6 +42,22 @@ The gate and `validateDelegationChain` answer as before.
 Everything this library issues states the two the same.
 An issuer that overwrites `issuer` after `wrapDelegationAsVC` must give that DID as the record's `issuerDid`, and issue the credential anew.
 
+### A bundle that reads no did:webvh DID can leave its code out
+
+Nothing here changes what an app gets.
+`RuntimeFetchProvider` resolves a did:webvh DID with the package's resolver, so every bundle that builds it carries that resolver and `didwebvh-ts`: a browser's bundle of it is 166 KB minified.
+Loading them with `import()` would not leave them out, since a bundler that does not split code, as esbuild does not by default, puts what `import()` loads in the same file.
+`BaseRuntimeFetchProvider` is `RuntimeFetchProvider` without that resolver, and a bundle of it is 44 KB.
+It reads did:key, did:web and status lists as `RuntimeFetchProvider` does, with the same options except `didWebvh`, and under the same private-network rule.
+`RuntimeFetchProvider` extends it, and its default and options are as they were.
+
+| You | Do this |
+| --- | --- |
+| Build `RuntimeFetchProvider` in a Worker or a page, and read no did:webvh DID | Build `BaseRuntimeFetchProvider` with the same options. A did:webvh DID then resolves to nothing, and nothing is read for it. |
+| Read did:webvh DIDs too, and build `BaseRuntimeFetchProvider` | Pass the resolver, `didResolvers: { webvh: createDidWebvhResolver }`, and the bundle carries it. A policy you gave `RuntimeFetchProvider` as `didWebvh` goes to the resolver: `(provider, context) => createDidWebvhResolver(provider, { ...context, requireWitnesses: true })`, with `trustedRootIssuers` too if a root you name serves its log on a private host. The base class refuses `didWebvh`. |
+| Read did:webvh DIDs with `RuntimeFetchProvider` | Nothing. |
+| Verify grants with `withKyaOs`, or call tools with `@kya-os/mcp/agent` | Nothing. They bring the did:webvh resolver themselves, since a person's wallet is a did:webvh DID. |
+
 ## From 1.28.0
 
 ### Do I need to do anything?

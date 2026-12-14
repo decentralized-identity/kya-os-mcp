@@ -22,6 +22,9 @@ export interface Loopback {
    * It may wait for good: nothing comes when the person declines, or types the code instead. So call
    * the approval's `collect()` with no code now and then while you wait, which says what the request
    * has come to.
+   *
+   * After `code-wrong`, drop the code and call this again: the page may have made a new one, and the
+   * wallet closes the request after a few wrong codes.
    */
   codeFor(id: string): Promise<string>;
   /** Close the address. What is still waited for never comes. */

@@ -415,7 +415,7 @@ This starts all example servers and opens [MCP Inspector](https://github.com/mod
 | 3003 | [consent-full](./examples/consent-full/) | Production consent UI ([@kya-os/consent](https://www.npmjs.com/package/@kya-os/consent)) |
 | 3004 | [context7-with-kya-os](./examples/context7-with-kya-os/) | 2-line migration of a real MCP server |
 
-Also available: [chain-by-value](./examples/chain-by-value/) (a merchant verifies an agent for a company it cannot query, the delegation chain carried with the request), [outbound-delegation](./examples/outbound-delegation/) (gateway pattern), [verify-proof](./examples/verify-proof/) (standalone verification), [statuslist](./examples/statuslist/) (revocation lifecycle), [cheqd-dlr](./examples/cheqd-dlr/) (operator DID linkage + DLR publishing), [webvh-version-store](./examples/webvh-version-store/) (the did:webvh versions a deployment has seen, kept in Postgres, Redis or Durable Objects).
+Also available: [wallet-agent](./examples/wallet-agent/) (an agent that has a person approve from their wallet, and a small server for it to call), [chain-by-value](./examples/chain-by-value/) (a merchant verifies an agent for a company it cannot query, the delegation chain carried with the request), [outbound-delegation](./examples/outbound-delegation/) (gateway pattern), [verify-proof](./examples/verify-proof/) (standalone verification), [statuslist](./examples/statuslist/) (revocation lifecycle), [cheqd-dlr](./examples/cheqd-dlr/) (operator DID linkage + DLR publishing), [webvh-version-store](./examples/webvh-version-store/) (the did:webvh versions a deployment has seen, kept in Postgres, Redis or Durable Objects).
 
 To run one example on its own, use its `npm run example:*` script, for example `npm run example:server`. The scripts and `scripts/demo.sh` run the examples from `src/` through `tsconfig.examples.json`, so they need no build step. The scripts also need nothing beyond the root `npm install`; `demo.sh` additionally installs each example's own dependencies.
 
@@ -549,6 +549,7 @@ It must record an unseen `(agentDid, nonce)`, return literal `true` only to the 
 Implement the claim in the shared backend with a conditional insert and expiry, not with a local mutex around remote reads and writes.
 Eventually consistent KV alone cannot provide it.
 The bundled memory provider implements `consume`, but it protects only one cache instance and loses its state on restart.
+Given no `nonceCache`, every middleware and `SessionManager` of a process shares one such provider, in which each server's nonces are kept under its DID, so you may build a server for each session.
 `consume` is optional: a provider without it keeps working by falling back to `has` then `add`, which cannot stop concurrent duplicates of one signed request, and a warning is logged once.
 Set `requireAtomicNonce: true` on the middleware, `ProofVerifier`, `SessionManager` or `consumeFromNonceCacheProvider` to refuse that fallback; each then throws at construction for a provider without `consume`.
 Any result other than literal `true`, or a storage failure, denies admission.

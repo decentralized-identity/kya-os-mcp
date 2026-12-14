@@ -43,9 +43,10 @@ export interface WithKyaOsOptions {
   session?: Omit<SessionConfig, "nonceCache">;
   /**
    * Replay-protection store shared by the session handshake and holder
-   * binding. Defaults to an in-memory store, which protects one process only;
-   * a multi-replica deployment MUST inject a shared store with an atomic
-   * `consume()`. Passed through to the middleware (see `KyaOsConfig.nonceCache`).
+   * binding. Defaults to the one in-memory store of the process, in which
+   * servers of one DID take each proof once between them, so this may be called
+   * for each session. It protects one process only: a multi-replica
+   * deployment MUST inject a shared store with an atomic `consume()`. Passed through to the middleware (see `KyaOsConfig.nonceCache`).
    */
   nonceCache?: NonceCacheProvider;
   /**

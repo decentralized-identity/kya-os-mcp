@@ -5,6 +5,104 @@ All notable changes to @kya-os/mcp will be documented here.
 Format: https://keepachangelog.com/en/1.0.0/
 Versioning: https://semver.org/spec/v2.0.0.html
 
+## [1.30.0] - 2026-12-14
+
+### Added
+
+- **`generateDetachedProof` signs a proof and brings no check of one.** It makes
+  the proof `ProofGenerator.generateProof` makes, from `{ identity, crypto,
+  request, response, session, options }`. A browser's bundle of it is 20 KB
+  minified, against 30 KB for `ProofGenerator`, whose `verifyProof` a bundler
+  keeps. `ProofGenerator` is built on it and signs what it signed.
+  `generateRequestProof` uses it too, and is about 8.4 KB smaller in a bundle.
+- **`context.principal.wallet`, the wallet that admitted a grant's
+  root, for a tool that reports its calls.** A tool behind
+  `wrapWithDelegation` was handed the root as
+  `principal.responsibleParty` and had to decode the call's `_meta`
+  to learn which listed wallet's entry note admitted it. It is now the
+  DID of that wallet, on the first call under a grant and on a call
+  that reuses the grant the gate kept. It is absent where no wallet
+  admitted the root, such as one that `delegation.trustedRootIssuers`
+  names, even when the call also carries a note. The grant's own id is
+  `context.authorization.delegationRef`, or its digest where the id is
+  longer than 256 characters or does not print as itself. The type of
+  that context, `KyaOsCallContext`, is exported from the package root
+  and `@kya-os/mcp/middleware`, so a handler written apart from the
+  call that wraps it can be typed by it.
+- **`BaseRuntimeFetchProvider` reads DIDs and status lists with no did:webvh
+  code in the bundle.** It is `RuntimeFetchProvider` without its did:webvh
+  resolver: did:key, did:web, status lists, its options and the
+  private-network rule are the same, and a did:webvh DID resolves only
+  through a resolver `didResolvers` names for `webvh`, such as
+  `createDidWebvhResolver`. A browser's bundle of it is 44 KB minified,
+  against 166 KB for `RuntimeFetchProvider`, which brings its resolver and
+  `didwebvh-ts`. `RuntimeFetchProvider` extends it and keeps its default.
+  See UPGRADING.md, "A bundle that reads no did:webvh DID can leave its code
+  out".
+- **`@kya-os/mcp/encoding` exports `canonicalizeJSON`, `base58Encode`,
+  `base58Decode` and `MAX_BASE58_DECODE_LENGTH`, and nothing else.** A
+  bundler reads 6 modules for them, against 467 through the package root.
+  They are the root's functions, and the root keeps them.
+
+### Security
+
+- **`wrapDelegationAsVC` given `scopes` grants those and no others.**
+  It wrote them to `delegation.scopes` and left the record's own in
+  `constraints.scopes`, and a verifier grants what either one states.
+  So a credential wrapped with `scopes: ['orders:read']`, from a record
+  for `orders:read` and `orders:place`, granted both, and so did one
+  wrapped with an empty list. The scopes given now stand in both
+  places, and a record that states none in its constraints still gets
+  none there. Matchers in `constraints.crisp.scopes` are kept as they are.
+  `DelegationCredentialIssuer` never passed the option, so what it
+  issues is unchanged. See UPGRADING.md, "Scopes given to
+  wrapDelegationAsVC are the only ones granted".
+- **`DelegationCredentialVerifier` refuses a credential whose two names
+  for its issuer differ.** The key that signs a delegation credential
+  is looked up for its `issuer`, and `delegation.issuerDid` names the
+  party that gave the delegation. The chain walk compared the two, so
+  the gate and `validateDelegationChain` refused such a credential
+  already, but a host that called `verifyDelegationCredential` or
+  `verifyDelegationJwt` alone was told it was valid. It is now
+  `delegation_malformed` there, in either wire form. Every credential
+  this library issues states the two the same. See UPGRADING.md, "A
+  credential's issuer is its delegation's issuerDid".
+- **Every default nonce store of a process is now one store.**
+  Given no `nonceCache`, `withKyaOs`, `createKyaOsMiddleware` and
+  `SessionManager` each made a store of their own. A host that builds a
+  server for each session so took a holder proof or a handshake once in
+  each session, not once. They now share one store in the process, with
+  each server's nonces kept under its DID. A `nonceCache` you give is
+  used as given, and is still needed where you run more than one
+  process. If you cannot upgrade and build a server for each session,
+  make one `MemoryNonceCacheProvider` as the process starts and pass it
+  each time. See UPGRADING.md, "One default nonce store for the
+  process".
+
+### Fixed
+
+- **A page that checks a delegation it makes no longer carries every refusal code.**
+  `validateScopeAttenuation` brought the whole of `refusal-codes.js` into a
+  browser's bundle, to say whether one code is transient. A bundle that
+  calls it and reads no other refusal is about 1.7 KB smaller, minified.
+  Every export and its import path are as they were.
+- **An empty `delegation.trustedRootWallets` is named as such.** With an
+  empty list and a tool with no `consentUrl`, `wrapWithDelegation` threw
+  a `TypeError` about the first wallet's DID method. It now says that
+  the list names no wallet, so no person's grant can be taken through
+  one and no address stands in for `consentUrl`. A tool that sets
+  `maxGrantSeconds`, `assurance` or `returnTo` is told the same. With a
+  `consentUrl` the empty list passed in silence, and the middleware now
+  logs one warning as it is created.
+
+### Documentation
+
+- **An example of an agent that has a person approve.** `examples/wallet-agent`
+  has an agent on `@kya-os/mcp/agent` and a small server for it to call, and
+  its README is a guide to an agent of your own. The text of `codeFor`, of an
+  `openLoopback` address, now says what to do after `code-wrong`: drop the
+  code and call it again, since the wallet's page may have made a new one.
+
 ## [1.29.0] - 2026-12-11
 
 ### Upgrading

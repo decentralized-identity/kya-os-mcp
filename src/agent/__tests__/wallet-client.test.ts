@@ -22,7 +22,7 @@ async function aWallet({ origin = 'https://api.wallet.example:8443', answer, dev
   origin?: string; answer?: (url: string) => Response | Promise<Response>; development?: boolean; timeoutMs?: number;
 } = {}) {
   const sheet = `${origin}/approve/`;
-  const taken = { id: ID, created: 1, expires: 301, url: `${sheet}#request=${ID}` };
+  const taken = { id: ID, created: 1, expires: 301, url: `${sheet}#${ID}` };
   const sent: { url: string; init: RequestInit; body: Record<string, unknown> }[] = [];
   class Provider extends FetchProvider {
     async resolveDID(): Promise<DIDDocument> {

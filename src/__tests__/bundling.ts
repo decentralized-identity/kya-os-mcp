@@ -57,11 +57,23 @@ export function useConsumerDir(prefix: string): () => string {
 
 /** The package's own modules a bundle holds, by their path under `dist/`: those that put any bytes into the output. */
 export function packageModules(inputs: Record<string, { bytesInOutput: number }>): string[] {
-  return Object.entries(inputs)
-    .filter(([, input]) => input.bytesInOutput > 0)
-    .map(([path]) => path.replaceAll('\\', '/'))
+  return packageGraph(Object.fromEntries(Object.entries(inputs).filter(([, input]) => input.bytesInOutput > 0)));
+}
+
+/** The package's own modules a bundler read, by their path under `dist/`: a metafile's inputs, whether or not each put bytes into the output. */
+export function packageGraph(inputs: Record<string, unknown>): string[] {
+  return Object.keys(inputs)
+    .map((path) => path.replaceAll('\\', '/'))
     .filter((path) => !path.includes('node_modules/')) // a dependency's, which may have a dist/ of its own
     .map((path) => /(?:^|\/)dist\/(.+)$/.exec(path)?.[1])
     .filter((path): path is string => path !== undefined)
+    .sort();
+}
+
+/** The modules of the package's dependencies a bundler read: a metafile's inputs under `node_modules/`. */
+export function dependencyGraph(inputs: Record<string, unknown>): string[] {
+  return Object.keys(inputs)
+    .map((path) => path.replaceAll('\\', '/'))
+    .filter((path) => path.includes('node_modules/'))
     .sort();
 }

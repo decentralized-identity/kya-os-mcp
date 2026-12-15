@@ -35,9 +35,9 @@ export type CallRecordHoldFault = 'unknown_grant' | 'wrong_agent' | 'scope_not_g
 
 /**
  * Why the wallet `wallet` does not keep `record`, which names the grant `grant`, or `undefined` when
- * it may. An allowed or refused call is held to the grant's scopes, and a refused one may name a scope
- * the grant lacks, as an agent's call for one it was never granted is the reason it is refused, so
- * only an allowed call must name a scope the grant covers. The first fault is the one named.
+ * it may. An allowed call must name only scopes the grant covers, each exactly: a wallet's grant has no
+ * wildcard or prefix, since a grant request asks for none. A refused call may name a scope the
+ * grant lacks, which is the reason it was refused. The first fault is the one named.
  */
 export function callRecordFault(
   record: CallRecord,
@@ -46,7 +46,7 @@ export function callRecordFault(
   const { grant, wallet, now } = held;
   if (grant === undefined || record.grant !== grant.id || record.iss !== grant.audience || record.aud !== wallet) return 'unknown_grant';
   if (record.agent !== grant.agent) return 'wrong_agent';
-  if (record.event === 'call' && record.outcome === 'allowed' && !grant.scopes.includes(record.scope)) return 'scope_not_granted';
+  if (record.event === 'call' && record.outcome === 'allowed' && !record.scopes.every((scope) => grant.scopes.includes(scope))) return 'scope_not_granted';
   if (record.iat > now + CALL_RECORD_SKEW_SECONDS) return 'not_yet_valid';
   if (record.iat < now - CALL_RECORD_MAX_AGE_SECONDS) return 'too_old';
   // The same skew as for the future: a server whose clock is a little behind makes the first record of a grant.

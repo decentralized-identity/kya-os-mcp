@@ -23,7 +23,7 @@ import { isListOf, isName, isRecord } from '../utils/guards.js';
 import { parseStrictJson } from '../utils/strict-json.js';
 import { extractPublicKeyFromDidKey } from './did-key-decoding.js';
 import { stoppedRecordId } from './call-record-key.js';
-import { didHost, isGrantScope } from './grant-request.js';
+import { didHost, isGrantScopeList } from './grant-request.js';
 import type { RefusalCode } from '../refusal-codes.js';
 
 /** The type a record's header names. */
@@ -76,8 +76,8 @@ interface CallRecordBase {
 /** A call the server allowed, or refused with a reason. */
 interface CallRecordOfCall extends CallRecordBase {
   readonly event: 'call';
-  /** The scope the call needed: `resource:action`. Never the tool's name. */
-  readonly scope: string;
+  /** The scopes the call needed, as a grant request lists them: 1 to 16, ascending, each once. Never the tool's name. A call that needed none has no record. */
+  readonly scopes: readonly string[];
   /** The keyed hash of the call's arguments, 32 bytes in base64url ({@link callRecordArgs}). */
   readonly args: string;
 }
@@ -140,7 +140,7 @@ const COMMON: Readonly<Record<string, Rule>> = {
 
 /** The rules of the members a `call` has beside those. `reason` only with `refused`, checked apart. */
 const CALL: Readonly<Record<string, Rule>> = {
-  scope: isGrantScope,
+  scopes: isGrantScopeList,
   outcome: isOneOf(['allowed', 'refused']),
   args: (value) => typeof value === 'string' && value.length === 43 && isCanonicalBase64url(value) && strictBase64urlBytes(value)?.length === 32,
 };

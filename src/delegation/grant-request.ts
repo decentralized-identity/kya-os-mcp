@@ -163,6 +163,14 @@ export function didHost(did: string): string | undefined {
   return domain === undefined ? undefined : urlOf(`https://${domain}`)?.host;
 }
 
+/**
+ * Whether `value` is a list of 1 to 16 scopes ({@link isGrantScope}), in ascending order of their
+ * character codes, each once: the one rule for the scopes of a grant request and of a call record.
+ */
+export function isGrantScopeList(value: unknown): value is string[] {
+  return isListOf(value, isGrantScope) && value.length >= 1 && value.length <= GRANT_REQUEST_MAX_SCOPES && isAscending(value);
+}
+
 const isWholeFrom = (least: number, value: unknown): value is number => Number.isSafeInteger(value) && (value as number) >= least;
 const isWalletDid = (value: unknown): value is string => isName(value) && PLAIN_DID.test(value);
 const isAssurance = (value: unknown): value is string => typeof value === 'string' && ASSURANCE.test(value);
@@ -192,7 +200,7 @@ const PAYLOAD_RULES: {
   jti: (value) => typeof value === 'string' && REQUEST_ID.test(value),
   iat: (value) => isWholeFrom(0, value),
   exp: (value, { iat }) => isWholeFrom(1, value) && value > (iat as number) && value - (iat as number) <= GRANT_REQUEST_MAX_SECONDS,
-  scopes: (value) => isListOf(value, isGrantScope) && value.length >= 1 && value.length <= GRANT_REQUEST_MAX_SCOPES && isAscending(value),
+  scopes: isGrantScopeList,
   maxGrantSeconds: (value) => isWholeFrom(1, value),
   assurance: (value) => isListOf(value, isAssurance) && isOnce(value),
   rules: (value) => typeof value === 'string' && RULES_NAME.test(value),

@@ -94,9 +94,6 @@ Versioning: https://semver.org/spec/v2.0.0.html
   `maxGrantSeconds`, `assurance` or `returnTo` is told the same. With a
   `consentUrl` the empty list passed in silence, and the middleware now
   logs one warning as it is created.
-- `buildCardProof` now accepts a compact VC-JWT string in its typed
-  `delegation` option. Pass the signed token exactly as presented to
-  bind the proof to that credential.
 
 ### Documentation
 
@@ -105,6 +102,14 @@ Versioning: https://semver.org/spec/v2.0.0.html
   its README is a guide to an agent of your own. The text of `codeFor`, of an
   `openLoopback` address, now says what to do after `code-wrong`: drop the
   code and call it again, since the wallet's page may have made a new one.
+
+## [1.29.1] - 2026-12-15
+
+### Fixed
+
+- `buildCardProof` now accepts a compact VC-JWT string in its typed
+  `delegation` option. Pass the signed token exactly as presented to
+  bind the proof to that credential.
 
 ## [1.29.0] - 2026-12-11
 

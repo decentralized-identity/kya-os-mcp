@@ -11,11 +11,12 @@
  */
 
 import { logger } from '../logging/index.js';
+import { DeadlineExceededError } from '../utils/deadline.js';
 import { RefusalError } from '../utils/refusal.js';
 import type { HeldStatusList } from '../utils/statuslist-newest.js';
 import { acceptStatusListValidity } from '../utils/statuslist-validity.js';
-import { loggedWords } from '../utils/thrown-words.js';
 import { sharedWebvhVersionsSeen, type WebvhVersionStore } from './did-webvh-seen.js';
+import { admitStatusListWithin, warnStoreFailed } from './did-webvh-store-calls.js';
 
 /** What {@link admitNewestStatusList} is asked. */
 export interface NewestStatusListAsk {
@@ -32,8 +33,13 @@ export interface NewestStatusListAsk {
   /** The verifier's clock, epoch milliseconds, and the tolerance its windows are held with. */
   readonly nowMs: number;
   readonly skewMs: number;
-  /** Aborted when no one waits for the answer any longer. */
-  readonly signal?: AbortSignal;
+  /** How long the store may take to answer, in milliseconds: the call's `signal` is aborted when the last check waiting on it gives up. */
+  readonly timeoutMs: number;
+  /**
+   * Whether a held list passes the checks the arriving one passed: its purpose, its keeper, and, where the reader checks it, its proof's own
+   * expiry. A held list that does not is not answered from, as if none were held.
+   */
+  readonly holdsUp: (held: Record<string, unknown>) => boolean;
 }
 
 /** What it decided: the list to read the status from, and whether `list` itself was taken (so that the verifier holds it). */
@@ -49,16 +55,23 @@ export interface NewestStatusListAnswer {
  */
 export async function admitNewestStatusList(ask: NewestStatusListAsk): Promise<NewestStatusListAnswer> {
   const { held, time, list } = ask;
-  if (held !== undefined && held.time > time && acceptStatusListValidity(held.list, ask.nowMs, ask.skewMs).valid) {
-    return { list: held.list, taken: false };
+  // A held list answers while its window runs and it passes what the arriving one passed. It answers for the very list that arrives again,
+  // which was asked of the store when it first came; and for an older copy than it, which a cache or replica that is behind serves.
+  if (held !== undefined && acceptStatusListValidity(held.list, ask.nowMs, ask.skewMs).valid && ask.holdsUp(held.list)) {
+    if (held.list === list) return { list, taken: false };
+    if (held.time > time) return { list: held.list, taken: false };
   }
   const store = ask.store.admitStatusList === undefined ? sharedWebvhVersionsSeen() : ask.store;
   let refusal: string | undefined;
   try {
-    refusal = await store.admitStatusList!(ask.key, time, ask.signal === undefined ? undefined : { signal: ask.signal });
+    refusal = await admitStatusListWithin(store, ask.key, time, ask.timeoutMs);
   } catch (error) {
-    logger.warn(`[kya-os] The store of the status list times seen failed for ${ask.key}: ${loggedWords(error)}`);
-    throw new RefusalError('status_unavailable', 'the store of the status list times this verifier has seen gave no answer, so the list is not read');
+    if (error instanceof DeadlineExceededError) {
+      logger.warn(`[kya-os] The store of the status list times seen did not answer for ${ask.key} within the deadline`);
+      throw new RefusalError('status_unavailable', 'the store of the status list times this verifier has seen did not answer in time, so the list is not read');
+    }
+    warnStoreFailed(ask.key, error);
+    throw new RefusalError('status_unavailable', 'the store of the status list times this verifier has seen failed, so the list is not read; its error is logged');
   }
   if (refusal !== undefined) throw new RefusalError('status_unavailable', refusal);
   return { list, taken: true };

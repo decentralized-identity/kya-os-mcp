@@ -115,6 +115,119 @@ describe('an older list after a newer one, in one process', () => {
   });
 });
 
+describe('a revocation inside one signing window', () => {
+  it('is not lost to an older list: the latest list of the same time replaces the one held, so the older one is answered from it', async () => {
+    const url = newUrl();
+    const clear = await listAt(url, 1, []);
+    const revoked = await listAt(url, 1, [SET]);
+    const net = network(clear);
+    const check = checkerOf(net, new WebvhVersionsSeen());
+    expect(await check(entryAt(url, SET), context())).toEqual({ revoked: false, fresh: true });
+    net.state.served = revoked;
+    expect(await check(entryAt(url, SET), context())).toMatchObject({ revoked: true, code: 'delegation_revoked' });
+    // The older list arrives next, from a cache that is behind: the revocation already seen stands.
+    net.state.served = await listAt(url, 0, []);
+    expect(await check(entryAt(url, SET), context())).toMatchObject({ revoked: true, code: 'delegation_revoked' });
+  });
+});
+
+describe('a store that never answers', () => {
+  const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+
+  it('is refused in time, and its call is told to stop', async () => {
+    const url = newUrl();
+    const signals: Array<AbortSignal | undefined> = [];
+    const store: WebvhVersionStore = {
+      admit: () => undefined,
+      lastSeen: () => undefined,
+      admitStatusList: (_key, _time, options) => {
+        signals.push(options?.signal);
+        return new Promise<string | undefined>(() => undefined);
+      },
+    };
+    const net = network(await listAt(url, 1, [SET]));
+    const check = createRevocationChecker({
+      fetch: net.fetch,
+      verifyStatusList: createStatusListProofVerifier({ didResolver: documentsOf(issuer, other) }),
+      now: () => net.state.now,
+      versionsSeen: store,
+      dependencyTimeoutMs: 100,
+    });
+    const started = Date.now();
+    const status = await check(entryAt(url, CLEAR), context());
+    expect(Date.now() - started).toBeLessThan(2000);
+    expect(status).toMatchObject({ revoked: true, fresh: false });
+    expect(['deadline_exceeded', 'status_unavailable']).toContain(status.code);
+    await sleep(200);
+    expect(signals).toHaveLength(1);
+    expect(signals[0]?.aborted).toBe(true);
+  });
+
+  it('warns for each check it fails, in the words the DID store uses, and gives no word of the store to the presenter', async () => {
+    const url = newUrl();
+    const store: WebvhVersionStore = {
+      admit: () => undefined,
+      lastSeen: () => undefined,
+      admitStatusList: async () => {
+        throw new Error('the storage password is hunter2');
+      },
+    };
+    const warn = vi.spyOn(logger, 'warn').mockImplementation(() => undefined);
+    const check = checkerOf(network(await listAt(url, 1, [SET])), store);
+    const reasons: string[] = [];
+    for (let i = 0; i < 3; i++) reasons.push((await check(entryAt(url, CLEAR), context())).reason ?? '');
+    expect(warn.mock.calls.map((call) => String(call[0])).filter((line) => /versions seen failed/.test(line))).toHaveLength(3);
+    expect(reasons.join(' ')).not.toMatch(/hunter2/);
+    warn.mockRestore();
+  });
+});
+
+describe('what the store is asked', () => {
+  it('is asked once for a list that arrives again as the very one held, however many checks read it', async () => {
+    const url = newUrl();
+    const calls: string[] = [];
+    const store: WebvhVersionStore = {
+      admit: () => undefined,
+      lastSeen: () => undefined,
+      admitStatusList: (key, time) => (calls.push(`${key}@${time}`), undefined),
+    };
+    // A reader that keeps the list it fetched hands back the same object each time.
+    const net = network(await listAt(url, 1, [SET]));
+    const check = checkerOf(net, store);
+    for (let i = 0; i < 100; i++) {
+      expect(await check(entryAt(url, i % 2 === 0 ? SET : CLEAR), context())).toMatchObject({ revoked: i % 2 === 0 });
+    }
+    expect(calls).toHaveLength(1);
+  });
+
+  it('is asked once more for a list that is another, though it has the same time', async () => {
+    const url = newUrl();
+    const calls: string[] = [];
+    const store: WebvhVersionStore = { admit: () => undefined, lastSeen: () => undefined, admitStatusList: (key) => (calls.push(key), undefined) };
+    const net = network(await listAt(url, 1, []));
+    const check = checkerOf(net, store);
+    await check(entryAt(url, CLEAR), context());
+    net.state.served = await listAt(url, 1, [SET]);
+    await check(entryAt(url, CLEAR), context());
+    expect(calls).toHaveLength(2);
+  });
+
+  it('is not asked while the list is a copy of what is held that has not run out, but is asked again once the held list has', async () => {
+    const url = newUrl();
+    let asked = 0;
+    const store: WebvhVersionStore = { admit: () => undefined, lastSeen: () => undefined, admitStatusList: () => (asked += 1, undefined) };
+    const net = network(await listAt(url, 1, []));
+    const check = checkerOf(net, store);
+    await check(entryAt(url, CLEAR), context());
+    await check(entryAt(url, CLEAR), context());
+    expect(asked).toBe(1);
+    net.state.now = minute(1) + 300_000 + 121_000;
+    net.state.served = await listAt(url, 6, []);
+    await check(entryAt(url, CLEAR), context());
+    expect(asked).toBe(2);
+  });
+});
+
 describe('an older list after a restart', () => {
   it('is refused as older than the time a store over shared storage kept, where nothing of the newer list is held', async () => {
     const url = newUrl();

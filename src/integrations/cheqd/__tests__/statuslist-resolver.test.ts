@@ -5,7 +5,7 @@
  * `FetchProvider`, with the issuer's key published MULTIBASE-ONLY in the DID
  * document — the cheqd-realistic shape `verificationMethodJwk` exists for.
  */
-import { WebvhVersionsSeen } from '../../../delegation/did-webvh-seen.js';
+import { WebvhVersionsSeen, type WebvhVersionStore } from '../../../delegation/did-webvh-seen.js';
 import { describe, it, expect, vi, afterEach, beforeAll, beforeEach } from 'vitest';
 import { DEADLINES, REFUSED_TIMEOUTS, settledAt, timeoutTypeError } from '../../../__tests__/utils/deadlines.js';
 import {
@@ -190,6 +190,34 @@ describe('CheqdStatusListResolver (real crypto, stubbed transport)', () => {
       expect(await resolver.checkStatus(revokedEntry)).toBe(true);
       serveOverride = () => older;
       expect(await resolver.checkStatus(revokedEntry)).toBe(true);
+    });
+
+    it('does not answer from a held list whose proof has expired, but asks the store, which refuses the older copy', async () => {
+      const store = new WebvhVersionsSeen();
+      const expiring = await listWithExpiringProof(Date.now() - 60_000, Date.now() + 700, { encodedList: signedList.credentialSubject.encodedList, validUntil: Date.now() + 3_600_000 });
+      const older = await issuedAgo(2, false);
+      const resolver = makeResolver({ versionsSeen: store });
+      serveOverride = () => expiring;
+      expect(await resolver.checkStatus(revokedEntry)).toBe(true);
+      await new Promise((resolve) => setTimeout(resolve, 900));
+      serveOverride = () => older;
+      await expect(resolver.checkStatus(revokedEntry)).rejects.toThrow(/older than one this verifier has seen/);
+    });
+
+    it('refuses in time a list whose store never answers, and tells the store to stop', async () => {
+      const signals: Array<AbortSignal | undefined> = [];
+      const store: WebvhVersionStore = {
+        admit: () => undefined,
+        lastSeen: () => undefined,
+        admitStatusList: (_key, _time, options) => (signals.push(options?.signal), new Promise<string | undefined>(() => undefined)),
+      };
+      const body = await issuedAgo(1, true);
+      serveOverride = () => body;
+      const started = Date.now();
+      await expect(makeResolver({ versionsSeen: store, dependencyTimeoutMs: 100 }).checkStatus(revokedEntry)).rejects.toThrow(/did not answer in time/);
+      expect(Date.now() - started).toBeLessThan(2000);
+      expect(signals).toHaveLength(1);
+      expect(signals[0]?.aborted).toBe(true);
     });
 
     it('refuses the older list when the store has seen the newer one and this resolver holds nothing of it, as after a restart', async () => {

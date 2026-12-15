@@ -369,7 +369,8 @@ export function createRevocationChecker(
       if (signer !== undefined && time !== undefined) {
         const key = statusListKey(signer, statusListCredential);
         const nowMs = clock();
-        const answer = await admitNewestStatusList({ store: versionsSeen, key, time, list: credential, held: accepted.get(key), nowMs, skewMs });
+        const accepts = (held: Record<string, unknown>): boolean => (expectation === undefined ? acceptStatusPurpose(held, wantedPurpose) : acceptStatusList(held, expectation)).valid;
+        const answer = await admitNewestStatusList({ store: versionsSeen, key, time, list: credential, held: accepted.get(key), nowMs, skewMs, timeoutMs, holdsUp: accepts });
         source = answer.list;
         if (answer.taken) accepted.hold(key, credential, time, nowMs, skewMs);
       }

@@ -262,7 +262,7 @@ export class CheqdStatusListResolver implements StatusListResolver {
     if (!cached) {
       await this.assertSignature(credential);
       assertStatusListValidity(credential, Date.now(), this.skewMs);
-      const newest = await this.heldToNewest(url, credential);
+      const newest = await this.heldToNewest(url, credential, statusPurpose);
       this.bustNextFetch = false;
       this.cache.set(url, newest);
       return newest;
@@ -274,7 +274,7 @@ export class CheqdStatusListResolver implements StatusListResolver {
    * `credential`, whose signature verified, held to the newest time seen of the list at `url` (utils/statuslist-newest.ts): taken and held, or
    * the newer list held in its place while its window runs, or refused as `status_unavailable`.
    */
-  private async heldToNewest(url: string, credential: StatusList2021Credential): Promise<StatusList2021Credential> {
+  private async heldToNewest(url: string, credential: StatusList2021Credential, statusPurpose: string): Promise<StatusList2021Credential> {
     const time = statusListTimeOf(credential);
     if (time === undefined) return credential;
     const key = statusListKey(this.opts.expectedIssuerDid, url);
@@ -287,6 +287,11 @@ export class CheqdStatusListResolver implements StatusListResolver {
       held: this.newest.get(key),
       nowMs,
       skewMs: this.skewMs,
+      timeoutMs: this.timeoutMs,
+      // A held list answers only if it passes what the arriving one passed: the entry's purpose, this resolver's issuer and its `id`, and a proof that has not expired.
+      holdsUp: (held) =>
+        acceptStatusList(held, { statusListCredential: url, statusPurpose, keeper: { did: this.opts.expectedIssuerDid, why: 'resolver-issuer' }, requireId: true }).valid &&
+        proofIsCurrent((held as unknown as StatusList2021Credential).proof, nowMs),
     });
     if (answer.taken) this.newest.hold(key, credential as unknown as Record<string, unknown>, time, nowMs, this.skewMs);
     return answer.list as unknown as StatusList2021Credential;

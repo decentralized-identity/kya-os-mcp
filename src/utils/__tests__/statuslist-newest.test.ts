@@ -81,15 +81,16 @@ describe('the accepted lists a verifier holds', () => {
     expect(held.get('k')).toBeUndefined();
   });
 
-  it('keeps a newer list in place of an older one, and an equal or older one leaves the list held', () => {
+  it('keeps a newer list in place of an older one, an older one leaves the list held, and one of the same time replaces it', () => {
     const now = T + 120_000;
     const held = new AcceptedStatusLists({ now: () => now });
     held.hold('k', list(T), T, now, 0);
     held.hold('k', list(T + 60_000), T + 60_000, now, 0);
     expect(held.get('k')?.time).toBe(T + 60_000);
     held.hold('k', list(T, 'older'), T, now, 0);
-    held.hold('k', list(T + 60_000, 'equal'), T + 60_000, now, 0);
     expect(held.get('k')?.list.filler).toBe('');
+    held.hold('k', list(T + 60_000, 'equal'), T + 60_000, now, 0);
+    expect(held.get('k')?.list.filler).toBe('equal');
   });
 
   it('holds no more lists than its bound, dropping the one held longest', () => {

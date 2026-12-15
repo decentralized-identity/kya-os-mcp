@@ -74,8 +74,12 @@ A checker or resolver you build yourself takes `versionsSeen`.
 - A cache or a replica that is behind serves the older list for about a minute after each new one.
   So the verifier also holds the newest list it accepted for as long as that list's own window runs, and answers an older copy from it: a credential revoked in the newer list stays refused, and a good one is not.
   It holds at most 256 lists and 8 MiB of them, dropping the one held longest.
+  A list of the same time replaces the one held, as the latest accepted is the one that has seen the most revocations.
+  A held list answers only while it passes what the arriving one passed, and a held list that does not is treated as not held.
   A list it does not hold, as after a restart, is refused when the store has seen a newer time.
-- A store that cannot be read refuses the list as `status_unavailable`, with the failure in the operator's log and none of it in the reason.
+- A store that cannot be read, or does not answer within the verifier's `dependencyTimeoutMs`, refuses the list as `status_unavailable`, with the failure in the operator's log, one line for each check it fails, and none of it in the reason.
+  The call is given the same `signal` as a DID's, aborted when the last check waiting on it gives up.
+- The store is asked once for each list that arrives, and not again for the very list a reader hands back from its cache while it is held.
 
 What this does not catch:
 

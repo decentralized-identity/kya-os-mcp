@@ -588,6 +588,26 @@
       }
     },
     {
+      "id": "member-refused-because-the-proof-failed",
+      "description": "A refused call whose reason is invalid_proof: a record is made only once the agent's proof of the call verified, so it never says the agent tried.",
+      "record": "eyJhbGciOiJFZERTQSIsInR5cCI6Imt5YS1jYWxsLXJlY29yZCtqd3QiLCJraWQiOiJkaWQ6d2ViOnNlcnZlci5leGFtcGxlLmNvbSNrZXktMSJ9.eyJpc3MiOiJkaWQ6d2ViOnNlcnZlci5leGFtcGxlLmNvbSIsImF1ZCI6ImRpZDp3ZWI6d2FsbGV0LmV4YW1wbGUiLCJqdGkiOiJBQUVDQXdRRkJnY0lDUW9MREEwT0R4QVIiLCJpYXQiOjE3NTAwMDAwMDAsImdyYW50IjoidXJuOnV1aWQ6M2YyYjhjNjQtNWQxZS00YTdiLTljMGQtMWUyZjNhNGI1YzZkIiwiYWdlbnQiOiJkaWQ6a2V5Ono2TWtvYkNnaVN1enZEM1NkaFBHUVBDQ1NKb0g1OGRQeERXQ1phWkdCbzE0S3draSIsImV2ZW50IjoiY2FsbCIsInNjb3BlIjoibm90ZXM6d3JpdGUiLCJvdXRjb21lIjoicmVmdXNlZCIsImFyZ3MiOiJTcV84U2ZGNVNWeTktWWpsbmRxMVZEbEVqRUsxZlZjUnNzVFU2YXBDVERzIiwicmVhc29uIjoiaW52YWxpZF9wcm9vZiJ9.oTeHUGM4ZHAr705bZmEN3CMc4isQphrs3Z0EttMjeOW2lOsin04OtOHVvMGKX6k1TwbPLcoUe-Y7QTCXNvc4Bw",
+      "expect": {
+        "read": false,
+        "fault": "member",
+        "member": "reason"
+      }
+    },
+    {
+      "id": "member-refused-because-the-proof-is-not-the-holders",
+      "description": "A refused call whose reason is holder_binding_failed.",
+      "record": "eyJhbGciOiJFZERTQSIsInR5cCI6Imt5YS1jYWxsLXJlY29yZCtqd3QiLCJraWQiOiJkaWQ6d2ViOnNlcnZlci5leGFtcGxlLmNvbSNrZXktMSJ9.eyJpc3MiOiJkaWQ6d2ViOnNlcnZlci5leGFtcGxlLmNvbSIsImF1ZCI6ImRpZDp3ZWI6d2FsbGV0LmV4YW1wbGUiLCJqdGkiOiJBQUVDQXdRRkJnY0lDUW9MREEwT0R4QVIiLCJpYXQiOjE3NTAwMDAwMDAsImdyYW50IjoidXJuOnV1aWQ6M2YyYjhjNjQtNWQxZS00YTdiLTljMGQtMWUyZjNhNGI1YzZkIiwiYWdlbnQiOiJkaWQ6a2V5Ono2TWtvYkNnaVN1enZEM1NkaFBHUVBDQ1NKb0g1OGRQeERXQ1phWkdCbzE0S3draSIsImV2ZW50IjoiY2FsbCIsInNjb3BlIjoibm90ZXM6d3JpdGUiLCJvdXRjb21lIjoicmVmdXNlZCIsImFyZ3MiOiJTcV84U2ZGNVNWeTktWWpsbmRxMVZEbEVqRUsxZlZjUnNzVFU2YXBDVERzIiwicmVhc29uIjoiaG9sZGVyX2JpbmRpbmdfZmFpbGVkIn0.HlGFR6PPqPerxVwR6r9pEAP0zqu-xNU7VXeNFMz9bADAuH25wbKpCDV20r6L7xxAvmX336uduvd4LpYq2pP1BQ",
+      "expect": {
+        "read": false,
+        "fault": "member",
+        "member": "reason"
+      }
+    },
+    {
       "id": "member-allowed-with-a-reason",
       "description": "An allowed call that has a reason.",
       "record": "eyJhbGciOiJFZERTQSIsInR5cCI6Imt5YS1jYWxsLXJlY29yZCtqd3QiLCJraWQiOiJkaWQ6d2ViOnNlcnZlci5leGFtcGxlLmNvbSNrZXktMSJ9.eyJpc3MiOiJkaWQ6d2ViOnNlcnZlci5leGFtcGxlLmNvbSIsImF1ZCI6ImRpZDp3ZWI6d2FsbGV0LmV4YW1wbGUiLCJqdGkiOiJBQUVDQXdRRkJnY0lDUW9MREEwT0R4QVIiLCJpYXQiOjE3NTAwMDAwMDAsImdyYW50IjoidXJuOnV1aWQ6M2YyYjhjNjQtNWQxZS00YTdiLTljMGQtMWUyZjNhNGI1YzZkIiwiYWdlbnQiOiJkaWQ6a2V5Ono2TWtvYkNnaVN1enZEM1NkaFBHUVBDQ1NKb0g1OGRQeERXQ1phWkdCbzE0S3draSIsImV2ZW50IjoiY2FsbCIsInNjb3BlIjoibm90ZXM6d3JpdGUiLCJvdXRjb21lIjoiYWxsb3dlZCIsImFyZ3MiOiJTcV84U2ZGNVNWeTktWWpsbmRxMVZEbEVqRUsxZlZjUnNzVFU2YXBDVERzIiwicmVhc29uIjoiZGVsZWdhdGlvbl9yZXZva2VkIn0.LOSc1LbKn3HbI74H1LOUmXaiWh2aeRpJ_fdiDXfUYPw2q-fIqY1xfeod3snS5OvecC2LFyRCl-7S_8qXdUxSCg",
@@ -943,6 +963,42 @@
       "wallet": "did:web:wallet.example",
       "now": 1750000000,
       "expect": "too_old"
+    },
+    {
+      "id": "before-the-grant-by-the-skew",
+      "description": "An iat 120 seconds before the grant was issued, as a server whose clock is behind the wallet's makes the first record of a grant.",
+      "record": "eyJhbGciOiJFZERTQSIsInR5cCI6Imt5YS1jYWxsLXJlY29yZCtqd3QiLCJraWQiOiJkaWQ6d2ViOnNlcnZlci5leGFtcGxlLmNvbSNrZXktMSJ9.eyJpc3MiOiJkaWQ6d2ViOnNlcnZlci5leGFtcGxlLmNvbSIsImF1ZCI6ImRpZDp3ZWI6d2FsbGV0LmV4YW1wbGUiLCJqdGkiOiJBQUVDQXdRRkJnY0lDUW9MREEwT0R4QVIiLCJpYXQiOjE3NDk5OTYyODAsImdyYW50IjoidXJuOnV1aWQ6M2YyYjhjNjQtNWQxZS00YTdiLTljMGQtMWUyZjNhNGI1YzZkIiwiYWdlbnQiOiJkaWQ6a2V5Ono2TWtvYkNnaVN1enZEM1NkaFBHUVBDQ1NKb0g1OGRQeERXQ1phWkdCbzE0S3draSIsImV2ZW50IjoiY2FsbCIsInNjb3BlIjoibm90ZXM6d3JpdGUiLCJvdXRjb21lIjoiYWxsb3dlZCIsImFyZ3MiOiJTcV84U2ZGNVNWeTktWWpsbmRxMVZEbEVqRUsxZlZjUnNzVFU2YXBDVERzIn0.NGBF7_qOeWAqmut6MrktKiPGAO60n5ovvPGjucb8Sy6mhHiWEfBshxKJLe90ozAwf-qxbUIvJFPb6Jo_4THBAA",
+      "grant": {
+        "id": "urn:uuid:3f2b8c64-5d1e-4a7b-9c0d-1e2f3a4b5c6d",
+        "audience": "did:web:server.example.com",
+        "agent": "did:key:z6MkobCgiSuzvD3SdhPGQPCCSJoH58dPxDWCZaZGBo14Kwki",
+        "scopes": [
+          "notes:read",
+          "notes:write"
+        ],
+        "issued": 1749996400
+      },
+      "wallet": "did:web:wallet.example",
+      "now": 1750000000,
+      "expect": null
+    },
+    {
+      "id": "before-the-grant-past-the-skew",
+      "description": "An iat 121 seconds before the grant was issued.",
+      "record": "eyJhbGciOiJFZERTQSIsInR5cCI6Imt5YS1jYWxsLXJlY29yZCtqd3QiLCJraWQiOiJkaWQ6d2ViOnNlcnZlci5leGFtcGxlLmNvbSNrZXktMSJ9.eyJpc3MiOiJkaWQ6d2ViOnNlcnZlci5leGFtcGxlLmNvbSIsImF1ZCI6ImRpZDp3ZWI6d2FsbGV0LmV4YW1wbGUiLCJqdGkiOiJBQUVDQXdRRkJnY0lDUW9MREEwT0R4QVIiLCJpYXQiOjE3NDk5OTYyNzksImdyYW50IjoidXJuOnV1aWQ6M2YyYjhjNjQtNWQxZS00YTdiLTljMGQtMWUyZjNhNGI1YzZkIiwiYWdlbnQiOiJkaWQ6a2V5Ono2TWtvYkNnaVN1enZEM1NkaFBHUVBDQ1NKb0g1OGRQeERXQ1phWkdCbzE0S3draSIsImV2ZW50IjoiY2FsbCIsInNjb3BlIjoibm90ZXM6d3JpdGUiLCJvdXRjb21lIjoiYWxsb3dlZCIsImFyZ3MiOiJTcV84U2ZGNVNWeTktWWpsbmRxMVZEbEVqRUsxZlZjUnNzVFU2YXBDVERzIn0.B_mwPOKtbVb6_Z6UdvNpmoq-RYFOT-U7cA5p4PveguyYAoC_G6dIza1pZPQH4altjzutea1keCzOA-PB5jNEDA",
+      "grant": {
+        "id": "urn:uuid:3f2b8c64-5d1e-4a7b-9c0d-1e2f3a4b5c6d",
+        "audience": "did:web:server.example.com",
+        "agent": "did:key:z6MkobCgiSuzvD3SdhPGQPCCSJoH58dPxDWCZaZGBo14Kwki",
+        "scopes": [
+          "notes:read",
+          "notes:write"
+        ],
+        "issued": 1749996400
+      },
+      "wallet": "did:web:wallet.example",
+      "now": 1750000000,
+      "expect": "before_grant"
     },
     {
       "id": "before-the-grant",

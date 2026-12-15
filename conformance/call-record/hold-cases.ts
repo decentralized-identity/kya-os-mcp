@@ -41,6 +41,8 @@ export async function holdCases(): Promise<HoldCase[]> {
     make('ahead-past-the-skew', 'An iat 121 seconds ahead.', changed(call, { iat: NOW + CALL_RECORD_SKEW_SECONDS + 1 }), 'not_yet_valid'),
     make('as-old-as-taken', 'An iat 24 hours behind.', changed(call, { iat: NOW - CALL_RECORD_MAX_AGE_SECONDS }), null, { grant: { ...HELD, issued: NOW - 2 * CALL_RECORD_MAX_AGE_SECONDS } }),
     make('older-than-taken', 'An iat 24 hours and a second behind.', changed(call, { iat: NOW - CALL_RECORD_MAX_AGE_SECONDS - 1 }), 'too_old', { grant: { ...HELD, issued: NOW - 2 * CALL_RECORD_MAX_AGE_SECONDS } }),
+    make('before-the-grant-by-the-skew', 'An iat 120 seconds before the grant was issued, as a server whose clock is behind the wallet\'s makes the first record of a grant.', changed(call, { iat: NOW - 3_600 - CALL_RECORD_SKEW_SECONDS }), null),
+    make('before-the-grant-past-the-skew', 'An iat 121 seconds before the grant was issued.', changed(call, { iat: NOW - 3_600 - CALL_RECORD_SKEW_SECONDS - 1 }), 'before_grant'),
     make('before-the-grant', 'An iat before the grant was issued.', changed(call, { iat: NOW - 7_200 }), 'before_grant', { grant: { ...HELD, issued: NOW - 3_600 } }),
   ];
 }

@@ -78,6 +78,8 @@ export async function readCases(): Promise<ReadCase[]> {
   memberCase('outcome-unknown', 'An outcome that is neither allowed nor refused.', { outcome: 'maybe' }, 'outcome');
   memberCase('refused-with-no-reason', 'A refused call with no reason.', { outcome: 'refused' }, 'reason');
   memberCase('refused-with-another-reason', 'A refused call with a reason not on the list.', { outcome: 'refused', reason: 'audience_mismatch' }, 'reason');
+  memberCase('refused-because-the-proof-failed', "A refused call whose reason is invalid_proof: a record is made only once the agent's proof of the call verified, so it never says the agent tried.", { outcome: 'refused', reason: 'invalid_proof' }, 'reason');
+  memberCase('refused-because-the-proof-is-not-the-holders', 'A refused call whose reason is holder_binding_failed.', { outcome: 'refused', reason: 'holder_binding_failed' }, 'reason');
   memberCase('allowed-with-a-reason', 'An allowed call that has a reason.', { reason: 'delegation_revoked' }, 'reason');
   memberCase('stopped-with-a-scope', 'A stopped record that has a scope.', { scope: 'notes:write' }, 'scope', stopped);
   memberCase('args-short', 'An args of 42 characters.', { args: String(call.args).slice(1) }, 'args');

@@ -136,7 +136,8 @@ export function createCallRecordSender(options: CallRecordSenderOptions = {}): C
   };
 
   const drop = (row: CallRecordRow, why: CallRecordDropped, fault?: string): void => {
-    const [grant, jti] = row.key.split('\u0000') as [string, string];
+    const at = row.key.indexOf(' ');
+    const [jti, grant] = [row.key.slice(0, at), row.key.slice(at + 1)];
     try {
       options.onDrop?.({ grant, jti, why, ...(fault === undefined ? {} : { fault }) });
     } catch (error) {

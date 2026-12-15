@@ -9,9 +9,9 @@ import { base64urlDecodeToString } from '../utils/base64.js';
 /** One record waiting to be sent. */
 export interface CallRecordRow {
   /**
-   * The grant, a zero character, and the record's `jti`: one row for each, so a record put twice is held once.
-   * A store that keeps it in a text column must encode the zero character: some SQLite bindings stop a
-   * text at it, and two records of one grant would then be taken for one.
+   * The record's `jti`, a space, and the grant: one row for each, so a record put twice is held once.
+   * The `jti` is base64url, so the first space splits the key without doubt, and the key holds no
+   * zero character, which SQLite cuts a text at and Postgres refuses.
    */
   readonly key: string;
   /** What the record says: a `call`, or that the operator `stopped` the agent. A store drops a stop last. */
@@ -69,7 +69,7 @@ export function callRecordRow(jws: string, nextTry: number): CallRecordRow {
   if (typeof jti !== 'string' || typeof iat !== 'number' || typeof iss !== 'string' || typeof aud !== 'string' || typeof grant !== 'string' || (event !== 'call' && event !== 'stopped')) {
     throw new TypeError('[kya-os] A call record row is made of a signed record');
   }
-  return { key: `${grant}\u0000${jti}`, event, iss, wallet: aud, jws, iat, tries: 0, nextTry };
+  return { key: `${jti} ${grant}`, event, iss, wallet: aud, jws, iat, tries: 0, nextTry };
 }
 
 /** The store of a sender that is given none: rows in memory, which a restart empties. */

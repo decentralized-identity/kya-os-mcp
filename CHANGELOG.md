@@ -5,6 +5,14 @@ All notable changes to @kya-os/mcp will be documented here.
 Format: https://keepachangelog.com/en/1.0.0/
 Versioning: https://semver.org/spec/v2.0.0.html
 
+## [1.29.1] - 2026-12-15
+
+### Fixed
+
+- `buildCardProof` now accepts a compact VC-JWT string in its typed
+  `delegation` option. Pass the signed token exactly as presented to
+  bind the proof to that credential.
+
 ## [1.29.0] - 2026-12-11
 
 ### Upgrading

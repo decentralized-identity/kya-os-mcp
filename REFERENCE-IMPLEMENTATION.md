@@ -460,7 +460,7 @@ A `call` has these members beside them:
 
 | Member | Value |
 | --- | --- |
-| `scope` | The scope the call needed, `resource:action`, as a grant request writes one (`isGrantScope`) |
+| `scopes` | The scopes the call needed, as a grant request lists them: 1 to 16, in ascending order, each once, each `resource:action` (`isGrantScopeList`). A tool may need several, and a record that named one would name only part of what was used. A call that needed no scope has no record |
 | `outcome` | `allowed`, or `refused` |
 | `reason` | Only with `refused`: one of `delegation_expired`, `delegation_revoked`, `insufficient_scope`, `status_unavailable`, each a code of the refusal catalog |
 | `args` | The keyed hash of the call's arguments, 32 bytes as 43 characters of base64url |
@@ -508,8 +508,10 @@ It refuses at the first of these, and stores nothing:
 1. The record's `grant` is one the wallet holds, its `iss` is that grant's audience, and its `aud` is the wallet: else `unknown_grant`.
    A grant it does not hold, one held for another audience, and a record for another wallet get the same answer, so that a sender learns nothing of which grants exist.
 2. `agent` is the grant's agent: else `wrong_agent`.
-3. An allowed call's `scope` is one the grant covers: else `scope_not_granted`.
-   A refused call may name one it does not, which is why it was refused.
+3. Every one of an allowed call's `scopes` is one the grant covers: else `scope_not_granted`.
+   A scope is covered exactly, never as a prefix or a pattern: a grant made for a request has flat scopes alone, since a request's scopes have no wildcard, and the hosted wallet writes no other.
+   A wallet that wrote a prefix or a pattern into a grant for a request would have to match as `scopeSatisfies` does, and this format does not allow it.
+   A refused call may name a scope the grant lacks, which is why it was refused.
 4. `iat` is at most 120 seconds ahead of the wallet's clock, at most 24 hours behind it, and at most 120 seconds before the grant was issued, so that a server whose clock is a little behind does not lose the first record of a grant: else `not_yet_valid`, `too_old` or `before_grant`.
 5. The signature verifies, by the key `kid` names, which the DID document of `iss` lists under `assertionMethod`.
    A `kid` that the wallet's copy of the document does not list is looked up once more before the record is refused, so that a key change does not lose the records of the five minutes a copy may be kept.

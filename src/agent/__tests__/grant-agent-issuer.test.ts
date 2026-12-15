@@ -233,7 +233,165 @@ describe('what an agent is given to begin with', () => {
   });
 });
 
+describe('a grant set aside', () => {
+  /** A grant of `issuer` for the shop, as a wallet gives one, from another agent of the world. */
+  async function grantOf(of: 'person' | 'other', request = SAVE): Promise<HeldGrant> {
+    const maker = agentWith();
+    world.wallet.issuer = () => world[of];
+    await collected(maker, request);
+    return maker.grants[0]!;
+  }
+
+  it('is not sent once the first grant has ended, and a call that needs it asks the person', async () => {
+    const first = await grantOf('person');
+    const second = await grantOf('other');
+    const agent = agentWith({ grants: [{ ...first, expires: 1 }, second] });
+    expect(agent.issuer).toBe(PERSON);
+    const before = grantsSent();
+    expect((await agent.request(SAVE)).state).toBe('approval-needed');
+    expect(grantsSent()).toBe(before);
+    expect(agent.issuer).toBe(PERSON);
+  });
+
+  it('is not sent once the server has refused the first grant twice, and stays aside while the right person is asked', async () => {
+    const first = await grantOf('person');
+    const second = await grantOf('other');
+    const agent = agentWith({ grants: [first, second] });
+    world.list.state = 'stopped';
+    expect((await agent.request(SAVE)).state).toBe('refused');
+    const asked = await agent.request(SAVE);
+    expect(asked.state).toBe('approval-needed');
+    world.list.state = 'clear';
+    const before = grantsSent();
+    expect((await agent.request(SAVE)).state).toBe('approval-needed');
+    expect(grantsSent()).toBe(before);
+    expect(agent.grants).toEqual([second]);
+  });
+
+  it('is sent where the host gives its issuer, or says yes to it', async () => {
+    const first = await grantOf('person');
+    const second = await grantOf('other');
+    expect((await agentWith({ grants: [first, second], issuer: OTHER_PERSON }).request(SAVE)).state).toBe('answered');
+    const asking = agentWith({ grants: [first, second], onIssuerChange: async () => true });
+    world.wallet.issuer = () => world.other;
+    await collected(asking, READ);
+    expect(asking.issuer).toBe(OTHER_PERSON);
+    expect((await asking.request(SAVE)).state).toBe('answered');
+  });
+});
+
+describe('grants of more than one server in one list', () => {
+  const elsewhere = (grant: HeldGrant): HeldGrant => ({ ...grant, server: 'did:web:elsewhere.example', issuer: PERSON });
+  async function here(): Promise<HeldGrant> {
+    const maker = agentWith();
+    world.wallet.issuer = () => world.other;
+    await collected(maker, SAVE);
+    return maker.grants[0]!;
+  }
+
+  it('takes the first issuer from the grants of this server alone, so this server\'s good grant is sent', async () => {
+    const grant = await here();
+    warn.mockClear();
+    const agent = agentWith({ grants: [elsewhere(grant), grant], serverDid: SHOP });
+    expect(agent.issuer).toBe(OTHER_PERSON);
+    expect(warn).not.toHaveBeenCalled();
+    expect((await agent.request(SAVE)).state).toBe('answered');
+  });
+
+  it('does the same where the server is learned from its answer, and has no issuer before then', async () => {
+    const grant = await here();
+    warn.mockClear();
+    const agent = agentWith({ grants: [elsewhere(grant), grant] });
+    expect(agent.issuer).toBeUndefined();
+    expect((await agent.request(SAVE)).state).toBe('answered');
+    expect(agent.issuer).toBe(OTHER_PERSON);
+    expect(warn).not.toHaveBeenCalled();
+  });
+
+  it('keeps the issuer for the agent it belongs to: another agent of one key, as at another server, takes its own first grant with no question', async () => {
+    const ours = agentWith();
+    await collected(ours, SAVE);
+    world.wallet.issuer = () => world.other;
+    const asked = vi.fn(async () => true);
+    const another = agentWith({ onIssuerChange: asked });
+    expect((await collected(another, SAVE)).outcome).toEqual({ state: 'held' });
+    // Its hook was told of the first grant only, which is no change.
+    expect(asked.mock.calls.map(([change]) => change.was)).toEqual([undefined]);
+    expect(ours.issuer).toBe(PERSON);
+    expect(another.issuer).toBe(OTHER_PERSON);
+  });
+});
+
+describe('the host is told its time is up', () => {
+  it('gets a signal that fires at issuerAnswerMs, and the grant is not taken', async () => {
+    let signal: AbortSignal | undefined;
+    const agent = agentWith({
+      issuerAnswerMs: 100,
+      onIssuerChange: (change, given) => {
+        if (change.was === undefined) return true;
+        signal = given;
+        return new Promise<boolean>(() => undefined);
+      },
+    });
+    await collected(agent, SAVE);
+    world.wallet.issuer = () => world.other;
+    const approval = approvalOf(await agent.request(READ));
+    const pending = faultOf(approval.collect(world.wallet.approve(approval.id)));
+    await vi.waitFor(() => expect(signal).toBeDefined());
+    expect(signal!.aborted).toBe(false);
+    expect(await pending).toBe('issuer_changed');
+    expect(signal!.aborted).toBe(true);
+  });
+});
+
+describe('a request that ends while the host is deciding', () => {
+  it('does not lose the grant: a second collect waits for the same decision, and the first issuer changes with the grant held', async () => {
+    let yes: (answer: boolean) => void = () => undefined;
+    let asked = false;
+    const agent = agentWith({ onIssuerChange: (change) => (change.was === undefined ? true : new Promise<boolean>((resolve) => ((asked = true), (yes = resolve)))) });
+    await collected(agent, SAVE);
+    world.wallet.issuer = () => world.other;
+    const approval = approvalOf(await agent.request(READ));
+    const first = approval.collect(world.wallet.approve(approval.id));
+    await vi.waitFor(() => expect(asked).toBe(true));
+    world.wallet.end(approval.id, 'expired');
+    const second = approval.collect();
+    // Time for the wallet to answer the second, which the wallet says has ended.
+    await Promise.race([second, new Promise((resolve) => setTimeout(resolve, 80))]);
+    expect(agent.issuer).toBe(PERSON);
+    expect(agent.grants).toHaveLength(1);
+    yes(true);
+    expect(await first).toEqual({ state: 'held' });
+    expect(await second).toEqual({ state: 'held' });
+    expect(agent.grants).toHaveLength(2);
+    expect(agent.issuer).toBe(OTHER_PERSON);
+  });
+
+  it('on a no, both collects say so, and the first issuer is as it was', async () => {
+    let yes: (answer: boolean) => void = () => undefined;
+    let asked = false;
+    const agent = agentWith({ onIssuerChange: (change) => (change.was === undefined ? true : new Promise<boolean>((resolve) => ((asked = true), (yes = resolve)))) });
+    await collected(agent, SAVE);
+    world.wallet.issuer = () => world.other;
+    const approval = approvalOf(await agent.request(READ));
+    const first = faultOf(approval.collect(world.wallet.approve(approval.id)));
+    await vi.waitFor(() => expect(asked).toBe(true));
+    const second = faultOf(approval.collect());
+    yes(false);
+    expect(await first).toBe('issuer_changed');
+    expect(await second).toBe('issuer_changed');
+    expect(agent.issuer).toBe(PERSON);
+    expect(agent.grants).toHaveLength(1);
+    expect(await approval.collect()).toEqual({ state: 'ended', why: 'ended' });
+  });
+});
+
 describe('the options', () => {
+  it('take the longest time a timer runs, and no more', () => {
+    expect(() => agentWith({ issuerAnswerMs: 2 ** 31 - 1 })).not.toThrow();
+    expect(() => agentWith({ issuerAnswerMs: 2 ** 31 })).toThrow(/issuerAnswerMs/);
+  });
+
   it.each([
     ['issuer', { issuer: 7 }],
     ['issuer', { issuer: '' }],

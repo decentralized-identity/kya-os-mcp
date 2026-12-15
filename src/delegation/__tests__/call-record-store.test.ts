@@ -4,10 +4,11 @@
  * server signs").
  */
 import { describe, expect, it } from 'vitest';
-import { createMemoryCallRecordStore, type CallRecordRow } from '../index.js';
+import { callRecordRow, createMemoryCallRecordStore, signCallRecord, type CallRecordRow } from '../index.js';
+import { serverAt, NOW, SHOP, WALLET, anAgent } from './helpers/grant-requests.js';
 
 const row = (n: number, changed: Partial<CallRecordRow> = {}): CallRecordRow => ({
-  key: `grant-${n}\u0000jti-${n}`, iss: 'did:web:shop.example', wallet: 'did:web:wallet.example', jws: `jws-${n}`, iat: 1000 + n, tries: 0, nextTry: 0, ...changed,
+  key: `grant-${n}\u0000jti-${n}`, event: 'call', iss: 'did:web:shop.example', wallet: 'did:web:wallet.example', jws: `jws-${n}`, iat: 1000 + n, tries: 0, nextTry: 0, ...changed,
 });
 
 describe('createMemoryCallRecordStore', () => {
@@ -42,6 +43,23 @@ describe('createMemoryCallRecordStore', () => {
     expect(await store.due(900, 10)).toMatchObject([{ jws: 'jws-2', tries: 1, nextTry: 900 }]);
   });
 
+  it('drops the oldest calls first, and a stop only when no call is left', async () => {
+    const store = createMemoryCallRecordStore();
+    await store.put([row(1), row(2, { event: 'stopped' }), row(3)], 3);
+    const dropped = await store.put([row(4)], 3);
+    expect(dropped.map(({ jws }) => jws)).toEqual(['jws-1']);
+    expect((await store.due(5000, 10)).map(({ jws }) => jws)).toEqual(['jws-2', 'jws-3', 'jws-4']);
+    expect((await store.put([row(5), row(6)], 3)).map(({ jws }) => jws)).toEqual(['jws-3', 'jws-4']);
+    expect((await store.due(5000, 10)).map(({ jws }) => jws)).toEqual(['jws-2', 'jws-5', 'jws-6']);
+  });
+
+  it('drops the oldest stop when only stops are held', async () => {
+    const store = createMemoryCallRecordStore();
+    const stop = (n: number) => row(n, { event: 'stopped' });
+    await store.put([stop(1), stop(2)], 2);
+    expect((await store.put([stop(3)], 2)).map(({ jws }) => jws)).toEqual(['jws-1']);
+  });
+
   it('says when the next row is due, or that none is', async () => {
     const store = createMemoryCallRecordStore();
     expect(await store.next()).toBeUndefined();
@@ -55,5 +73,24 @@ describe('createMemoryCallRecordStore', () => {
     const store = createMemoryCallRecordStore();
     await expect(store.done(['nothing'])).resolves.toBeUndefined();
     await expect(store.later(['nothing'], 5)).resolves.toBeUndefined();
+  });
+});
+
+describe('callRecordRow', () => {
+  it('makes the row of a signed record: its key, server, wallet, time and event', async () => {
+    const { key } = await serverAt();
+    const agent = await anAgent();
+    const signer = { did: SHOP, kid: key.kid, privateKey: key.privateKey };
+    const secret = new Uint8Array(32).fill(7);
+    const grant = 'urn:uuid:3f2b8c64-5d1e-4a7b-9c0d-1e2f3a4b5c6d';
+    const call = await signCallRecord({ wallet: WALLET, grant, agent, scopes: ['notes:read'], outcome: 'allowed', arguments: new TextEncoder().encode('{}'), at: NOW }, signer, secret);
+    const stop = await signCallRecord({ wallet: WALLET, grant, agent, at: NOW }, signer, secret);
+    expect(callRecordRow(call, 99)).toMatchObject({ iss: SHOP, wallet: WALLET, iat: NOW, event: 'call', tries: 0, nextTry: 99, jws: call });
+    expect(callRecordRow(call, 99).key).toMatch(/^urn:uuid:3f2b8c64-5d1e-4a7b-9c0d-1e2f3a4b5c6d\u0000[A-Za-z0-9_-]{24}$/);
+    expect(callRecordRow(stop, 99)).toMatchObject({ event: 'stopped' });
+  });
+
+  it('throws a TypeError for text that is no record', () => {
+    expect(() => callRecordRow('a.b.c', 0)).toThrow(TypeError);
   });
 });

@@ -279,6 +279,14 @@ describe('the queue', () => {
     expect(dropped).toEqual([{ grant: grantN(1), why: 'queue_full' }]);
   });
 
+  it('drops the oldest calls before a stop, which the person is never told of otherwise', async () => {
+    const small = makeSender({ limit: 3 });
+    await small.stopped({ wallet: WALLET, grant: grantN(0), agent, at: NOW }, signer());
+    for (let n = 1; n <= 4; n += 1) await small.record(call({ grant: grantN(n) }), signer());
+    expect(dropped).toEqual([{ grant: grantN(1), why: 'queue_full' }, { grant: grantN(2), why: 'queue_full' }]);
+    expect((await store.due(NOW, 10)).map(({ event }) => event)).toEqual(['stopped', 'call', 'call']);
+  });
+
   it('joins a second flush to the first, with one request', async () => {
     await sender.record(call(), signer());
     const [one, two] = await Promise.all([sender.flush(), sender.flush()]);

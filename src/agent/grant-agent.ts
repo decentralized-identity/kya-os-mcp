@@ -261,8 +261,8 @@ export function createGrantAgent<Result>(options: GrantAgentOptions<Result>): Gr
   const doubted = new Set<HeldGrant>();
   /** What each tool, or other method, was found to need: scopes, or none for one that needs any grant. */
   const needs = new Map<string, readonly string[]>();
-  /** The scopes of the approvals whose grant the wallet has given and the host is deciding on. A call for them gives the approval back at once. */
-  const hostDeciding = new Set<string>();
+  /** How a call, which must never wait for the host, looks at an approval: what a collect would say, or that the host is deciding. */
+  const lookAt = new WeakMap<GrantApproval, () => Promise<CollectOutcome | 'deciding'>>();
   /** The approvals not known to have ended, by the scopes they ask, so that a person is asked once for one thing. */
   const approvals = new Map<string, Promise<GrantApproval>>();
 
@@ -390,46 +390,63 @@ export function createGrantAgent<Result>(options: GrantAgentOptions<Result>): Gr
     let over: CollectOutcome | undefined;
     /** What the host is deciding for the grant the wallet gave, which every collect then waits for. */
     let taking: Promise<CollectOutcome> | undefined;
+    /** Why the host did not take the grant, which a collect after that says again rather than that the request ended. */
+    let refused: unknown;
     const end = (outcome: CollectOutcome): CollectOutcome => {
-      hostDeciding.delete(request.scopes.join(' '));
       approvals.delete(request.scopes.join(' '));
       return (over = outcome);
     };
-    return {
+    /**
+     * Asks the wallet, and takes what it gives. Where the host is deciding on a grant, a collect that `waits` has the host's outcome and one that does not
+     * says `deciding`, so that a call never waits for the host's answer.
+     */
+    function ended(): CollectOutcome {
+      if (refused !== undefined) throw refused;
+      return over!;
+    }
+
+    async function step(typed: string | undefined, waits: boolean): Promise<CollectOutcome | 'deciding'> {
+      if (over !== undefined) return ended();
+      // The wallet has given the grant, and the host is deciding.
+      if (taking !== undefined) return waits ? taking : 'deciding';
+      const code = typed === undefined ? undefined : readGrantCode(typed);
+      if (typed !== undefined && code === undefined) return { state: 'code-unreadable' };
+      const collected = await collect(address, taken.id, code, caller);
+      if (over !== undefined) return ended();
+      if (taking !== undefined) return waits ? taking : 'deciding';
+      if (collected.state === 'ended') return end(collected);
+      if (collected.state !== 'granted') return collected;
+      const grant = await heldGrantOf(collected.body, request, wallet).catch((error: unknown) => {
+        // The wallet has given what it had, so nothing more comes of this request.
+        end({ state: 'ended', why: 'ended' });
+        throw error;
+      });
+      if (over !== undefined) return ended();
+      if (taking !== undefined) return waits ? taking : 'deciding';
+      // Each grant is taken in turn, so that two collected at once are not both the first.
+      const deciding = inTurn(() => takeIssuer(grant, wallet)).then(
+        () => end({ state: 'held' }),
+        (error: unknown) => {
+          refused = error;
+          end({ state: 'ended', why: 'ended' });
+          throw error;
+        },
+      );
+      // Whoever asked may be a call that does not wait, so a refusal is not left unhandled.
+      deciding.catch(() => undefined);
+      taking = deciding;
+      return waits ? deciding : 'deciding';
+    }
+
+    const approval: GrantApproval = {
       ...taken,
       wallet,
       server: request.iss,
       scopes: request.scopes,
-      async collect(typed) {
-        if (over !== undefined) return over;
-        // The wallet has given the grant, and the host is deciding. Whatever asks now waits for that decision.
-        if (taking !== undefined) return taking;
-        const code = typed === undefined ? undefined : readGrantCode(typed);
-        if (typed !== undefined && code === undefined) return { state: 'code-unreadable' };
-        const collected = await collect(address, taken.id, code, caller);
-        if (over !== undefined) return over;
-        if (taking !== undefined) return taking;
-        if (collected.state === 'ended') return end(collected);
-        if (collected.state !== 'granted') return collected;
-        const grant = await heldGrantOf(collected.body, request, wallet).catch((error: unknown) => {
-          // The wallet has given what it had, so nothing more comes of this request.
-          end({ state: 'ended', why: 'ended' });
-          throw error;
-        });
-        if (over !== undefined) return over;
-        if (taking !== undefined) return taking;
-        // Each grant is taken in turn, so that two collected at once are not both the first.
-        hostDeciding.add(request.scopes.join(' '));
-        taking = inTurn(() => takeIssuer(grant, wallet)).then(
-          () => end({ state: 'held' }),
-          (error: unknown) => {
-            end({ state: 'ended', why: 'ended' });
-            throw error;
-          },
-        );
-        return taking;
-      },
+      collect: async (typed) => (await step(typed, true)) as CollectOutcome,
     };
+    lookAt.set(approval, () => step(undefined, false));
+    return approval;
   }
 
   /**
@@ -440,9 +457,10 @@ export function createGrantAgent<Result>(options: GrantAgentOptions<Result>): Gr
     const key = request.scopes.join(' ');
     if (approvals.has(key)) {
       const open = await approvals.get(key)!;
-      // The host is deciding on its grant. A call does not wait for the host's answer: it is given the approval, and made again once it is held.
-      if (hostDeciding.has(key)) return open;
-      const { state } = await open.collect();
+      // A call does not wait for the host's answer: where the host is deciding on the grant, it is given the approval, and made again once it is held.
+      const looked = await lookAt.get(open)!();
+      if (looked === 'deciding') return open;
+      const { state } = looked;
       if (state === 'held') return undefined;
       if (state !== 'ended') return open;
     }

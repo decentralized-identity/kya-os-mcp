@@ -113,8 +113,8 @@ export async function runTerminal(agent: WalletAgent, { serverUrl, lines, say }:
     follow(tool, made);
     await made.catch(() => undefined);
   }
-  // No line can answer a question now, so it is no.
-  agent.questions.answer('no');
+  // No line can answer a question now, so the one that is open is no, and so is any that comes.
+  agent.questions.close();
   if (calls.size > 0) say('Waiting for your answer to the link. Press Ctrl+C to stop the agent instead.');
   while (calls.size > 0) await Promise.all(calls);
 }

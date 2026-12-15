@@ -9,6 +9,8 @@ export interface IssuerQuestions {
   readonly ask: (change: IssuerChange, signal: AbortSignal) => Promise<boolean>;
   /** Where the questions are said. */
   attach(say: (line: string) => void): void;
+  /** Ends the questions: the one waiting is no, and so is any that comes later, without being shown. For when no line can answer one any more. */
+  close(): void;
   /** Takes `line` as the answer if a question is waiting, and says whether it did. */
   answer(line: string): boolean;
 }
@@ -16,7 +18,13 @@ export interface IssuerQuestions {
 export function createIssuerQuestions(): IssuerQuestions {
   let say: ((line: string) => void) | undefined;
   let waiting: ((yes: boolean) => void) | undefined;
+  let closed = false;
   return {
+    close() {
+      closed = true;
+      waiting?.(false);
+      waiting = undefined;
+    },
     attach: (to) => void (say = to),
     answer(line) {
       if (waiting === undefined) return false;
@@ -26,7 +34,7 @@ export function createIssuerQuestions(): IssuerQuestions {
       return true;
     },
     ask({ server, wallet, was, now }, signal) {
-      if (say === undefined) return Promise.resolve(false);
+      if (say === undefined || closed) return Promise.resolve(false);
       if (was === undefined) {
         // The first grant is taken. The person is shown who it says it is from, to compare with their wallet.
         say(`The grant is issued as ${now}, by ${wallet}, for ${server}. This agent takes later grants only of that issuer.`);

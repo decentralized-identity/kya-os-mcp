@@ -386,7 +386,8 @@ describe('a request that ends while the host is deciding', () => {
     expect(await second).toBe('issuer_changed');
     expect(agent.issuer).toBe(PERSON);
     expect(agent.grants).toHaveLength(1);
-    expect(await approval.collect()).toEqual({ state: 'ended', why: 'ended' });
+    // The request is over, and a collect after that says why the grant was not taken.
+    expect(await faultOf(approval.collect())).toBe('issuer_changed');
   });
 });
 

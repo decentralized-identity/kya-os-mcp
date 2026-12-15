@@ -99,8 +99,8 @@ export class AcceptedStatusLists {
   /**
    * Hold `list`, accepted at `time`, under `key` until its window ends (`skewMs` after the end it states, as the validity rule holds it),
    * or {@link UNBOUNDED_LIST_HOLD_MS} after `nowMs` when it states none. A list older than the one held leaves it held. A list of the
-   * same time replaces it: an issuer that revokes inside one signing window signs again with the time unchanged, so of two lists of one
-   * time the latest accepted is the one that has seen the most revocations.
+   * same time replaces it: an issuer that revokes inside one signing window signs again with the time unchanged, so the latest accepted
+   * is most likely the newer. It is not always: a copy of the same time that is behind and arrives last replaces it too.
    */
   hold(key: string, list: Record<string, unknown>, time: number, nowMs: number, skewMs: number): void {
     const held = this.lists.peek(key);

@@ -1,6 +1,6 @@
 {
   "suite": "kya-call-record",
-  "description": "Vectors of the call record (REFERENCE-IMPLEMENTATION.md, \"A call record a server signs\"). `read` is what a reader makes of a record; `hold` is what a wallet holds a record that was read to; `signatures` is what the check of the signature of a record against the DID document of its server comes to; `keys`, `tags` and `stopped` are what an implementation derives. The parties and the secret are test-only.",
+  "description": "Vectors of the call record (REFERENCE-IMPLEMENTATION.md, \"A call record a server signs\"). `read` is what a reader makes of a record; `hold` is what a wallet holds a record that was read to; `signatures` is what the check of the signature of a record against the DID document of its server comes to; `web` is which servers a wallet can check a record of; `keys`, `tags` and `stopped` are what an implementation derives. The parties and the secret are test-only.",
   "now": 1750000000,
   "parties": {
     "server": {
@@ -1354,6 +1354,83 @@
         "code": "invalid_proof",
         "transient": false
       }
+    }
+  ],
+  "web": [
+    {
+      "iss": "did:web:shop.example",
+      "onWeb": true,
+      "description": "A did:web on a public host."
+    },
+    {
+      "iss": "did:web:shop.example%3A8443",
+      "onWeb": true,
+      "description": "With a port."
+    },
+    {
+      "iss": "did:web:shop.example:path:x",
+      "onWeb": true,
+      "description": "With a path."
+    },
+    {
+      "iss": "did:webvh:QmScid:shop.example",
+      "onWeb": true,
+      "description": "A did:webvh."
+    },
+    {
+      "iss": "did:web:localhost",
+      "onWeb": false,
+      "description": "localhost."
+    },
+    {
+      "iss": "did:web:localhost%3A4444",
+      "onWeb": false,
+      "description": "localhost with a port."
+    },
+    {
+      "iss": "did:web:server.localhost",
+      "onWeb": false,
+      "description": "A name under localhost."
+    },
+    {
+      "iss": "did:web:127.0.0.1",
+      "onWeb": false,
+      "description": "A loopback address."
+    },
+    {
+      "iss": "did:web:127.0.0.1%3A4444",
+      "onWeb": false,
+      "description": "A loopback address with a port."
+    },
+    {
+      "iss": "did:web:10.0.0.5",
+      "onWeb": false,
+      "description": "A private address."
+    },
+    {
+      "iss": "did:web:192.168.1.7",
+      "onWeb": false,
+      "description": "Another private address."
+    },
+    {
+      "iss": "did:web:%5B%3A%3A1%5D",
+      "onWeb": false,
+      "description": "The IPv6 loopback."
+    },
+    {
+      "iss": "did:webvh:QmScid:localhost%3A4444",
+      "onWeb": false,
+      "description": "A did:webvh on localhost."
+    },
+    {
+      "iss": "did:key:z6Mk",
+      "onWeb": false,
+      "description": "A did:key, which names no host."
+    },
+    {
+      "iss": "",
+      "onWeb": false,
+      "description": "Nothing."
     }
   ],
   "keys": [

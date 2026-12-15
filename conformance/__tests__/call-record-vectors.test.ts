@@ -15,6 +15,7 @@ import {
   callRecordKey,
   readCallRecord,
   stoppedRecordId,
+  callRecordServerOnWeb,
   verifyCallRecordSignature,
   type CallRecordGrant,
 } from '../../src/delegation/index.js';
@@ -25,6 +26,7 @@ import type { ReadCase } from '../call-record/cases.js';
 import type { HoldCase } from '../call-record/hold-cases.js';
 import type { KeyCase, TagCase } from '../call-record/key-cases.js';
 import type { SignatureCase } from '../call-record/signature-cases.js';
+import type { WebCase } from '../call-record/web-cases.js';
 
 interface File {
   now: number;
@@ -33,6 +35,7 @@ interface File {
   read: ReadCase[];
   hold: HoldCase[];
   signatures: SignatureCase[];
+  web: WebCase[];
   keys: KeyCase[];
   tags: TagCase[];
   stopped: { grant: string; jti: string }[];
@@ -87,6 +90,10 @@ describe('the call record vectors', () => {
     const didResolver = { resolve: async (did: string) => (asked.push(did), vector.document as never) };
     expect(await verifyCallRecordSignature(vector.record, { didResolver })).toMatchObject(vector.expect);
     expect(asked.length > 0).toBe(vector.asksForDocument);
+  });
+
+  it.each(file.web.map((vector) => [vector.iss || '(nothing)', vector] as const))('web: %s', (_iss, vector) => {
+    expect(callRecordServerOnWeb(vector.iss)).toBe(vector.onWeb);
   });
 
   it('signature: covers each code a check can refuse with', () => {

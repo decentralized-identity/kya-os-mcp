@@ -103,6 +103,20 @@ describe("a needs_authorization answer of a server that lists wallets", () => {
     expect(answer.authorizationUrl).toBe(`${CONSENT}#request=${answer.signedRequest}`);
   });
 
+  it('states that the server sends call records only where it has a sink for them', async () => {
+    const didResolver: DIDResolver = { resolve: async (did) => (did === WALLET ? WALLET_DOCUMENT : null) };
+    const sink = { record: () => undefined, stopped: () => undefined };
+    const without = await (await shop()).call({ note: 1 }, await proof());
+    const withSink = await (await shop({ delegation: { trustedRootWallets: [WALLET], didResolver, callRecords: sink } })).call({ note: 1 }, await proof());
+    expect(readGrantRequest(without.answer.signedRequest)).not.toHaveProperty('records');
+    expect(readGrantRequest(withSink.answer.signedRequest)).toMatchObject({ records: true });
+  });
+
+  it('refuses a sink that is no sink as the middleware is made', async () => {
+    const didResolver: DIDResolver = { resolve: async () => null };
+    await expect(shop({ delegation: { trustedRootWallets: [WALLET], didResolver, callRecords: { record: () => undefined } as never } })).rejects.toThrow(/callRecords/);
+  });
+
   it('names the server to an agent that calls bare, and signs nothing for it', async () => {
     const { call } = await shop();
     const { answer } = await call({ note: 1 });

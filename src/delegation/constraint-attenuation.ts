@@ -2,7 +2,7 @@
  * Attenuation of what a delegation's constraints state beside its scopes (SPEC.md §6.3, §6.4).
  * Whatever enforces a constraint the chain walk does not, a CRISP budget or a member of the
  * envelope the library does not interpret, reads it from the presented credential, the chain's
- * last, alone. So a re-delegation may only narrow its parent's budget, and must replicate, as
+ * last, alone. A re-delegation may retain or narrow its parent's budget and must replicate, as
  * written, each member of `constraints` and of `constraints.crisp` its parent states that the walk
  * does not interpret. Pure: each function reads two credentials. Scope attenuation is
  * `./chain-attenuation.ts`'s; the chain walk applies both.

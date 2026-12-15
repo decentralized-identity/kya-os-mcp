@@ -1,6 +1,6 @@
 {
   "name": "@kya-os/mcp",
-  "version": "1.29.2",
+  "version": "1.29.3",
   "description": "Reference implementation of the KYA-OS protocol for Model Context Protocol servers: identity, delegation, proofs, sessions, and verifiable audit trails",
   "license": "MIT",
   "type": "module",
@@ -117,6 +117,13 @@
     "AUDITABILITY.md",
     "CONFORMANCE.md",
     "SPEC.md",
+    "SPEC-*.md",
+    "REFERENCE-IMPLEMENTATION.md",
+    "DEPRECATIONS.md",
+    "GOVERNANCE.md",
+    "CODEOWNERS",
+    "CONTRIBUTING.md",
+    "SECURITY.md",
     "UPGRADING.md"
   ],
   "scripts": {

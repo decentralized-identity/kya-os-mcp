@@ -23,6 +23,12 @@ import { WITHHELD_SUFFIX } from "../../utils/thrown-words.js";
 
 describe("validateScopeAttenuation (pure)", () => {
   const parent = cred({ id: "p", issuerDid: "did:a", subjectDid: "did:b", scopes: ["read", "write"] });
+  it("allows the same scopes in either order without requiring a strict reduction", () => {
+    for (const scopes of [["read", "write"], ["write", "read"]]) {
+      const child = cred({ id: "c", issuerDid: "did:b", subjectDid: "did:c", scopes });
+      expect(validateScopeAttenuation(parent, child).valid).toBe(true);
+    }
+  });
   it("allows a subset", () => {
     const child = cred({ id: "c", issuerDid: "did:b", subjectDid: "did:c", scopes: ["read"] });
     expect(validateScopeAttenuation(parent, child).valid).toBe(true);

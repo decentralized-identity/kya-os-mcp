@@ -28,7 +28,7 @@
  * batch of evidence signed at many times costs one verification of the log.
  */
 
-import { sha256 } from '../card/proof/canonical.js';
+import { sha256 } from '../utils/digest.js';
 import { base64urlEncodeFromBytes } from '../utils/base64.js';
 import { describeTimeout } from '../utils/deadline.js';
 import { checkJsonTokens } from '../utils/json-preflight.js';

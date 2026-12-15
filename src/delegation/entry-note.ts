@@ -16,7 +16,7 @@
  * nothing. It never throws.
  */
 
-import { sha256 } from '../card/proof/canonical.js';
+import { sha256 } from '../utils/digest.js';
 import type { DelegationCredential } from '../types/protocol.js';
 import { base64urlEncodeFromBytes } from '../utils/base64.js';
 import { strictBase64urlBytes, strictBase64urlText } from '../utils/base64-reading.js';

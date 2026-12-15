@@ -4,6 +4,16 @@ This file holds the detail behind the Upgrading entries in CHANGELOG.md: the ste
 Each release has one section, newest first, and declares every change of behaviour against the release before it.
 CHANGELOG.md says what changed and names the section here that says what to do about it.
 
+## From 1.29.2 to 1.29.3
+
+Applications using the SDK need no migration. This release changes how the source conformance harness reports coverage.
+
+- If you run your own adapter, an empty selection or a run in which every vector was skipped now returns `allMatched: false` and `status: "no_checks_run"`.
+- For a nonempty run with matching checks and optional skips, `allMatched` remains true. Check `allSelectedPassed` to require every selected vector to run and match.
+- For a full-suite claim, also check the executed IDs against the pinned suite. A filtered selection can pass on its own.
+
+The [reporting table](./CONFORMANCE.md#running-the-reference-implementation) lists the four outcomes. Suite 1.18.0 and its vectors are unchanged.
+
 ## From 1.29.0 or 1.29.1 to 1.29.2
 
 Both versions need these fixes. Version 1.29.1 only changed the TypeScript type for a compact credential in a Card proof.

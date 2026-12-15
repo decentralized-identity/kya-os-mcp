@@ -24,7 +24,8 @@ import { CALL_RECORD_MAX_AGE_SECONDS, CALL_RECORD_MAX_BATCH, CALL_RECORD_MAX_BOD
 import { callRecordSecretOf } from './call-record-key.js';
 import { readCallRecordService, callRecordServerOnWeb } from './call-record-service.js';
 import { signCallRecord, type CallRecordCall, type CallRecordSigner, type CallRecordStop } from './call-record-signing.js';
-import type { CallRecordSink } from './call-record-sink.js';
+import type { CallRecordGate, CallRecordSink } from './call-record-sink.js';
+import { callRecordSink } from './call-record-tap.js';
 import { createMemoryCallRecordStore, type CallRecordRow, type CallRecordStore } from './call-record-store.js';
 
 /** Why a record left the queue without a wallet keeping it. */
@@ -64,8 +65,8 @@ export interface CallRecordSenderOptions {
   readonly onDrop?: (drop: CallRecordDrop) => void;
 }
 
-/** A sink that also sends what it was told. */
-export interface CallRecordSender extends CallRecordSink {
+/** A sink that also sends what it was told, and is what `delegation.callRecords` takes: it is its own gate. */
+export interface CallRecordSender extends CallRecordSink, CallRecordGate {
   record(call: CallRecordCall, signer: CallRecordSigner): Promise<void>;
   stopped(stop: CallRecordStop, signer: CallRecordSigner): Promise<void>;
   /**
@@ -129,6 +130,8 @@ export function createCallRecordSender(options: CallRecordSenderOptions = {}): C
   const addresses = new Map<string, { until: number; address: string | undefined | 'unreadable' }>();
   let pass: Promise<number | undefined> | undefined;
   let timer: ReturnType<typeof setTimeout> | undefined;
+  /** When `timer` fires, in milliseconds since the epoch. */
+  let timerAt = 0;
 
   /** Logs `line` once for `topic`. */
   const sayOnce = (topic: string, line: string): void => {
@@ -146,9 +149,18 @@ export function createCallRecordSender(options: CallRecordSenderOptions = {}): C
     }
   };
 
-  /** Schedules the next pass in `ms`, by a timer that does not keep a process alive. */
+  /**
+   * Schedules the next pass in `ms`, by a timer that does not keep a process alive. A sooner time
+   * replaces a later one, so one wallet's retry an hour away holds up no other wallet's records.
+   */
   function schedule(ms: number): void {
-    if (!autoFlush || timer !== undefined) return;
+    if (!autoFlush) return;
+    const at = clock() + ms;
+    if (timer !== undefined) {
+      if (timerAt <= at) return;
+      clearTimeout(timer);
+    }
+    timerAt = at;
     timer = setTimeout(() => {
       timer = undefined;
       void flush().then((next) => {
@@ -233,9 +245,18 @@ export function createCallRecordSender(options: CallRecordSenderOptions = {}): C
     for (const [at, keys] of byTime) await store.later(keys, at);
   }
 
-  async function sendBatch(address: string, batch: readonly CallRecordRow[]): Promise<void> {
+  /**
+   * Sends `batch`. Gives back how many seconds the wallet should be left alone, where it did not answer
+   * as it should: a 429, a 503, no answer, or an answer that cannot be read. The rest of its rows are
+   * then kept for later without being sent.
+   */
+  async function sendBatch(address: string, batch: readonly CallRecordRow[]): Promise<number | undefined> {
     const at = seconds();
-    const later = (rows: readonly CallRecordRow[], wait?: number): Promise<void> => keepLater(rows, (row) => at + (wait ?? backoff(row.tries)));
+    const later = async (rows: readonly CallRecordRow[], wait?: number): Promise<number> => {
+      const waited = wait ?? backoff(Math.max(...rows.map(({ tries }) => tries)));
+      await keepLater(rows, () => at + waited);
+      return waited;
+    };
     let answer: Answer;
     try {
       answer = await post(address, batch.map(({ jws }) => jws));
@@ -248,12 +269,17 @@ export function createCallRecordSender(options: CallRecordSenderOptions = {}): C
     if (status === 400 || status === 413 || status === 415) {
       if (batch.length > 1) {
         const half = Math.ceil(batch.length / 2);
-        await sendBatch(address, batch.slice(0, half));
+        const first = await sendBatch(address, batch.slice(0, half));
+        if (first !== undefined) {
+          await later(batch.slice(half), first);
+          return first;
+        }
         return sendBatch(address, batch.slice(half));
       }
       logger.warn(`[kya-os] A wallet answered ${status} to one call record, so it is dropped.`);
       await store.done([batch[0]!.key]);
-      return drop(batch[0]!, 'refused', String(status));
+      drop(batch[0]!, 'refused', String(status));
+      return undefined;
     }
     const results = status === 200 && typeof answer.body === 'object' && answer.body !== null ? (answer.body as { results?: unknown }).results : undefined;
     if (!Array.isArray(results)) return later(batch);
@@ -276,6 +302,7 @@ export function createCallRecordSender(options: CallRecordSenderOptions = {}): C
     });
     if (ended.length > 0) await store.done(ended);
     await keepLater(waiting.map(({ row }) => row), (row) => at + (waiting.find((one) => one.row === row)!.wait ?? backoff(row.tries)));
+    return undefined;
   }
 
   /** `rows` as the batches a request may carry: at most 100 records and 256 KiB of body. */
@@ -305,7 +332,15 @@ export function createCallRecordSender(options: CallRecordSenderOptions = {}): C
       for (const row of rows) drop(row, 'no_address');
       return;
     }
-    for (const batch of batchesOf(rows)) await sendBatch(address, batch);
+    const batches = batchesOf(rows);
+    for (const [index, batch] of batches.entries()) {
+      const wait = await sendBatch(address, batch);
+      if (wait !== undefined) {
+        // The wallet did not answer as it should: what is left of the group waits, unsent.
+        await keepLater(batches.slice(index + 1).flat(), () => at + wait);
+        return;
+      }
+    }
   }
 
   async function run(): Promise<number | undefined> {
@@ -323,11 +358,16 @@ export function createCallRecordSender(options: CallRecordSenderOptions = {}): C
         const group = `${row.iss}\u0000${row.wallet}`;
         groups.set(group, [...(groups.get(group) ?? []), row]);
       }
-      await Promise.allSettled([...groups.values()].map((rows) => sendGroup(rows, at)));
+      const settled = await Promise.allSettled([...groups.values()].map((rows) => sendGroup(rows, at)));
+      for (const result of settled) {
+        if (result.status === 'rejected') logger.warn(`[kya-os] A wallet's call records could not be sent: ${loggedWords(result.reason)}`);
+      }
       return await store.next();
     } catch (error) {
       logger.warn(`[kya-os] A pass of call records failed: ${loggedWords(error)}`);
-      return undefined;
+      // Never "none due": a runtime would set no alarm, and what is queued would sit until the next call.
+      const soonest = seconds() + backoff(0);
+      return await store.next().then((next) => Math.max(next ?? 0, soonest), () => soonest);
     }
   }
 
@@ -338,5 +378,6 @@ export function createCallRecordSender(options: CallRecordSenderOptions = {}): C
     return pass;
   }
 
-  return { record: queue, stopped: queue, flush };
+  const sink: CallRecordSink = { record: queue, stopped: queue };
+  return { ...sink, ...callRecordSink(sink), flush } as CallRecordSender;
 }

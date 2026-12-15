@@ -53,6 +53,24 @@ describe('createMemoryCallRecordStore', () => {
     expect((await store.due(5000, 10)).map(({ jws }) => jws)).toEqual(['jws-2', 'jws-5', 'jws-6']);
   });
 
+  it('applies its limit to each server: one busy server fills its own share, and another\'s stop survives', async () => {
+    const store = createMemoryCallRecordStore();
+    const busy = (n: number, changed: Partial<CallRecordRow> = {}) => row(n, { iss: 'did:web:busy.example', ...changed });
+    const quiet = (n: number, changed: Partial<CallRecordRow> = {}) => row(n, { iss: 'did:web:quiet.example', ...changed });
+    await store.put([quiet(100, { event: 'stopped' }), quiet(101)], 3);
+    const dropped = await store.put(Array.from({ length: 10 }, (_, n) => busy(n)), 3);
+    expect(dropped.map(({ iss }) => iss)).toEqual(Array(7).fill('did:web:busy.example'));
+    expect((await store.due(5000, 20)).map(({ jws }) => jws).filter((jws) => ['jws-100', 'jws-101'].includes(jws))).toEqual(['jws-100', 'jws-101']);
+    expect((await store.due(5000, 20)).filter(({ iss }) => iss === 'did:web:busy.example')).toHaveLength(3);
+  });
+
+  it('keeps a stop of the busy server too, until no call of its own is left', async () => {
+    const store = createMemoryCallRecordStore();
+    const busy = (n: number, changed: Partial<CallRecordRow> = {}) => row(n, { iss: 'did:web:busy.example', ...changed });
+    await store.put([busy(1, { event: 'stopped' }), ...Array.from({ length: 5 }, (_, n) => busy(10 + n))], 3);
+    expect((await store.due(5000, 20)).map(({ event }) => event).sort()).toEqual(['call', 'call', 'stopped']);
+  });
+
   it('drops the oldest stop when only stops are held', async () => {
     const store = createMemoryCallRecordStore();
     const stop = (n: number) => row(n, { event: 'stopped' });

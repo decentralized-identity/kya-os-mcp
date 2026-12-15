@@ -713,10 +713,24 @@ The vectors of the workload identity profile are held the same way: each code, a
 ```bash
 pnpm install
 pnpm run conformance               # run all vectors, exit non-zero on any mismatch
-pnpm run conformance -- --category signed-proof   # one category
-pnpm run conformance -- --json     # machine-readable report
+pnpm exec tsx conformance/bin.ts --category signed-proof   # one category
+pnpm exec tsx conformance/bin.ts --json > report.json
 pnpm run conformance --reference   # the normative suite and the reference suite, which is not normative
 ```
+
+The reference CLI exits 0 only when every selected vector ran and matched. A mismatch or incomplete selection exits 1. An invalid filter exits 2.
+Its JSON records the selection and the normative suite's manifest hashes. These identify the pinned suite, even for a filtered run. They do not certify which vectors ran.
+
+| Report status | Meaning | `allMatched` | `allSelectedPassed` |
+| --- | --- | --- | --- |
+| `pass` | Every selected check ran and matched, at least one ran | true | true |
+| `pass_with_skips` | All executed checks matched and optional categories were skipped | true | false |
+| `no_checks_run` | The selection was empty or every check was skipped | false | false |
+| `fail` | At least one mismatch or adapter error, regardless of skips | false | false |
+
+For an adapter that implements only some profiles, report `executed`, `skipped` and `skippedCategories`. A filtered pass covers that selection alone.
+Before claiming a tier, compare the executed IDs and expected outcomes against that exact pinned tier. Every required ID must appear once and pass. Reference-only results do not count toward a normative claim.
+The Python verifier's `--tier` option filters cross-language checks, some of which aggregate several vectors. Its output is not a per-vector conformance report.
 
 CI runs this on every push/PR (the **Protocol Conformance Harness** job).
 
@@ -875,7 +889,7 @@ pnpm run conformance:differential [--seed N] [--count N] [--keep PATH]
 
 Suite 1.18.0 adds the 122 vectors of the workload identity profile, SPEC-WORKLOAD.md 1.0.0, 51 in `agent-deployment.json` and 71 in `workload-identity.json`, for 667 vectors total, and the reference suite holds four more (see [Workload Identity Profile Conformance](#workload-identity-profile-conformance)).
 Each file is a category of its own, with an adapter method of its own, `verifyAgentDeployment` and `verifyWorkloadIdentity`, and both methods are optional, as the profile is.
-An adapter written for suite 1.17.0 or earlier still type-checks against `conformance/types.ts`, and the runner reports the vectors of a category it has no method for as skipped, neither passed nor failed, so it passes the rest of the suite as before.
+An adapter written for suite 1.17.0 can omit these methods. The runner marks their categories skipped. If every other selected check passes, the result is `pass_with_skips`. If no check runs, the result is `no_checks_run`.
 `AdapterResult` gains four optional members, `code`, `transient`, `deployment` and `identity`, and every vector of the two files states `expectedReport`, a `WorkloadExpectation`.
 The two files and their overlays are generated deterministically by `pnpm run conformance:generate:workload`, which writes no other file; the other vector files change only their `version`.
 The Python cross-language check reads every vector of both suites with `workload_codes.py`, but the eleven of an X.509-SVID.
@@ -1014,13 +1028,14 @@ const myAdapter: ConformanceAdapter = {
   async verifyCardProof(input)        { /* org.kya-os/proof.v1 holder-of-key proof */ },
   async verifyEntityCard(input)       { /* parseCard + verifyCard; from suite 1.17.0, also its report of the Card */ },
   async verifyAuditIntegrity(input)   { /* JCS event digest + RFC 9162 proofs */ },
+  async evaluateNegotiation(input)    { /* MCP extension negotiation */ },
   async verifyAgentDeployment(input)  { /* optional, suite 1.18.0: SPEC-WORKLOAD.md §5.2 and §6 */ },
   async verifyWorkloadIdentity(input) { /* optional, suite 1.18.0: SPEC-WORKLOAD.md §3 */ },
 };
 
 const report = await runConformance(myAdapter, loadVectors());
 console.log(formatReport(report));
-process.exit(report.allMatched ? 0 : 1);
+process.exitCode = report.allMatched ? 0 : 1; // use allSelectedPassed to require zero skips
 ```
 
 **Adapter contract.** Every method takes a vector's `input` and returns
@@ -1329,7 +1344,7 @@ Suite 1.18.0 holds two of them, each in a category of its own with an optional a
 | `vectors/workload-identity.json` | `workload-identity` | `verifyWorkloadIdentity` | 71 | A workload verifier (§3) |
 
 An implementation conforms as a deployment verifier or a workload verifier when it passes every vector of that role's category.
-An adapter for an implementation that has neither role leaves both methods out, and the runner reports the vectors of each category it has no method for as skipped, neither passed nor failed, so they change nothing of the rest of the suite.
+An adapter for an implementation that has neither role leaves both methods out. The runner skips those vectors. A selection containing only skipped categories reports `no_checks_run` and cannot support a conformance claim.
 No vector holds an issuer (§5.1) or an enforcement point (§8).
 
 ### What a vector of the profile states

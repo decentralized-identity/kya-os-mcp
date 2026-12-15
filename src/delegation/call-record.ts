@@ -42,15 +42,14 @@ export const CALL_RECORD_EVENTS = ['call', 'stopped'] as const;
 
 /**
  * Why a call under a grant that verified was refused, of the library's refusal codes: the grant ended
- * or was revoked, whether by its status list or by the operator's, the scope is not one it covers, the
- * agent's proof of the call failed, or the status list could not be read.
+ * or was revoked, whether by its status list or by the operator's, the scope is not one it covers, or
+ * the status list could not be read. The agent's proof of the call is not among them: a record is made
+ * only once that proof has verified, so a record never says that an agent tried.
  */
 export const CALL_RECORD_REASONS = [
   'delegation_expired',
   'delegation_revoked',
   'insufficient_scope',
-  'invalid_proof',
-  'holder_binding_failed',
   'status_unavailable',
 ] as const satisfies readonly RefusalCode[];
 
@@ -119,8 +118,6 @@ const PLAIN_DID = /^did:[a-z0-9]+:[^/?#\s]+$/;
 const BARE_UUID = /^[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}$/;
 /** The name of a member a record's `crit` may name. */
 const MEMBER_NAME = /^[A-Za-z0-9_.-]{1,64}$/;
-/** The members a reader of this format understands beyond those it defines: none. */
-const UNDERSTOOD_MEMBERS: readonly string[] = [];
 
 type Payload = Readonly<Record<string, unknown>>;
 type Rule = (value: unknown, payload: Payload) => boolean | Promise<boolean>;
@@ -132,10 +129,11 @@ const isOneOf = (words: readonly string[]) => (value: unknown): boolean => typeo
 const COMMON: Readonly<Record<string, Rule>> = {
   iss: (value) => isName(value) && didHost(value) !== undefined,
   aud: (value) => isName(value) && PLAIN_DID.test(value),
+  // Before `jti`, which for `stopped` is made of it: a rule is asked only once those before it hold.
+  grant: (value) => isName(value) && !BARE_UUID.test(value),
   jti: async (value, { event, grant }) =>
     typeof value === 'string' && (event === 'stopped' ? value === (await stoppedRecordId(grant as string)) : CALL_ID.test(value)),
   iat: isWhole,
-  grant: (value) => isName(value) && !BARE_UUID.test(value),
   agent: (value) => isName(value) && extractPublicKeyFromDidKey(value) !== null,
   event: isOneOf(CALL_RECORD_EVENTS),
 };
@@ -157,14 +155,15 @@ function membersOf(event: string, outcome: unknown): Readonly<Record<string, Rul
   return { ...COMMON, ...CALL, ...reason };
 }
 
-/** Whether `crit` is a list of 1 or more names, each once, each a member of the payload, and none the format defines. */
+/** The member of `crit` that refuses the record, or `crit` itself where it is not a list of 1 or more names, each once. */
 function critFault(payload: Payload, defined: readonly string[]): string | undefined {
   const { crit } = payload;
   if (crit === undefined) return undefined;
   const names = isListOf(crit, (name): name is string => typeof name === 'string' && MEMBER_NAME.test(name)) ? crit : undefined;
   if (names === undefined || names.length === 0 || new Set(names).size !== names.length) return 'crit';
-  const refused = names.find((name) => name === 'crit' || defined.includes(name) || !Object.hasOwn(payload, name) || !UNDERSTOOD_MEMBERS.includes(name));
-  return refused === undefined ? undefined : refused;
+  // This version understands no member beyond those it names, so a valid `crit` is refused, naming its first
+  // fault or else its first member. A later version that understands one reads a `crit` of only those.
+  return names.find((name) => name === 'crit' || defined.includes(name) || !Object.hasOwn(payload, name)) ?? names[0];
 }
 
 /** The JSON object a segment carries, every member named once, or `undefined` for a segment that is not base64url of the UTF-8 of one. */
@@ -202,8 +201,8 @@ async function refusedMember(payload: Payload, members: Readonly<Record<string, 
  * signature. Never throws.
  *
  * A member that is not named by the format is dropped from what is read, unless the payload's `crit`
- * names it, and then the record is refused with the fault `crit`. A payload member the format names
- * twice, as one JSON object cannot, is refused as the `form`.
+ * names it, and then the record is refused with the fault `crit`. A member the payload names twice is
+ * refused as the `form`.
  */
 export async function readCallRecord(record: unknown): Promise<CallRecordReading> {
   if (typeof record !== 'string') return { read: false, fault: 'form' };

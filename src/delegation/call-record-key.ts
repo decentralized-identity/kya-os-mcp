@@ -104,9 +104,9 @@ export async function callRecordArgsMatch(args: string, key: string, callArgumen
 
 /**
  * The `jti` of the one `stopped` record a grant has: SHA-256 of the label, a zero byte and the
- * grant's id, 43 characters of base64url. A server that sends the record again, as one does that
- * restarted and forgot, sends the same `jti`, so a wallet that keeps one row for each (grant, `jti`)
- * keeps one.
+ * grant's id, 43 characters of base64url. A server that restarted and forgot it sent one sends
+ * another with the same `jti` (its `iat` differs), so a wallet that keeps one row for each (grant,
+ * `jti`) keeps one.
  */
 export async function stoppedRecordId(grant: string): Promise<string> {
   return base64urlEncodeFromBytes(await sha256(new TextEncoder().encode(`${CALL_RECORD_STOPPED_LABEL}\u0000${grant}`)));

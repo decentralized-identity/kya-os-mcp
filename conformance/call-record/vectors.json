@@ -112,50 +112,6 @@
       }
     },
     {
-      "id": "refused-call-invalid_proof",
-      "description": "A call refused as invalid_proof.",
-      "record": "eyJhbGciOiJFZERTQSIsInR5cCI6Imt5YS1jYWxsLXJlY29yZCtqd3QiLCJraWQiOiJkaWQ6d2ViOnNlcnZlci5leGFtcGxlLmNvbSNrZXktMSJ9.eyJpc3MiOiJkaWQ6d2ViOnNlcnZlci5leGFtcGxlLmNvbSIsImF1ZCI6ImRpZDp3ZWI6d2FsbGV0LmV4YW1wbGUiLCJqdGkiOiJBQUVDQXdRRkJnY0lDUW9MREEwT0R4QVIiLCJpYXQiOjE3NTAwMDAwMDAsImdyYW50IjoidXJuOnV1aWQ6M2YyYjhjNjQtNWQxZS00YTdiLTljMGQtMWUyZjNhNGI1YzZkIiwiYWdlbnQiOiJkaWQ6a2V5Ono2TWtvYkNnaVN1enZEM1NkaFBHUVBDQ1NKb0g1OGRQeERXQ1phWkdCbzE0S3draSIsImV2ZW50IjoiY2FsbCIsInNjb3BlIjoibm90ZXM6d3JpdGUiLCJvdXRjb21lIjoicmVmdXNlZCIsImFyZ3MiOiJTcV84U2ZGNVNWeTktWWpsbmRxMVZEbEVqRUsxZlZjUnNzVFU2YXBDVERzIiwicmVhc29uIjoiaW52YWxpZF9wcm9vZiJ9.oTeHUGM4ZHAr705bZmEN3CMc4isQphrs3Z0EttMjeOW2lOsin04OtOHVvMGKX6k1TwbPLcoUe-Y7QTCXNvc4Bw",
-      "expect": {
-        "read": true,
-        "record": {
-          "iss": "did:web:server.example.com",
-          "aud": "did:web:wallet.example",
-          "jti": "AAECAwQFBgcICQoLDA0ODxAR",
-          "iat": 1750000000,
-          "grant": "urn:uuid:3f2b8c64-5d1e-4a7b-9c0d-1e2f3a4b5c6d",
-          "agent": "did:key:z6MkobCgiSuzvD3SdhPGQPCCSJoH58dPxDWCZaZGBo14Kwki",
-          "event": "call",
-          "scope": "notes:write",
-          "outcome": "refused",
-          "args": "Sq_8SfF5SVy9-Yjlndq1VDlEjEK1fVcRssTU6apCTDs",
-          "reason": "invalid_proof",
-          "kid": "did:web:server.example.com#key-1"
-        }
-      }
-    },
-    {
-      "id": "refused-call-holder_binding_failed",
-      "description": "A call refused as holder_binding_failed.",
-      "record": "eyJhbGciOiJFZERTQSIsInR5cCI6Imt5YS1jYWxsLXJlY29yZCtqd3QiLCJraWQiOiJkaWQ6d2ViOnNlcnZlci5leGFtcGxlLmNvbSNrZXktMSJ9.eyJpc3MiOiJkaWQ6d2ViOnNlcnZlci5leGFtcGxlLmNvbSIsImF1ZCI6ImRpZDp3ZWI6d2FsbGV0LmV4YW1wbGUiLCJqdGkiOiJBQUVDQXdRRkJnY0lDUW9MREEwT0R4QVIiLCJpYXQiOjE3NTAwMDAwMDAsImdyYW50IjoidXJuOnV1aWQ6M2YyYjhjNjQtNWQxZS00YTdiLTljMGQtMWUyZjNhNGI1YzZkIiwiYWdlbnQiOiJkaWQ6a2V5Ono2TWtvYkNnaVN1enZEM1NkaFBHUVBDQ1NKb0g1OGRQeERXQ1phWkdCbzE0S3draSIsImV2ZW50IjoiY2FsbCIsInNjb3BlIjoibm90ZXM6d3JpdGUiLCJvdXRjb21lIjoicmVmdXNlZCIsImFyZ3MiOiJTcV84U2ZGNVNWeTktWWpsbmRxMVZEbEVqRUsxZlZjUnNzVFU2YXBDVERzIiwicmVhc29uIjoiaG9sZGVyX2JpbmRpbmdfZmFpbGVkIn0.HlGFR6PPqPerxVwR6r9pEAP0zqu-xNU7VXeNFMz9bADAuH25wbKpCDV20r6L7xxAvmX336uduvd4LpYq2pP1BQ",
-      "expect": {
-        "read": true,
-        "record": {
-          "iss": "did:web:server.example.com",
-          "aud": "did:web:wallet.example",
-          "jti": "AAECAwQFBgcICQoLDA0ODxAR",
-          "iat": 1750000000,
-          "grant": "urn:uuid:3f2b8c64-5d1e-4a7b-9c0d-1e2f3a4b5c6d",
-          "agent": "did:key:z6MkobCgiSuzvD3SdhPGQPCCSJoH58dPxDWCZaZGBo14Kwki",
-          "event": "call",
-          "scope": "notes:write",
-          "outcome": "refused",
-          "args": "Sq_8SfF5SVy9-Yjlndq1VDlEjEK1fVcRssTU6apCTDs",
-          "reason": "holder_binding_failed",
-          "kid": "did:web:server.example.com#key-1"
-        }
-      }
-    },
-    {
       "id": "refused-call-status_unavailable",
       "description": "A call refused as status_unavailable.",
       "record": "eyJhbGciOiJFZERTQSIsInR5cCI6Imt5YS1jYWxsLXJlY29yZCtqd3QiLCJraWQiOiJkaWQ6d2ViOnNlcnZlci5leGFtcGxlLmNvbSNrZXktMSJ9.eyJpc3MiOiJkaWQ6d2ViOnNlcnZlci5leGFtcGxlLmNvbSIsImF1ZCI6ImRpZDp3ZWI6d2FsbGV0LmV4YW1wbGUiLCJqdGkiOiJBQUVDQXdRRkJnY0lDUW9MREEwT0R4QVIiLCJpYXQiOjE3NTAwMDAwMDAsImdyYW50IjoidXJuOnV1aWQ6M2YyYjhjNjQtNWQxZS00YTdiLTljMGQtMWUyZjNhNGI1YzZkIiwiYWdlbnQiOiJkaWQ6a2V5Ono2TWtvYkNnaVN1enZEM1NkaFBHUVBDQ1NKb0g1OGRQeERXQ1phWkdCbzE0S3draSIsImV2ZW50IjoiY2FsbCIsInNjb3BlIjoibm90ZXM6d3JpdGUiLCJvdXRjb21lIjoicmVmdXNlZCIsImFyZ3MiOiJTcV84U2ZGNVNWeTktWWpsbmRxMVZEbEVqRUsxZlZjUnNzVFU2YXBDVERzIiwicmVhc29uIjoic3RhdHVzX3VuYXZhaWxhYmxlIn0.M3lwOUAMTRmHqY2aNGg2gFxlCopJWFo6ewrXe4RwZWs5uZyOZdTSOfFjGEq1A99HCJcM02CTnVUTNXUweeaNCg",

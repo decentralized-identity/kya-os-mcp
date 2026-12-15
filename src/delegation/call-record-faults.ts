@@ -29,7 +29,7 @@ export interface CallRecordGrant {
  * `grant` the wallet does not hold, whose `iss` is not the grant's audience, or whose `aud` is not the
  * wallet, all three answered alike so that a sender learns nothing of which grants exist;
  * `wrong_agent`; `scope_not_granted`; and for time `not_yet_valid` (an `iat` ahead of the wallet's
- * clock by more than 120 seconds), `too_old` (more than 24 hours behind it) and `before_grant`.
+ * clock by more than 120 seconds), `too_old` (more than 24 hours behind it) and `before_grant` (more than 120 seconds before the grant was issued).
  */
 export type CallRecordHoldFault = 'unknown_grant' | 'wrong_agent' | 'scope_not_granted' | 'not_yet_valid' | 'too_old' | 'before_grant';
 
@@ -49,5 +49,6 @@ export function callRecordFault(
   if (record.event === 'call' && record.outcome === 'allowed' && !grant.scopes.includes(record.scope)) return 'scope_not_granted';
   if (record.iat > now + CALL_RECORD_SKEW_SECONDS) return 'not_yet_valid';
   if (record.iat < now - CALL_RECORD_MAX_AGE_SECONDS) return 'too_old';
-  return record.iat < grant.issued ? 'before_grant' : undefined;
+  // The same skew as for the future: a server whose clock is a little behind makes the first record of a grant.
+  return record.iat < grant.issued - CALL_RECORD_SKEW_SECONDS ? 'before_grant' : undefined;
 }

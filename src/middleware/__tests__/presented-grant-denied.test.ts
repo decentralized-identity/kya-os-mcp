@@ -63,7 +63,8 @@ describe('a grant the operator denies', () => {
   it('is refused as revoked, and carries the grant as verified: its id, agent, root, wallet and scopes', async () => {
     const taken = await checkWith(() => false).verdict(grant.jwt, server.did, true);
     expect(taken).toMatchObject({ valid: true });
-    const { grant: held } = taken as Extract<PresentedGrantVerdict, { valid: true }>;
+    // The walk reports a chain's end only for a chain that passed, so a denied grant has no expiresAt.
+    const { expiresAt: _expiresAt, ...held } = (taken as Extract<PresentedGrantVerdict, { valid: true }>).grant;
     const { verdict, asked } = checkWith(() => true);
     const denied = await verdict();
     expect(denied).toMatchObject({ valid: false, stage: 'grant', code: 'delegation_revoked', verified: held });

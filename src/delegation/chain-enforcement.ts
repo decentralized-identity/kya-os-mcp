@@ -173,8 +173,14 @@ export interface ChainValidationResult extends EvaluatedCredentials, RefusalCodi
   reason?: string;
   /** Earliest verified credential/constraint expiry across the chain (ms epoch). */
   expiresAt?: number;
-  /** The wallet whose entry note admitted the root, on a chain that validated. Absent for a root no note admitted. */
+  /** The wallet whose entry note admitted the root, on a chain that validated or that the operator's list denied. Absent for a root no note admitted. */
   rootWallet?: string;
+  /**
+   * Set only on a chain the operator's list denied. The list is asked only once everything else held
+   * (every signature, the root admitted, the audience, the status), so a chain refused for this reason
+   * was a real grant, and no other refusal says so.
+   */
+  operatorDenied?: true;
   /**
    * Non-fatal findings worth logging on a chain that validated: each way a
    * re-delegation is wider than its parent ({@link attenuationWarnings}).
@@ -219,7 +225,9 @@ export async function validateDelegationChain(
 }
 
 /** What the walk of a chain comes to: a chain that validated, with what it found, or a coded refusal. */
-type ChainVerdict = (Passed & { readonly expiresAt?: number; readonly rootWallet?: string; readonly warnings?: string[] }) | Refusal;
+type ChainVerdict =
+  | (Passed & { readonly expiresAt?: number; readonly rootWallet?: string; readonly warnings?: string[] })
+  | (Refusal & { readonly operatorDenied?: true; readonly rootWallet?: string });
 
 let warnedUnpinnedRootIssuer = false;
 
@@ -416,7 +424,7 @@ async function walkChain(
   }
   if (deps.operatorList) {
     const denied = await operatorListRefusal(chain, deps.operatorList, ask);
-    if (denied !== undefined) return denied;
+    if (denied !== undefined) return { ...denied, ...(denied.operatorDenied && noted !== undefined ? { rootWallet: noted.wallet } : {}) };
   }
 
   return {

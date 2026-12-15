@@ -40,7 +40,7 @@ const THE_LIST = "the operator's list";
  * Why `chain`, whose last credential is the one presented, is refused by `operatorList`, or
  * `undefined` when the list lets every credential of it pass. Each is asked about in turn, root
  * first, through `ask`, which gives each answer the walk's deadline, and only a literal `false`
- * lets the walk go on to the next: `true` refuses the chain as `delegation_revoked`, through the
+ * lets the walk go on to the next: `true` refuses the chain as `delegation_revoked`, with `operatorDenied: true`, through the
  * credential denied when it is not the presented one; an answer that is neither `true` nor `false`
  * as `status_unavailable`; a throw as `status_unavailable`, or with the code of a `RefusalError` it
  * throws; and no answer within the deadline as `deadline_exceeded`. So a list that cannot be read
@@ -50,7 +50,7 @@ export async function operatorListRefusal(
   chain: readonly DelegationCredential[],
   operatorList: OperatorList,
   ask: Ask,
-): Promise<Refusal | undefined> {
+): Promise<(Refusal & { readonly operatorDenied?: true }) | undefined> {
   const leafId = extractDelegationFromVC(chain[chain.length - 1]!).id;
   for (const credential of chain) {
     const delegation = extractDelegationFromVC(credential);
@@ -62,7 +62,8 @@ export async function operatorListRefusal(
       return refusal(refusalCodeOf(error, 'status_unavailable'), checkFailure(delegation.id, error));
     }
     if (answer === false) continue;
-    if (answer === true) return refusal('delegation_revoked', deniedReason(leafId, delegation.id));
+    // Only an answer of `true` is a denial: a list that cannot answer refuses too, and says nothing of the grant.
+    if (answer === true) return { ...refusal('delegation_revoked', deniedReason(leafId, delegation.id)), operatorDenied: true };
     return refusal('status_unavailable', `${opening(delegation.id)}: its answer (${describeValue(answer)}) is neither true nor false`);
   }
   return undefined;

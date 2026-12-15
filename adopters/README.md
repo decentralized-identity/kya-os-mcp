@@ -48,6 +48,7 @@ A fixture prints `PASS <fixture>: <what it showed>`, or one `FAIL <fixture>: <ca
 | `separate-status-signer` | A status list signed by a DID other than the credential's issuer, trusted through `statusListIssuers`. |
 | `with-kya-os-defaults` | `withKyaOs` with its defaults, called in process through `serveInProcess`, under a pinned root. |
 | `trusted-root-issuers` | `withKyaOs` with a tool gated on a delegation: `delegation.trustedRootIssuers`, `development: true` and `delegation.allowAnyRootIssuer: true`, and the refusal when none is set. |
+| `person-grant-refusals` | `createKyaOsMiddleware` and `serveInProcess` with `delegation.trustedRootWallets`: the package's refusal suite runs at start and the server does not serve if it would admit a bad grant; `createPresentedGrantCheck` with `runPersonGrantRefusals` for a host with no start. |
 | `proofs-before-status` | `evaluateDelegationChain` with `verifyHopProof`: signed chains pass, while an edited hop is refused before the status checker or fetch runs. |
 | `proof-key-relationships` | A builder-generated did:web document still verifies detached proofs and projects CIMD keys; authentication-only keys cannot verify proofs, and assertion-only keys cannot authenticate clients. |
 | `card-root-issuers` | `requireDelegation` from `@kya-os/mcp/card`: `trustedRootIssuers`, `development: true` and `allowAnyRootIssuer: true`, and the refusal when nothing pins the root. |

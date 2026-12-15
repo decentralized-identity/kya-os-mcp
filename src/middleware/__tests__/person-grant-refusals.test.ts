@@ -1,0 +1,212 @@
+/**
+ * The refusal suite of `kya-person-grant-1` (`../person-grant-refusals.ts`): a fixed set of bad grants, each a good one with one defect, run through
+ * a server's OWN check with its own settings. A server that lists wallets will not serve if one passes.
+ */
+import { describe, expect, it, vi } from 'vitest';
+import { MemoryNonceCacheProvider } from '../../providers/memory.js';
+import { NodeCryptoProvider } from '../../__tests__/utils/node-crypto-provider.js';
+import { logger } from '../../logging/index.js';
+import type { StatusListResolver } from '../../delegation/vc-verifier.types.js';
+import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
+import { generateDidKeyFromBase64, didKeyFragment } from '../../utils/did-helpers.js';
+import { createKyaOsMiddleware } from '../with-kya-os.js';
+import { withKyaOs } from '../with-kya-os-server.js';
+import { toMcpToolCallback } from '../mcp-tool-callback.js';
+import { serveInProcess } from '../serve-in-process.js';
+import { createPresentedGrantCheck, type PresentedGrantServer } from '../presented-grant-check.js';
+import { PersonGrantRefusalError, runPersonGrantRefusals } from '../person-grant-refusals.js';
+
+const crypto = new NodeCryptoProvider();
+const SERVER: PresentedGrantServer = { serverDid: 'did:web:shop.example', trustedRootWallets: ['did:web:real-wallet.example'] };
+
+const checkOf = (delegation: Record<string, unknown> = {}, nonceCache = new MemoryNonceCacheProvider()) =>
+  createPresentedGrantCheck({ cryptoProvider: crypto, nonceCache, delegation: delegation as never, statusListCacheTtlMs: 0 });
+
+describe('a correct server', () => {
+  it('refuses every bad grant for the rule it breaks, and admits the one good grant it is compared with', async () => {
+    const report = await runPersonGrantRefusals(checkOf(), SERVER);
+    expect(report.status).toBe('passed');
+    expect(report.control).toBe('admitted');
+    expect(report.cases.length).toBeGreaterThanOrEqual(18);
+    expect(report.cases.filter((one) => one.outcome !== 'refused')).toEqual([]);
+    for (const one of report.cases) expect(one.expected, one.name).toContain(one.code);
+  });
+
+  it('has a case for each part of the profile: the note, the audience and end, the agent\'s proof taken once, and the status list', async () => {
+    const { cases } = await runPersonGrantRefusals(checkOf(), SERVER);
+    const names = new Set(cases.map((one) => one.name));
+    for (const wanted of ['no entry note', 'a wallet the server does not list', 'no audience', 'an audience of another server', 'no end', 'an end that has passed', 'no holder proof', 'a proof used twice', 'a revoked entry', 'a list that cannot be read', 'a list another DID signed', 'no status entry']) {
+      expect(names.has(wanted), wanted).toBe(true);
+    }
+  });
+});
+
+describe('the wallet list of the server', () => {
+  it('is replaced for a probe, not read: a list a host gives as a function, which may read the network, is not called by a run', async () => {
+    let calls = 0;
+    const server: PresentedGrantServer = { serverDid: 'did:web:shop.example', trustedRootWallets: async () => { calls += 1; return ['did:web:real-wallet.example']; } };
+    const report = await runPersonGrantRefusals(checkOf(), server);
+    expect(report.status).toBe('passed');
+    expect(calls).toBe(0);
+  });
+});
+
+describe('a server that would admit a bad grant', () => {
+  it('fails, naming the case, where its own status resolver says every entry is clear', async () => {
+    const clearEverything: StatusListResolver = { checkStatus: async () => false };
+    const report = await runPersonGrantRefusals(checkOf({ statusListResolver: clearEverything }), SERVER);
+    expect(report.status).toBe('failed');
+    // A resolver that clears everything admits each grant whose refusal rests on the list: the revoked entry, the list no one can read and the list another DID signed.
+    expect(report.cases.filter((one) => one.outcome === 'admitted').map((one) => one.name)).toEqual(['a revoked entry', 'a list that cannot be read', 'a list another DID signed']);
+  });
+
+  it('is told apart from one that cannot be exercised: a status resolver that cannot read the probe\'s list leaves the whole run unexercised, never passed', async () => {
+    const unreadable: StatusListResolver = { checkStatus: async () => { throw new Error('connection refused'); } };
+    const error = vi.spyOn(logger, 'error').mockImplementation(() => undefined);
+    const report = await runPersonGrantRefusals(checkOf({ statusListResolver: unreadable }), SERVER);
+    expect(report.status).toBe('unexercised');
+    expect(report.control).toBe('refused');
+    expect(report.controlCode).toBe('status_unavailable');
+    expect(error).toHaveBeenCalledTimes(1);
+    expect(String(error.mock.calls[0]![0])).toMatch(/status_unavailable/);
+    error.mockRestore();
+  });
+});
+
+describe('what a run leaves behind', () => {
+  it('writes no log line, uses none of the server\'s own replay store, and leaves its caches as they were', async () => {
+    const store = new MemoryNonceCacheProvider();
+    const consume = vi.spyOn(store, 'consume');
+    // What an operator reads is what reaches the console, below the logger.
+    const spies = (['debug', 'info', 'warn', 'error'] as const).map((level) => vi.spyOn(console, level).mockImplementation(() => undefined));
+    logger.configure({ level: 'debug' });
+    const report = await runPersonGrantRefusals(checkOf({}, store), SERVER);
+    expect(report.status).toBe('passed');
+    expect(spies.map((spy) => spy.mock.calls.length)).toEqual([0, 0, 0, 0]);
+    expect(consume).not.toHaveBeenCalled();
+    for (const spy of spies) spy.mockRestore();
+  });
+});
+
+describe('a probe cannot be switched on for a real call', () => {
+  it('is no member a caller can set: a trust object carrying any probe-looking member changes nothing, and a real call that presents the probe\'s grant is refused', async () => {
+    const check = checkOf();
+    const captured: { grant?: string; note?: string } = {};
+    const { grantOfProbe } = await import('../person-grant-refusals.js');
+    const good = await grantOfProbe(crypto, SERVER.serverDid);
+    captured.grant = good.grant;
+    captured.note = good.note;
+    const verdict = await check.check({ toolName: 'probe.run', args: {}, grant: good.grant, entryNote: good.note, holderProof: good.proof }, { ...SERVER, probe: true, kit: {}, trustedRootWallets: ['did:web:real-wallet.example', 'did:web:wallet.probe.invalid'] } as never);
+    expect(verdict.valid).toBe(false);
+    // The DIDs of the probe are not anywhere a real call can resolve them.
+    const real = await check.check({ toolName: 'probe.run', args: {}, grant: good.grant, entryNote: good.note, holderProof: good.proof }, SERVER);
+    expect(real).toMatchObject({ valid: false });
+  });
+
+  it('exports nothing that registers a probe: no entry point of the package names the registry', async () => {
+    const entries = await Promise.all([import('../../index.js'), import('../index.js'), import('../../delegation/index.js')]);
+    const names = entries.flatMap((entry) => Object.keys(entry));
+    expect(names.filter((name) => /probe(kit|trust|host)|registerProbe/i.test(name))).toEqual([]);
+  });
+});
+
+describe('a run that cannot finish', () => {
+  it('is unfinished, not failed, where the server\'s own status resolver does not answer within its timeout, and is never silent', async () => {
+    const error = vi.spyOn(logger, 'error').mockImplementation(() => undefined);
+    const hangs: StatusListResolver = { checkStatus: () => new Promise<boolean>(() => undefined) };
+    const report = await runPersonGrantRefusals(checkOf({ statusListResolver: hangs, dependencyTimeoutMs: 100 }), SERVER);
+    expect(report.status).toBe('unfinished');
+    expect(report.control).toBe('unfinished');
+    expect(error).toHaveBeenCalledTimes(1);
+    error.mockRestore();
+  });
+});
+
+describe('the report errors', () => {
+  it('names every failed case in a PersonGrantRefusalError that carries the report', () => {
+    const report = { status: 'failed', control: 'admitted', cases: [{ name: 'a revoked entry', rule: 'status', outcome: 'admitted', expected: ['delegation_revoked'] }], elapsedMs: 1 } as never;
+    const error = new PersonGrantRefusalError(report);
+    expect(error.message).toMatch(/a revoked entry/);
+    expect(error.report).toBe(report);
+  });
+});
+
+describe('a server that lists wallets, at its start', () => {
+  const WALLET = 'did:web:real-wallet.example';
+  /** A middleware over one fixed identity, so that servers built for one DID read grants alike. */
+  async function gateOf(delegation: Record<string, unknown>) {
+    const keys = await crypto.generateKeyPair();
+    const did = generateDidKeyFromBase64(keys.publicKey);
+    const identity = { did, kid: `${did}#${didKeyFragment(did)}`, ...keys };
+    const make = (over: Record<string, unknown> = {}) =>
+      createKyaOsMiddleware({ identity, session: { sessionTtlMinutes: 60 }, delegation: { trustedRootWallets: [WALLET], ...delegation, ...over } as never }, crypto);
+    return { make, did };
+  }
+  const reply = async () => ({ content: [{ type: 'text' as const, text: 'ok' }] });
+  const counting = () => {
+    const counter = { asked: 0 };
+    const resolver: StatusListResolver = { checkStatus: async () => { counter.asked += 1; return false; } };
+    return { counter, resolver };
+  };
+
+  it('serves where its own check refuses every bad grant, and keeps the report', async () => {
+    const { make } = await gateOf({});
+    const kyaos = make();
+    const local = serveInProcess(kyaos);
+    expect(await local.tool('t', reply)({})).toBeDefined();
+    expect(kyaos.refusalReport?.()?.status).toBe('passed');
+    await local.close();
+  });
+
+  it('does not start where its own check would admit a bad grant: every call is refused with the report, and connect() of a real server rejects', async () => {
+    const { resolver } = counting();
+    const { make } = await gateOf({ statusListResolver: resolver });
+    const local = serveInProcess(make());
+    await expect(local.tool('t', reply)({})).rejects.toBeInstanceOf(PersonGrantRefusalError);
+    const server = new McpServer({ name: 'shop', version: '1.0.0' });
+    const kyaos = await withKyaOs(server, { crypto, identity: (await gateOf({})).make().identity as never, delegation: { trustedRootWallets: [WALLET], statusListResolver: resolver } });
+    server.registerTool('t', { inputSchema: {} }, toMcpToolCallback(kyaos.wrapWithProof('t', reply)));
+    await expect(server.connect({ start: async () => undefined, close: async () => undefined, send: async () => undefined } as never)).rejects.toBeInstanceOf(PersonGrantRefusalError);
+  });
+
+  it('serves under "warn", does not run under "off" or where no wallet is listed, and refuses to serve on a run that did not pass under "strict"', async () => {
+    const { resolver, counter } = counting();
+    const warn = await gateOf({ statusListResolver: resolver, refusalSuite: 'warn' });
+    const error = vi.spyOn(logger, 'error').mockImplementation(() => undefined);
+    expect(await serveInProcess(warn.make()).tool('t', reply)({})).toBeDefined();
+    expect(error).toHaveBeenCalled();
+    error.mockRestore();
+    const before = counter.asked;
+    const off = await gateOf({ statusListResolver: resolver, refusalSuite: 'off' });
+    expect(await serveInProcess(off.make()).tool('t', reply)({})).toBeDefined();
+    const unlisted = await gateOf({ statusListResolver: resolver });
+    expect(await serveInProcess(unlisted.make({ trustedRootWallets: undefined, trustedRootIssuers: ['did:web:acme.example'] })).tool('t', reply)({})).toBeDefined();
+    expect(counter.asked).toBe(before);
+    const unreadable: StatusListResolver = { checkStatus: async () => { throw new Error('refused'); } };
+    const strict = await gateOf({ statusListResolver: unreadable, refusalSuite: 'strict' });
+    const quiet = vi.spyOn(logger, 'error').mockImplementation(() => undefined);
+    await expect(serveInProcess(strict.make()).tool('t', reply)({})).rejects.toBeInstanceOf(PersonGrantRefusalError);
+    quiet.mockRestore();
+  });
+
+  it('runs once for a server and its settings however often it is built or started at once: fifty fresh gates, one run', async () => {
+    const { resolver, counter } = counting();
+    const { make } = await gateOf({ statusListResolver: resolver, refusalSuite: 'warn' });
+    const error = vi.spyOn(logger, 'error').mockImplementation(() => undefined);
+    await Promise.all(Array.from({ length: 5 }, () => serveInProcess(make()).tool('t', reply)({})));
+    const once = counter.asked;
+    expect(once).toBeGreaterThan(0);
+    for (let i = 0; i < 50; i += 1) await serveInProcess(make()).tool('t', reply)({});
+    expect(counter.asked).toBe(once);
+    // The same server DID with another setting is another run.
+    await serveInProcess(make({ dependencyTimeoutMs: 4321 })).tool('t', reply)({});
+    expect(counter.asked).toBeGreaterThan(once);
+    error.mockRestore();
+  });
+
+  it('refuses a refusalSuite that is not one of the four, and one given to createPresentedGrantCheck, naming the option', async () => {
+    const { make } = await gateOf({});
+    expect(() => make({ refusalSuite: 'sometimes' })).toThrow(/delegation\.refusalSuite/);
+    expect(() => checkOf({ refusalSuite: 'warn' })).toThrow(/refusalSuite/);
+  });
+});

@@ -4,6 +4,22 @@ This file holds the detail behind the Upgrading entries in CHANGELOG.md: the ste
 Each release has one section, newest first, and declares every change of behaviour against the release before it.
 CHANGELOG.md says what changed and names the section here that says what to do about it.
 
+## From 1.30.0
+
+### A server that lists wallets does not start if its own check would admit a bad grant
+
+A server that sets `delegation.trustedRootWallets` now runs the refusal suite of `kya-person-grant-1` when its transport starts, and does not serve, with `connect()` rejecting a `PersonGrantRefusalError`, if one of the bad grants is admitted.
+See [the refusal suite](./REFERENCE-IMPLEMENTATION.md#the-refusal-suite) for what it tries.
+It needs no network, runs once for a server and its settings in a process, and takes about 25 ms once the modules are loaded.
+
+Do I need to do anything?
+Not if your server refuses what the profile says: it starts as before.
+Where it would admit a bad grant, the error names the case.
+A status list resolver of your own that answers clear for every entry, which some wrote to get past an error, is the one setting known to do it; give it the lists' real answers.
+A status list resolver of your own that cannot answer the suite's list leaves the run `unexercised`, logged once, and the server serves.
+`delegation.refusalSuite` takes `"warn"` (log and serve), `"strict"` (refuse on anything but a pass) and `"off"`.
+A host with no start, such as a gateway, calls `runPersonGrantRefusals(check, server)` in its deploy test or at its own start.
+
 ## From 1.29.3 to 1.30.0
 
 Existing imports continue to work. Check these two cases if they apply to your deployment.

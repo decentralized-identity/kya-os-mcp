@@ -23,16 +23,19 @@ import { RuntimeFetchProvider } from '../providers/runtime-fetch.js';
 import { dependencyTimeout } from '../utils/deadline.js';
 import { describeValue } from '../utils/describe-value.js';
 import { developmentMode } from '../utils/development-mode.js';
+import { wholeNumberOption } from '../utils/whole-number-option.js';
 import { isRecord } from '../utils/guards.js';
 import { asAgentName } from './agent-name.js';
 import { readGrantCode } from './grant-code.js';
 import { GrantAgentError } from './grant-agent-error.js';
 import { heldGrantOf, type HeldGrant } from './held-grant.js';
+import { createIssuerKeeper, type IssuerChange } from './issuer-keeper.js';
 import { grantRefusalIn, needsGrantIn, type Answer, type NeedsGrant } from './server-answer.js';
 import { checkedRequest, dialledServer, serverNamed } from './server-word.js';
 import { collect, handIn, walletAddress, type WalletCaller } from './wallet-client.js';
 
 export type { HeldGrant } from './held-grant.js';
+export type { IssuerChange } from './issuer-keeper.js';
 
 /** A request of the MCP server, as the host would send it: `tools/call`, or another method such as `tools/list`. */
 export interface AgentRequest {
@@ -66,6 +69,20 @@ export interface GrantAgentOptions<Result> {
   readonly wallets?: readonly string[];
   /** Grants the agent held before, as {@link GrantAgent.grants} gave them, for one that keeps its key. */
   readonly grants?: readonly HeldGrant[];
+  /**
+   * The DID of the person whose grants this agent takes, as {@link GrantAgent.issuer} gave it, for one that keeps its key. Give it where you have
+   * checked, by a means of your own, whose DID it is. Default the issuer of the oldest grant in `grants`, in the order they are given.
+   */
+  readonly issuer?: string;
+  /**
+   * Asked, once the person has typed the code, when the grant the wallet gives is of another issuer than the agent's first (and, where it has none yet,
+   * about the very first grant, `was` then `undefined`). Answer true only on the word of the person at the terminal, with both DIDs and the server in
+   * the question and no as the default: an answer of true takes the grant and makes its issuer the first. False, a throw, or no answer within
+   * `issuerAnswerMs` refuses it. The signal fires when that time is up, so that a question put to the person can be taken back. Without this, a grant of another issuer is refused, and the first grant is taken.
+   */
+  readonly onIssuerChange?: (change: IssuerChange, signal: AbortSignal) => boolean | Promise<boolean>;
+  /** How long `onIssuerChange` has to answer, in milliseconds, before it counts as a no: a whole number greater than 0. Default 300,000. */
+  readonly issuerAnswerMs?: number;
   /** How DID documents are read and the wallet is called. Default the runtime's network. */
   readonly fetchProvider?: FetchProvider;
   /** Take a wallet on a private or local host, as a local demo has one. Refused while `NODE_ENV` is `production`. */
@@ -130,6 +147,12 @@ export interface GrantAgent<Result> {
   /** The grants the agent holds, the oldest first. Each is a credential: keep it where the key is kept, and log neither. */
   readonly grants: readonly HeldGrant[];
   /**
+   * The DID of the person whose grants the agent takes, or `undefined` before it holds any: the issuer of the oldest grant held, until the server has
+   * taken a call under a grant, and that issuer for good then. It is what a grant SAYS of who issued it, not a checked fact: the server checks the
+   * signature on every call, and a grant that names an issuer falsely is one the server refuses. Keep it with `grants` and give it back as `issuer`.
+   */
+  readonly issuer: string | undefined;
+  /**
    * Make `request`, with a grant that covers it where the agent holds one.
    *
    * @throws {GrantAgentError} where a person could not be asked; and whatever `send` threw, where the
@@ -137,6 +160,12 @@ export interface GrantAgent<Result> {
    */
   request(request: AgentRequest): Promise<GrantAgentOutcome<Result>>;
 }
+
+/** How long the host has to answer a question of an issuer, in milliseconds, unless `issuerAnswerMs` says another. */
+const ISSUER_ANSWER_MS = 300_000;
+
+/** The longest time a timer takes: a longer one fires at once. */
+const MAX_TIMER_MS = 2 ** 31 - 1;
 
 /** A loopback address, as a wallet takes one: an IP literal, a port, a path, and nothing more. */
 const LOOPBACK = /^http:\/\/(?:127\.0\.0\.1|\[::1\]):[0-9]{1,5}\/[A-Za-z0-9._~/-]*$/;
@@ -168,20 +197,46 @@ export function createGrantAgent<Result>(options: GrantAgentOptions<Result>): Gr
   const name = asAgentName(options.name);
   const said = { ...(name === undefined ? {} : { name }), ...(loopback === undefined ? {} : { loopback }) };
 
+  const { onIssuerChange } = options;
+  if (options.issuer !== undefined && (typeof options.issuer !== 'string' || options.issuer === '' || options.issuer.length > 2048)) {
+    throw new TypeError(`[kya-os] GrantAgentOptions.issuer must be a DID, a string of 1 to 2048 characters (got ${describeValue(options.issuer)})`);
+  }
+  if (onIssuerChange !== undefined && typeof onIssuerChange !== 'function') {
+    throw new TypeError(`[kya-os] GrantAgentOptions.onIssuerChange must be a function (got ${describeValue(onIssuerChange)})`);
+  }
+  const issuerAnswerMs = wholeNumberOption(options.issuerAnswerMs, 'GrantAgentOptions.issuerAnswerMs') ?? ISSUER_ANSWER_MS;
+  if (issuerAnswerMs > MAX_TIMER_MS) {
+    throw new TypeError(`[kya-os] GrantAgentOptions.issuerAnswerMs must be at most ${MAX_TIMER_MS}, the longest a timer runs (got ${issuerAnswerMs})`);
+  }
+
   let server = options.serverDid;
   let held: readonly HeldGrant[] = [...(options.grants ?? [])];
+  const keeper = createIssuerKeeper({ issuer: options.issuer, onIssuerChange, answerMs: issuerAnswerMs, held: () => held, server: () => server });
   /** The grants the server refused at their last use. */
   const doubted = new Set<HeldGrant>();
   /** What each tool, or other method, was found to need: scopes, or none for one that needs any grant. */
   const needs = new Map<string, readonly string[]>();
+  /** How a call, which must never wait for the host, looks at an approval: what a collect would say, or that the host is deciding. */
+  const lookAt = new WeakMap<GrantApproval, () => Promise<CollectOutcome | 'deciding'>>();
   /** The approvals not known to have ended, by the scopes they ask, so that a person is asked once for one thing. */
   const approvals = new Map<string, Promise<GrantApproval>>();
 
   /** The newest grant held for this server that covers `scopes`. */
   function grantFor(scopes: readonly string[]): HeldGrant | undefined {
+    // Read before the expired ones are dropped, so that the first grant's issuer is known once it has ended.
+    keeper.settle();
     const now = Math.floor(Date.now() / 1000);
     held = held.filter(({ expires }) => expires === undefined || expires > now);
-    return [...held].reverse().find((grant) => grant.server === server && scopes.every((scope) => grant.scopes.includes(scope)));
+    // A grant of an issuer other than the first is kept and never sent: the next call that needs what it grants asks the person again.
+    return [...held].reverse().find((grant) => grant.server === server && keeper.sends(grant) && scopes.every((scope) => grant.scopes.includes(scope)));
+  }
+
+  /** What is being decided now, so that decisions are made one after the other. */
+  let deciding: Promise<unknown> = Promise.resolve();
+  function inTurn<T>(work: () => Promise<T>): Promise<T> {
+    const turn = deciding.then(work, work);
+    deciding = turn.catch(() => undefined);
+    return turn;
   }
 
   async function answerTo(request: AgentRequest): Promise<Answer<Result>> {
@@ -206,6 +261,8 @@ export function createGrantAgent<Result>(options: GrantAgentOptions<Result>): Gr
     const refusal = grantRefusalIn(answer);
     if (refusal === undefined) {
       doubted.delete(grant);
+      // The server took a call under it, so the grant's issuer is the first for good. A call that never reached the server proves nothing.
+      if ('result' in answer) keeper.proves(grant);
       return handBack(answer);
     }
     // It holds for what it grants, and this request needs something else now.
@@ -216,6 +273,7 @@ export function createGrantAgent<Result>(options: GrantAgentOptions<Result>): Gr
       return { state: 'refused', ...refusal };
     }
     held = held.filter((one) => one !== grant);
+    keeper.dropped(grant);
     return undefined;
   }
 
@@ -236,32 +294,66 @@ export function createGrantAgent<Result>(options: GrantAgentOptions<Result>): Gr
     const address = await walletAddress(wallet, caller);
     const taken = await handIn(address, signed, said, caller);
     let over: CollectOutcome | undefined;
+    /** What the host is deciding for the grant the wallet gave, which every collect then waits for. */
+    let taking: Promise<CollectOutcome> | undefined;
+    /** Why the host did not take the grant, which a collect after that says again rather than that the request ended. */
+    let refused: unknown;
     const end = (outcome: CollectOutcome): CollectOutcome => {
       approvals.delete(request.scopes.join(' '));
       return (over = outcome);
     };
-    return {
+    /** The outcome of a request that is over: what came of it, or why the host did not take the grant. */
+    function ended(): CollectOutcome {
+      if (refused !== undefined) throw refused;
+      return over!;
+    }
+
+    /**
+     * Asks the wallet, and takes what it gives. Where the host is deciding on a grant, a collect that `waits` has the host's outcome and one that does not
+     * says `deciding`, so that a call never waits for the host's answer.
+     */
+    async function step(typed: string | undefined, waits: boolean): Promise<CollectOutcome | 'deciding'> {
+      if (over !== undefined) return ended();
+      // The wallet has given the grant, and the host is deciding.
+      if (taking !== undefined) return waits ? taking : 'deciding';
+      const code = typed === undefined ? undefined : readGrantCode(typed);
+      if (typed !== undefined && code === undefined) return { state: 'code-unreadable' };
+      const collected = await collect(address, taken.id, code, caller);
+      if (over !== undefined) return ended();
+      if (taking !== undefined) return waits ? taking : 'deciding';
+      if (collected.state === 'ended') return end(collected);
+      if (collected.state !== 'granted') return collected;
+      const grant = await heldGrantOf(collected.body, request, wallet).catch((error: unknown) => {
+        // The wallet has given what it had, so nothing more comes of this request.
+        end({ state: 'ended', why: 'ended' });
+        throw error;
+      });
+      if (over !== undefined) return ended();
+      if (taking !== undefined) return waits ? taking : 'deciding';
+      // Each grant is taken in turn, so that two collected at once are not both the first.
+      const deciding = inTurn(() => keeper.admit(grant, wallet, () => { held = [...held, grant]; })).then(
+        () => end({ state: 'held' }),
+        (error: unknown) => {
+          refused = error;
+          end({ state: 'ended', why: 'ended' });
+          throw error;
+        },
+      );
+      // Whoever asked may be a call that does not wait, so a refusal is not left unhandled.
+      deciding.catch(() => undefined);
+      taking = deciding;
+      return waits ? deciding : 'deciding';
+    }
+
+    const approval: GrantApproval = {
       ...taken,
       wallet,
       server: request.iss,
       scopes: request.scopes,
-      async collect(typed) {
-        if (over !== undefined) return over;
-        const code = typed === undefined ? undefined : readGrantCode(typed);
-        if (typed !== undefined && code === undefined) return { state: 'code-unreadable' };
-        const collected = await collect(address, taken.id, code, caller);
-        if (over !== undefined) return over;
-        if (collected.state === 'ended') return end(collected);
-        if (collected.state !== 'granted') return collected;
-        const grant = await heldGrantOf(collected.body, request, wallet).catch((error: unknown) => {
-          // The wallet has given what it had, so nothing more comes of this request.
-          end({ state: 'ended', why: 'ended' });
-          throw error;
-        });
-        if (over === undefined) held = [...held, grant];
-        return end({ state: 'held' });
-      },
+      collect: async (typed) => (await step(typed, true)) as CollectOutcome,
     };
+    lookAt.set(approval, () => step(undefined, false));
+    return approval;
   }
 
   /**
@@ -272,7 +364,10 @@ export function createGrantAgent<Result>(options: GrantAgentOptions<Result>): Gr
     const key = request.scopes.join(' ');
     if (approvals.has(key)) {
       const open = await approvals.get(key)!;
-      const { state } = await open.collect();
+      // A call does not wait for the host's answer: where the host is deciding on the grant, it is given the approval, and made again once it is held.
+      const looked = await lookAt.get(open)!();
+      if (looked === 'deciding') return open;
+      const { state } = looked;
       if (state === 'held') return undefined;
       if (state !== 'ended') return open;
     }
@@ -316,6 +411,9 @@ export function createGrantAgent<Result>(options: GrantAgentOptions<Result>): Gr
   return {
     get grants() {
       return held;
+    },
+    get issuer() {
+      return keeper.first();
     },
     request,
   };

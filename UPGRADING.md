@@ -4,6 +4,26 @@ This file holds the detail behind the Upgrading entries in CHANGELOG.md: the ste
 Each release has one section, newest first, and declares every change of behaviour against the release before it.
 CHANGELOG.md says what changed and names the section here that says what to do about it.
 
+## From 1.30.0
+
+An agent made with `createGrantAgent` now takes the grants of one issuer.
+A host that serves one person with each agent changes nothing, except that a grant of another issuer is refused.
+A host that serves several people with one agent at one server is the one that notices.
+
+- The agent keeps the DID that issued its first grant, in the agent, for as long as it lives: `agent.issuer`, which is `undefined` until it holds a grant. The issuer is what the grant says. The server checks the signature on every call, and refuses a grant that names an issuer falsely. The issuer is kept for good once the server has taken a call under a grant of it, so a false grant leaves no first issuer behind.
+- A grant of another issuer is put to the new option `onIssuerChange({ server, wallet, was, now }, signal)`, awaited when the grant is collected. True holds the grant and makes `now` the first issuer, together. False, a throw, or no answer within `issuerAnswerMs` (default five minutes, at most 2147483647) refuses it, and `signal` fires when that time is up, so that a question put to a person can be taken back. Two grants collected at once are put to it one after the other. Once the wallet has given a grant, nothing about the request ends it while the hook decides: a second `collect` waits for the same decision.
+- Without `onIssuerChange`, a grant of another issuer is refused with a new fault, `issuer_changed`, whose message names both DIDs and says what to do. The grant is neither held nor sent, and its one-time code is spent. The next call that needs it asks the person for a new request.
+- The first grant is taken as before. Give `onIssuerChange` and it is asked about the first grant too, with `was` `undefined`, so that the person can see who it says it is from.
+- `HeldGrant` has a new field, `issuer`. A grant stored by an earlier release has none, and its issuer is read from the grant. Give `issuer` with `grants` when you build the agent again with the same key. Only the grants for the server the agent calls count, so a list of grants of several servers may be handed over whole. Where those hold more than one issuer, the first issuer is that of the oldest, by the order of the list. A grant of another issuer stays in `grants` and is set aside: it is never sent, not when the first grant has ended and not when the server has refused it and it was dropped, and a call that only it covers asks again. It stays aside until the host says yes to its issuer in `onIssuerChange`, or gives that issuer as `issuer`. Before the server is known, the agent has an issuer only where all the grants given are for one server. The agent logs one warning for this at construction, naming neither grant.
+- A person who changed wallet or recovered one has a new DID. Ask them, with the two DIDs and the server in the question, and no as the default. On yes, the hook returns true; or build the agent with `issuer` set to the new DID once you have checked it is theirs. The agent does not follow a moved DID itself, since it cannot tell the person's move from another's.
+- An agent with no one to ask refuses, and the message says what to do.
+
+| You | Do this |
+| --- | --- |
+| Serve one person with each agent | Nothing. Give `onIssuerChange` to have them confirm a new issuer, and keep `agent.issuer` with `agent.grants`. |
+| Serve several people with one agent at one server | Make one agent for each person, each with its own key. Or give a hook that says yes, which takes the grant of whoever answers, as before. |
+| Run the example in `examples/wallet-agent` | Nothing. It asks at the terminal, and takes only `yes`. |
+
 ## From 1.29.3 to 1.30.0
 
 Existing imports continue to work. Check these two cases if they apply to your deployment.

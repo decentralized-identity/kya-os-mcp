@@ -1,6 +1,8 @@
 /** A grant a wallet gave an agent, checked against what was asked before the agent holds it. */
 
 import { getDelegationScopes } from '../delegation/chain-attenuation.js';
+import { credentialIssuerDid } from '../delegation/credential-issuer.js';
+import { parseVCJWT } from '../delegation/utils.js';
 import { entryNoteMismatch, readEntryNote } from '../delegation/entry-note.js';
 import type { GrantRequest } from '../delegation/grant-request.js';
 import { prepareVcJwtCredential } from '../delegation/vc-jwt-verify.js';
@@ -20,6 +22,22 @@ export interface HeldGrant {
   readonly scopes: readonly string[];
   /** When it ends, in seconds since the epoch, where it says. */
   readonly expires?: number;
+  /**
+   * The DID the grant names as its issuer, the person's. It is what the grant SAYS: the agent does not check the signature, which the server does on every
+   * call, and a grant that names an issuer falsely is one the server refuses. A grant stored by an earlier release has none, and its issuer is read from it.
+   */
+  readonly issuer?: string;
+}
+
+/** The issuer `grant` names: its own `issuer`, or, for one stored with none, the one its JWT names; `undefined` where it names none. */
+export function issuerOfHeld(grant: HeldGrant): string | undefined {
+  if (typeof grant.issuer === 'string' && grant.issuer !== '') return grant.issuer;
+  try {
+    const vc = parseVCJWT(grant.grant)?.payload?.vc;
+    return vc === undefined ? undefined : credentialIssuerDid(vc as never);
+  } catch {
+    return undefined;
+  }
 }
 
 /**
@@ -40,7 +58,9 @@ export async function heldGrantOf(body: unknown, asked: GrantRequest, wallet: st
   if (constraints.audience !== asked.iss) throw invalid('it is for another server');
   const scopes = getDelegationScopes(read.vc).sort();
   if (scopes.join(' ') !== asked.scopes.join(' ')) throw invalid('it does not grant exactly what was asked');
+  const issuer = credentialIssuerDid(read.vc);
+  if (issuer === undefined) throw invalid('it names no issuer');
   const note = readEntryNote(entryNote);
   if (note?.wallet !== wallet || (await entryNoteMismatch(note, read.vc, grant)) !== undefined) throw invalid("its entry note is not the wallet's note of it");
-  return { grant, entryNote, server: asked.iss, scopes, ...(constraints.notAfter === undefined ? {} : { expires: constraints.notAfter }) };
+  return { grant, entryNote, server: asked.iss, scopes, issuer, ...(constraints.notAfter === undefined ? {} : { expires: constraints.notAfter }) };
 }

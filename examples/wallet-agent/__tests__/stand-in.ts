@@ -6,7 +6,7 @@
  */
 import { expect, vi } from 'vitest';
 import { FetchProvider } from '@kya-os/mcp';
-import { LIST, PERSON, WALLET, WALLET_SERVICE, WalletServer, statusListOf } from '../../../src/agent/__tests__/helpers/world.js';
+import { LIST, OTHER_PERSON, PERSON, WALLET, WALLET_SERVICE, WalletServer, statusListOf } from '../../../src/agent/__tests__/helpers/world.js';
 import { listSignerService, personAt, walletAt } from '../../../src/middleware/__tests__/helpers/entry-notes.js';
 import { startWalletAgent } from '../src/agent.js';
 import { startNotesServer } from '../src/server.js';
@@ -20,10 +20,11 @@ vi.setConfig({ testTimeout: 20_000 });
 
 /** A wallet, its person, the notes server that takes that wallet's grants, and the network between them. */
 export async function aWorld({ wallets = [WALLET], origin }: { wallets?: readonly string[]; origin?: string } = {}) {
-  const [wallet, person] = await Promise.all([walletAt(WALLET), personAt(PERSON)]);
+  const [wallet, person, other] = await Promise.all([walletAt(WALLET), personAt(PERSON), personAt(OTHER_PERSON)]);
   const documents = new Map<string, Document>([
     ['https://wallet.example/.well-known/did.json', { ...wallet.document, service: [WALLET_SERVICE] }],
     ['https://person.example/.well-known/did.json', { ...person.document([listSignerService(WALLET)]) }],
+    ['https://other-person.example/.well-known/did.json', { ...other.document([listSignerService(WALLET)]) }],
   ]);
   /** What a case changes: the entries of the wallet's list that are stopped, and whether the wallet can be reached. */
   const now = { stopped: [] as number[], walletDown: false };
@@ -47,7 +48,7 @@ export async function aWorld({ wallets = [WALLET], origin }: { wallets?: readonl
   const serverDocument = (await (await fetch(`http://localhost:${server.port}/.well-known/did.json`)).json()) as never;
   const walletServer = new WalletServer(wallet, person, () => serverDocument);
 
-  return { network, server, wallet: walletServer, now };
+  return { network, server, wallet: walletServer, now, other };
 }
 
 export type World = Awaited<ReturnType<typeof aWorld>>;

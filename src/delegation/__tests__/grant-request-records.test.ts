@@ -70,4 +70,8 @@ describe('assertGrantRequestTerms, for call records', () => {
   it('takes `records: false` as none', () => {
     expect(() => assertGrantRequestTerms(SHOP, { records: false })).not.toThrow();
   });
+
+  it('refuses a records that is neither true nor false, naming it', () => {
+    expect(() => assertGrantRequestTerms(SHOP, { records: 'yes' as never })).toThrow(/records/);
+  });
 });

@@ -5,6 +5,85 @@ All notable changes to @kya-os/mcp will be documented here.
 Format: https://keepachangelog.com/en/1.0.0/
 Versioning: https://semver.org/spec/v2.0.0.html
 
+## [1.30.0] - 2026-12-15
+
+### Added
+
+- **`generateDetachedProof` signs a proof and brings no check of one.** It makes
+  the proof `ProofGenerator.generateProof` makes, from `{ identity, crypto,
+  request, response, session, options }`. A browser's bundle of it is 20 KB
+  minified, against 30 KB for `ProofGenerator`, whose `verifyProof` a bundler
+  keeps. `ProofGenerator` is built on it and signs what it signed.
+  `generateRequestProof` uses it too, and is about 8.6 KB smaller in a bundle.
+- **`context.principal.wallet`, the wallet that admitted a grant's
+  root, for a tool that reports its calls.** A tool behind
+  `wrapWithDelegation` was handed the root as
+  `principal.responsibleParty` and had to decode the call's `_meta`
+  to learn which listed wallet's entry note admitted it. It is now the
+  DID of that wallet, on the first call under a grant and on a call
+  that reuses the grant the gate kept. It is absent where no wallet
+  admitted the root, such as one that `delegation.trustedRootIssuers`
+  names, even when the call also carries a note. The grant's own id is
+  `context.authorization.delegationRef`, or its digest where the id is
+  longer than 256 characters or does not print as itself. The type of
+  that context, `KyaOsCallContext`, is exported from the package root
+  and `@kya-os/mcp/middleware`, so a handler written apart from the
+  call that wraps it can be typed by it.
+- **`BaseRuntimeFetchProvider` reads DIDs and status lists with no did:webvh
+  code in the bundle.** It is `RuntimeFetchProvider` without its did:webvh
+  resolver: did:key, did:web, status lists, its options and the
+  private-network rule are the same, and a did:webvh DID resolves only
+  through a resolver `didResolvers` names for `webvh`, such as
+  `createDidWebvhResolver`. A browser's bundle of it is 44 KB minified,
+  against 166 KB for `RuntimeFetchProvider`, which brings its resolver and
+  `didwebvh-ts`. `RuntimeFetchProvider` extends it and keeps its default.
+  See UPGRADING.md, "A bundle that reads no did:webvh DID can leave its code
+  out".
+- **`@kya-os/mcp/encoding` exports `canonicalizeJSON`, `base58Encode`,
+  `base58Decode` and `MAX_BASE58_DECODE_LENGTH`, and nothing else.** A
+  bundler reads 6 modules for them, against 466 through the package root.
+  They are the root's functions, and the root keeps them.
+
+### Fixed
+
+- **A page that checks a delegation it makes no longer carries every refusal code.**
+  `validateScopeAttenuation` brought the whole of `refusal-codes.js` into a
+  browser's bundle, to say whether one code is transient. A bundle that
+  calls it and reads no other refusal is about 1.7 KB smaller, minified.
+  Every export and its import path are as they were.
+- **An empty `delegation.trustedRootWallets` is named as such.** With an
+  empty list and a tool with no `consentUrl`, `wrapWithDelegation` threw
+  a `TypeError` about the first wallet's DID method. It now says that
+  the list names no wallet, so no person's grant can be taken through
+  one and no address stands in for `consentUrl`. A tool that sets
+  `maxGrantSeconds`, `assurance` or `returnTo` is told the same. With a
+  `consentUrl` the empty list passed in silence, and the middleware now
+  logs one warning as it is created.
+
+### Spec
+
+- **The Entity Card review's answers**: SPEC.md §6.5.3 lets a verifier
+  refuse delegations by a list of its own, asked about every credential
+  of a verified chain after the issuers' status lists and failing
+  closed, which the Entity Card's §10.3 and §11.4 step 7 cite.
+  SPEC-ENTITY-CARD.md §10.6 asks an Entity to act on a resource a call
+  names among its arguments only under a delegation over it from the
+  caller, and SPEC.md §11.6 points to it. A capability's name should be
+  the tool name or A2A skill id the Entity's interface gives it, and a
+  Verifier may check only the entries a did:webvh log added since it
+  last verified it. The text states that an organization takes part as
+  a Responsible Party, that a Principal may be a person, an organization
+  or an agent, and that a delegator may delegate to its own DID, and it
+  answers the review's questions of wording.
+
+### Documentation
+
+- **An example of an agent that has a person approve.** `examples/wallet-agent`
+  has an agent on `@kya-os/mcp/agent` and a small server for it to call, and
+  its README is a guide to an agent of your own. The text of `codeFor`, of an
+  `openLoopback` address, now says what to do after `code-wrong`: drop the
+  code and call it again, since the wallet's page may have made a new one.
+
 ## [1.29.3] - 2026-12-15
 
 ### Fixed

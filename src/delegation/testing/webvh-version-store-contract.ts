@@ -39,6 +39,9 @@ export interface WebvhVersionStoreContractFixtures {
 const CONCURRENT_ADMITS = 8;
 
 const FAILING_STORE_CHECK = 'fails, rather than answers, when its storage fails';
+const LIST_CHECKS = 'keeps the newest time of a status list';
+/** A time of a status list, epoch milliseconds, which the checks of lists add to. */
+const LIST_TIME = Date.UTC(2026, 11, 1, 12, 0, 0);
 
 /**
  * Checks `createStore`'s stores against the contract, and reports each check. `createStore` makes a
@@ -54,6 +57,8 @@ export async function evaluateWebvhVersionStoreContract(
   const run = globalThis.crypto.randomUUID().replaceAll('-', '');
   let dids = 0;
   const newDid = (): string => `did:webvh:QmContract${run}:check-${(dids += 1)}.example`;
+  let lists = 0;
+  const newListKey = (): string => `statuslist:contract${run}:list-${(lists += 1)}`;
   const storesAtOnce = (): Promise<WebvhVersionStore[]> =>
     Promise.all(Array.from({ length: CONCURRENT_ADMITS }, async () => createStore()));
 
@@ -151,6 +156,54 @@ export async function evaluateWebvhVersionStoreContract(
     expectRefused(await second.admit(did, chain(1)), 'a log that ends before the version another store kept');
   });
 
+  const listStore = await createStore();
+  if (listStore.admitStatusList === undefined) {
+    skip(checks, LIST_CHECKS, 'the store has no admitStatusList, so a verifier keeps the times of status lists in memory; add it to run these checks');
+  } else {
+    await check(checks, 'takes the first time of a status list, and one that is equal or newer, and refuses an older time, keeping the newest', async () => {
+      const store = await createStore();
+      const key = newListKey();
+      expectTaken(await store.admitStatusList!(key, LIST_TIME), 'the first time of a status list');
+      expectTaken(await store.admitStatusList!(key, LIST_TIME), 'a time equal to the one kept');
+      expectTaken(await store.admitStatusList!(key, LIST_TIME + 60_000), 'a newer time');
+      expectRefused(await store.admitStatusList!(key, LIST_TIME), 'a time older than the one kept');
+      expectRefused(await store.admitStatusList!(key, LIST_TIME + 59_999), 'a time a moment older than the one kept');
+      expectTaken(await store.admitStatusList!(key, LIST_TIME + 60_000), 'the newest time again');
+    });
+
+    await check(checks, 'keeps the time of each status list apart, and apart from every DID', async () => {
+      const store = await createStore();
+      const [one, other] = [newListKey(), newListKey()];
+      expectTaken(await store.admitStatusList!(one, LIST_TIME + 60_000), 'a list');
+      expectTaken(await store.admitStatusList!(other, LIST_TIME), 'another list, with an older time');
+      const did = newDid();
+      expectTaken(await store.admit(did, chain(2)), 'the first log of a DID');
+      expectRefused(await store.admitStatusList!(one, LIST_TIME), 'an older time of the first list');
+      await expectKept(store, did, version(2));
+    });
+
+    await check(checks, 'shares the times it keeps with every store createStore makes', async () => {
+      const key = newListKey();
+      const first = await createStore();
+      const second = await createStore();
+      expectTaken(await first.admitStatusList!(key, LIST_TIME + 60_000), 'a time of a status list');
+      expectRefused(await second.admitStatusList!(key, LIST_TIME), 'a time older than the one another store kept');
+    });
+
+    await check(checks, 'never moves the time kept back when times are admitted at once', async () => {
+      const key = newListKey();
+      const stores = await storesAtOnce();
+      const times = stores.map((_, index) => LIST_TIME + (index % 2 === 0 ? CONCURRENT_ADMITS - index / 2 : (index + 1) / 2) * 1000);
+      const answers = await Promise.all(stores.map((store, index) => store.admitStatusList!(key, times[index]!)));
+      const newest = Math.max(...times);
+      answers.forEach((answer, index) => {
+        if (times[index] === newest) expectTaken(answer, 'the newest of several times admitted at once');
+        else expectContract(answer === undefined || isRefusal(answer), `admitStatusList answered ${show(answer)}, neither undefined nor a reason`);
+      });
+      expectRefused(await stores[0]!.admitStatusList!(key, newest - 1000), 'a time older than the newest admitted');
+    });
+  }
+
   if (fixtures?.createFailingStore === undefined) {
     skip(checks, FAILING_STORE_CHECK, 'pass fixtures.createFailingStore, the store over storage that fails every call, to run it');
   } else {
@@ -160,6 +213,7 @@ export async function evaluateWebvhVersionStoreContract(
       const did = newDid();
       await expectFails(() => store.admit(did, chain(1)), 'admit');
       await expectFails(() => store.lastSeen(did), 'lastSeen');
+      if (store.admitStatusList !== undefined) await expectFails(() => store.admitStatusList!(newListKey(), LIST_TIME), 'admitStatusList');
     });
   }
 

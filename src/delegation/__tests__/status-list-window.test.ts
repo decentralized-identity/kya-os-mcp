@@ -8,6 +8,7 @@
  * `DelegationCredentialVerifier` as an adopter wires them.
  */
 
+import { WebvhVersionsSeen } from '../did-webvh-seen.js';
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import {
   DelegationCredentialVerifier,
@@ -91,6 +92,7 @@ const cheqd = (cacheTtlMs = 0, maxClockSkewMs?: unknown): StatusListResolver =>
     expectedIssuerDid: pinned.did,
     decompressor: statusListGzipCodec,
     cacheTtlMs,
+    versionsSeen: new WebvhVersionsSeen(), // test isolation: a store of each resolver's own
     ...(maxClockSkewMs === undefined ? {} : { maxClockSkewMs: maxClockSkewMs as number }),
   });
 

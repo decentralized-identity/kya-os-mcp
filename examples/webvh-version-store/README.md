@@ -2,6 +2,7 @@
 
 A verifier holds every did:webvh log to the last version of it that it has seen, so a server that serves an older log, from before a key was rotated out or before the DID was deactivated, gets the DID refused (SPEC-ENTITY-CARD.md §5.5).
 By default the versions live in the process's memory, so a restart, or a second process, has none, and takes the older log.
+The same holds for status lists, whose newest time the store keeps too (see Status lists below): after a restart on the in-memory store, an older list is taken again for what is left of its window.
 A deployment of more than one process, or one that restarts, keeps them in storage every process shares and that outlives them.
 
 This example keeps them in Postgres, in Redis and in Cloudflare Durable Objects, and checks each store with the contract in `@kya-os/mcp/delegation/testing`.
@@ -57,9 +58,50 @@ So these do not work:
 | A TTL, or an eviction policy that can drop the records | A forgotten DID can be rolled back |
 | A `WebvhVersionsSeen` made for each request | It has seen nothing, so it takes any log |
 
+## Status lists
+
+The store also keeps the newest time of each status list a verifier accepts, so that a list from before one it has seen is refused.
+A list's proof does not tell versions apart: an earlier version, signed before a credential was revoked, still verifies, and its window only bounds how long it may be served.
+Only a reader that verifies a list's proof keeps a time: the Card's revocation checker given `verifyStatusList`, the reader `withKyaOs` builds, and the cheqd status list resolver.
+`withKyaOs` gives its reader the store you set as `delegation.didWebvh.versionsSeen`, so a deployment that keeps DID versions in shared storage keeps list times there with no other change.
+A checker or resolver you build yourself takes `versionsSeen`.
+
+- A list states one time, its `validFrom`, or its `issuanceDate` when it states no `validFrom`.
+  A list that states none keeps nothing, and is read as before.
+- The time is kept under the list's signer and its URL together, so that whoever serves a list at a URL cannot set the time of another signer's list there.
+- An older time is refused as `status_unavailable`, which is transient.
+  A time equal to the one kept is taken.
+- A cache or a replica that is behind serves the older list for about a minute after each new one.
+  So the verifier also holds the newest list it accepted for as long as that list's own window runs, and answers an older copy from it: a credential revoked in the newer list stays refused, and a good one is not.
+  It holds at most 256 lists and 8 MiB of them, dropping the one held longest.
+  A list of the same time replaces the one held, as the latest accepted is the one that has seen the most revocations.
+  A held list answers only while it passes what the arriving one passed, and a held list that does not is treated as not held.
+  A list it does not hold, as after a restart, is refused when the store has seen a newer time.
+- A store that cannot be read, or does not answer within the verifier's `dependencyTimeoutMs`, refuses the list as `status_unavailable`, with the failure in the operator's log, one line for each check it fails, and none of it in the reason.
+  The call is given the same `signal` as a DID's, aborted when the last check waiting on it gives up.
+- The store is asked once for each list that arrives, and not again for the very list a reader hands back from its cache while it is held.
+
+What this does not catch:
+
+- Two lists with the same time.
+  An issuer that revokes a credential inside one signing window signs again and changes the bits, not the time.
+  An older copy with the same time is still taken until the window ends.
+- A list whose time a store forgot.
+  The store in memory keeps up to 16,384 lists (`maxLists`), and when it is full it forgets the one it has held longest.
+  Someone who can have the verifier read lists of many signers or URLs can push other lists out, as a flood of DIDs can push other DIDs out of their bound.
+  The first list it forgets is logged once.
+  A store over records forgets none.
+- A restart on the in-memory store.
+  It has seen nothing, so the older log, and the older list, are taken, as the first paragraph says.
+
+`createWebvhVersionStore` keeps a list's time as a record beside the DIDs': under a key that begins `statuslist:`, which no DID's does, with a `number` of 1, a `versionId` that is the time in epoch milliseconds as text, and `deactivated` false.
+The records you already have need no change, and a column of 32-bit integers holds them.
+A store you write yourself adds `admitStatusList(key, time)`: refuse a time older than the one kept, and keep the time in one step, as `admit` does for a log.
+The contract in `@kya-os/mcp/delegation/testing` checks it, and skips those checks, saying so, for a store that has none; the verifier then keeps list times in the process's memory.
+
 ## What the records cost
 
-The records grow by one for each DID whose log passes the method's checks, and they never shrink.
+The records grow by one for each DID whose log passes the method's checks, and by one for each status list a verifier accepts that states a time, and they never shrink.
 The store keeps a DID's record whoever presented the DID and whatever the verifier then decides of it.
 A DID whose delegation the verifier refuses, or that its policy turns away, is kept all the same, since a server that later serves an older log of it is rolling it back.
 A longer log adds nothing: a DID has one record, which is replaced as its log grows.

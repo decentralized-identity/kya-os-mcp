@@ -42,6 +42,38 @@ describe('createWebvhVersionStore', () => {
     expect(report.passed).toBe(true);
   });
 
+  describe('the time of a status list', () => {
+    const KEY = 'statuslist:did%3Aweb%3Aissuer.example:https%3A%2F%2Fissuer.example%2Fstatus%2F1';
+    const TIME = Date.UTC(2026, 11, 1, 12, 0, 0);
+
+    it('is kept as a record any store of versions can hold: a number of 1, so a column of 32-bit integers keeps it, and the time as text', async () => {
+      const records = new MemoryWebvhRecords();
+      const store = createWebvhVersionStore(records);
+      expect(await store.admitStatusList!(KEY, TIME)).toBeUndefined();
+      expect(records.kept.get(KEY)).toEqual({ number: 1, versionId: String(TIME), deactivated: false });
+      expect(records.kept.get(KEY)!.number).toBeLessThanOrEqual(2 ** 31 - 1);
+      expect(await store.admitStatusList!(KEY, TIME - 1)).toMatch(/older than one this verifier has seen/);
+      expect(records.kept.get(KEY)!.versionId).toBe(String(TIME));
+    });
+
+    it('holds a time to the record another verifier kept between its read and its compare-and-set', async () => {
+      const records = new MemoryWebvhRecords();
+      records.kept.set(KEY, { number: 1, versionId: String(TIME), deactivated: false });
+      vi.spyOn(records, 'compareAndSet').mockImplementationOnce(async (key, expected, next) => {
+        records.kept.set(key, { number: 1, versionId: String(TIME + 60_000), deactivated: false });
+        return MemoryWebvhRecords.prototype.compareAndSet.call(records, key, expected, next);
+      });
+      expect(await createWebvhVersionStore(records).admitStatusList!(KEY, TIME + 1000)).toMatch(/older than one this verifier has seen/);
+      expect(records.kept.get(KEY)!.versionId).toBe(String(TIME + 60_000));
+    });
+
+    it('fails, rather than take a list, when the record kept is no time', async () => {
+      const records = new MemoryWebvhRecords();
+      records.kept.set(KEY, { number: 1, versionId: '1-a', deactivated: false });
+      await expect(createWebvhVersionStore(records).admitStatusList!(KEY, TIME)).rejects.toThrow(/not a time in milliseconds/);
+    });
+  });
+
   it('holds a log to the record another verifier kept between its read and its compare-and-set', async () => {
     const records = new MemoryWebvhRecords();
     records.kept.set(DID, { number: 1, versionId: '1-a', deactivated: false });

@@ -1,0 +1,14 @@
+kind: Security
+body: |-
+    **A status list older than one already seen is refused.** A list's proof
+    does not tell versions of it apart, so an earlier version, signed before a
+    credential was revoked, was read for the rest of its window. A reader that
+    verifies the proof now keeps the newest time of each list, by its signer
+    and URL, in the store that keeps the did:webvh versions (`versionsSeen`,
+    which `withKyaOs` passes on), and refuses an older list as
+    `status_unavailable`. While the newer list's window runs the verifier
+    answers an older copy from it, so a cache or replica that is behind refuses
+    no good credential. Two lists with the same time are not told apart, and a
+    verifier on the in-memory store takes the older list again after a restart;
+    UPGRADING.md and `examples/webvh-version-store` say how to keep the times.
+time: 2026-12-15T12:00:00.000000-06:00

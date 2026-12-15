@@ -128,3 +128,13 @@ export function lastSeenWithin(store: WebvhVersionStore, did: string, timeoutMs:
   const call = pendingCall(store, JSON.stringify(['lastSeen', did]), did, true, (signal) => store.lastSeen(did, { signal }));
   return waitFor(call, timeoutMs);
 }
+
+/**
+ * `store.admitStatusList(key, time)`'s answer, within `timeoutMs`: rejects with a `DeadlineExceededError` when the store does not answer by then,
+ * and as the store does when it fails. The call is made once for a list and time however many checks wait on it, and its `signal` is aborted when
+ * the last of them gives up. The store must have the method.
+ */
+export function admitStatusListWithin(store: WebvhVersionStore, key: string, time: number, timeoutMs: number): Promise<string | undefined> {
+  const call = pendingCall(store, JSON.stringify(['admitStatusList', key, time]), key, true, (signal) => store.admitStatusList!(key, time, { signal }));
+  return waitFor(call, timeoutMs);
+}

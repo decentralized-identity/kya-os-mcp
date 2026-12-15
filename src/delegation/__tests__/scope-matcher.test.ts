@@ -207,6 +207,11 @@ describe('scopeSatisfies', () => {
     expect(scopeSatisfies('repo:write:x', cred(['repo:write'])).satisfied).toBe(false);
   });
 
+  it.each(['a:b.c', 'a:b-c', 'a:b_c', 'a.c:b', 'A:b', 'a:B'])('a flat grant of a:b does not cover %s', (required) => {
+    expect(scopeSatisfies('a:b', cred(['a:b'])).satisfied).toBe(true);
+    expect(scopeSatisfies(required, cred(['a:b'])).satisfied).toBe(false);
+  });
+
   it('honors crisp.scopes prefix matcher and flags non-exact use', () => {
     const r = scopeSatisfies('repo:write', cred([], [{ resource: 'repo:', matcher: 'prefix' }]));
     expect(r.satisfied).toBe(true);

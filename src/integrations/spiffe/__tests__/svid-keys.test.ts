@@ -71,7 +71,7 @@ describe('an SVID checked against an authority that cannot verify any token', ()
   });
   afterEach(() => warn.mockRestore());
 
-  const UNAVAILABLE = { ok: false, reason: 'unavailable', ...coded('did_unavailable') };
+  const UNAVAILABLE = { ok: false, reason: 'unavailable', ...coded('bundle_unavailable') };
   const NOT_AUTHORIZED = { ok: false, reason: 'trust-domain', ...coded('key_not_authorized') };
   const NAMED_KEY_AT_FAULT = '[jwt-svid] refused a credential of prod.example (jwt-svid): the authority the credential names by its key ID cannot verify any signature';
 
@@ -138,8 +138,8 @@ describe('an SVID that is no JWS a verifier reads', () => {
     const input = `${encode({ alg: 'ES256', ...header })}.${encode(VALID)}`;
     const signature = await crypto.subtle.sign({ name: 'ECDSA', hash: 'SHA-256' }, signer.privateKey as CryptoKey, new TextEncoder().encode(input));
     const token = `${input}.${Buffer.from(signature).toString('base64url')}`;
-    expect(await verify(token, [signer.jwk])).toEqual({ ok: false, reason: 'malformed', ...coded('delegation_malformed') });
-    expect(await verify(token, [other.jwk, signer.jwk])).toEqual({ ok: false, reason: 'malformed', ...coded('delegation_malformed') });
+    expect(await verify(token, [signer.jwk])).toEqual({ ok: false, reason: 'malformed', ...coded('workload_malformed') });
+    expect(await verify(token, [other.jwk, signer.jwk])).toEqual({ ok: false, reason: 'malformed', ...coded('workload_malformed') });
   });
 });
 
@@ -158,7 +158,7 @@ describe('the audiences of an SVID', () => {
       return [signer.jwk];
     };
     const token = await signer.sign({ ...VALID, aud });
-    expect(await verifyJwtSvid(token, { bundles, audience: AUDIENCE, now: () => T0 })).toEqual({ ok: false, reason: 'malformed', ...coded('delegation_malformed') });
+    expect(await verifyJwtSvid(token, { bundles, audience: AUDIENCE, now: () => T0 })).toEqual({ ok: false, reason: 'malformed', ...coded('workload_malformed') });
     expect(asked).toBe(0);
   });
 

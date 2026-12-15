@@ -18,8 +18,10 @@ import {
   type RealStatusListSetup,
 } from '../../../__tests__/audit/helpers/crypto-helpers.js';
 import { statusListGzipCodec } from '../../../utils/statuslist-gzip.js';
+import { encodeStatusListPayload } from '../../../utils/statuslist-bits.js';
 import { base58Encode } from '../../../utils/base58.js';
 import { base64urlEncodeFromBytes } from '../../../utils/base64.js';
+import { createEddsaJcs2022SigningFunction } from '../../../delegation/eddsa-jcs-signer.js';
 import { canonicalizeJSON } from '../../../delegation/utils.js';
 import type { AgentIdentity } from '../../../providers/base.js';
 import type { FetchProvider } from '../../../providers/base.js';
@@ -102,6 +104,25 @@ describe('CheqdStatusListResolver (real crypto, stubbed transport)', () => {
     const changed = { ...unsigned, credentialSubject: change(unsigned.credentialSubject as Record<string, unknown>) };
     const signature = await crypto.sign(new TextEncoder().encode(canonicalizeJSON(changed)), issuerIdentity.privateKey);
     return { ...changed, proof: { ...proof, proofValue: base64urlEncodeFromBytes(signature) } };
+  }
+
+  async function listWithExpiringProof(
+    issuedAt: number,
+    expiresAt: number,
+    { encodedList = signedList.credentialSubject.encodedList, validUntil }: { encodedList?: string; validUntil?: number } = {},
+  ) {
+    const { proof: _proof, ...unsigned } = signedList;
+    const document = {
+      ...unsigned,
+      issuanceDate: new Date(issuedAt).toISOString(),
+      ...(validUntil === undefined ? {} : { validUntil: new Date(validUntil).toISOString() }),
+      credentialSubject: { ...unsigned.credentialSubject, encodedList },
+    };
+    const sign = createEddsaJcs2022SigningFunction(
+      { crypto, privateKey: issuerIdentity.privateKey },
+      { expires: new Date(expiresAt).toISOString() },
+    );
+    return { ...document, proof: await sign(canonicalizeJSON(document), issuerIdentity.did, issuerIdentity.kid) };
   }
 
   beforeEach(() => {
@@ -410,5 +431,114 @@ describe('CheqdStatusListResolver (real crypto, stubbed transport)', () => {
     await uncached.checkStatus(clearEntry);
     await uncached.checkStatus(clearEntry);
     expect(fetchLog.length).toBe(2);
+  });
+
+  it('refetches at signed proof expiry, refuses a stale response and reads a newly signed revocation', async () => {
+    const startedAt = Date.parse('2030-01-01T00:00:00Z');
+    vi.useFakeTimers({ toFake: ['Date'], now: startedAt });
+    const resolver = makeResolver({ cacheTtlMs: 60_000 });
+    const allClear = await encodeStatusListPayload(new Uint8Array(16_384), statusListGzipCodec.compress);
+    let published = await listWithExpiringProof(startedAt, startedAt + 1_000, { encodedList: allClear });
+    serveOverride = () => published;
+    expect(await resolver.checkStatus(revokedEntry)).toBe(false);
+
+    vi.setSystemTime(startedAt + 1_000);
+    expect(await resolver.checkStatus(revokedEntry)).toBe(false);
+    expect(fetchLog).toHaveLength(1);
+
+    vi.setSystemTime(startedAt + 1_001);
+    await expect(resolver.checkStatus(revokedEntry)).rejects.toMatchObject({ code: 'status_signer_untrusted' });
+    expect(fetchLog).toHaveLength(2);
+
+    published = await listWithExpiringProof(startedAt, startedAt + 60_000);
+    expect(await resolver.checkStatus(revokedEntry)).toBe(true);
+    expect(await resolver.checkStatus(revokedEntry)).toBe(true);
+    expect(fetchLog).toHaveLength(3);
+  });
+
+  it('refuses a proof that expires during issuer DID resolution', async () => {
+    const startedAt = Date.parse('2030-01-01T00:00:00Z');
+    vi.useFakeTimers({ toFake: ['Date'], now: startedAt });
+    const published = await listWithExpiringProof(startedAt, startedAt + 1_000);
+    serveOverride = () => published;
+    const resolver = makeResolver({
+      didResolver: {
+        resolve: async (did) => {
+          vi.setSystemTime(startedAt + 1_001);
+          return didResolver.resolve(did);
+        },
+      },
+    });
+    await expect(resolver.checkStatus(clearEntry)).rejects.toMatchObject({ code: 'status_signer_untrusted' });
+  });
+
+  it.each([
+    ['proof', 'status_signer_untrusted'],
+    ['credential', 'status_unavailable'],
+  ])('refuses a cached bit when the %s expires during decompression', async (bound, code) => {
+    const start = Date.parse('2030-01-01T00:00:00Z');
+    vi.useFakeTimers({ toFake: ['Date'], now: start });
+    const list = await listWithExpiringProof(start, start + (bound === 'proof' ? 1_000 : 60_000), {
+      validUntil: start + (bound === 'credential' ? 1_000 : 60_000),
+    });
+    serveOverride = () => list;
+    const decompress = vi.fn(statusListGzipCodec.decompress);
+    const resolver = makeResolver({ cacheTtlMs: 60_000, maxClockSkewMs: 0, decompressor: { decompress } });
+    expect(await resolver.checkStatus(clearEntry)).toBe(false);
+
+    decompress.mockImplementationOnce(async (bytes, limits) => {
+      vi.setSystemTime(start + 1_001);
+      return statusListGzipCodec.decompress(bytes, limits);
+    });
+    await expect(resolver.checkStatus(clearEntry)).rejects.toMatchObject({ code });
+    expect(fetchLog).toHaveLength(1);
+  });
+
+  it('verifies a StatusList2021Credential signed with DataIntegrityProof / eddsa-jcs-2022 alongside legacy lists', async () => {
+    const { proof: _legacyProof, ...unsigned } = signedList as unknown as Record<string, unknown>;
+    const signEddsaJcs = createEddsaJcs2022SigningFunction(
+      { crypto, privateKey: issuerIdentity.privateKey },
+      { created: '2026-12-10T18:00:00Z' },
+    );
+    const eddsaProof = await signEddsaJcs(canonicalizeJSON(unsigned), issuerIdentity.did, issuerIdentity.kid);
+    const eddsaList = { ...unsigned, proof: eddsaProof };
+
+    expect(await makeResolver().checkStatus(clearEntry)).toBe(false);
+    expect(await makeResolver().checkStatus(revokedEntry)).toBe(true);
+
+    serveOverride = () => eddsaList;
+    expect(await makeResolver().checkStatus(clearEntry)).toBe(false);
+    expect(await makeResolver().checkStatus(revokedEntry)).toBe(true);
+
+    serveOverride = () => ({
+      ...eddsaList,
+      proof: { ...eddsaProof, created: '2026-12-10T18:00:01Z' },
+    });
+    await expect(makeResolver().checkStatus(clearEntry)).rejects.toThrow(/signature verification FAILED/);
+  });
+
+  it('fail-closes before DID resolution on unsupported cryptosuite or missing proofPurpose in eddsa-jcs-2022 status lists', async () => {
+    const { proof: _legacyProof, ...unsigned } = signedList as unknown as Record<string, unknown>;
+    const signEddsaJcs = createEddsaJcs2022SigningFunction({ crypto, privateKey: issuerIdentity.privateKey });
+    const eddsaProof = await signEddsaJcs(canonicalizeJSON(unsigned), issuerIdentity.did, issuerIdentity.kid);
+    const resolveSpy = vi.fn(didResolver.resolve);
+    const spiedResolver: DIDResolver = { resolve: resolveSpy };
+
+    serveOverride = () => ({ ...unsigned, proof: { ...eddsaProof, cryptosuite: 'eddsa-rdfc-2022' } });
+    await expect(makeResolver({ didResolver: spiedResolver }).checkStatus(clearEntry)).rejects.toThrow(
+      /Unsupported credential proof\.cryptosuite/,
+    );
+
+    serveOverride = () => ({ ...unsigned, proof: { ...eddsaProof, proofPurpose: undefined } });
+    await expect(makeResolver({ didResolver: spiedResolver }).checkStatus(clearEntry)).rejects.toThrow(
+      /Proof purpose is absent/,
+    );
+
+    serveOverride = () => ({ ...signedList, proof: { ...signedList.proof, cryptosuite: 'eddsa-jcs-2022' } });
+    await expect(makeResolver({ didResolver: spiedResolver }).checkStatus(clearEntry)).rejects.toThrow(
+      /must not state cryptosuite/,
+    );
+
+    expect(resolveSpy).not.toHaveBeenCalled();
   });
 });

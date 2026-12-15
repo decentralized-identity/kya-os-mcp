@@ -95,7 +95,7 @@ describe('a leaf', () => {
     const authority = await createTestX509Authority('prod.example', { now });
     const options = { bundles: testX509Bundles(authority), now };
     expect(await verifyChain((await authority.issueX509Svid({ path: '/w', leaf: { keyUsageCritical: false } })).chain, options)).toEqual(
-      refused('leaf', 'delegation_malformed'),
+      refused('leaf', 'workload_malformed'),
     );
     expect((await verifyChain((await authority.issueX509Svid({ path: '/w' })).chain, options)).ok).toBe(true);
   });
@@ -103,7 +103,7 @@ describe('a leaf', () => {
   it('with no basic constraints is refused, as one that does not say it is no CA (§4.1, §5.2)', async () => {
     const authority = await createTestX509Authority('prod.example', { now });
     const { chain } = await authority.issueX509Svid({ path: '/w', leaf: { ca: null } });
-    expect(await verifyChain(chain, { bundles: testX509Bundles(authority), now })).toEqual(refused('leaf', 'delegation_malformed'));
+    expect(await verifyChain(chain, { bundles: testX509Bundles(authority), now })).toEqual(refused('leaf', 'workload_malformed'));
   });
 
   it('is refused with a key the verifier would not take from a signer, and taken with each key it would', async () => {
@@ -120,7 +120,7 @@ describe('a leaf', () => {
       rsaKeyWithExponent([0x01, 0x00, 0x00]),
       smallOrder,
     ]) {
-      expect(await verifyChain((await authority.issueX509Svid({ path: '/w', leaf: { spki } })).chain, options)).toEqual(refused('leaf', 'delegation_malformed'));
+      expect(await verifyChain((await authority.issueX509Svid({ path: '/w', leaf: { spki } })).chain, options)).toEqual(refused('leaf', 'workload_malformed'));
     }
   });
 });
@@ -176,7 +176,7 @@ describe('a path through an upstream root two trust domains share', () => {
     const unnamed = await ca('staging.example SPIRE CA', SIGNING, root);
     expect((await verifyChain([await leafUnder(unnamed), unnamed.der], { bundles, now })).ok).toBe(true);
     const bound = await ca('staging.example SPIRE CA', [...SIGNING, testExtension.nameConstraints(['staging.example'], [])], root);
-    expect(await verifyChain([await leafUnder(bound), bound.der], { bundles, now })).toEqual(refused('chain', 'chain_invalid'));
+    expect(await verifyChain([await leafUnder(bound), bound.der], { bundles, now })).toEqual(refused('chain', 'workload_chain_invalid'));
     // And a staging leaf through prod's intermediate is refused, whichever way round.
     expect(await verifyChain([await leafUnder(prod, 'spiffe://staging.example/w'), prod.der], { bundles, now })).toEqual(UNVOUCHED);
     expect(lastToldCause()).toBe('a signing certificate its chain names may not issue for it');

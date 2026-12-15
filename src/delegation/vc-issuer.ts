@@ -24,6 +24,8 @@ export interface IssueDelegationOptions {
   expirationDate?: string;
   credentialStatus?: CredentialStatus;
   additionalContexts?: string[];
+  /** Include `DATA_INTEGRITY_V2_CONTEXT` in `@context` (default: `false`). */
+  includeDataIntegrityContext?: boolean;
   /**
    * The parent credential a re-delegation is issued under, as the chain will hold it: the object,
    * with its proof. The credential then states that parent's SPEC §7.8 digest as
@@ -73,14 +75,18 @@ export class DelegationCredentialIssuer {
       issuanceDate: options.issuanceDate,
       expirationDate: options.expirationDate,
       credentialStatus: options.credentialStatus,
+      includeDataIntegrityContext: options.includeDataIntegrityContext,
     });
 
     if (options.additionalContexts && options.additionalContexts.length > 0) {
       const existingContexts = unsignedVC['@context'] as Array<string | Record<string, unknown>>;
-      unsignedVC = {
-        ...unsignedVC,
-        '@context': [...existingContexts, ...options.additionalContexts],
-      };
+      const additions = options.additionalContexts.filter((ctx) => !existingContexts.includes(ctx));
+      if (additions.length > 0) {
+        unsignedVC = {
+          ...unsignedVC,
+          '@context': [...existingContexts, ...additions],
+        };
+      }
     }
 
     const canonicalVC = this.canonicalizeVC(unsignedVC);

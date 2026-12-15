@@ -67,7 +67,7 @@ describe('two tenants accepted for one trust domain', () => {
     expect(await verifyAgentDeployment(globexSays, { ...options, expect: { responsibleParty: acme.did } })).toEqual({
       ok: false,
       reason: 'responsible-party',
-      ...coded('untrusted_root'),
+      ...coded('untrusted_issuer'),
     });
   });
 

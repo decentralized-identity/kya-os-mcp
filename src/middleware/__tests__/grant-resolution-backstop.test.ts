@@ -41,7 +41,7 @@ describe('a durable grant whose credential cannot be verified again', () => {
       throw new Error('resolver down');
     });
 
-    expect(await resolution.resolveExistingGrant('checkout', {}, SESSION, SCOPE)).toBeUndefined();
+    expect(await resolution.resolveExistingGrant('checkout', {}, SESSION, SCOPE)).toEqual({});
     expect(asked).toEqual(['header.claims.signature']);
   });
 });

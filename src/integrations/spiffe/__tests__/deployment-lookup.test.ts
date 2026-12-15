@@ -12,6 +12,8 @@ import { logger } from '../../../logging/index.js';
 import { AnsweringFetchProvider } from '../../../__tests__/utils/adopter-providers.js';
 import { lookUpAgentDeployments } from '../deployment-directory.js';
 import { createTestIdentity } from '../testing.js';
+import { base58Encode } from '../../../utils/base58.js';
+import { base64urlDecodeToBytes } from '../../../utils/base64.js';
 
 describe('a lookup that fails', () => {
   it.each<[string, () => unknown]>([
@@ -19,6 +21,19 @@ describe('a lookup that fails', () => {
     ['throws', () => {
       throw new Error('resolver unavailable');
     }],
+  ])('says nothing against the credential when the resolver %s: it is unavailable (SPEC-ENTITY-CARD.md Appendix D.6)', async (_name, answer) => {
+    const { options, deploy } = await world();
+    const credential = await deploy();
+    expect(await verifyAgentDeployment(credential, { ...options, didResolver: { resolve: answer } as never })).toEqual({
+      ok: false,
+      reason: 'unavailable',
+      ...coded('did_unavailable'),
+    });
+    // Once the resolver answers, the same credential holds.
+    expect((await verifyAgentDeployment(credential, options)).ok).toBe(true);
+  });
+
+  it.each<[string, () => unknown]>([
     ['answers a number', () => Promise.resolve(42)],
     ['answers text', () => Promise.resolve('did:web:acme.example')],
     ['answers a list', () => Promise.resolve([])],
@@ -26,11 +41,9 @@ describe('a lookup that fails', () => {
     ['answers a document whose keys are in no list', () => Promise.resolve({ id: 'did:web:acme.example', verificationMethod: {} })],
     ['answers a document whose list of keys holds nothing', () => Promise.resolve({ id: 'did:web:acme.example', verificationMethod: [null] })],
     ['answers a document with a key that has no id', () => Promise.resolve({ id: 'did:web:acme.example', verificationMethod: [{ id: 42 }] })],
-    // A DID document as every reader of this package reads one: its id is not blank, and what it is also known as is text.
     ['answers a document whose id is blank', () => Promise.resolve({ id: '  ', verificationMethod: [] })],
-    ['answers a document whose other names are in no list', () => Promise.resolve({ id: 'did:web:acme.example', alsoKnownAs: 'did:web:acme.example' })],
-    ['answers a document with another name that is not text', () => Promise.resolve({ id: 'did:web:acme.example', alsoKnownAs: [7] })],
-    // An answer is read as every key lookup's answer is: one that throws when read has said nothing.
+    ['answers a document of another DID', () => Promise.resolve({ id: 'did:web:mallory.example', verificationMethod: [] })],
+    // An answer is read once, as data: one that throws when read is no document of the DID.
     [
       'answers a document whose keys throw when read',
       () =>
@@ -50,39 +63,73 @@ describe('a lookup that fails', () => {
           },
         }),
     ],
-  ])('vouches for no key when the resolver %s, and says nothing against the credential: it is unavailable', async (_name, answer) => {
+  ])('refuses the credential when the resolver %s, which is no document of the issuer: did_invalid, as Appendix D.6 codes it', async (_name, answer) => {
     const { options, deploy } = await world();
-    const credential = await deploy();
-    expect(await verifyAgentDeployment(credential, { ...options, didResolver: { resolve: answer } as never })).toEqual({
+    expect(await verifyAgentDeployment(await deploy(), { ...options, didResolver: { resolve: answer } as never })).toEqual({
       ok: false,
-      reason: 'unavailable',
-      ...coded('did_unavailable'),
+      reason: 'signature',
+      ...coded('did_invalid'),
     });
-    // Once the resolver answers, the same credential holds.
-    expect((await verifyAgentDeployment(credential, options)).ok).toBe(true);
   });
 
-  it('reads a document with a hole among its keys as no DID document, and says nothing against the credential', async () => {
+  it('reads a document with a hole among its keys as no document of the issuer', async () => {
     const { options, deploy } = await world();
     const credential = await deploy();
     const resolve = async (did: string): Promise<unknown> => {
       const document = await options.didResolver.resolve(did);
       return { ...document, verificationMethod: [, ...(document?.verificationMethod ?? [])] };
     };
-    expect(await verifyAgentDeployment(credential, { ...options, didResolver: { resolve } as never })).toEqual({ ok: false, reason: 'unavailable', ...coded('did_unavailable') });
+    expect(await verifyAgentDeployment(credential, { ...options, didResolver: { resolve } as never })).toEqual({ ok: false, reason: 'signature', ...coded('did_invalid') });
   });
 
   it.each<[string, () => Promise<unknown>]>([
     ['null', () => Promise.resolve(null)],
     ['nothing', () => Promise.resolve(undefined)],
+  ])('says nothing against the credential when its issuer resolves to %s and the resolver gives no cause: did_unavailable, which is transient', async (_name, answer) => {
+    const { options, deploy } = await world();
+    expect(await verifyAgentDeployment(await deploy(), { ...options, didResolver: { resolve: answer } as never })).toEqual({
+      ok: false,
+      reason: 'unavailable',
+      ...coded('did_unavailable'),
+    });
+  });
+
+  it.each<[string, () => Promise<unknown>]>([
     ['a document with no keys', () => Promise.resolve({ id: 'did:web:acme.example' })],
     ['a document with no key the proof names', () => Promise.resolve({ id: 'did:web:acme.example', verificationMethod: [] })],
-  ])('finds no key for an issuer whose DID resolves to %s: the proof does not hold', async (_name, answer) => {
+    ['a document whose other names are in no list', () => Promise.resolve({ id: 'did:web:acme.example', alsoKnownAs: 'did:web:acme.example' })],
+  ])('finds no key for an issuer whose DID resolves to %s: key_not_authorized', async (_name, answer) => {
     const { options, deploy } = await world();
     expect(await verifyAgentDeployment(await deploy(), { ...options, didResolver: { resolve: answer } as never })).toEqual({
       ok: false,
       reason: 'signature',
-      ...coded('invalid_proof'),
+      ...coded('key_not_authorized'),
+    });
+  });
+
+  it('refuses a key its issuer lists for another purpose than assertionMethod as key_not_authorized, and one that is no usable Ed25519 key as did_invalid', async () => {
+    const { acme, options, deploy } = await world();
+    const credential = await deploy();
+    const [method] = acme.document.verificationMethod as [Record<string, any>];
+    const authenticationOnly = { ...acme.document, assertionMethod: [], authentication: [method.id] };
+    expect(await verifyAgentDeployment(credential, { ...options, didResolver: { resolve: async () => authenticationOnly } })).toEqual({
+      ok: false,
+      reason: 'signature',
+      ...coded('key_not_authorized'),
+    });
+    const shortKey = { ...acme.document, verificationMethod: [{ ...method, publicKeyJwk: { ...method.publicKeyJwk, x: 'AAAA' } }] };
+    expect(await verifyAgentDeployment(credential, { ...options, didResolver: { resolve: async () => shortKey } })).toEqual({
+      ok: false,
+      reason: 'signature',
+      ...coded('did_invalid'),
+    });
+    // The issuer's own key, as a Multikey without its header: rule 5(l) reads no key there.
+    const { publicKeyJwk: _jwk, ...unkeyed } = method;
+    const headerless = { ...acme.document, verificationMethod: [{ ...unkeyed, publicKeyMultibase: `z${base58Encode(base64urlDecodeToBytes(method.publicKeyJwk.x))}` }] };
+    expect(await verifyAgentDeployment(credential, { ...options, didResolver: { resolve: async () => headerless } })).toEqual({
+      ok: false,
+      reason: 'signature',
+      ...coded('did_invalid'),
     });
   });
 

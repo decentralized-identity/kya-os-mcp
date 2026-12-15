@@ -1,0 +1,9 @@
+kind: Added
+body: |-
+    **`generateDetachedProof` signs a proof and brings no check of one.** It makes
+    the proof `ProofGenerator.generateProof` makes, from `{ identity, crypto,
+    request, response, session, options }`. A browser's bundle of it is 20 KB
+    minified, against 30 KB for `ProofGenerator`, whose `verifyProof` a bundler
+    keeps. `ProofGenerator` is built on it and signs what it signed.
+    `generateRequestProof` uses it too, and is about 8.6 KB smaller in a bundle.
+time: 2026-12-11T06:00:00.000000-06:00

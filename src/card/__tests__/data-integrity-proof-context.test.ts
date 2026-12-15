@@ -14,7 +14,7 @@ import { canonicalize } from 'json-canonicalize';
 import { describe, expect, it } from 'vitest';
 import { createDidKeyResolver } from '../../delegation/did-key-resolver.js';
 import { base58Decode } from '../../utils/base58.js';
-import { eddsaJcs2022Verifies } from '../data-integrity.js';
+import { checkEddsaJcs2022Proof, checkEddsaJcs2022ProofForm, eddsaJcs2022Verifies, verifyEddsaJcs2022Proof } from '../data-integrity.js';
 import { DELEGATION_CONTEXT_V2 } from '../delegation.js';
 import { createDelegationProofVerifier, signDelegationCredential } from '../delegation-proof.js';
 import { ed25519SignerFromJwk } from '../proof/signer.js';
@@ -110,6 +110,13 @@ describe('the W3C vc-di-eddsa eddsa-jcs-2022 example (Appendix B.3), verbatim', 
 
   it('verifies at the cryptosuite step both library verifiers take', async () => {
     expect(await cryptosuiteVerifies(W3C_SIGNED_CREDENTIAL, jwk)).toBe(true);
+  });
+
+  it('verifies a frozen credential and preserves its presented context', async () => {
+    const context = [...W3C_SIGNED_CREDENTIAL['@context'], OTHER_CONTEXT];
+    const credential = Object.freeze({ ...W3C_SIGNED_CREDENTIAL, '@context': context });
+    expect(await cryptosuiteVerifies(credential, jwk)).toBe(true);
+    expect(credential['@context']).toEqual([...W3C_SIGNED_CREDENTIAL.proof['@context'], OTHER_CONTEXT]);
   });
 
   it('verifies without its proof @context, the shape 1.22.0 to 1.25.0 gave the same signature, until 2.0.0', async () => {
@@ -219,5 +226,30 @@ describe('verifying an eddsa-jcs-2022 proof by where it states @context', () => 
     expect(await verifyHop(signed)).toBe(true);
     expect(await verifyHop(restated([DELEGATION_CONTEXT_V2]))).toBe(false);
     expect(await verifyHop(restated([OTHER_CONTEXT]))).toBe(false);
+  });
+
+  it('handles non-canonical document bodies, proof sets, and form context checks safely', async () => {
+    const { acme, hop } = acmeDocuments();
+    const signed = signEddsaJcs2022(hop, acme);
+    expect(await verifyEddsaJcs2022Proof({ ...signed, invalid: Number.NaN }, didResolver, 'assertionMethod')).toBe(false);
+
+    expect(checkEddsaJcs2022ProofForm(signed, 'assertionMethod')).toEqual({ valid: true });
+    expect(
+      checkEddsaJcs2022ProofForm(
+        { ...signed, proof: { ...signed.proof, '@context': [OTHER_CONTEXT] } },
+        'assertionMethod',
+      ),
+    ).toMatchObject({ valid: false, code: 'invalid_proof' });
+
+    const uncanonicalProof = { ...signed.proof, bad: Number.NaN };
+    await expect(
+      checkEddsaJcs2022Proof(
+        { ...signed, proof: [uncanonicalProof, signed.proof] },
+        didResolver,
+        'assertionMethod',
+        undefined,
+        { cardCredential: true },
+      ),
+    ).rejects.toThrow();
   });
 });

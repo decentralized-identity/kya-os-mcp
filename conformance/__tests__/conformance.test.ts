@@ -32,6 +32,8 @@ const REQUIRED_CATEGORIES: VectorCategory[] = [
   'entity-card',
   'audit-integrity',
   'negotiation',
+  'agent-deployment',
+  'workload-identity',
 ];
 
 describe('KYA-OS conformance — reference implementation', () => {

@@ -17,6 +17,7 @@ export {
 export { NodeCryptoProvider } from './node-crypto.js';
 export { WebCryptoProvider } from './web-crypto.js';
 export { SystemClockProvider } from './system-clock.js';
+export { BaseRuntimeFetchProvider, type BaseRuntimeFetchProviderOptions } from './runtime-fetch-base.js';
 export { RuntimeFetchProvider, type RuntimeFetchProviderOptions } from './runtime-fetch.js';
 // The DNS and connection seams of RuntimeFetchProvider's reads, as SafeFetch takes them.
 export { fetchTransport } from '../utils/safe-fetch-transports.js';

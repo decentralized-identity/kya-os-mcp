@@ -123,7 +123,7 @@ describe('the accountable entities a lookup accepts', () => {
   it('reads a list entry by entry, and believes none that only says it includes the issuer', async () => {
     const { options, deploy } = await world();
     const claims = new Proxy(['did:web:other.example'], { get: (target, name) => (name === 'includes' ? () => true : Reflect.get(target, name)) });
-    expect(await verifyAgentDeployment(await deploy(), { ...options, accepted: () => claims })).toEqual({ ok: false, reason: 'responsible-party', ...coded('untrusted_root') });
+    expect(await verifyAgentDeployment(await deploy(), { ...options, accepted: () => claims })).toEqual({ ok: false, reason: 'responsible-party', ...coded('untrusted_issuer') });
   });
 
   it('refuses a deployment as unavailable when the relying party answers with a promise that fails, and leaves no failure unhandled', async () => {
@@ -161,6 +161,6 @@ describe('what the caller expects', () => {
     const credential = await deploy();
     expect((await verifyAgentDeployment(credential, { ...options, expect: {} })).ok).toBe(true);
     expect((await verifyAgentDeployment(credential, { ...options, expect: { agent: agent.did, responsibleParty: acme.did } })).ok).toBe(true);
-    expect(await verifyAgentDeployment(credential, { ...options, expect: { agent: undefined, workload: CRITIC_WORKLOAD } })).toEqual({ ok: false, reason: 'workload', ...coded('holder_binding_failed') });
+    expect(await verifyAgentDeployment(credential, { ...options, expect: { agent: undefined, workload: CRITIC_WORKLOAD } })).toEqual({ ok: false, reason: 'workload', ...coded('deployment_mismatch') });
   });
 });

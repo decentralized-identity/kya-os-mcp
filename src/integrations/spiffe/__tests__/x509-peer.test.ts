@@ -109,7 +109,7 @@ describe('the peer chain of a mutual TLS connection', () => {
     const authority = await createTestX509Authority('prod.example');
     const bundles = testX509Bundles(authority);
     const none = await serverSees(authority, {}, false, (socket) => verifyX509Svid(socket, { bundles }));
-    expect(none.asked).toEqual({ ok: false, reason: 'malformed', ...coded('delegation_malformed') });
+    expect(none.asked).toEqual({ ok: false, reason: 'malformed', ...coded('workload_malformed') });
     const elsewhere = await createTestX509Authority('elsewhere.example');
     const stranger = await serverSees(authority, await elsewhere.issueX509Svid({ path: '/w' }), false, (socket) => verifyX509Svid(socket, { bundles }));
     expect(stranger.asked).toMatchObject({ ok: false, reason: 'trust-domain' });
@@ -173,7 +173,7 @@ describe('a chain handed over as bytes', () => {
 });
 
 describe('what is no TLS connection', () => {
-  const malformed = { ok: false, reason: 'malformed', ...coded('delegation_malformed') };
+  const malformed = { ok: false, reason: 'malformed', ...coded('workload_malformed') };
 
   it.each<[string, unknown]>([
     ['nothing', undefined],

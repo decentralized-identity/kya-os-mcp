@@ -1,6 +1,6 @@
 {
   "name": "@kya-os/mcp",
-  "version": "1.28.0",
+  "version": "1.29.0",
   "description": "Reference implementation of the KYA-OS protocol for Model Context Protocol servers: identity, delegation, proofs, sessions, and verifiable audit trails",
   "license": "MIT",
   "type": "module",
@@ -33,6 +33,10 @@
       "types": "./dist/auth/index.d.ts",
       "default": "./dist/auth/index.js"
     },
+    "./agent": {
+      "types": "./dist/agent/index.d.ts",
+      "default": "./dist/agent/index.js"
+    },
     "./proof": {
       "types": "./dist/proof/index.d.ts",
       "default": "./dist/proof/index.js"
@@ -40,6 +44,10 @@
     "./session": {
       "types": "./dist/session/index.d.ts",
       "default": "./dist/session/index.js"
+    },
+    "./encoding": {
+      "types": "./dist/encoding/index.d.ts",
+      "default": "./dist/encoding/index.js"
     },
     "./providers": {
       "types": "./dist/providers/index.d.ts",
@@ -97,6 +105,10 @@
       "types": "./dist/integrations/wimse/testing.d.ts",
       "default": "./dist/integrations/wimse/testing.js"
     },
+    "./post-quantum": {
+      "types": "./dist/post-quantum/index.d.ts",
+      "default": "./dist/post-quantum/index.js"
+    },
     "./schemas/*.json": "./schemas/*.json",
     "./package.json": "./package.json"
   },
@@ -133,6 +145,7 @@
     "conformance:generate:status-authority": "tsx conformance/status-list-authority-vectors.ts",
     "conformance:generate:status-validity": "tsx conformance/status-list-validity-vectors.ts",
     "conformance:generate:webvh": "tsx conformance/webvh-vectors.ts",
+    "conformance:generate:workload": "tsx conformance/workload-vectors.ts",
     "conformance:verify:crosslang": "python3 conformance/verify.py",
     "conformance:typecheck": "tsc --noEmit -p conformance/tsconfig.json",
     "lint": "eslint src adopters/run.mjs adopters/released-verifiers.mjs adopters/runner scripts/check-product-references.mjs scripts/fetch-x509-limbo.mjs --ext .ts",
@@ -148,6 +161,8 @@
     "example:entity-card:server": "npx tsx --tsconfig tsconfig.examples.json examples/entity-card/server.ts",
     "example:chain-by-value": "npx tsx --tsconfig tsconfig.examples.json examples/chain-by-value/walkthrough.ts",
     "example:embedded-agent": "npx tsx --tsconfig tsconfig.examples.json examples/embedded-agent/walkthrough.ts",
+    "example:wallet-agent": "npx tsx --tsconfig tsconfig.examples.json examples/wallet-agent/src/terminal.ts",
+    "example:wallet-agent:server": "npx tsx --tsconfig tsconfig.examples.json examples/wallet-agent/src/server.ts",
     "example:authz-inspector": "npx @modelcontextprotocol/inspector npx tsx --tsconfig tsconfig.examples.json examples/authz-inspector/src/stdio.ts",
     "example:authz-inspector:http": "npx tsx --tsconfig tsconfig.examples.json examples/authz-inspector/src/inspector-http.ts",
     "example:authz-inspector:http:server": "npx tsx --tsconfig tsconfig.examples.json examples/authz-inspector/src/http.ts",

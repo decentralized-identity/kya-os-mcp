@@ -30,7 +30,7 @@ import {
 import { ProofVerifier } from "../proof/verifier.js";
 import { requestBindingMode } from "../delegation/stated-delegation.js";
 import { SystemClockProvider } from "../providers/system-clock.js";
-import { MemoryNonceCacheProvider } from "../providers/memory.js";
+import { ServerNonces, defaultNonceStore } from "../providers/server-nonces.js";
 import { logger } from "../logging/index.js";
 import { developmentMode } from "../utils/development-mode.js";
 import { describeValue } from "../utils/describe-value.js";
@@ -40,8 +40,10 @@ import {
 } from "./with-kya-os.types.js";
 import type { MiddlewareDeps } from "./with-kya-os.deps.js";
 import { createDelegationVerification } from "./with-kya-os.delegation-verify.js";
+import { createChallengeBuilder } from "./with-kya-os.challenge.js";
 import { createGrantResolution } from "./with-kya-os.grants.js";
 import { createPolicyGate } from "./with-kya-os.policy-gate.js";
+import { assertAtomicNonces } from "./with-kya-os.holder.js";
 import { createDelegationGate } from "./with-kya-os.delegation-gate.js";
 import { requiringRootIssuers, rootIssuerRequirement } from "./with-kya-os.root-issuers.js";
 import { createOutcomeProver } from "./with-kya-os.outcome.js";
@@ -129,16 +131,21 @@ export function createKyaOsMiddleware(
   };
 
   // One replay-protection store, shared by the handshake and holder binding.
-  // Defaults to in-memory, which sweeps its own expired entries as it is written to.
-  const nonceCache = config.nonceCache ?? new MemoryNonceCacheProvider();
+  // Defaults to the process's one in-memory store, under this server's DID: a host may call this for
+  // each session, and a proof one session took must not be good in the next.
+  const nonceCache = config.nonceCache ?? new ServerNonces(defaultNonceStore(), identity.did);
   // SessionManager and ProofVerifier each check the cache at construction:
   // refused under requireAtomicNonce, otherwise one warning if not atomic.
   const requireAtomicNonce = config.requireAtomicNonce ?? false;
+  // A delegation a wallet's note admits is good only with its agent's proof, so each proof must be taken once.
+  const walletsListed = config.delegation?.trustedRootWallets !== undefined;
+  if (walletsListed) assertAtomicNonces(nonceCache, "delegation.trustedRootWallets is set and");
 
   const sessionManager = new SessionManager(cryptoProvider, {
     ...config.session,
     serverDid: identity.did,
-    nonceCache,
+    // Given none, it reads the same default store under the same DID, and warns that it is in memory.
+    nonceCache: config.nonceCache,
     requireAtomicNonce,
   });
 
@@ -187,10 +194,11 @@ export function createKyaOsMiddleware(
   // Holder binding (spec §11.8). Built once so all tools share one replay cache.
   // The verifier derives the subject key from the did:key DID directly, so its
   // fetchProvider is unused on the phase-1 path — a never-called stub keeps
-  // enforcement active even where a runtime fetch is absent.
+  // enforcement active even where a runtime fetch is absent. It is built for
+  // trustedRootWallets too: a root a wallet admits needs the proof in any mode.
   const holderBindingMode = delegationConfig?.holderBinding ?? "off";
   const holderBindingVerifier =
-    holderBindingMode === "off"
+    holderBindingMode === "off" && !walletsListed
       ? undefined
       : new ProofVerifier({
           cryptoProvider,
@@ -248,6 +256,7 @@ export function createKyaOsMiddleware(
   const { wrapWithDelegation } = requiringRootIssuers(
     createDelegationGate(deps, {
       delegationVerification,
+      challenges: createChallengeBuilder(deps, delegationVerification),
       attachOutcomeProof: session.attachOutcomeProof,
       requireProofLayer: session.requireProofLayer,
       resolveExistingGrant,

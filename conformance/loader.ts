@@ -37,7 +37,12 @@ const VALID_CATEGORIES: readonly VectorCategory[] = [
   'entity-card',
   'audit-integrity',
   'negotiation',
+  'agent-deployment',
+  'workload-identity',
 ];
+
+/** The categories of the workload identity profile, each of whose vectors states an `expectedReport` (suite 1.18.0 or later). */
+const WORKLOAD_CATEGORIES: readonly VectorCategory[] = ['agent-deployment', 'workload-identity'];
 
 /** A JSON object, or one built in code as an object literal: not an array, a `Map` or a class instance. */
 function isPlainObject(value: unknown): value is Record<string, unknown> {
@@ -160,7 +165,10 @@ function assertVector(
   if (!('input' in v)) {
     throw new Error(`Vector ${String(v['id'])} in ${source} is missing "input"`);
   }
-  if ('expectedReport' in v) {
+  if (WORKLOAD_CATEGORIES.includes(category)) {
+    const why = whyNotWorkloadExpectation(v['expectedReport'], v['expected']);
+    if (why !== undefined) throw new Error(`Vector ${String(v['id'])} in ${source}: ${why}`);
+  } else if ('expectedReport' in v) {
     const report = v['expectedReport'];
     if (category !== 'entity-card' || typeof report !== 'object' || report === null || Array.isArray(report)) {
       throw new Error(`Vector ${String(v['id'])} in ${source} has an "expectedReport" that is not an entity-card vector's object`);
@@ -173,7 +181,7 @@ function assertVector(
     throw new Error(`Vector ${String(v['id'])} in ${source} states "referenceReport", which only a reference suite file gives`);
   }
   const input = v['input'];
-  if (category === 'entity-card' && typeof input === 'object' && input !== null && 'expected' in input) {
+  if ((category === 'entity-card' || WORKLOAD_CATEGORIES.includes(category)) && typeof input === 'object' && input !== null && 'expected' in input) {
     // What a verifier must report is the vector's own, never part of what the adapter is given.
     throw new Error(`Vector ${String(v['id'])} in ${source} states "expected" in its input; an entity-card vector states it as "expectedReport"`);
   }
@@ -194,7 +202,7 @@ function assertVector(
 }
 
 /**
- * Why a code an entity-card expectation gives as a list is not one, or `undefined` when each is:
+ * Why a code an entity-card or workload profile expectation gives as a list is not one, or `undefined` when each is:
  * a list holds two or more codes, each a non-empty string, in code-point order with none twice, so
  * a code that is the only one allowed is always written as a string, and one list has one spelling.
  */
@@ -214,6 +222,25 @@ function whyNotCodes(report: Record<string, unknown>): string | undefined {
     }
   }
   return undefined;
+}
+
+/**
+ * Why `report` is no expectation of an `agent-deployment` or `workload-identity` vector expected to
+ * end as `expected`, or `undefined` when it is one: an object, whose `code`, a string or a list as
+ * {@link whyNotCodes} says, is given exactly when the vector is expected to fail, and whose
+ * `transient`, where given, is a boolean.
+ */
+function whyNotWorkloadExpectation(report: unknown, expected: unknown): string | undefined {
+  if (!isPlainObject(report)) return 'a workload profile vector states an "expectedReport" object';
+  if (expected === 'fail' && report['code'] === undefined) return 'a workload profile vector expected to fail gives its "code"';
+  if (expected === 'pass' && (report['code'] !== undefined || report['transient'] !== undefined)) {
+    return 'a workload profile vector expected to pass gives no "code" and no "transient"';
+  }
+  if (report['code'] !== undefined && typeof report['code'] !== 'string' && !Array.isArray(report['code'])) {
+    return 'a workload profile vector gives its "code" as a string or a list of strings';
+  }
+  if (report['transient'] !== undefined && typeof report['transient'] !== 'boolean') return 'a workload profile vector gives "transient" as a boolean';
+  return whyNotCodes(report);
 }
 
 /**

@@ -12,7 +12,9 @@
 
 import { beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { delegationGate, gateServer, type GateServer } from './helpers/delegation-gate.js';
-import { entryNoteOf, entryOn, grantBy, listSignerService, personAt, walletAt, type Grant, type Person, type Wallet } from './helpers/entry-notes.js';
+import {
+  anAgent, entryNoteOf, entryOn, grantBy, listSignerService, personAt, proofBy, walletAt, type Agent, type Grant, type Person, type Wallet,
+} from './helpers/entry-notes.js';
 import type { KyaOsDelegationConfig } from '../with-kya-os.config-types.js';
 import type { DIDDocument, DIDResolver, StatusListResolver } from '../../delegation/vc-verifier.types.js';
 import type { FetchProvider } from '../../providers/base.js';
@@ -28,6 +30,7 @@ const LIST = `${ORIGIN}/1`;
 
 let wallet: Wallet;
 let person: Person;
+let agent: Agent;
 /** The server every gate here is, which the grant names as its audience. */
 let server: GateServer;
 let grant: Grant;
@@ -64,12 +67,14 @@ async function answer(signer: string, delegation: KyaOsDelegationConfig = { trus
     config: { statusListResolver: heldToKeeper(statusListIssuers), fetchProvider: nothingServed, ...delegation },
     resolution: { didResolver: resolver },
   }).catch((error: Error) => `threw ${error.name}: ${error.message}`);
-  return typeof gate === 'string' ? gate : gate.logged(grant.jwt, { args: { _kyaos_entry_note: note } });
+  if (typeof gate === 'string') return gate;
+  const proof = await proofBy(agent, { audience: server.did, grant: grant.jwt });
+  return gate.logged(grant.jwt, { args: { _kyaos_entry_note: note, _kyaos_proof: proof } });
 }
 
 beforeAll(async () => {
-  [wallet, person, server] = await Promise.all([walletAt(WALLET), personAt(PERSON), gateServer()]);
-  grant = await grantBy(person, entryOn(LIST), server.did);
+  [wallet, person, agent, server] = await Promise.all([walletAt(WALLET), personAt(PERSON), anAgent(), gateServer()]);
+  grant = await grantBy(person, agent.did, entryOn(LIST), server.did);
   note = await entryNoteOf(wallet, grant);
 });
 

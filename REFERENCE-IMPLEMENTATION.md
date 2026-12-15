@@ -1,14 +1,14 @@
 # KYA-OS reference implementation notes
 
 Status: non-normative.
-Applies to: `@kya-os/mcp`, the TypeScript reference implementation of the KYA-OS MCP binding, from 1.28.0.
+Applies to: `@kya-os/mcp`, the TypeScript reference implementation of the KYA-OS MCP binding, from 1.29.0.
 
 This document describes how `@kya-os/mcp` behaves where the specifications leave a choice to the implementation: the order it runs its checks in, which code it reports when one input breaks more than one rule, the limits and defaults it applies, and the options it offers.
 It changes with the package, not with the specifications.
 It is for developers who use `@kya-os/mcp` and need its exact limits, defaults and options, and for implementers who compare their own implementation with it.
 Read the section of the specification each part annotates before that part.
 
-The specifications are normative and always take precedence: [SPEC.md](./SPEC.md), [SPEC-ENTITY-CARD.md](./SPEC-ENTITY-CARD.md), [SPEC-MCP-EXTENSION.md](./SPEC-MCP-EXTENSION.md) and [SPEC-AUDIT-READ.md](./SPEC-AUDIT-READ.md).
+The specifications are normative and always take precedence: [SPEC.md](./SPEC.md), [SPEC-ENTITY-CARD.md](./SPEC-ENTITY-CARD.md), [SPEC-MCP-EXTENSION.md](./SPEC-MCP-EXTENSION.md), [SPEC-AUDIT-READ.md](./SPEC-AUDIT-READ.md) and [SPEC-WORKLOAD.md](./SPEC-WORKLOAD.md).
 Where this document and a specification differ, the specification governs, and the difference is a bug in the library, to be fixed in the library.
 Nothing here is required of another implementation: one that behaves otherwise conforms wherever the specifications allow it.
 
@@ -52,6 +52,7 @@ DID syntax sets no length limit, and some valid DIDs are longer than 2,048 UTF-1
 `@kya-os/mcp` refuses such a DID before it asks any resolver, so it verifies no credential or proof that such a DID issued.
 `RuntimeFetchProvider.resolveDID` asks a resolver configured for the DID's method first, and falls back to its built-in did:web or did:key resolver only when the configured one finds no document: not after it returns a document these limits refuse, nor after it misses the deadline.
 It never falls back for a did:webvh DID: a did:webvh resolver the operator configures decides it, since the built-in one, under another witness policy and another record of the versions seen, would undo its refusal.
+`BaseRuntimeFetchProvider`, which `RuntimeFetchProvider` extends, has no did:webvh resolver of its own: it resolves a did:webvh DID only through a configured one, and to nothing without one.
 The delegation gate decides a did:webvh DID with one resolver, chosen by what the host declares and never by what a resolver answers: the host's own `didResolver` when its `methods` names `webvh`, or the `webvh` entry of `didResolvers`, otherwise its built-in did:webvh resolver.
 A host that configures both is refused as the middleware is built.
 The resolver chosen decides the DID, with a document or none, and the host's own resolver that does not declare `webvh` is never asked for a did:webvh DID; where no `webvh` entry of `didResolvers` is configured either, the gate logs one warning the first time it passes that resolver over.
@@ -150,6 +151,10 @@ Annotates [SPEC.md §6.2](./SPEC.md#62-delegationcredential-as-w3c-vc).
 It holds a credential's `issuanceDate` with a clock tolerance of 120 seconds.
 `createAndIssueDelegation` writes `parentCredentialDigest` when given the parent as `options.parent`.
 
+`embeddedSignatureVerifier`, `DelegationCredentialVerifier`, and `CheqdStatusListResolver` verify both legacy `Ed25519Signature2020` proofs and W3C Data Integrity `eddsa-jcs-2022` proofs (`vc-di-eddsa` §3.3.2), refusing unsupported or mismatched `cryptosuite` values before DID resolution. Callers opting into `eddsa-jcs-2022` issuance can pass `createEddsaJcs2022SigningFunction` and `includeDataIntegrityContext: true`; existing issuance defaults and legacy verification are unchanged.
+
+For a §6.2 delegation with an `eddsa-jcs-2022` proof, a stated `proof.@context` must equal the credential's `@context` in canonical JSON. This lets a child or an auditor reproduce the §7.8 digest from the credential the verifier accepted. The signer expands a key fragment such as `#key-1` to the issuer's full DID URL before signing. A cached cheqd status list can serve a status decision only while both the credential and its signing proof are valid.
+
 ## SPEC.md §6.4 Delegation graph
 
 Annotates [SPEC.md §6.4](./SPEC.md#64-delegation-graph) and [§6.4.1](./SPEC.md#641-designation-invariant).
@@ -195,12 +200,13 @@ Without them, a grant by any person of a listed wallet would be one for every se
 A note admits only the credential the call presents, presented as a VC-JWT, a chain of one.
 A root that `resolveDelegationChain` returns for a re-delegation is admitted only by `trustedRootIssuers`, so a re-delegated chain under a person's root is refused as `untrusted_root`.
 
-For a root that `trustedRootIssuers` does not name, the gate makes these checks in order, before it verifies any credential's signature or reads any status list, and stops at the first that fails:
+For a root that `trustedRootIssuers` does not name, the gate makes these checks in order, before it verifies any credential's signature or reads any status list, and stops at the first that fails.
+Before them, as for every root, it refuses as `chain_invalid` a credential whose stated audience leaves this server out: `constraints.audience`, or the `aud` of the VC-JWT.
 
 1. With nothing read: the call carries a note, the credential was presented as a VC-JWT, the note is in the format above, its `iss` is a listed wallet, and it names the credential's `jti`, its issuer, its status entry and its SHA-256, asked in that order; then the credential states an audience and an end.
    A credential that states no status entry has none for a note to name, and is refused here.
    An audience that is absent or an empty string is none, and the refusal's reason says which of the two the credential does not state.
-   A stated audience that leaves this server out is refused later, as `chain_invalid`, and a stated end that has passed as `delegation_expired`.
+   A stated end that has passed is refused later, as `delegation_expired`.
 2. The wallet's DID document resolves, and the note's signature verifies under the key of the `#entry-note` method that the document lists under `assertionMethod`.
    The middleware names the listed wallets to its resolvers with the roots it pins, so a wallet's document is read wherever its host is.
    A key of small order verifies no note.
@@ -210,7 +216,13 @@ For a root that `trustedRootIssuers` does not name, the gate makes these checks 
 
 A note that fails a check is refused as `untrusted_root`.
 One that cannot be checked because a DID document does not resolve is refused with the code of the resolution, `did_unavailable` or `deadline_exceeded` among them, each resolution within `dependencyTimeoutMs`.
+Under `withKyaOs` and its defaults the caller is told `delegation_invalid` for all of these: the code named here is in the server's warning and, as `authorization.verificationCode`, in its `delegation.rejected` audit event.
 The root is then verified as any root is, with a key of the person's own DID document.
+
+The call must then carry the proof of the agent the grant was made to, as SPEC.md §11.8 has one made, whatever `delegation.holderBinding` says.
+The agent is a did:key, and the proof names the grant, as under `requestBinding: 'require'`.
+A call without one is refused as `holder_binding_failed`, and a grant the gate kept is not reused.
+Each proof is taken once, so the middleware refuses to start with `trustedRootWallets` and a `nonceCache` that has no atomic `consume()`.
 
 A grant the gate binds from a VC-JWT keeps the note as `Grant.entryNote`, and each reuse checks it again, reading both DID documents anew.
 A person's document that no longer names the wallet as its list signer ends the grant's reuse.
@@ -222,14 +234,188 @@ A `statusListIssuers` binding of that URL, or of its origin, to the same wallet 
 
 `validateDelegationChain` takes the same list as `trustedRootWallets`, and the note as `entryNote`: the note as the call carried it, the VC-JWT as presented, and the resolver to read both documents with.
 
+### A grant request a server signs
+
+SPEC.md §9.2 has a server answer a call that needs a grant with `needs_authorization` and a link.
+The server's response proof covers that answer for the agent alone, so the agent, or a page between it and the person, could change what the person is asked.
+On a server that sets `delegation.trustedRootWallets`, `@kya-os/mcp` also signs what it asks, and the person's wallet shows them that and nothing else.
+The grant request, the wallet's service and the agent's two calls below are the library's own, as the entry note is: no specification defines them, and another implementation need not offer them.
+
+#### The answer
+
+Such a server adds three members to its `needs_authorization` answer:
+
+| Member | Value |
+| --- | --- |
+| `audience` | The server's DID, which the agent addresses its holder proofs to |
+| `wallets` | The DIDs of the first eight wallets `trustedRootWallets` lists |
+| `signedRequest` | The grant request, where the call carried the agent's holder proof (SPEC.md §14) and it verified |
+
+With `signedRequest`, the answer's `authorizationUrl` has `#request=` and the request as its fragment, unless it has a fragment of its own.
+A browser sends a fragment to no server, so no server's log holds the request.
+
+The server answers without `signedRequest`, and its log says why, in these cases:
+
+- The server's DID is not a did:web or a did:webvh, so a person could be shown no host. The answer then has no `audience` and no `wallets` either.
+- The tool's `scopeId` is not a scope the format takes.
+- The request would have more characters than the format takes. It is never cut short.
+
+`wrapWithDelegation` takes `maxGrantSeconds`, `assurance` and `returnTo` beside `scopeId`, and throws a `TypeError` as the tool is wrapped for a value the format does not take.
+Its `consentUrl` may be left out where the first listed wallet is a did:web or a did:webvh: the link is then that wallet's sheet, or its host while its DID document names no sheet.
+A server with a gate of its own adds the same members with `offerGrantRequest`, for the agent that `provenAgent` of `createPresentedGrantCheck` names, and `verifyOrHints` adds them where its `grantRequest` is set.
+
+A request has no member for a budget or an amount limit, so a person asked for a scope that has one would not be told of it.
+The library does not see a limit that a server's own policy sets: a server that sets one on a scope answers for that scope from a gate of its own, and signs no request for it.
+
+#### The format
+
+A grant request is a compact JWS of at most 8,192 characters, each of its three segments base64url as RFC 7515 writes it, with a signature of 64 bytes.
+Its header is exactly `{ "alg": "EdDSA", "typ": "kya-grant-request+jwt", "kid": "<server>#<method>" }`, where `<server>` is the payload's `iss`.
+Its payload has exactly these members, each named once:
+
+| Member | Value |
+| --- | --- |
+| `iss` | The server's DID, a did:web or a did:webvh. The grant's `constraints.audience` is this string |
+| `aud` | 1 to 8 wallet DIDs, each once, with no path, query or fragment: the wallets whose entry note the server takes, in its order of preference |
+| `sub` | The agent the grant is for, an Ed25519 did:key |
+| `jti` | 18 random bytes, as 24 characters of base64url |
+| `iat` | When the server signed, a whole number of seconds since the epoch |
+| `exp` | When the request ends, after `iat` and at most 600 seconds after it. The library gives 300 |
+| `scopes` | 1 to 16 scopes, in ascending order, each once |
+| `maxGrantSeconds` | The longest the grant may last, a whole number of seconds from 1. The library's default is 2,592,000, 30 days |
+| `assurance` | The words the approval must meet, each once, empty for none. `passkey:webauthn` is a passkey touch for this approval |
+| `rules` | The name of the rules the server holds the grant to. `kya-person-grant-1` is below |
+| `returnTo` | Optional. Where the wallet sends the person's browser once they answered: an https URL in the one spelling the URL Standard gives it, on the host and port `iss` names, with no user, password or fragment |
+
+A name is at most 2,048 characters.
+A scope is `resource:action`, with one colon, and each half is 1 to 128 of `A-Z`, `a-z`, `0-9`, `_`, `.` and `-`: the characters MCP allows in a tool's name, so `place_order:execute` is one.
+It has no wildcard, and a grant for `a:b` covers neither `a:b.c` nor `A:b`.
+`isGrantScope`, from `@kya-os/mcp/delegation`, says whether a text is a scope; a gateway, a runtime or a wallet that has to know calls it.
+Scopes are ordered by the codes of their characters, each scope compared as one text: capitals come before small letters, and `a-b:c` before `a:b`.
+A word of `assurance` is stricter: two names with one colon, each a lower-case letter followed by lower-case letters, digits and inner hyphens, at most 32 characters in all.
+The name of the rules is one such name.
+
+The signature is Ed25519, over `header.payload`, by the key of the method `kid` names, which the server's DID document lists under `assertionMethod`.
+It is the server's identity key, the one its response proofs are signed with.
+A member the format does not name refuses the request, because the wallet shows the person everything the server signed.
+A later version that adds one has a `typ` of its own.
+
+A server states `kya-person-grant-1` while its own configuration makes all of these true:
+
+- it takes a person's grant only with an audience, an end and the entry note of a wallet it lists;
+- every call under the grant carries the agent's own proof, and an atomic store takes each proof once;
+- it reads the status list the grant names, and refuses the call where the list cannot be read.
+
+#### The wallet's service
+
+A wallet names where it takes grant requests in its DID document, with exactly one service of the id `#grant-requests`, relative or under the wallet's DID:
+
+```json
+{
+  "id": "#grant-requests",
+  "type": "KyaOsGrantRequests",
+  "serviceEndpoint": {
+    "requests": "https://wallet.example/agent-requests",
+    "sheet": "https://wallet.example/approve/"
+  }
+}
+```
+
+`requests` is where an agent hands in a request, and `sheet` is the page where the person answers it.
+Both are https URLs of one origin, in the one spelling the URL Standard gives them, with no user, password, query or fragment.
+Under `development: true` an address on a private or local host is taken too, over http or https; anywhere else it is not.
+
+#### The agent's two calls
+
+Each is a POST of JSON with the agent's proof of the call as `proof`: a holder proof as a tool call carries one, for the tool name and arguments below, stating no delegation (SPEC.md §7.8).
+The proof's audience is the did:web of the origin the agent sends to, so a proof sent to one wallet is refused at any other.
+
+| Call | Body, beside `proof` | The proof's tool name and arguments | Answer |
+| --- | --- | --- | --- |
+| `POST <requests>` | `request`, and `name` and `loopback` where the agent has them | `agent-request`, with the same members | 201, `{ id, created, expires, url }` |
+| `POST <requests>/<id>/grant` | `agentDid`, and `code` once the person has it | `agent-request-collect`, with `requestId` and the same `code` | 200, `{ grant, entryNote }` |
+
+`request` is the JWS as the server gave it.
+`name` is the agent's own word for itself, which the wallet shows as that: 1 to 64 code points in NFC, with no space at either end and no control, format, private-use or surrogate character, and no space but U+0020. `asAgentName` makes one of any text.
+`loopback` is `http://127.0.0.1:<port>/<path>` or `http://[::1]:<port>/<path>`, at most 512 characters, with no user, query or fragment.
+`url` is the wallet's page for this request: its `sheet`, then a fragment.
+
+The wallet gives the grant only for a one-time code, which the person gets on the sheet after they approved: 8 characters of Crockford's base32, sent in upper case.
+The person types it into the agent, or the sheet sends their browser to `loopback` with `?request=<id>&code=<code>`.
+Nothing is sent there when the person declines: the agent learns of it at its next collect.
+So whoever approves holds the agent that asked, and a link sent to someone else gets its sender no grant.
+
+A refusal is `{ error: { code, message } }`.
+A request ends at its `exp` while the person has not answered.
+Once they approved, the agent has 300 seconds from the approval to collect, even past `exp`: the server's signature covers the asking, and the grant has its own end.
+To a collect the wallet answers the state of the request:
+
+| Answer | State |
+| --- | --- |
+| 202 | The person has not answered |
+| 403 `agent_code_required` | They approved, and the call carries no code |
+| 403 `agent_code_wrong` | The code is wrong. The fifth ends the request |
+| 410 `agent_request_declined`, `agent_request_expired` or `agent_request_ended` | The request is over. So it is with a 410 of any other code |
+| 404 `agent_request_not_found` | The wallet has no such request of this agent |
+
+#### What the agent checks
+
+`createGrantAgent`, of `@kya-os/mcp/agent`, makes these checks, and any agent that shows a person a wallet's page needs them.
+Text that a tool returns can be a stranger's, so an agent that skipped them could be given a request that names a stranger's wallet.
+
+1. The server's DID is one whoever runs the agent named, or it names the host and port the agent called.
+   The agent sends a server that fails this no proof: a server that names another server's DID could pass the proof, and the grant, on to it.
+2. The request is in the format, its `iss` is that DID, its `sub` is the agent, and it has not ended.
+3. The signature verifies by the server's DID document.
+4. The wallet is the first of `aud` that the agent may go to, and its address is the one its DID document names.
+5. The grant's subject is the agent, its audience is the request's `iss`, its scopes are exactly the request's, and its entry note names it and is by the wallet the agent asked.
+
+A server whose transport refuses the call itself, such as a gateway that answers HTTP 401, carries the same members as `data.needs_authorization` of the JSON-RPC error, whose place says what it is, so it needs no `error` member.
+Its answer to a request that names no tool, such as `tools/list`, has no `signedRequest`, since it knows no scope yet.
+The agent reads that as an answer and not as a failure: it calls the tool it wants, and is asked then.
+
+#### What the wallet checks
+
+A wallet makes its checks in this order, so that it reads a DID document a stranger chose only for a request that has passed every other check:
+
+1. The request is in the format and names the wallet in `aud`; its `iat` is at most 30 seconds ahead and its `exp` has not passed; and the wallet knows its `rules` and can meet every word of its `assurance` (`readGrantRequest`, then `grantRequestFault`).
+2. The agent's proof verifies by the key of `sub` (`assertHolderBinding`).
+3. The wallet has taken no request with this `iss` and `jti`.
+4. The signature verifies by the server's DID document, read under the private-network rule ([SPEC.md §4.4.2 Resource limits](#specmd-442-resource-limits)) (`verifyGrantRequestSignature`).
+
+A document that cannot be read in time is a transient refusal, and the same request may verify later.
+Where the wallet keeps documents, it reads one anew before it refuses a signature, since the server may have replaced its key.
+It may refuse without that read where its copy is recent, since anyone can send a request whose signature fails.
+
+Neither the grant nor the entry note says that a passkey was touched, so a server that asks for `passkey:webauthn` takes the listed wallet's word that the approval met it.
+
+#### Replacing the server's key
+
+A reader may check a request with a copy of the server's DID document that it already has, and a copy made before the new key was listed does not have that key.
+The library's did:web and did:webvh resolvers keep a document for `cacheTtl`, 300 seconds by default, and do not read it anew when a signature fails.
+Another reader may keep its copy longer: the format sets no limit, and `cacheTtl` has none.
+
+For readers that keep a document for at most five minutes:
+
+1. List the new key under `assertionMethod` after the old one, with an `id` of its own, and go on signing with the old one for five more minutes.
+   `buildDidWebDocument` takes both identities as an array.
+2. Sign with the new key.
+3. Keep the old key listed for ten more minutes, the longest a request it signed can be open.
+   A did:web server keeps it listed for as long as anything else it signed may have to be verified, such as a response proof (SPEC.md §11.5).
+
+A request signed with the new key before the second step is refused by a reader whose copy does not list that key.
+A key that is no longer listed is still accepted by a reader whose copy lists it, so taking a stolen key out of the document stops it only once those copies have ended.
+
 ## SPEC.md §6.5.3 The verifier's own denials
 
 Annotates [SPEC.md §6.5.3](./SPEC.md#653-the-verifiers-own-denials).
 
-The delegation middleware takes the list as `delegation.operatorList`, and `validateDelegationChain` as `operatorList`: an object whose `isDenied({ grantId, agentDid })` answers `true` or `false`, and throws when it cannot answer.
-It asks about every credential of a verified chain, root first, after `revocationChecker`, for a presented delegation and a reused grant alike.
-Only `false` lets the call through: `true` refuses it as `delegation_revoked`, a throw or any other answer as `status_unavailable`, and no answer within `dependencyTimeoutMs` as `deadline_exceeded`.
-`verifyRequestDelegation`, the Entity Card path of SPEC-ENTITY-CARD.md §11.4, asks no such list.
+The delegation middleware takes the list as `delegation.operatorList` and `validateDelegationChain` takes it as `operatorList`.
+After `revocationChecker`, each calls `isDenied({ grantId, agentDid })` for every credential in the verified chain, root first, for both presented delegations and reused grants.
+`grantId` is the credential id from §7.8 step 1, before any hashing for the audit reference. `agentDid` is the DID that received the grant.
+Only `false` lets the check continue. A denial returns `delegation_revoked`, and an answer other than a boolean returns `status_unavailable`.
+A thrown `RefusalError` keeps its code. An expired dependency or chain deadline returns `deadline_exceeded`, a host refusal returns `host_refused`, and other errors return `status_unavailable`.
+`verifyRequestDelegation`, the Entity Card path of SPEC-ENTITY-CARD.md §11.4, does not consult this list.
 
 ## SPEC.md §6.6 Status lists
 
@@ -303,6 +489,8 @@ Annotates [SPEC.md §7.8](./SPEC.md#78-delegation-binding).
 
 `generateRequestProof` makes the delegation statement from the `delegation` it is given, which a call that carries its credential in `params._meta` (SPEC.md §14) passes, or else from the `_kyaos_delegation` argument a 1.x call sends, and `verifyDelegatedCallProof` holds a proof to the credential a call presented, which it takes as a required input.
 The server accepts a proof that names no credential by default, with a warning, through 1.x (`delegation.requestBinding: 'prefer'`), refuses one under `'require'`, and refuses one by default from 2.0.0.
+
+To sign any other detached proof, take `generateDetachedProof` where proofs are only made, as in a browser, and `ProofGenerator` where the same code also checks its own proofs with `verifyProof`, since a bundler keeps both methods of the class.
 
 `requestProofDigest` computes the digest of either form, `ProofVerifier.verifyProof` holds a proof to the request proof a caller passes as `requestProof`, refusing it with `REQUEST_PROOF_BINDING_MISMATCH`, and `createResponseProofSigner` signs an Entity Card response proof.
 
@@ -499,3 +687,161 @@ Annotates [SPEC-AUDIT-READ.md §5](./SPEC-AUDIT-READ.md#5-reference-implementati
 - `AuditReadService` and `LocalAuditReadService` - the operation contract over an `AuditJournalProvider` and optional checkpoint access.
 - `read-contract` - the schema-tagged request/response types, Zod validators, parsers, and domain-to-envelope serializers.
 - `createInMemoryReferenceRecorder` - a self-contained recorder that produces genuine signed entries and serves this contract, for conformance tests and local development.
+
+## SPEC-WORKLOAD.md §3 Proving the workload
+
+Annotates [SPEC-WORKLOAD.md §3](./SPEC-WORKLOAD.md#3-proving-the-workload).
+
+`@kya-os/mcp/spiffe` verifies an X.509-SVID with `verifyX509Svid` and a JWT-SVID with `verifyJwtSvid`.
+`@kya-os/mcp/wimse` verifies a WIT with its WPT, and every form under one rule with `createWorkloadIdentityVerifier`.
+Trust bundles come from a `TrustBundleSource`: `workloadApiBundles`, over the SPIFFE Workload API, or `bundleDocumentSource`, over one trust domain's bundle document.
+`WORKLOAD_CREDENTIAL_FORMS` lists the form names.
+A `WorkloadIdentity` states its SPIFFE ID, when its credential ends, its form, its confirmation, the `tth` its WPT bound, and the SHA-256 digest of the compact JWT-SVID or WIT, or of the leaf certificate's DER, which a record keeps in place of a bearer token.
+
+### Limits and defaults
+
+| What | Default | Bound |
+|------|---------|-------|
+| Clock tolerance on every form (`clockToleranceSec`) | 5 seconds | 300 seconds (`MAX_CLOCK_TOLERANCE_SEC`) |
+| JWT-SVID lifetime, from its `iat`, or from now where it states none, to its `exp` (`maxJwtSvidLifetimeSec`) | 3,600 seconds | 86,400 seconds |
+| WIT lifetime, from its `nbf`, or from now where it states none, to its `exp` (`workloadProofs.maxWitLifetimeSec`) | 86,400 seconds | 604,800 seconds |
+| WPT lifetime, from now to its `exp` (`workloadProofs.maxProofLifetimeSec`) | 300 seconds | 3,600 seconds |
+| Wait for the bundle source and, for a WIT, the replay record after it, one allowance for both (`dependencyTimeoutMs`) | 5,000 milliseconds | |
+| Length of a JWT-SVID or a WIT | | 16,384 characters |
+| Length of a WPT | | 8,192 characters |
+| Length of a WPT's `jti` | | 256 characters |
+| Other tokens a WPT's request names | | 16 (`MAX_OTHER_TOKENS`) |
+| Certificates of an X.509-SVID's chain | | 8 (`MAX_X509_CHAIN_LENGTH`), each of 16 KiB or less |
+| Entries of a bundle read | | 256 (`MAX_BUNDLE_ENTRIES`) |
+| Authorities tried for a JWT-SVID that names no `kid` | | the first 8 (`MAX_CANDIDATE_KEYS`) |
+
+### Algorithms
+
+`JWT_SVID_ALGORITHMS`, which `WIT_ALGORITHMS` equals, holds RS256, RS384, RS512, ES256, ES384, ES512, PS256, PS384 and PS512.
+JWT-SVID §2.1 and WIT-SVID §2.3 also list ML-DSA-44, ML-DSA-65 and ML-DSA-87, which no runtime the package runs on verifies yet, so a token signed with one is refused as `algorithm` (`invalid_proof`).
+
+### What each verifier refuses beyond the cited specifications
+
+- A JWT-SVID, WIT or WPT whose header or claims name a member twice, or name `__proto__`, or whose `crit` names a header the verifier does not know, is refused as `malformed` (`workload_malformed`).
+- A JWT-SVID that states a `typ` other than `JWT` or `JOSE` is refused as `malformed`, as JWT-SVID §2.3 reads.
+- `verifyX509Svid` applies name constraints to URI names alone, and refuses a path through a name constraint of any other type as `chain` (`workload_chain_invalid`).
+- A path through a CA, the trust anchor included, that states extended key usages without `id-kp-clientAuth` or `anyExtendedKeyUsage`, through a signing certificate whose SPIFFE ID has a path, or through an intermediate whose SPIFFE ID names another trust domain than the leaf's, reaches no trust anchor, and is refused as `trust-domain` (`key_not_authorized`).
+- No CRL or OCSP response is read.
+- A chain handed over as bytes is read only where `trustCallerSuppliedChain` is `true`, and is otherwise refused as `unauthenticated` (`configuration_error`).
+- A resumed TLS session is refused as `resumed` (`configuration_error`), whatever the bundle holds, and the operator's log names the setting that ends it.
+- The verdict of an X.509 path search is kept, up to 1,024 of them, by a digest of the chain, the trust anchors and the clock skew allowed, and given again only while the clock stands as it did against every certificate's window.
+
+### Order of the checks
+
+Each verifier reports the code of the first check that refuses: the token's or the chain's form first, then the authorities of its trust domain, then the clock, then the signature and the claims.
+A WIT and its WPT are checked in the order WIMSE-WPT §2 gives: the WIT whole, then the WPT's form, its `alg`, its signature and its window, its lifetime, its audience, its `wth`, `tth`, `oth` and `htm`, and last whether its `jti` was accepted before.
+The `jti` is recorded only then, through `WorkloadProofReplayStore.consume(jti, ttlSeconds, sender)`, with the sending workload's SPIFFE ID as `sender`, and held from now to the WPT's `exp` and twice the clock tolerance.
+Once the record answers, the clock is read again, and a WIT or WPT that expired while the record was asked is refused as `expired` (`workload_expired`), its `jti` used up.
+
+`workloadProofs.targets` are `https` origins with no path, query or fragment, to which the request's path is added as the request wrote it; `workloadProofs.aliases` are `https` URIs with no query, fragment or user, matched whole.
+
+## SPEC-WORKLOAD.md §5 and §6 Deployment credentials
+
+Annotates [SPEC-WORKLOAD.md §5](./SPEC-WORKLOAD.md#5-issuance-and-whose-word-is-believed) and [§6](./SPEC-WORKLOAD.md#6-verification).
+
+`@kya-os/mcp/spiffe` issues a deployment credential with `issueAgentDeployment` and verifies one with `verifyAgentDeployment`, and exports its schema as `AgentDeploymentCredentialSchema`, its type as `AGENT_DEPLOYMENT_TYPE` and its context as `WORKLOAD_CONTEXT`.
+
+### Issuing
+
+`issueAgentDeployment` names the credential by a fresh `urn:uuid` unless given an `id`, starts it now unless given a `validFrom`, and dates its proof's `created` now, writing each date to the millisecond in UTC.
+It writes `proof.@context`, and leaves `credentialStatus` and `registration` out when it is given no entries for them.
+Before it signs anything it refuses input that would put a member in the credential that no verifier reads, such as one a status entry does not have, input with no canonical JSON form or naming a member `__proto__`, and a `validUntil` before the `validFrom`.
+It reads the signed credential as its verifier will before it hands it back, and refuses one over the limits below, such as one whose `signer.kid` is long enough to take it over.
+
+### Options
+
+`accepted` and `deploymentIssuers` are `DeploymentTrust` lookups: given a trust domain, each answers at once with a list of DIDs, or with `undefined` or `null` for none.
+A verifier compares each entry of the list with the issuer as a string, and reads the whole list.
+A lookup that throws or answers anything else, a promise included, has failed, and the credential is refused as `unavailable` (`runtime_error`); an async or generator function is refused with a `TypeError` when the options are read.
+`expect` names an `agent`, a `workload` and a `responsibleParty`, each optional.
+The DID resolver is waited for `keyWaitMs`, 5,000 milliseconds unless set (`DEFAULT_DEPLOYMENT_KEY_WAIT_MS`).
+`clockToleranceSec` is 5 seconds unless set, and at most 300.
+
+### Limits
+
+A credential weighs at most 65,536 (`MAX_DOCUMENT_WEIGHT`): the characters of its member names and its text, and one for each other value.
+It nests at most 32 levels deep (`MAX_DOCUMENT_DEPTH`), and each list of status entries holds at most 8 (`MAX_STATUS_ENTRIES`), as the schema says.
+A credential past them, one holding an integer above 2^53 - 1 or text that is not well-formed Unicode, and one naming a member `__proto__` at any depth, is refused as `malformed` (`deployment_malformed`).
+
+### Order of the checks
+
+`verifyAgentDeployment` reports the first check that refuses, in this order:
+
+1. The credential is read once, within its limits, and held to its schema: `malformed` (`deployment_malformed`).
+2. Whose word it is.
+   Where `deploymentIssuers` is given and the `responsibleParty` expected is not the issuer, the issuer is looked for in `deploymentIssuers` alone.
+   Otherwise it is looked for in `accepted`, and also in `deploymentIssuers` where that is given and no `responsibleParty` is expected, either one believing it being enough.
+   An issuer not believed is refused as `deployment-issuer` where `deploymentIssuers` is given and no `responsibleParty`, or another than the issuer, is expected, and as `responsible-party` otherwise, both `untrusted_issuer`.
+   A lookup that failed, where no other believed the issuer, decides nothing yet: it is reported at step 7.
+3. What the proof is, which needs no DID document: one `eddsa-jcs-2022` proof whose `proofValue` is base58btc of 64 bytes, and whose `@context`, where it states one, the credential's opens with (`invalid_proof`), made for `assertionMethod` by a `verificationMethod` of the issuer's DID (`key_not_authorized`), each as `signature`.
+4. The window, where the clock gives a time: `expired` (`deployment_expired`) or `not-yet-valid` (`deployment_not_yet_valid`).
+5. The agent expected, then the workload expected: `agent` or `workload` (`deployment_mismatch`).
+6. Where the issuer is not the `responsibleParty` expected: with no `deploymentIssuers`, `responsible-party` (`untrusted_issuer`); otherwise whether `accepted` accepts that party, else `responsible-party` (`untrusted_issuer`).
+   `accepted` is read for that party only here, so a credential refused above never has it read.
+7. A lookup of step 2 or step 6 that failed: `unavailable` (`runtime_error`).
+8. The issuer's DID is resolved, and the proof checked against the key it lists: `signature` (`invalid_proof`, `key_not_authorized` or `did_invalid`), or `unavailable` (`host_refused`).
+9. A clock that gave no time: `clock` (`runtime_error`).
+10. A proof that could not be checked: `unavailable` (`did_unavailable`, `deadline_exceeded` or `runtime_error`).
+
+So no issuer's DID is resolved unless the relying party believes the issuer and the credential breaks no rule that can be checked without the issuer's DID document, and a transient code is reported only where no check found a rule broken whose code is not transient.
+A credential whose issuer's DID document cannot be read is refused as `did_unavailable` only when its window, its subject and whose word it is all hold, and one whose window or subject the verifier refuses has nothing fetched for it.
+
+### The proof
+
+The proof is checked as SPEC.md §6.10 checks a delegation's, but not in the 1.x legacy shape: a proof that states no `proof.@context` is checked with none, as the cryptosuite reads it.
+It is checked by the Entity Card's `checkEddsaJcs2022Proof`, with the key read as SPEC-ENTITY-CARD.md §4.1.2 rule 5(l) reads it.
+A proof that is not one `eddsa-jcs-2022` proof, a `proofValue` that is not base58btc of 64 bytes, and a signature that does not verify are `signature` (`invalid_proof`).
+A proof made for another purpose than `assertionMethod`, a `verificationMethod` whose DID is not the issuer, and a key the issuer's DID document does not list under `assertionMethod` are `signature` (`key_not_authorized`).
+A document that is not the DID's, as SPEC-ENTITY-CARD.md Appendix D.6 reads one, a `did:key` that does not decode, and a key that is no usable Ed25519 key, or one of small order, are `signature` (`did_invalid`).
+`proof.created` is held to its form alone, and `proof.previousProof` is not read.
+`proof.expires`, where the credential states it, is held to the form of a date and ends the window (below).
+
+A resolver that throws, or does not answer within `keyWaitMs`, has the credential refused as `unavailable`: `did_unavailable`, or `deadline_exceeded` where the wait ran out.
+A resolver that finds no document has it refused as `unavailable` with the code of the cause it reports through `lastFailure`, as the library's own resolvers do: a host that could not be reached or answered no document is `did_unavailable`, a host its own rules refused is `host_refused`, and a read that ran out of time is `deadline_exceeded`.
+One that reports no cause is `did_unavailable`, since the verifier cannot tell a DID that has no document from one whose document could not be read just now.
+
+### The window and the result
+
+`validFrom`, `validUntil` and `proof.expires` are read to the millisecond, by the rounding an Entity Card attestation's window is read with: a finer fraction of a start rounded up, and of an end rounded down.
+Each bound is inclusive, and the window ends at the earlier of `validUntil` and `proof.expires`, which is the result's `validUntil`.
+
+A verified deployment is a `VerifiedAgentDeployment`: its `id`, `issuer`, `agent`, `workload` (the SPIFFE ID with its trust domain and path), `validUntil` in epoch milliseconds, `responsibleParty`, `status`, `registration`, and `digest`, `sha256:` and the lowercase hexadecimal SHA-256 of the credential's RFC 8785 form as received, its proof included.
+
+### Status
+
+`verifyAgentDeployment` reads no status list.
+`createRevocationChecker` of `@kya-os/mcp/card` reads a deployment's entries, one checker for each `statusPurpose`, with the deployment's issuer as the credential's issuer.
+It answers `revoked: true`, with `delegation_revoked`, for a set bit of either purpose, and fails closed with `status_unavailable` for a list it could not read, `status_signer_untrusted` for one that may not answer for the credential, and `delegation_malformed` for an entry no list could answer.
+[src/integrations/spiffe/README.md](./src/integrations/spiffe/README.md) shows a deployment's entries read with it.
+
+## SPEC-WORKLOAD.md §7 Carrying the credential
+
+Annotates [SPEC-WORKLOAD.md §7](./SPEC-WORKLOAD.md#7-carrying-the-credential).
+
+`KYA_OS_DEPLOYMENT_META_KEY` is `org.kya-os/deployment`.
+No function of the library reads it from a request: the host reads it and hands the credential to `verifyAgentDeployment`.
+
+`resolveAgentDeployments` asks an `AgentDeploymentDirectory` about one side, an agent or a workload, with the agent's `responsibleParty` where the caller names it, and returns the deployments that verify, each held to the side asked about.
+A directory that fails, or does not answer within its wait, has answered nothing.
+
+| What | Default | Bound |
+|------|---------|-------|
+| Wait for the directory (`directoryWaitMs`) | 5,000 milliseconds (`DEFAULT_DIRECTORY_WAIT_MS`) | |
+| Answers checked for one question | | the first 64 (`MAX_DIRECTORY_ANSWERS`) |
+| Waits of `keyWaitMs` the issuers of one question share | | 8 (`MAX_DIRECTORY_ISSUER_WAITS`) |
+
+Answers are verified one at a time, in the directory's order, and each issuer's DID is resolved at most once for a question.
+An answer that does not verify is dropped, and a credential answered twice, by its digest, is one deployment.
+The host supplies the directory; one that answers over HTTP is to follow no redirect, as the package's own requests do not.
+
+## SPEC-WORKLOAD.md §8 The enforcement point
+
+Annotates [SPEC-WORKLOAD.md §8](./SPEC-WORKLOAD.md#8-the-enforcement-point).
+
+No one function of `@kya-os/mcp` is an enforcement point.
+A host makes one from `createWorkloadIdentityVerifier`, the request proof verifier of the Entity Card profile (`verifyCardProof` or `requireProof`), `verifyRequestDelegation`, `verifyAgentDeployment`, with `expect` naming the agent and the workload those verified and, as its `responsibleParty`, the chain's root issuer, and `createRevocationChecker`.

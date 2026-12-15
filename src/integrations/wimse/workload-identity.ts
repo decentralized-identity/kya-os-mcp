@@ -156,7 +156,7 @@ export function createWorkloadIdentityVerifier(options: WorkloadIdentityOptions)
   return {
     async verify(presented) {
       const read = formOf(presented);
-      if (read === undefined) return { ok: false, reason: 'form', ...coded('delegation_malformed') };
+      if (read === undefined) return { ok: false, reason: 'form', ...coded('workload_malformed') };
       if (read.form === 'jwt-svid') {
         const svid = await verifyJwtSvid(read.svid, { ...shared, audience, maxLifetimeSec });
         if (!svid.ok) return { ...svid, reason: `svid-${svid.reason}` };

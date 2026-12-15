@@ -76,7 +76,7 @@ describe('a proof bound to something else than this request', () => {
   ])('is refused for its audience when it names %s', async (_name, target) => {
     const { check, present } = await setup();
     const presented = await present({ target });
-    expect(await check({ ...presented, request: { ...presented.request, path: '/mcp' } })).toEqual(refused('proof-audience', 'chain_invalid'));
+    expect(await check({ ...presented, request: { ...presented.request, path: '/mcp' } })).toEqual(refused('proof-audience', 'audience_mismatch'));
   });
 
   it.each<[string, unknown]>([
@@ -86,7 +86,7 @@ describe('a proof bound to something else than this request', () => {
     ['a list with no target of this request', ['https://other.example/mcp']],
   ])('is refused for its audience when it carries %s', async (_name, aud) => {
     const { check, present } = await setup();
-    expect(await check(await present({ claims: { aud } }))).toEqual(refused('proof-audience', 'chain_invalid'));
+    expect(await check(await present({ claims: { aud } }))).toEqual(refused('proof-audience', 'audience_mismatch'));
   });
 
   it.each<[string, string, string]>([
@@ -101,13 +101,13 @@ describe('a proof bound to something else than this request', () => {
   ])('is refused for its audience when it names %s: the path is compared as it was written', async (_name, aud, path) => {
     const { check, present } = await setup();
     const presented = await present({ claims: { aud } });
-    expect(await check({ ...presented, request: { ...presented.request, path } })).toEqual(refused('proof-audience', 'chain_invalid'));
+    expect(await check({ ...presented, request: { ...presented.request, path } })).toEqual(refused('proof-audience', 'audience_mismatch'));
   });
 
   it('is refused for its method when it states another', async () => {
     const { check, present } = await setup();
     const presented = await present({ method: 'GET' });
-    expect(await check({ ...presented, request: { ...presented.request, method: 'POST' } })).toEqual(refused('proof-method', 'holder_binding_failed'));
+    expect(await check({ ...presented, request: { ...presented.request, method: 'POST' } })).toEqual(refused('proof-method', 'workload_proof_unbound'));
   });
 
   it('is refused when it rides with another WIT than the one it was made for', async () => {
@@ -117,17 +117,17 @@ describe('a proof bound to something else than this request', () => {
     const next = await domain.issueWit({ path: '/ns/agents/sa/planner' });
     expect(await check({ ...presented, wit: next.token })).toEqual(refused('proof-signature', 'invalid_proof'));
     // A proof signed with the right key that names another WIT's hash.
-    expect(await check(await present({ claims: { wth: await tokenHash(next.token) } }))).toEqual(refused('proof-identity-token', 'holder_binding_failed'));
+    expect(await check(await present({ claims: { wth: await tokenHash(next.token) } }))).toEqual(refused('proof-identity-token', 'workload_proof_unbound'));
   });
 
   it('is refused when it binds another transaction token, none, or one the request does not carry', async () => {
     const { check, present } = await setup();
     const bound = await present({ transactionToken: TXN });
-    expect(await check({ ...bound, request: { ...bound.request, transactionToken: `${TXN}x` } })).toEqual(refused('proof-transaction-token', 'holder_binding_failed'));
+    expect(await check({ ...bound, request: { ...bound.request, transactionToken: `${TXN}x` } })).toEqual(refused('proof-transaction-token', 'workload_proof_unbound'));
     const { transactionToken: _dropped, ...without } = bound.request;
-    expect(await check({ ...bound, request: without })).toEqual(refused('proof-transaction-token', 'holder_binding_failed'));
+    expect(await check({ ...bound, request: without })).toEqual(refused('proof-transaction-token', 'workload_proof_unbound'));
     const unbound = await present();
-    expect(await check({ ...unbound, request: { ...unbound.request, transactionToken: TXN } })).toEqual(refused('proof-transaction-token', 'holder_binding_failed'));
+    expect(await check({ ...unbound, request: { ...unbound.request, transactionToken: TXN } })).toEqual(refused('proof-transaction-token', 'workload_proof_unbound'));
   });
 
   it('is refused unless it binds exactly the other tokens the request carries', async () => {
@@ -135,16 +135,16 @@ describe('a proof bound to something else than this request', () => {
     const bound = await present({ otherTokens: { 'X-User-Token': ' user-1 ' } });
     expect((await check(bound)).ok).toBe(true);
     expect(await check({ ...bound, request: { ...bound.request, otherTokens: { 'x-user-token': 'user-2' } } })).toEqual(
-      refused('proof-other-tokens', 'holder_binding_failed'),
+      refused('proof-other-tokens', 'workload_proof_unbound'),
     );
-    expect(await check({ ...bound, request: { ...bound.request, otherTokens: {} } })).toEqual(refused('proof-other-tokens', 'holder_binding_failed'));
+    expect(await check({ ...bound, request: { ...bound.request, otherTokens: {} } })).toEqual(refused('proof-other-tokens', 'workload_proof_unbound'));
     const unbound = await present();
     expect(await check({ ...unbound, request: { ...unbound.request, otherTokens: { 'x-user-token': 'user-1' } } })).toEqual(
-      refused('proof-other-tokens', 'holder_binding_failed'),
+      refused('proof-other-tokens', 'workload_proof_unbound'),
     );
     // As many tokens as the request carries, and the same value, under another field's name.
     expect(await check({ ...bound, request: { ...bound.request, otherTokens: { 'x-act-token': ' user-1 ' } } })).toEqual(
-      refused('proof-other-tokens', 'holder_binding_failed'),
+      refused('proof-other-tokens', 'workload_proof_unbound'),
     );
   });
 });
@@ -183,19 +183,19 @@ describe('a proof that names an alias the operator configured', () => {
     ['a query after it', `${ALIAS}?a=1`],
   ])('is refused for its audience with %s: an alias is matched character for character, and is no prefix', async (_name, aud) => {
     const arriving = await behind({ aliases: [ALIAS] });
-    expect(await arriving(aud)).toEqual(refused('proof-audience', 'chain_invalid'));
+    expect(await arriving(aud)).toEqual(refused('proof-audience', 'audience_mismatch'));
   });
 
   it('stands beside the origins: a proof names either, each by its own rule', async () => {
     const arriving = await behind({ targets: ['https://gateway.prod.example'], aliases: [ALIAS] });
     expect((await arriving('https://gateway.prod.example/mcp')).ok).toBe(true);
     expect((await arriving(ALIAS)).ok).toBe(true);
-    expect(await arriving('https://gateway.prod.example/agents/planner/mcp')).toEqual(refused('proof-audience', 'chain_invalid'));
+    expect(await arriving('https://gateway.prod.example/agents/planner/mcp')).toEqual(refused('proof-audience', 'audience_mismatch'));
   });
 
   it('is still refused on a path with a dot segment, and for every other binding', async () => {
     const arriving = await behind({ aliases: [ALIAS] });
-    expect(await arriving(ALIAS, '/x/../mcp')).toEqual(refused('proof-request', 'delegation_malformed'));
+    expect(await arriving(ALIAS, '/x/../mcp')).toEqual(refused('proof-request', 'workload_malformed'));
   });
 });
 
@@ -217,7 +217,7 @@ describe('a proof that is not one', () => {
     ['an oth whose hash is no text', { claims: { oth: { 'x-user-token': 1 } } }],
   ])('is malformed with %s', async (_name, input) => {
     const { check, present } = await setup();
-    expect(await check(await present(input))).toEqual(refused('proof-malformed', 'delegation_malformed'));
+    expect(await check(await present(input))).toEqual(refused('proof-malformed', 'workload_malformed'));
   });
 
   it('is malformed when it names a member twice, and says so when the member is __proto__', async () => {
@@ -225,10 +225,10 @@ describe('a proof that is not one', () => {
     const header = base64urlEncodeFromString('{"alg":"ES256","typ":"wpt+jwt"}');
     const request = { method: 'POST', path: '/mcp' };
     expect(await check({ wit: wit.token, proof: `${header}.${base64urlEncodeFromString('{"jti":"a","jti":"b"}')}.c2ln`, request })).toEqual(
-      refused('proof-malformed', 'delegation_malformed'),
+      refused('proof-malformed', 'workload_malformed'),
     );
     expect(await check({ wit: wit.token, proof: `${header}.${base64urlEncodeFromString('{"jti":"a","__proto__":{"exp":1}}')}.c2ln`, request })).toEqual({
-      ...refused('proof-malformed', 'delegation_malformed'),
+      ...refused('proof-malformed', 'workload_malformed'),
       detail: PROTO_MEMBER_REFUSAL,
     });
   });
@@ -253,10 +253,10 @@ describe('a proof that is not one', () => {
     const { check, present } = await setup();
     const presented = await present({ ttlSec: 60 });
     expect((await check(presented, T0 + 64_000)).ok).toBe(true);
-    expect(await check(await present({ ttlSec: 60 }), T0 + 65_000)).toEqual(refused('proof-expired', 'delegation_expired'));
+    expect(await check(await present({ ttlSec: 60 }), T0 + 65_000)).toEqual(refused('proof-expired', 'workload_expired'));
     expect((await check(await present({ ttlSec: 300 }))).ok).toBe(true);
-    expect(await check(await present({ ttlSec: 301 }))).toEqual(refused('proof-lifetime', 'delegation_malformed'));
-    expect(await check(await present({ claims: { nbf: T0 / 1000 + 60 } }))).toEqual(refused('proof-not-yet-valid', 'delegation_not_yet_valid'));
+    expect(await check(await present({ ttlSec: 301 }))).toEqual(refused('proof-lifetime', 'workload_malformed'));
+    expect(await check(await present({ claims: { nbf: T0 / 1000 + 60 } }))).toEqual(refused('proof-not-yet-valid', 'workload_not_yet_valid'));
   });
 
   it.each<[string, unknown]>([
@@ -276,14 +276,14 @@ describe('a proof that is not one', () => {
   ])('is refused when the host hands over a request that is %s', async (_name, request) => {
     const { check, present } = await setup();
     const presented = await present();
-    expect(await check({ ...presented, request: request as PresentedWorkloadProof['request'] })).toEqual(refused('proof-request', 'delegation_malformed'));
+    expect(await check({ ...presented, request: request as PresentedWorkloadProof['request'] })).toEqual(refused('proof-request', 'workload_malformed'));
   });
 
   it('is refused for a request on a path with a dot segment even when it names that very path', async () => {
     const { check, present } = await setup();
     for (const path of ['/x/../mcp', '/x/%2e%2e/mcp']) {
       const presented = await present({ claims: { aud: `https://gateway.prod.example${path}` } });
-      expect(await check({ ...presented, request: { ...presented.request, path } })).toEqual(refused('proof-request', 'delegation_malformed'));
+      expect(await check({ ...presented, request: { ...presented.request, path } })).toEqual(refused('proof-request', 'workload_malformed'));
     }
   });
 
@@ -292,6 +292,6 @@ describe('a proof that is not one', () => {
     const forged = await present({}, await (await createTestTrustDomain('prod.example', { now: () => T0 })).issueWit({ path: '/ns/agents/sa/planner' }));
     expect(await check(forged)).toEqual(refused('wit-trust-domain', 'key_not_authorized'));
     const expired = await present({}, await domain.issueWit({ path: '/ns/agents/sa/planner', ttlSec: 60 }));
-    expect(await check(expired, T0 + 120_000)).toEqual(refused('wit-expired', 'delegation_expired'));
+    expect(await check(expired, T0 + 120_000)).toEqual(refused('wit-expired', 'workload_expired'));
   });
 });

@@ -136,7 +136,8 @@ describe('the encoding of a delegation the gate verified', () => {
     const edits = [
       replacing('"id":"del-', '"id":"\\ud800del-'),
       replacing('"controller":"did:web:user.example"', '"controller":"did:web:user.example\\udc00"'),
-      replacing('"id":"urn:uuid:', '"id":"urn:uuid:\\ud800'),
+      // The credential's id, in both places a VC-JWT states it.
+      (json: string) => replacing('"jti":"urn:uuid:', '"jti":"urn:uuid:\\ud800')(replacing('"id":"urn:uuid:', '"id":"urn:uuid:\\ud800')(json)),
     ];
     for (const edit of edits) expect(await gate.inSession(await signedJwt(issuer, signing(issuer, edit)))).toEqual(REFUSED);
     // Its subject's id, which it hands on too, must first be a URL with no character a reader does

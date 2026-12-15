@@ -7,8 +7,6 @@
  * The Bitcoin alphabet excludes ambiguous characters (0, O, I, l).
  */
 
-import { describeValue } from './describe-value.js';
-
 const ALPHABET = '123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz';
 const ALPHABET_MAP = new Map<string, number>();
 
@@ -91,8 +89,9 @@ export function base58Decode(encoded: string, maxLength?: number): Uint8Array {
   for (const char of encoded) {
     const value = ALPHABET_MAP.get(char);
     if (value === undefined) {
-      // Quoted: whoever wrote the string chose the character, and a caller may log the message.
-      throw new Error(`Invalid base58 character ${describeValue(char)}`);
+      // Named as a code point, never shown as it stands, since a caller may log the message; written out
+      // as `codePointName` (./quote-text.ts) writes it, so a page that reads keys carries no other module.
+      throw new Error(`Invalid base58 character U+${char.codePointAt(0)!.toString(16).padStart(4, '0')}`);
     }
     num = num * BigInt(58) + BigInt(value);
   }

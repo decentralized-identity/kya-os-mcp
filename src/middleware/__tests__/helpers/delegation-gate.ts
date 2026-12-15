@@ -9,7 +9,7 @@ import { vi } from 'vitest';
 import type { AuditTrailService } from '../../../audit/service.js';
 import { logger } from '../../../logging/index.js';
 import type { DIDResolver } from '../../../delegation/vc-verifier.types.js';
-import type { CryptoProvider, FetchProvider } from '../../../providers/base.js';
+import type { CryptoProvider, FetchProvider, NonceCacheProvider } from '../../../providers/base.js';
 import type { GrantStore } from '../../../providers/grant-store.js';
 import { didKeyFragment, generateDidKeyFromBase64 } from '../../../utils/did-helpers.js';
 import { createKyaOsMiddleware } from '../../with-kya-os.js';
@@ -50,6 +50,8 @@ export interface GateOptions {
   /** The audit store that receives the gate's events. */
   readonly record?: AuditTrailService['record'];
   readonly grantStore?: GrantStore;
+  /** Where used proofs are kept (default: the middleware's own, in memory). */
+  readonly nonceCache?: NonceCacheProvider;
   /** Further `delegation` options of the middleware. */
   readonly config?: KyaOsDelegationConfig;
 }
@@ -68,6 +70,7 @@ export async function delegationGate({
   scopeId = 'orders:place',
   record,
   grantStore,
+  nonceCache,
   config,
   development,
 }: GateOptions) {
@@ -80,6 +83,7 @@ export async function delegationGate({
       ...(development === undefined ? {} : { development }),
       ...(record === undefined ? {} : { audit: { record } }),
       ...(grantStore === undefined ? {} : { grantStore }),
+      ...(nonceCache === undefined ? {} : { nonceCache }),
     },
     provider,
   ));
@@ -107,6 +111,8 @@ export async function delegationGate({
   };
   return {
     call: async (delegation: unknown) => (await answer(delegation)).outcome,
+    /** The gate's answer to a call with what `carried` adds, in `sessionId` when one is given. It watches no log, so calls may run together. */
+    callWith: async (delegation: unknown, carried: Carried, sessionId?: string) => (await answer(delegation, sessionId, carried)).outcome,
     /**
      * The gate's answer to a call with `delegation`: `ran`, or, for a refusal, the code it logged
      * for the operator, which the client is not told. It watches the logger's warnings for the

@@ -26,7 +26,6 @@ import { OUTBOUND_READ_TIMEOUT_MS } from "../utils/outbound-read-limits.js";
 import { coded, refusal, refusalCodeOf, type Passed, type Refusal } from "../utils/refusal.js";
 import { OPERATOR_REASON_LENGTH } from "../utils/revocation-answer.js";
 import { readVerdict } from "../utils/verdict.js";
-import { verifyDelegationAudience } from "./audience-validator.js";
 import { attenuationWarnings, checkScopeAttenuation, statedExpiry } from "./chain-attenuation.js";
 import {
   chainResolutionFailure,
@@ -39,7 +38,7 @@ import {
 import { chainCommitmentRefusal, chainLinkageRefusal } from "./chain-linkage.js";
 import { checkConstraintAttenuation } from "./constraint-attenuation.js";
 import { operatorListRefusal, type OperatorList } from "./operator-list.js";
-import { chainRootAdmission, type RootAdmission } from "./root-admission.js";
+import { audienceRefusal, chainRootAdmission, type RootAdmission } from "./root-admission.js";
 import { hasDelegationShape, resolvedAncestors } from "./resolved-chain.js";
 import type { AncestorReading, EvaluatedCredentials } from "./resolved-chain.js";
 import type { RefusalCoding, VerifyDelegationVCOptions } from "./vc-verifier.types.js";
@@ -174,6 +173,8 @@ export interface ChainValidationResult extends EvaluatedCredentials, RefusalCodi
   reason?: string;
   /** Earliest verified credential/constraint expiry across the chain (ms epoch). */
   expiresAt?: number;
+  /** The wallet whose entry note admitted the root, on a chain that validated. Absent for a root no note admitted. */
+  rootWallet?: string;
   /**
    * Non-fatal findings worth logging on a chain that validated: each way a
    * re-delegation is wider than its parent ({@link attenuationWarnings}).
@@ -218,7 +219,7 @@ export async function validateDelegationChain(
 }
 
 /** What the walk of a chain comes to: a chain that validated, with what it found, or a coded refusal. */
-type ChainVerdict = (Passed & { readonly expiresAt?: number; readonly warnings?: string[] }) | Refusal;
+type ChainVerdict = (Passed & { readonly expiresAt?: number; readonly rootWallet?: string; readonly warnings?: string[] }) | Refusal;
 
 let warnedUnpinnedRootIssuer = false;
 
@@ -305,14 +306,13 @@ async function enforceChain(
     }
   }
 
-  // Structure, then trust, then proofs. The linkage of every credential, and then the root by the
-  // issuer it names, are checked before any credential is verified, so a broken chain or an
-  // untrusted root costs no signature or status resolution, and none but an entry note's two DID
-  // resolutions (`./wallet-admission.ts`); verifying each credential below authenticates the
-  // issuer it names. Only the root is admitted: a delegated leaf need not be a
-  // trusted root issuer. The application's `resolveDelegationChain` above runs first and bounds its
-  // own I/O. What the resolver answered is the operator's to read: a refusal of it tells the
-  // presenter only what the presented credential states (`chainLinkageRefusal`).
+  // Structure, then trust, then proofs. The linkage of every credential, the presented one's
+  // audience, and then the root by the issuer it names, are checked before any credential is
+  // verified, so a broken chain, a credential for another server or an untrusted root costs no
+  // signature or status resolution, and none but an entry note's two DID resolutions
+  // (`./wallet-admission.ts`); verifying each credential below authenticates the issuer it names.
+  // Only the root is admitted, not a delegated leaf. What `resolveDelegationChain` answered above is
+  // the operator's to read: the presenter is told only what the presented credential states.
   // Then each parent commitment a credential states (SPEC §6.2), against the credential before it as held.
   let linkage = chainLinkageRefusal(chain);
   try {
@@ -422,6 +422,7 @@ async function walkChain(
   return {
     valid: true,
     ...(expiresAt !== undefined ? { expiresAt } : {}),
+    ...(noted !== undefined ? { rootWallet: noted.wallet } : {}),
     ...(warnings.length > 0 ? { warnings } : {}),
   };
 }
@@ -477,9 +478,8 @@ async function credentialRefusal(
     expiry.at = Math.min(expiry.at ?? deadline, deadline);
   }
 
-  if (!verifyDelegationAudience(delegation, deps.serverDid)) {
-    return refusal("chain_invalid", `Delegation ${delegation.id} audience does not include server DID ${deps.serverDid}`);
-  }
+  const elsewhere = audienceRefusal(credential, deps.serverDid);
+  if (elsewhere !== undefined) return elsewhere;
 
   // Every non-root credential in the chain MUST carry an `audience` constraint
   // binding it to the verifying server. This closes the confused-deputy class

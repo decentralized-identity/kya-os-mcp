@@ -126,7 +126,7 @@ export function readWorkloadProof(request: ProofCarryingRequest, options: ReadWo
 const refused = (detail?: string): ReadWorkloadProof => ({
   ok: false,
   reason: 'proof-malformed',
-  ...coded('delegation_malformed'),
+  ...coded('workload_malformed'),
   ...(detail !== undefined ? { detail } : {}),
 });
 

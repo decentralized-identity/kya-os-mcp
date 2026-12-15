@@ -101,6 +101,6 @@ describe('an X.509 chain no authority vouches for', () => {
     const { partner, bundles } = await scene();
     const { chain } = await partner.issueX509Svid({ path: PLANNER });
     const later = () => T0 + 400 * 24 * HOUR;
-    expect(await verifyX509Svid(testTlsPeer(chain), { bundles, now: later })).toEqual({ ok: false, reason: 'expired', ...coded('delegation_expired') });
+    expect(await verifyX509Svid(testTlsPeer(chain), { bundles, now: later })).toEqual({ ok: false, reason: 'expired', ...coded('workload_expired') });
   });
 });

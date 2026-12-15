@@ -208,6 +208,7 @@ describe("refusal reasons quote what the credential chose as describeValue does"
     for (const id of ["did:web:agent.example:agents:7", "did:key:z6MkhaXgBZDvotDkL5257faiztiGiC2QtKLGpbnnEGta2doK", "urn:uuid:7"]) {
       const vc = credential();
       vc.credentialSubject.id = id;
+      vc.credentialSubject.delegation.subjectDid = id;
       expect(validateBasicProperties(vc), id).toEqual({ valid: true });
     }
   });

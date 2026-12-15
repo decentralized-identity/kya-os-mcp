@@ -52,6 +52,17 @@ export function parseDateTime(value: unknown, rounding: 'down' | 'up' = 'down'):
 }
 
 /**
+ * Read a Data Integrity proof timestamp within the supported RFC 3339 profile.
+ * XML Schema requires upper-case T and Z and limits timezone offsets to ±14:00.
+ * Credential dates outside embedded proofs retain their RFC 3339 rules.
+ */
+export function parseXsdDateTimeStamp(value: unknown): number | undefined {
+  if (typeof value !== 'string' || !value.includes('T')) return undefined;
+  if (!/(?:Z|[+-](?:(?:0\d|1[0-3]):[0-5]\d|14:00))$/.test(value)) return undefined;
+  return parseDateTime(value);
+}
+
+/**
  * Whether `child` names an instant no later than the one `parent` names, each read by
  * {@link parseDateTime}. False, failing closed, when either is no date.
  */

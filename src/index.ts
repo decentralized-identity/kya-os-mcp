@@ -83,6 +83,9 @@ export {
   createNeedsApprovalError,
   isNeedsApprovalError,
   DELEGATION_CREDENTIAL_CONTEXT,
+  DATA_INTEGRITY_V2_CONTEXT,
+  isSupportedCredentialProof,
+  type SupportedCredentialProofCheck,
   DEFAULT_SESSION_TTL_MINUTES,
   DEFAULT_TIMESTAMP_SKEW_SECONDS,
   NONCE_LENGTH_BYTES,
@@ -101,6 +104,14 @@ export {
   type VCSigningFunction,
   type IdentityProvider as DelegationIdentityProvider,
 } from './delegation/vc-issuer.js';
+
+export { embeddedSignatureVerifier } from './delegation/embedded-signature.js';
+
+export {
+  createEddsaJcs2022SigningFunction,
+  type EddsaJcs2022SignerInput,
+  type EddsaJcs2022SigningFunctionOptions,
+} from './delegation/eddsa-jcs-signer.js';
 
 export {
   DelegationCredentialVerifier,
@@ -380,6 +391,7 @@ export {
 // Proof module
 export {
   ProofGenerator,
+  generateDetachedProof,
   createProofResponse,
   extractCanonicalData,
   computeCanonicalHashes,
@@ -453,6 +465,7 @@ export {
 
 export { NodeCryptoProvider } from './providers/node-crypto.js';
 export { SystemClockProvider } from './providers/system-clock.js';
+export { BaseRuntimeFetchProvider, type BaseRuntimeFetchProviderOptions } from './providers/runtime-fetch-base.js';
 export { RuntimeFetchProvider, NoopFetchProvider, type RuntimeFetchProviderOptions } from './providers/runtime-fetch.js';
 // The DNS and connection seams of RuntimeFetchProvider's reads, as SafeFetch takes them.
 export { fetchTransport } from './utils/safe-fetch-transports.js';
@@ -494,6 +507,7 @@ export {
   type KyaOsMiddleware,
   type KyaOsToolDefinition,
   type KyaOsToolHandler,
+  type KyaOsCallContext,
   type KyaOsToolResult,
   type KyaOsServer,
   type KyaOsAuthorizationOutcome,
@@ -512,6 +526,15 @@ export {
   KYA_OS_HOLDER_PROOF_META_KEY,
   KYA_OS_APPROVALS_META_KEY,
   KYA_OS_ENTRY_NOTE_META_KEY,
+  createPresentedGrantCheck,
+  type ClaimedGrant,
+  type PresentedGrantCall,
+  type PresentedGrantCheck,
+  type PresentedGrantCheckOptions,
+  type PresentedGrantServer,
+  type PresentedGrantVerdict,
+  type UngrantedCall,
+  type VerifiedGrant,
   createKyaOsTransport,
   serveInProcess,
   type InProcessServer,

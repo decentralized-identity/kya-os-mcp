@@ -196,7 +196,7 @@ describe("what verifyJWS logs of a JWS it refuses, which a presenter wrote", () 
 
   it('quotes the alg a header names, so no control character of it reaches the line', async () => {
     const logged = await loggedFor(`${base64url(JSON.stringify({ alg: CONTROLS }))}.${payload}.${signature}`);
-    expect(logged).toEqual([`[CryptoService] Unsupported algorithm ${JSON.stringify(CONTROLS)}, expected EdDSA`]);
+    expect(logged).toEqual(['[CryptoService] Unsupported algorithm "U+000aU+001b[2J[kya-os]", expected EdDSA']);
     expect(logged.filter(hasUnseenCodePoint)).toEqual([]);
   });
 });

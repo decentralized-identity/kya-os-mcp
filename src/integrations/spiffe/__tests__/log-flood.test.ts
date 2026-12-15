@@ -83,7 +83,7 @@ describe('a malformed chain (P18)', () => {
     const criticalFalse = await leafOf([testExtension.basicConstraints(false), { ...san, critical: false }]);
     const twice = (oid: string) => leafOf([testExtension.basicConstraints(false), san, { oid, value: Uint8Array.of(5, 0) }, { oid, value: Uint8Array.of(5, 0) }]);
     const bundles = () => undefined;
-    const malformed = { ok: false, reason: 'malformed', ...coded('delegation_malformed') };
+    const malformed = { ok: false, reason: 'malformed', ...coded('workload_malformed') };
     // A scanner's connection, then a workload's whose rule is another, 30 seconds on.
     expect(await verifyX509Svid(testTlsPeer([criticalFalse]), { bundles, now: () => T0 })).toEqual(malformed);
     vi.advanceTimersByTime(30_000);

@@ -157,22 +157,22 @@ interface WitParts {
  * source or the clock does.
  */
 export async function checkWit(token: unknown, settings: WitSettings, moment: WitMoment): Promise<WitResult> {
-  if (!isTextWithin(token, MAX_WIT_LENGTH)) return rejected('malformed', 'delegation_malformed');
+  if (!isTextWithin(token, MAX_WIT_LENGTH)) return rejected('malformed', 'workload_malformed');
   let parts: WitParts;
   try {
     const { header, claims } = readCompactToken(token);
     parts = { alg: header.alg, kid: header.kid, typ: header.typ, sub: claims.sub, aud: claims.aud, cnf: claims.cnf };
   } catch (error) {
-    return rejected('malformed', 'delegation_malformed', error instanceof ProtoMemberError ? PROTO_MEMBER_REFUSAL : undefined);
+    return rejected('malformed', 'workload_malformed', error instanceof ProtoMemberError ? PROTO_MEMBER_REFUSAL : undefined);
   }
   const { alg, kid, typ, sub, aud, cnf } = parts;
-  if (!isJoseType(typ, 'wit+jwt')) return rejected('malformed', 'delegation_malformed');
+  if (!isJoseType(typ, 'wit+jwt')) return rejected('malformed', 'workload_malformed');
   if (!isOneOf(WIT_ALGORITHMS, alg)) return rejected('algorithm', 'invalid_proof');
-  if (typeof kid !== 'string' || aud !== undefined) return rejected('malformed', 'delegation_malformed');
+  if (typeof kid !== 'string' || aud !== undefined) return rejected('malformed', 'workload_malformed');
   const spiffeId = parseWorkloadId(sub);
-  if (spiffeId === undefined) return rejected('subject', 'delegation_malformed');
+  if (spiffeId === undefined) return rejected('subject', 'workload_malformed');
   const confirmed = confirmedKeyOf(cnf);
-  if (confirmed === undefined) return rejected('confirmation', 'delegation_malformed');
+  if (confirmed === undefined) return rejected('confirmation', 'workload_malformed');
 
   const asked: AuthorityQuestion = { tag: LOG_TAG, trustDomain: spiffeId.trustDomain, kid, use: 'wit-svid' };
   const looked = await authoritiesFor(settings.bundles, asked, moment.wait);
@@ -186,12 +186,12 @@ export async function checkWit(token: unknown, settings: WitSettings, moment: Wi
     requiredClaims: ['sub', 'exp', 'cnf'],
   });
   // No audience is asked of `jose`: one it refuses is a WIT that is no JWT it reads.
-  if (!signed.ok) return signed.reason === 'audience' ? rejected('malformed', 'delegation_malformed') : rejected(signed.reason, signed.code);
+  if (!signed.ok) return signed.reason === 'audience' ? rejected('malformed', 'workload_malformed') : rejected(signed.reason, signed.code);
   const expiresAt = signed.claims.exp as number;
-  if (outlives(expiresAt, signed.claims.nbf, nowMs, settings.maxLifetimeSec)) return rejected('lifetime', 'delegation_malformed');
+  if (outlives(expiresAt, signed.claims.nbf, nowMs, settings.maxLifetimeSec)) return rejected('lifetime', 'workload_malformed');
   // The trust domain signed it: a key it confirms that no proof can be checked with is its fault, and refuses the WIT.
   const key = await verificationKey(confirmed, confirmed.alg, 'sig');
-  if (typeof key === 'string') return rejected('confirmation', 'delegation_malformed');
+  if (typeof key === 'string') return rejected('confirmation', 'workload_malformed');
   return {
     ok: true,
     wit: {

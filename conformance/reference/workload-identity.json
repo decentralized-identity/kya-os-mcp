@@ -1,0 +1,286 @@
+{
+  "version": "1.18.0",
+  "category": "workload-identity",
+  "overlays": "workload-identity.json",
+  "reports": [
+    {
+      "id": "workload-identity/jwt-svid/expired-and-audience-other",
+      "referenceReport": {
+        "code": "audience_mismatch",
+        "transient": false
+      }
+    },
+    {
+      "id": "workload-identity/jwt-svid/no-audience",
+      "referenceReport": {
+        "code": "workload_malformed",
+        "transient": false
+      }
+    },
+    {
+      "id": "workload-identity/jwt-svid/trust-domain-upper-case",
+      "referenceReport": {
+        "code": "workload_malformed",
+        "transient": false
+      }
+    },
+    {
+      "id": "workload-identity/jwt-svid/algorithm-not-listed-trust-domain-unknown",
+      "referenceReport": {
+        "code": "invalid_proof",
+        "transient": false
+      }
+    },
+    {
+      "id": "workload-identity/jwt-svid/bundle-unreadable-and-expired",
+      "referenceReport": {
+        "code": "bundle_unavailable",
+        "transient": true
+      }
+    },
+    {
+      "id": "workload-identity/wpt/audience-other-and-method-other",
+      "referenceReport": {
+        "code": "audience_mismatch",
+        "transient": false
+      }
+    }
+  ],
+  "vectors": [
+    {
+      "id": "workload-identity/wpt/jti-recorded-once-accepted",
+      "category": "workload-identity",
+      "description": "A WIT and WPT refused for another request's method, then presented with the request the WPT binds",
+      "expected": "pass",
+      "reason": "§3.5 rule 4 SHOULD: a relying party records a jti only once every other check has held, so a proof refused for another reason is not used up",
+      "input": {
+        "bundles": {
+          "prod.example": [
+            {
+              "kty": "RSA",
+              "n": "-qYGCwb-55KCQwHCSN5Wx01Lq2fpdADfcR_GRgSUecMhlwZ64LOJ1yvAZttSVC3KPccjYkDRKF-gIQtYv1Swrfg5BDAkrU76vtlrei7QqOSQabe9zGUHr2EETFtZgE73vsT9G1I5GF4IzIDayFUnCs72T8A1Wbe_DPuCFqN2o54l0dIAzFSxh-aPou9HAhcFSWxAXrBn_u28_2jaJZn9QFSCLeaTYoK480mDMFt5L-Ahidw2XDkFZCibApCt9RGwckiJn1Qjs7MWUJ6gJuAKYmliai-2bFg5Dy4iXjChhUBMcjhlvxDwiRwrT7r75OVjjevmdaVBjHtNg3PPId4xaQ",
+              "e": "AQAB",
+              "kid": "jwt-1",
+              "use": "jwt-svid"
+            },
+            {
+              "kty": "RSA",
+              "n": "s97cKWvpSGlgKiclqHE_NBuJdWr8QO2JbyBuOxZSiqqxa_ffK1__ET87ic3wojZuoncb2ohuoGo904cn7szUQ-_cIeJIIjhqBqmEiIDHeu6yUvIGAKi7_nwO8rG-GeN5VDhcca6zbyIEIGBaLgAGI-LUYUK1iq1oXsdLpsi_Vj9KQCYmyV3oIWOh8J4AxUErzOA5M5m0-egrl1vjXkYX7K7GOXJn5XU-f6Itevil4HL_xuAQmvqROze81stUUiWTdOik9MSX3Brnzj-FinY57Wo-2AUOmluqn0KuFFjHhhHXU0SgAQeAvHcQN4FI9vmSi75-SRV1mLrSoGUN1tCfVw",
+              "e": "AQAB",
+              "kid": "wit-1",
+              "use": "wit-svid"
+            },
+            {
+              "kty": "OKP",
+              "crv": "Ed25519",
+              "x": "vwFXyAA6cKmdR4_SoN7shpBuGOCiT63w9fz4zgFaTMo",
+              "use": "x509-svid",
+              "x5c": [
+                "MIIBZDCCARagAwIBAgIBATAFBgMrZXAwFzEVMBMGA1UEAwwMcHJvZC5leGFtcGxlMB4XDTI2MTEwMjAwMDAwMFoXDTI3MTEwMjAwMDAwMFowFzEVMBMGA1UEAwwMcHJvZC5leGFtcGxlMCowBQYDK2VwAyEAvwFXyAA6cKmdR4/SoN7shpBuGOCiT63w9fz4zgFaTMqjgYYwgYMwDwYDVR0TAQH/BAUwAwEB/zAOBgNVHQ8BAf8EBAMCAQYwIAYDVR0RBBkwF4YVc3BpZmZlOi8vcHJvZC5leGFtcGxlMB0GA1UdDgQWBBSCOyEfEABGPY0LsNApj2MA4dMbczAfBgNVHSMEGDAWgBSCOyEfEABGPY0LsNApj2MA4dMbczAFBgMrZXADQQD9k/5KooZCsa5HZp3uy/Gz/4sOmqXIX4UtcK4DDcTvKlT/fymfdvk3uHt5dNsu5IXa0tranJPvSAo7sthN9fEM"
+              ]
+            }
+          ]
+        },
+        "audience": "https://mcp.example",
+        "workloadProofs": {
+          "targets": [
+            "https://mcp.example"
+          ],
+          "aliases": [
+            "https://api.example/agents/planner/mcp"
+          ]
+        },
+        "earlier": [
+          {
+            "wit": "eyJhbGciOiJSUzI1NiIsImtpZCI6IndpdC0xIiwidHlwIjoid2l0K2p3dCJ9.eyJzdWIiOiJzcGlmZmU6Ly9wcm9kLmV4YW1wbGUvbnMvYWdlbnRzL3NhL3BsYW5uZXIiLCJpYXQiOjE3OTYxNjk1NDAsImV4cCI6MTc5NjE3MzE0MCwianRpIjoid2l0LTZmMWQyYyIsImNuZiI6eyJqd2siOnsia3R5IjoiUlNBIiwibiI6InZIelZnWmJjS0NSSlBVVzUzcjZFSDFOU0I1RC1qenhBNEZPV2VxWlBQMmdkTHlPaFc3Ul9qaFhna1l6NVRRWWlhdktmNVpiUlhNajUwbGlCWTlsTmVnWHA4WWVqc0JHSldPMmUwTmhXTmRUVmFaeEt0OTctWU1CTGhsMG5yQXNBMW5Da18yZmcwY2ZlUEhIM2JDSlFRS2trd1Q0M2ZrYjRnYVlnOWFOV05yZm9HN2x0UFhlWm84SHpaeFhhTnR5eU9IS3d0Si1SOTg2ek9UZi1lQ21RT1kwTmlucUVsMXU2c0ZfV2tyeTdvSVd6Vy1hODQ3a2JmUDNyQnlFdXk3Y2VMYWQ2UVc3ek1vTU15MUpYVGRjR1piRTBuT2ZqYmc0NExRMGJQcGRjaDVLUUdrc1BVenBMZVh4VzByQUpQb3RXckZPRktaZTVkZEZSTXdWeWY2WW9SUSIsImUiOiJBUUFCIiwiYWxnIjoiUlMyNTYifX19.HyU3RP53cyn7bx1ERcQw_KA67bTD292d8rwq3hGt7uTBaTZbpY4Hed6eLS60SIPKPlzmqMYmALL5In1XXDlou3hy3_PknIBDUPWPjNcKtv9eabnaNSgA5ScMSaalvuRXtiji239kBMZQR1DFzB7IYTNhQ0-1xESW9Ur-a2-KFGJw2XoI9sUrs0JKHRovUpkFNoiCDeb4myMxNsXw98u3TMFnEACl5-6KJBEQ0eqz5m_lkF4Y_1tQabrkG41eHmAhZnOwpkW2UfHssqjv6nemmBwTJVJ7RvTMamRtx5XF8S8Gt13HwBkThpHYrXAL5HysOyxbXj6HnwzYfQ1gEDas1Q",
+            "proof": "eyJhbGciOiJSUzI1NiIsInR5cCI6IndwdCtqd3QifQ.eyJhdWQiOiJodHRwczovL21jcC5leGFtcGxlL21jcCIsImV4cCI6MTc5NjE2OTY2MCwianRpIjoid3B0LTNhOWU3YiIsInd0aCI6IlZ4NHRmbEN1SjAyQi1KSXYtbUlTMkw3MHJzUVY4MXBoVC10XzhrXzRzZ00iLCJodG0iOiJQT1NUIn0.K8zNV0FYT2JAVIATrkWBtc79Xx0y3CKU3MJclCXNxYfYp2mtgioMGsy_p1BtkoHjPPsHb39G8yiBwYlHRAL2htucASf-Eck__8W6ybY6wiFRAHalvGnJzDQC85i5ovbNQfpjbsViOjiRrjR4HceSnVc2gECQgjnar_8gVk7Ucby4OfrGzsM2fh638RVNS98cR42ZwdDrsEjNCIB16EfiF-C_Y5j4HdUAyqwkKNmz9jk4QgrCTAsHxmgrof_EyaUjYv4Wgyc20mlfpVU8Qcd-Xnl54pbITX3yTkUSwjvJx76Jxv8AHyFDeiDExki4c4tXAJgxDUPilqoFEg3-46m2Vg",
+            "request": {
+              "method": "PUT",
+              "path": "/mcp"
+            }
+          }
+        ],
+        "presented": {
+          "wit": "eyJhbGciOiJSUzI1NiIsImtpZCI6IndpdC0xIiwidHlwIjoid2l0K2p3dCJ9.eyJzdWIiOiJzcGlmZmU6Ly9wcm9kLmV4YW1wbGUvbnMvYWdlbnRzL3NhL3BsYW5uZXIiLCJpYXQiOjE3OTYxNjk1NDAsImV4cCI6MTc5NjE3MzE0MCwianRpIjoid2l0LTZmMWQyYyIsImNuZiI6eyJqd2siOnsia3R5IjoiUlNBIiwibiI6InZIelZnWmJjS0NSSlBVVzUzcjZFSDFOU0I1RC1qenhBNEZPV2VxWlBQMmdkTHlPaFc3Ul9qaFhna1l6NVRRWWlhdktmNVpiUlhNajUwbGlCWTlsTmVnWHA4WWVqc0JHSldPMmUwTmhXTmRUVmFaeEt0OTctWU1CTGhsMG5yQXNBMW5Da18yZmcwY2ZlUEhIM2JDSlFRS2trd1Q0M2ZrYjRnYVlnOWFOV05yZm9HN2x0UFhlWm84SHpaeFhhTnR5eU9IS3d0Si1SOTg2ek9UZi1lQ21RT1kwTmlucUVsMXU2c0ZfV2tyeTdvSVd6Vy1hODQ3a2JmUDNyQnlFdXk3Y2VMYWQ2UVc3ek1vTU15MUpYVGRjR1piRTBuT2ZqYmc0NExRMGJQcGRjaDVLUUdrc1BVenBMZVh4VzByQUpQb3RXckZPRktaZTVkZEZSTXdWeWY2WW9SUSIsImUiOiJBUUFCIiwiYWxnIjoiUlMyNTYifX19.HyU3RP53cyn7bx1ERcQw_KA67bTD292d8rwq3hGt7uTBaTZbpY4Hed6eLS60SIPKPlzmqMYmALL5In1XXDlou3hy3_PknIBDUPWPjNcKtv9eabnaNSgA5ScMSaalvuRXtiji239kBMZQR1DFzB7IYTNhQ0-1xESW9Ur-a2-KFGJw2XoI9sUrs0JKHRovUpkFNoiCDeb4myMxNsXw98u3TMFnEACl5-6KJBEQ0eqz5m_lkF4Y_1tQabrkG41eHmAhZnOwpkW2UfHssqjv6nemmBwTJVJ7RvTMamRtx5XF8S8Gt13HwBkThpHYrXAL5HysOyxbXj6HnwzYfQ1gEDas1Q",
+          "proof": "eyJhbGciOiJSUzI1NiIsInR5cCI6IndwdCtqd3QifQ.eyJhdWQiOiJodHRwczovL21jcC5leGFtcGxlL21jcCIsImV4cCI6MTc5NjE2OTY2MCwianRpIjoid3B0LTNhOWU3YiIsInd0aCI6IlZ4NHRmbEN1SjAyQi1KSXYtbUlTMkw3MHJzUVY4MXBoVC10XzhrXzRzZ00iLCJodG0iOiJQT1NUIn0.K8zNV0FYT2JAVIATrkWBtc79Xx0y3CKU3MJclCXNxYfYp2mtgioMGsy_p1BtkoHjPPsHb39G8yiBwYlHRAL2htucASf-Eck__8W6ybY6wiFRAHalvGnJzDQC85i5ovbNQfpjbsViOjiRrjR4HceSnVc2gECQgjnar_8gVk7Ucby4OfrGzsM2fh638RVNS98cR42ZwdDrsEjNCIB16EfiF-C_Y5j4HdUAyqwkKNmz9jk4QgrCTAsHxmgrof_EyaUjYv4Wgyc20mlfpVU8Qcd-Xnl54pbITX3yTkUSwjvJx76Jxv8AHyFDeiDExki4c4tXAJgxDUPilqoFEg3-46m2Vg",
+          "request": {
+            "method": "POST",
+            "path": "/mcp"
+          }
+        },
+        "nowMs": 1796169600000
+      },
+      "expectedReport": {
+        "identity": {
+          "spiffeId": "spiffe://prod.example/ns/agents/sa/planner",
+          "expiresAt": 1796173140000,
+          "form": "wit",
+          "confirmation": {
+            "jkt": "UNHXmjtodCTJ0RqvU_39Fr72TZsIHHU2nvoqGaDFKdU"
+          }
+        }
+      }
+    },
+    {
+      "id": "workload-identity/jwt-svid/lifetime-two-hours",
+      "category": "workload-identity",
+      "description": "A JWT-SVID valid for two hours from its iat",
+      "expected": "fail",
+      "reason": "§3.2 rule 7 MAY: the reference accepts a JWT-SVID valid for an hour at most, unless its operator sets another, and refuses a longer one as workload_malformed",
+      "input": {
+        "bundles": {
+          "prod.example": [
+            {
+              "kty": "RSA",
+              "n": "-qYGCwb-55KCQwHCSN5Wx01Lq2fpdADfcR_GRgSUecMhlwZ64LOJ1yvAZttSVC3KPccjYkDRKF-gIQtYv1Swrfg5BDAkrU76vtlrei7QqOSQabe9zGUHr2EETFtZgE73vsT9G1I5GF4IzIDayFUnCs72T8A1Wbe_DPuCFqN2o54l0dIAzFSxh-aPou9HAhcFSWxAXrBn_u28_2jaJZn9QFSCLeaTYoK480mDMFt5L-Ahidw2XDkFZCibApCt9RGwckiJn1Qjs7MWUJ6gJuAKYmliai-2bFg5Dy4iXjChhUBMcjhlvxDwiRwrT7r75OVjjevmdaVBjHtNg3PPId4xaQ",
+              "e": "AQAB",
+              "kid": "jwt-1",
+              "use": "jwt-svid"
+            },
+            {
+              "kty": "RSA",
+              "n": "s97cKWvpSGlgKiclqHE_NBuJdWr8QO2JbyBuOxZSiqqxa_ffK1__ET87ic3wojZuoncb2ohuoGo904cn7szUQ-_cIeJIIjhqBqmEiIDHeu6yUvIGAKi7_nwO8rG-GeN5VDhcca6zbyIEIGBaLgAGI-LUYUK1iq1oXsdLpsi_Vj9KQCYmyV3oIWOh8J4AxUErzOA5M5m0-egrl1vjXkYX7K7GOXJn5XU-f6Itevil4HL_xuAQmvqROze81stUUiWTdOik9MSX3Brnzj-FinY57Wo-2AUOmluqn0KuFFjHhhHXU0SgAQeAvHcQN4FI9vmSi75-SRV1mLrSoGUN1tCfVw",
+              "e": "AQAB",
+              "kid": "wit-1",
+              "use": "wit-svid"
+            },
+            {
+              "kty": "OKP",
+              "crv": "Ed25519",
+              "x": "vwFXyAA6cKmdR4_SoN7shpBuGOCiT63w9fz4zgFaTMo",
+              "use": "x509-svid",
+              "x5c": [
+                "MIIBZDCCARagAwIBAgIBATAFBgMrZXAwFzEVMBMGA1UEAwwMcHJvZC5leGFtcGxlMB4XDTI2MTEwMjAwMDAwMFoXDTI3MTEwMjAwMDAwMFowFzEVMBMGA1UEAwwMcHJvZC5leGFtcGxlMCowBQYDK2VwAyEAvwFXyAA6cKmdR4/SoN7shpBuGOCiT63w9fz4zgFaTMqjgYYwgYMwDwYDVR0TAQH/BAUwAwEB/zAOBgNVHQ8BAf8EBAMCAQYwIAYDVR0RBBkwF4YVc3BpZmZlOi8vcHJvZC5leGFtcGxlMB0GA1UdDgQWBBSCOyEfEABGPY0LsNApj2MA4dMbczAfBgNVHSMEGDAWgBSCOyEfEABGPY0LsNApj2MA4dMbczAFBgMrZXADQQD9k/5KooZCsa5HZp3uy/Gz/4sOmqXIX4UtcK4DDcTvKlT/fymfdvk3uHt5dNsu5IXa0tranJPvSAo7sthN9fEM"
+              ]
+            }
+          ]
+        },
+        "audience": "https://mcp.example",
+        "presented": {
+          "svid": "eyJhbGciOiJSUzI1NiIsImtpZCI6Imp3dC0xIiwidHlwIjoiSldUIn0.eyJzdWIiOiJzcGlmZmU6Ly9wcm9kLmV4YW1wbGUvbnMvYWdlbnRzL3NhL3BsYW5uZXIiLCJhdWQiOiJodHRwczovL21jcC5leGFtcGxlIiwiaWF0IjoxNzk2MTY5NTQwLCJleHAiOjE3OTYxNzY3NDB9.N1zak5o6lySPgGPCjEd8qqI04j6-O5ieMoW-VOGz4svOS9noDypQEd85AaRkfUz18UnF-67ye1RW83wfEFvM6XD7MjcKeeLug-PoI_oA_oRrrnnn_xKbaNK-2vXl0WFEIp0fXiGE0DJvPb_qOp5PfhA1qz5VjP3-vDLyXPzIPVsuE20zbg5DwNfKZXCa8zAWrSkP-m_CGuZnP9ydikxGtPH89J30fNIfV82-03hLG0VaH8TpcSre-BS1QgnwXsKrjMbZclkOVzGjY78P0Ru9GOiITa4QwmFadqWu61E7dMNzqiL0RrAwNhJzZmHCqYLgwmzZHqVtkLB27mGMjJrCCQ"
+        },
+        "nowMs": 1796169600000
+      },
+      "expectedReport": {
+        "code": "workload_malformed",
+        "transient": false
+      }
+    },
+    {
+      "id": "workload-identity/wit/lifetime-two-days",
+      "category": "workload-identity",
+      "description": "A WIT valid for two days, with a valid WPT",
+      "expected": "fail",
+      "reason": "§3.2 rule 7 MAY: the reference accepts a WIT valid for a day at most, from its nbf or from now, unless its operator sets another",
+      "input": {
+        "bundles": {
+          "prod.example": [
+            {
+              "kty": "RSA",
+              "n": "-qYGCwb-55KCQwHCSN5Wx01Lq2fpdADfcR_GRgSUecMhlwZ64LOJ1yvAZttSVC3KPccjYkDRKF-gIQtYv1Swrfg5BDAkrU76vtlrei7QqOSQabe9zGUHr2EETFtZgE73vsT9G1I5GF4IzIDayFUnCs72T8A1Wbe_DPuCFqN2o54l0dIAzFSxh-aPou9HAhcFSWxAXrBn_u28_2jaJZn9QFSCLeaTYoK480mDMFt5L-Ahidw2XDkFZCibApCt9RGwckiJn1Qjs7MWUJ6gJuAKYmliai-2bFg5Dy4iXjChhUBMcjhlvxDwiRwrT7r75OVjjevmdaVBjHtNg3PPId4xaQ",
+              "e": "AQAB",
+              "kid": "jwt-1",
+              "use": "jwt-svid"
+            },
+            {
+              "kty": "RSA",
+              "n": "s97cKWvpSGlgKiclqHE_NBuJdWr8QO2JbyBuOxZSiqqxa_ffK1__ET87ic3wojZuoncb2ohuoGo904cn7szUQ-_cIeJIIjhqBqmEiIDHeu6yUvIGAKi7_nwO8rG-GeN5VDhcca6zbyIEIGBaLgAGI-LUYUK1iq1oXsdLpsi_Vj9KQCYmyV3oIWOh8J4AxUErzOA5M5m0-egrl1vjXkYX7K7GOXJn5XU-f6Itevil4HL_xuAQmvqROze81stUUiWTdOik9MSX3Brnzj-FinY57Wo-2AUOmluqn0KuFFjHhhHXU0SgAQeAvHcQN4FI9vmSi75-SRV1mLrSoGUN1tCfVw",
+              "e": "AQAB",
+              "kid": "wit-1",
+              "use": "wit-svid"
+            },
+            {
+              "kty": "OKP",
+              "crv": "Ed25519",
+              "x": "vwFXyAA6cKmdR4_SoN7shpBuGOCiT63w9fz4zgFaTMo",
+              "use": "x509-svid",
+              "x5c": [
+                "MIIBZDCCARagAwIBAgIBATAFBgMrZXAwFzEVMBMGA1UEAwwMcHJvZC5leGFtcGxlMB4XDTI2MTEwMjAwMDAwMFoXDTI3MTEwMjAwMDAwMFowFzEVMBMGA1UEAwwMcHJvZC5leGFtcGxlMCowBQYDK2VwAyEAvwFXyAA6cKmdR4/SoN7shpBuGOCiT63w9fz4zgFaTMqjgYYwgYMwDwYDVR0TAQH/BAUwAwEB/zAOBgNVHQ8BAf8EBAMCAQYwIAYDVR0RBBkwF4YVc3BpZmZlOi8vcHJvZC5leGFtcGxlMB0GA1UdDgQWBBSCOyEfEABGPY0LsNApj2MA4dMbczAfBgNVHSMEGDAWgBSCOyEfEABGPY0LsNApj2MA4dMbczAFBgMrZXADQQD9k/5KooZCsa5HZp3uy/Gz/4sOmqXIX4UtcK4DDcTvKlT/fymfdvk3uHt5dNsu5IXa0tranJPvSAo7sthN9fEM"
+              ]
+            }
+          ]
+        },
+        "audience": "https://mcp.example",
+        "workloadProofs": {
+          "targets": [
+            "https://mcp.example"
+          ],
+          "aliases": [
+            "https://api.example/agents/planner/mcp"
+          ]
+        },
+        "presented": {
+          "wit": "eyJhbGciOiJSUzI1NiIsImtpZCI6IndpdC0xIiwidHlwIjoid2l0K2p3dCJ9.eyJzdWIiOiJzcGlmZmU6Ly9wcm9kLmV4YW1wbGUvbnMvYWdlbnRzL3NhL3BsYW5uZXIiLCJpYXQiOjE3OTYxNjk1NDAsImV4cCI6MTc5NjM0MjQwMCwianRpIjoid2l0LTZmMWQyYyIsImNuZiI6eyJqd2siOnsia3R5IjoiUlNBIiwibiI6InZIelZnWmJjS0NSSlBVVzUzcjZFSDFOU0I1RC1qenhBNEZPV2VxWlBQMmdkTHlPaFc3Ul9qaFhna1l6NVRRWWlhdktmNVpiUlhNajUwbGlCWTlsTmVnWHA4WWVqc0JHSldPMmUwTmhXTmRUVmFaeEt0OTctWU1CTGhsMG5yQXNBMW5Da18yZmcwY2ZlUEhIM2JDSlFRS2trd1Q0M2ZrYjRnYVlnOWFOV05yZm9HN2x0UFhlWm84SHpaeFhhTnR5eU9IS3d0Si1SOTg2ek9UZi1lQ21RT1kwTmlucUVsMXU2c0ZfV2tyeTdvSVd6Vy1hODQ3a2JmUDNyQnlFdXk3Y2VMYWQ2UVc3ek1vTU15MUpYVGRjR1piRTBuT2ZqYmc0NExRMGJQcGRjaDVLUUdrc1BVenBMZVh4VzByQUpQb3RXckZPRktaZTVkZEZSTXdWeWY2WW9SUSIsImUiOiJBUUFCIiwiYWxnIjoiUlMyNTYifX19.ffl0wr5uyPXL-zh9-A5BkBAQExVbduCfkVFM5D7BOfbK3ZDrb1mGnuwwilmS_D3lPZ5GblIJyzZQW3pcFOelU3OuHhpR3WY1SBJj0gMZuSvuR8DjF1O5wGSfCN7cNecVnRfPtx3c2Un_2eVAxNs02XIpf041HTUAX2vKblpHwqI7MS1swgaKqPzHH_eHRSa6IW3ibYQc4ItUgCSThDBJpsdrkJWof1Cx34PKug6oILe9KnmmwWmQWi_QydOyJSs7fQP5WxG2Rz9U_-ixbJJzZL3whZ7AP4qfFDUEvka3Jq93ByEb7AIglj3vyGVKxhb_f6HEN-o4Z6I5dPtgUh0r4g",
+          "proof": "eyJhbGciOiJSUzI1NiIsInR5cCI6IndwdCtqd3QifQ.eyJhdWQiOiJodHRwczovL21jcC5leGFtcGxlL21jcCIsImV4cCI6MTc5NjE2OTY2MCwianRpIjoid3B0LTNhOWU3YiIsInd0aCI6InNWeVRhSkVSRjN0RzNkaGU3MnNzQkhaNkRqdkJaRC1rSmdWRjBJQktvVzAifQ.A584VU9rELUGLHXKiH0K5uqFygAThtsOYUR8vwmIBCKP-nr6pa9t3t7UmHSxeroQqNQyPwl_NMwEMT5aBd2_IanroVcMRiSWNWIZnr_wZoOASuMMG_4kvBqrQ7mJy5Q0lL0p2_165CALRA94r4pKcv2_jmALU38g95ujMh7WDnwBzHBirrJDEmZsaezycDZiXeevWRu9ml0xUpnJvI97lnwxyuEAAsBi9kKKBSdEkO1h18filbvwAA-xjjUXNCmhBTYLs-yR72uZm_Ylpn_8A4qKgY2dDa6VIWQ6uYDVtFjACoHWbsfk8xjT45kGDjCOI7LmbjD-Y9L271zkLnyYWg",
+          "request": {
+            "method": "POST",
+            "path": "/mcp"
+          }
+        },
+        "nowMs": 1796169600000
+      },
+      "expectedReport": {
+        "code": "workload_malformed",
+        "transient": false
+      }
+    },
+    {
+      "id": "workload-identity/wpt/lifetime-ten-minutes",
+      "category": "workload-identity",
+      "description": "A WPT valid for ten minutes from the verifier's clock",
+      "expected": "fail",
+      "reason": "§3.2 rule 7 MAY: the reference accepts a WPT valid for five minutes at most from now, unless its operator sets another (WIMSE-WPT §2)",
+      "input": {
+        "bundles": {
+          "prod.example": [
+            {
+              "kty": "RSA",
+              "n": "-qYGCwb-55KCQwHCSN5Wx01Lq2fpdADfcR_GRgSUecMhlwZ64LOJ1yvAZttSVC3KPccjYkDRKF-gIQtYv1Swrfg5BDAkrU76vtlrei7QqOSQabe9zGUHr2EETFtZgE73vsT9G1I5GF4IzIDayFUnCs72T8A1Wbe_DPuCFqN2o54l0dIAzFSxh-aPou9HAhcFSWxAXrBn_u28_2jaJZn9QFSCLeaTYoK480mDMFt5L-Ahidw2XDkFZCibApCt9RGwckiJn1Qjs7MWUJ6gJuAKYmliai-2bFg5Dy4iXjChhUBMcjhlvxDwiRwrT7r75OVjjevmdaVBjHtNg3PPId4xaQ",
+              "e": "AQAB",
+              "kid": "jwt-1",
+              "use": "jwt-svid"
+            },
+            {
+              "kty": "RSA",
+              "n": "s97cKWvpSGlgKiclqHE_NBuJdWr8QO2JbyBuOxZSiqqxa_ffK1__ET87ic3wojZuoncb2ohuoGo904cn7szUQ-_cIeJIIjhqBqmEiIDHeu6yUvIGAKi7_nwO8rG-GeN5VDhcca6zbyIEIGBaLgAGI-LUYUK1iq1oXsdLpsi_Vj9KQCYmyV3oIWOh8J4AxUErzOA5M5m0-egrl1vjXkYX7K7GOXJn5XU-f6Itevil4HL_xuAQmvqROze81stUUiWTdOik9MSX3Brnzj-FinY57Wo-2AUOmluqn0KuFFjHhhHXU0SgAQeAvHcQN4FI9vmSi75-SRV1mLrSoGUN1tCfVw",
+              "e": "AQAB",
+              "kid": "wit-1",
+              "use": "wit-svid"
+            },
+            {
+              "kty": "OKP",
+              "crv": "Ed25519",
+              "x": "vwFXyAA6cKmdR4_SoN7shpBuGOCiT63w9fz4zgFaTMo",
+              "use": "x509-svid",
+              "x5c": [
+                "MIIBZDCCARagAwIBAgIBATAFBgMrZXAwFzEVMBMGA1UEAwwMcHJvZC5leGFtcGxlMB4XDTI2MTEwMjAwMDAwMFoXDTI3MTEwMjAwMDAwMFowFzEVMBMGA1UEAwwMcHJvZC5leGFtcGxlMCowBQYDK2VwAyEAvwFXyAA6cKmdR4/SoN7shpBuGOCiT63w9fz4zgFaTMqjgYYwgYMwDwYDVR0TAQH/BAUwAwEB/zAOBgNVHQ8BAf8EBAMCAQYwIAYDVR0RBBkwF4YVc3BpZmZlOi8vcHJvZC5leGFtcGxlMB0GA1UdDgQWBBSCOyEfEABGPY0LsNApj2MA4dMbczAfBgNVHSMEGDAWgBSCOyEfEABGPY0LsNApj2MA4dMbczAFBgMrZXADQQD9k/5KooZCsa5HZp3uy/Gz/4sOmqXIX4UtcK4DDcTvKlT/fymfdvk3uHt5dNsu5IXa0tranJPvSAo7sthN9fEM"
+              ]
+            }
+          ]
+        },
+        "audience": "https://mcp.example",
+        "workloadProofs": {
+          "targets": [
+            "https://mcp.example"
+          ],
+          "aliases": [
+            "https://api.example/agents/planner/mcp"
+          ]
+        },
+        "presented": {
+          "wit": "eyJhbGciOiJSUzI1NiIsImtpZCI6IndpdC0xIiwidHlwIjoid2l0K2p3dCJ9.eyJzdWIiOiJzcGlmZmU6Ly9wcm9kLmV4YW1wbGUvbnMvYWdlbnRzL3NhL3BsYW5uZXIiLCJpYXQiOjE3OTYxNjk1NDAsImV4cCI6MTc5NjE3MzE0MCwianRpIjoid2l0LTZmMWQyYyIsImNuZiI6eyJqd2siOnsia3R5IjoiUlNBIiwibiI6InZIelZnWmJjS0NSSlBVVzUzcjZFSDFOU0I1RC1qenhBNEZPV2VxWlBQMmdkTHlPaFc3Ul9qaFhna1l6NVRRWWlhdktmNVpiUlhNajUwbGlCWTlsTmVnWHA4WWVqc0JHSldPMmUwTmhXTmRUVmFaeEt0OTctWU1CTGhsMG5yQXNBMW5Da18yZmcwY2ZlUEhIM2JDSlFRS2trd1Q0M2ZrYjRnYVlnOWFOV05yZm9HN2x0UFhlWm84SHpaeFhhTnR5eU9IS3d0Si1SOTg2ek9UZi1lQ21RT1kwTmlucUVsMXU2c0ZfV2tyeTdvSVd6Vy1hODQ3a2JmUDNyQnlFdXk3Y2VMYWQ2UVc3ek1vTU15MUpYVGRjR1piRTBuT2ZqYmc0NExRMGJQcGRjaDVLUUdrc1BVenBMZVh4VzByQUpQb3RXckZPRktaZTVkZEZSTXdWeWY2WW9SUSIsImUiOiJBUUFCIiwiYWxnIjoiUlMyNTYifX19.HyU3RP53cyn7bx1ERcQw_KA67bTD292d8rwq3hGt7uTBaTZbpY4Hed6eLS60SIPKPlzmqMYmALL5In1XXDlou3hy3_PknIBDUPWPjNcKtv9eabnaNSgA5ScMSaalvuRXtiji239kBMZQR1DFzB7IYTNhQ0-1xESW9Ur-a2-KFGJw2XoI9sUrs0JKHRovUpkFNoiCDeb4myMxNsXw98u3TMFnEACl5-6KJBEQ0eqz5m_lkF4Y_1tQabrkG41eHmAhZnOwpkW2UfHssqjv6nemmBwTJVJ7RvTMamRtx5XF8S8Gt13HwBkThpHYrXAL5HysOyxbXj6HnwzYfQ1gEDas1Q",
+          "proof": "eyJhbGciOiJSUzI1NiIsInR5cCI6IndwdCtqd3QifQ.eyJhdWQiOiJodHRwczovL21jcC5leGFtcGxlL21jcCIsImV4cCI6MTc5NjE3MDIwMCwianRpIjoid3B0LTNhOWU3YiIsInd0aCI6IlZ4NHRmbEN1SjAyQi1KSXYtbUlTMkw3MHJzUVY4MXBoVC10XzhrXzRzZ00ifQ.G690tYkdVc4bc-RlVs2NMVa6yW5OgcKAxIBxumJKOKZgqC8EP61Yp1SYzlTc4f0Q6LT0zE39Bls_2d7ljTGiCejvquyJq9ZdEnOz6XpePt2LjWn95dzQ9YCYZdTBClrTSWoq9hcTEJcKuDgQScgJ0HK_JSfdMnCjwkWsnKHRERFHhCl6k1KqJybbiFJdpSfv2bUzW0uDJ3tQ_Fbr4jkjEH6wHkofcTs9tzH56qS9qnqO0bc3ri-P16uN6219Cl5whag2LhGqmBJYrtftDix8EPIL4sEObCM_vBKoqj9yR0T28CS1M3CXiyHnvEKpQvAaz75HAjlkHNGYmLYaEiDIbg",
+          "request": {
+            "method": "POST",
+            "path": "/mcp"
+          }
+        },
+        "nowMs": 1796169600000
+      },
+      "expectedReport": {
+        "code": "workload_malformed",
+        "transient": false
+      }
+    }
+  ]
+}

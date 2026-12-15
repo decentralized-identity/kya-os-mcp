@@ -9,16 +9,19 @@
 
 export {
   DELEGATION_CREDENTIAL_CONTEXT,
+  DATA_INTEGRITY_V2_CONTEXT,
   wrapDelegationAsVC,
   readCredentialProofValue,
   SUPPORTED_CREDENTIAL_PROOF_TYPES,
   isSupportedCredentialProofType,
+  isSupportedCredentialProof,
   extractDelegationFromVC,
   isDelegationCredentialExpired,
   isDelegationCredentialNotYetValid,
   validateDelegationCredential,
 } from './delegation-credential.js';
 export type {
+  SupportedCredentialProofCheck,
   CrispBudget,
   CrispScope,
   DelegationConstraints,
@@ -273,6 +276,18 @@ export interface NeedsAuthorizationError {
   scopes: string[];
   display?: AuthorizationDisplay;
   context?: Record<string, unknown>;
+  /**
+   * The DID of the server that answers, which the agent addresses its request proofs to. It is
+   * unsigned: an agent uses one only where it names the host the agent called.
+   */
+  audience?: string;
+  /** The DIDs of the wallets whose entry note the server takes. */
+  wallets?: string[];
+  /**
+   * The grant request the server signed for the agent whose proof the call carried, a compact JWS:
+   * what the agent hands a wallet (REFERENCE-IMPLEMENTATION.md, "A grant request a server signs").
+   */
+  signedRequest?: string;
   [key: string]: unknown;
 }
 

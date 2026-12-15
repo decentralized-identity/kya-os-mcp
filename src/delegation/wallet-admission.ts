@@ -61,13 +61,14 @@ const LIST_SIGNER_TYPE = 'KyaOsStatusListSigner';
 
 /**
  * The wallet whose note admits `root`, the presented credential, issued by `issuer`, or the refusal of
- * it, under `wallets`, the `trustedRootWallets` list, with each DID resolution asked through `ask` and
+ * it, under the `trustedRootWallets` list, which `listed` gives, or refuses the call where it cannot be
+ * had, once a note names a wallet to look for in it. Each DID resolution is asked through `ask` and
  * given `timeoutMs`.
  */
 export async function walletAdmission(
   root: DelegationCredential,
   issuer: string,
-  wallets: readonly string[],
+  listed: () => Promise<{ readonly wallets: readonly string[] } | Refusal>,
   check: EntryNoteCheck | undefined,
   ask: Ask,
   timeoutMs: number,
@@ -79,7 +80,9 @@ export async function walletAdmission(
   if (check.presentedJwt === undefined) return untrusted('an entry note admits only a root presented as a VC-JWT');
   const note = readEntryNote(check.note);
   if (note === undefined) return untrusted('its entry note is not one in the format');
-  if (!wallets.includes(note.wallet)) return untrusted(`its entry note is ${describeValue(note.wallet)}'s, a wallet this server does not list`);
+  const list = await listed();
+  if ('valid' in list) return list;
+  if (!list.wallets.includes(note.wallet)) return untrusted(`its entry note is ${describeValue(note.wallet)}'s, a wallet this server does not list`);
   const mismatch = await entryNoteMismatch(note, root, check.presentedJwt);
   if (mismatch !== undefined) return untrusted(`its entry note names another ${NAMES_ANOTHER[mismatch]}`);
   const unstated = unstatedBounds(root, check.presentedJwt);
@@ -109,8 +112,8 @@ export async function walletAdmission(
   if (!namesListSigner(personDocument.document, issuer, note.wallet)) {
     return untrusted(`its DID document does not name ${describeValue(note.wallet)} as its one list signer`);
   }
-  const list = root.credentialStatus?.statusListCredential;
-  return { wallet: note.wallet, ...(typeof list === 'string' ? { list } : {}) };
+  const statusList = root.credentialStatus?.statusListCredential;
+  return { wallet: note.wallet, ...(typeof statusList === 'string' ? { list: statusList } : {}) };
 }
 
 /**

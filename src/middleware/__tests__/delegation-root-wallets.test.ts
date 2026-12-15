@@ -9,21 +9,24 @@
  * checked because a DID does not resolve is refused as the resolution is, transient. The note rides
  * the call's `params._meta` under `org.kya-os/entry-note`, or the `_kyaos_entry_note` argument, as
  * the delegation does, and a grant the gate binds keeps it and has it checked again on each reuse.
+ * Every call here carries the proof its agent makes for it, which such a root needs: the cases of the
+ * proof itself are `presented-grant-check.test.ts`'s.
  * Each case reads the code the gate logged for the operator, and the DIDs it read, in order.
  */
 
 import { beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { delegationGate, gateServer, type Carried, type GateOptions, type GateServer } from './helpers/delegation-gate.js';
 import {
-  entryNoteOf, entryOn, grantBy, listSignerService, personAt, walletAt, type Grant, type GrantPayload, type Person, type Wallet,
+  anAgent, entryNoteOf, entryOn, grantBy, listSignerService, personAt, proofBy, walletAt,
+  type Agent, type Grant, type GrantPayload, type Person, type Wallet,
 } from './helpers/entry-notes.js';
-import { KYA_OS_ENTRY_NOTE_META_KEY } from '../request-meta.js';
+import { KYA_OS_ENTRY_NOTE_META_KEY, KYA_OS_HOLDER_PROOF_META_KEY } from '../request-meta.js';
 import type { KyaOsDelegationConfig } from '../with-kya-os.config-types.js';
 import type { DIDDocument, DIDResolver, StatusListResolver } from '../../delegation/vc-verifier.types.js';
 import type { FetchProvider } from '../../providers/base.js';
 import type { DelegationCredential } from '../../types/protocol.js';
 import { AnsweringFetchProvider } from '../../__tests__/utils/adopter-providers.js';
-import { delegationRecord, keyOf, signedJwt } from '../../__tests__/utils/delegation-credentials.js';
+import { delegationRecord, signedJwt } from '../../__tests__/utils/delegation-credentials.js';
 
 const WALLET = 'did:web:wallet.example';
 const OTHER_WALLET = 'did:web:other-wallet.example';
@@ -33,6 +36,8 @@ const LIST = 'https://lists.wallet.example/1';
 let wallet: Wallet;
 let otherWallet: Wallet;
 let person: Person;
+/** The agent every grant here is made to. */
+let agent: Agent;
 /** The server every gate here is, which the grants name as their audience. */
 let server: GateServer;
 let grant: Grant;
@@ -57,8 +62,8 @@ const clear: StatusListResolver = { checkStatus: async () => false };
 const WALLETS: KyaOsDelegationConfig = { trustedRootWallets: [WALLET] };
 
 beforeAll(async () => {
-  [wallet, otherWallet, person, server] = await Promise.all([walletAt(WALLET), walletAt(OTHER_WALLET), personAt(PERSON), gateServer()]);
-  grant = await grantBy(person, entryOn(LIST), server.did);
+  [wallet, otherWallet, person, agent, server] = await Promise.all([walletAt(WALLET), walletAt(OTHER_WALLET), personAt(PERSON), anAgent(), gateServer()]);
+  grant = await grantBy(person, agent.did, entryOn(LIST), server.did);
 });
 
 beforeEach(() => {
@@ -69,6 +74,11 @@ beforeEach(() => {
 
 const asArgument = (note: unknown): Carried => ({ args: { _kyaos_entry_note: note } });
 const inMeta = (note: unknown): Carried => ({ requestMeta: { [KYA_OS_ENTRY_NOTE_META_KEY]: note } });
+/** `carried`, with the proof the agent makes for the one call that carries it, naming `presented`, or no grant for a call that presents none. */
+const proved = async (carried: Carried, presented: unknown): Promise<Carried> => ({
+  ...carried,
+  requestMeta: { ...carried.requestMeta, [KYA_OS_HOLDER_PROOF_META_KEY]: await proofBy(agent, { audience: server.did, grant: typeof presented === 'string' ? presented : 'none' }) },
+});
 
 /**
  * What a gate built with `delegation` did with a call presenting `presented` (default: the grant)
@@ -83,7 +93,7 @@ async function answer(carried: Carried, delegation: KyaOsDelegationConfig = WALL
     config: { statusListResolver: clear, fetchProvider: nothingServed, ...delegation },
     resolution: { didResolver: resolver },
   }).then(
-    (gate) => gate.logged(presented, carried),
+    async (gate) => gate.logged(presented, await proved(carried, presented)),
     (error: Error) => `threw ${error.name}: ${error.message}`,
   );
   return { outcome, resolved: [...resolved] };
@@ -201,7 +211,7 @@ describe('delegation.trustedRootWallets, a note that does not hold', () => {
     const note = await entryNoteOf(wallet, grant);
     const [header, payload] = note.split('.');
     // A grant whose status list URL is long enough that its note, whole and signed, runs past 8,192 characters.
-    const longList = await grantBy(person, entryOn(`${LIST}?page=${'a'.repeat(4_096)}`), server.did);
+    const longList = await grantBy(person, agent.did, entryOn(`${LIST}?page=${'a'.repeat(4_096)}`), server.did);
     const longNote = await entryNoteOf(wallet, longList);
     const outcomes = [
       await answer({}),
@@ -241,7 +251,7 @@ describe('delegation.trustedRootWallets, what a root a note admits must state', 
   };
   /** A grant of the person's with `change` made before the person signs, and the wallet's note for it, which holds. */
   const changed = async (change: (payload: GrantPayload) => void) => {
-    const theirs = await grantBy(person, entryOn(LIST), server.did, change);
+    const theirs = await grantBy(person, agent.did, entryOn(LIST), server.did, change);
     return { jwt: theirs.jwt, note: asArgument(await entryNoteOf(wallet, theirs)) };
   };
   /** What the gate did with such a grant, under `delegation`, and the DIDs it read. */
@@ -290,14 +300,14 @@ describe('delegation.trustedRootWallets, what a root a note admits must state', 
     expect(outcomes).toEqual(['ran', 'ran', 'ran']);
   });
 
-  it('leaves a bound the root states to the check that reads it: an audience without this server, and an end that has passed', async () => {
+  it('refuses with its own code a bound the root states: an audience without this server, before it reads any DID, and an end that has passed', async () => {
     const elsewhere = await answered((payload) => { payload.vc.credentialSubject.delegation.constraints.audience = 'did:web:other-server.example'; });
     const passed = await answered((payload) => {
       without('exp', 'expirationDate')(payload);
       payload.vc.credentialSubject.delegation.constraints.notAfter = 1;
     });
     expect([elsewhere.outcome, passed.outcome]).toEqual(['chain_invalid', 'delegation_expired']);
-    expect([elsewhere.resolved.slice(0, 2), passed.resolved.slice(0, 2)]).toEqual([[WALLET, PERSON], [WALLET, PERSON]]);
+    expect([elsewhere.resolved, passed.resolved.slice(0, 2)]).toEqual([[], [WALLET, PERSON]]);
   });
 
   it('asks neither of a root trustedRootIssuers names', async () => {
@@ -310,9 +320,8 @@ describe('delegation.trustedRootWallets, where the note is checked', () => {
   it('refuses, before it reads any DID, a root the chain resolver returned, even one carrying the noted JWT: only the presented VC-JWT can be noted', async () => {
     const vc = (grant.payload as unknown as { vc: DelegationCredential }).vc;
     const ancestor = { ...vc, proof: { type: 'JwtProof2020', jwt: grant.jwt } } as unknown as DelegationCredential;
-    const agent = await keyOf(vc.credentialSubject.id, 'key-1');
     const record = delegationRecord(agent.did, { id: 'del-leaf', parentId: vc.credentialSubject.delegation.id, subjectDid: 'did:web:tool.example' });
-    const leaf = await signedJwt(agent, { record, kid: agent.kid });
+    const leaf = await signedJwt(agent.key, { record, kid: agent.key.kid });
     const resolving = { ...WALLETS, resolveDelegationChain: async () => [ancestor] };
     expect(await answer(asArgument(await entryNoteOf(wallet, grant)), resolving, leaf)).toEqual(untrustedUnread);
   });
@@ -333,10 +342,10 @@ describe('delegation.trustedRootWallets, where the note is checked', () => {
       fetched.length = 0;
       served.set(urlOf(localWallet.did), localWallet.document);
       served.set(urlOf(somebody.did), somebody.document([listSignerService(localWallet.did)]));
-      const theirs = await grantBy(somebody, entryOn(LIST), server.did);
+      const theirs = await grantBy(somebody, agent.did, entryOn(LIST), server.did);
       const gate = await delegationGate({ server, config: { statusListResolver: clear, trustedRootWallets: [localWallet.did] }, resolution: { fetchProvider } })
         .catch((error: Error) => `threw ${error.name}: ${error.message}`);
-      const outcome = typeof gate === 'string' ? gate : await gate.logged(theirs.jwt, asArgument(await entryNoteOf(localWallet, theirs)));
+      const outcome = typeof gate === 'string' ? gate : await gate.logged(theirs.jwt, await proved(asArgument(await entryNoteOf(localWallet, theirs)), theirs.jwt));
       return { outcome, fetched: [...fetched] };
     };
     expect([await outcomeFor(person), await outcomeFor(localPerson)]).toEqual([
@@ -354,12 +363,12 @@ describe('delegation.trustedRootWallets, where the note is checked', () => {
     expect(gate).not.toBeInstanceOf(Error);
     if (gate instanceof Error) return;
     const session = await gate.session();
-    const first = await gate.logged(grant.jwt, asArgument(await entryNoteOf(wallet, grant)), session);
+    const first = await gate.logged(grant.jwt, await proved(asArgument(await entryNoteOf(wallet, grant)), grant.jwt), session);
     resolved.length = 0;
-    const reused = await gate.logged(undefined, {}, session);
+    const reused = await gate.logged(undefined, await proved({}, undefined), session);
     const readAgain = resolved.slice(0, 2);
     documents.set(PERSON, person.document([listSignerService(OTHER_WALLET)]));
-    const signerChanged = await gate.logged(undefined, {}, session);
+    const signerChanged = await gate.logged(undefined, await proved({}, undefined), session);
     expect({ first, reused, readAgain, signerChanged }).toEqual({ first: 'ran', reused: 'ran', readAgain: [WALLET, PERSON], signerChanged: 'needs_authorization' });
   });
 });

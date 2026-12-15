@@ -1,0 +1,8 @@
+kind: Fixed
+body: |-
+    **A page that checks a delegation it makes no longer carries every refusal code.**
+    `validateScopeAttenuation` brought the whole of `refusal-codes.js` into a
+    browser's bundle, to say whether one code is transient. A bundle that
+    calls it and reads no other refusal is about 1.7 KB smaller, minified.
+    Every export and its import path are as they were.
+time: 2026-12-11T05:00:00.000000-06:00

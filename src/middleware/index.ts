@@ -15,6 +15,7 @@ export {
   type KyaOsMiddleware,
   type KyaOsToolDefinition,
   type KyaOsToolHandler,
+  type KyaOsCallContext,
   type KyaOsToolResult,
   type KyaOsServer,
   type KyaOsAuthorizationOutcome,
@@ -43,6 +44,18 @@ export {
   KYA_OS_APPROVALS_META_KEY,
   KYA_OS_ENTRY_NOTE_META_KEY,
 } from './request-meta.js';
+
+export {
+  createPresentedGrantCheck,
+  type ClaimedGrant,
+  type PresentedGrantCall,
+  type PresentedGrantCheck,
+  type PresentedGrantCheckOptions,
+  type PresentedGrantServer,
+  type PresentedGrantVerdict,
+  type UngrantedCall,
+  type VerifiedGrant,
+} from './presented-grant-check.js';
 
 export {
   createKyaOsTransport,

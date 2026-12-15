@@ -196,7 +196,7 @@ export function signedProofMeta(meta: ProofMeta): ProofMeta {
 /**
  * Build the exact JWS payload object a proof signs over, from its `ProofMeta`.
  * SINGLE source of truth for the payload SHAPE: the signer
- * (`ProofGenerator.generateJWS`) serializes it and the verifier
+ * (`generateDetachedProof`) serializes it and the verifier
  * (`ProofVerifier.buildCanonicalPayload`) reconstructs it from received meta,
  * so a claim added in one place can never silently go uncovered in the other.
  * Its claims are those of `signedProofMeta`, with the signer as `iss` and `sub`

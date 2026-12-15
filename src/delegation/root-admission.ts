@@ -13,10 +13,20 @@
 import { extractDelegationFromVC, type DelegationCredential } from '../types/protocol.js';
 import type { Ask } from '../utils/deadline.js';
 import { describeValue } from '../utils/describe-value.js';
-import { refusal, type Refusal } from '../utils/refusal.js';
+import { refusal, refusalCodeOf, type Refusal } from '../utils/refusal.js';
+import { thrownReason } from '../utils/thrown-words.js';
+import { jwtAudienceAdmits, verifyDelegationAudience } from './audience-validator.js';
 import { presentedReason } from './chain-reasons.js';
 import { credentialIssuerDid, credentialIssuerRefusal } from './credential-issuer.js';
+import { parseVCJWT } from './utils.js';
 import { walletAdmission, type EntryNoteCheck, type NotedRoot } from './wallet-admission.js';
+
+/**
+ * The wallets a verifier lists: their DIDs, or a function that gives them, for a list that changes
+ * while the verifier runs. The function is asked once for each call that needs the list, under
+ * `dependencyTimeoutMs`.
+ */
+export type TrustedRootWallets = readonly string[] | (() => Promise<readonly string[]>);
 
 /** What admits a chain's root, as the chain walk (`./chain-enforcement.ts`) takes it. */
 export interface RootAdmission {
@@ -34,10 +44,19 @@ export interface RootAdmission {
    * `entryNote` carries a note that holds for it from one of these, and it states an audience and
    * an end (./wallet-admission.ts). With either set, any other root is refused before the
    * credential is verified. A list that is not one refuses every chain, as for `trustedRootIssuers`.
+   * A function is asked only for a root whose note could admit it. One that throws refuses the chain
+   * as `runtime_error`, or with the code of a `RefusalError` it throws, and one that has not answered
+   * within `dependencyTimeoutMs` as `deadline_exceeded`.
    */
-  trustedRootWallets?: readonly string[];
+  trustedRootWallets?: TrustedRootWallets;
   /** The entry note the call carries, what it was carried beside, and the resolver to check it with. Read only under `trustedRootWallets`. */
   entryNote?: EntryNoteCheck;
+  /**
+   * The VC-JWT the presented credential arrived as, for a verifier that takes one. When it states an
+   * `aud`, that must be `serverDid` or a list that holds it (RFC 7519 section 4.1.3), as the
+   * credential's `constraints.audience` must. Default: `entryNote`'s.
+   */
+  presentedJwt?: string;
 }
 
 /**
@@ -45,7 +64,8 @@ export interface RootAdmission {
  * `undefined` when `trustedRootIssuers` admits it or neither list is set. With either set, a root is
  * admitted here only when the first names its issuer; a root it does not name is refused as
  * `untrusted_root`, which an entry note may still overcome ({@link chainRootAdmission}). A list that
- * {@link trustedRootIssuersRefusal} or {@link trustedRootWalletsRefusal} refuses refuses every root.
+ * {@link trustedRootIssuersRefusal} or {@link trustedRootWalletsRefusal} refuses refuses every root;
+ * wallets a function gives are read where a note needs them.
  * The issuer is the credential's own `issuer` ({@link credentialIssuerDid}), never the `issuerDid`
  * its delegation claims, and the reason quotes it as {@link describeValue} does, since nothing has
  * authenticated it yet; a root naming no issuer string gets the verifier's basic-stage reason, as
@@ -55,12 +75,12 @@ export interface RootAdmission {
 export function rootAdmissionRefusal(
   root: DelegationCredential,
   trustedRootIssuers: readonly string[] | undefined,
-  trustedRootWallets?: readonly string[],
+  trustedRootWallets?: TrustedRootWallets,
 ): (Refusal & { readonly reason: string }) | undefined {
   if (trustedRootIssuers === undefined && trustedRootWallets === undefined) return undefined;
   const invalidList =
     (trustedRootIssuers === undefined ? undefined : trustedRootIssuersRefusal(trustedRootIssuers)) ??
-    (trustedRootWallets === undefined ? undefined : trustedRootWalletsRefusal(trustedRootWallets));
+    (trustedRootWallets === undefined || typeof trustedRootWallets === 'function' ? undefined : trustedRootWalletsRefusal(trustedRootWallets));
   if (invalidList !== undefined) return refusal('configuration_error', invalidList);
   const issuer = credentialIssuerDid(root);
   const id = root.credentialSubject.delegation.id;
@@ -126,24 +146,59 @@ function isListedDid(entry: unknown): boolean {
  * the chain resolver returned, which its presenter did not write, is named only in the operator's
  * log: the presenter is told, under the same code, that the presented credential descends from a
  * root that is not admitted.
+ *
+ * A presented credential for another server is refused here as `chain_invalid`, whatever admits its
+ * root, before any DID is resolved and before the wallets are asked for: by its
+ * `constraints.audience`, and by the `aud` of the JWT it arrived as, when it states one. So what a
+ * caller presents to the wrong server costs that server nothing to refuse.
  */
 export async function chainRootAdmission(
   chain: readonly DelegationCredential[],
-  admission: RootAdmission,
+  admission: RootAdmission & { readonly serverDid: string },
   ask: Ask,
   timeoutMs: number,
 ): Promise<{ readonly noted?: NotedRoot } | Refusal> {
-  const { trustedRootIssuers, trustedRootWallets } = admission;
+  const { trustedRootIssuers, trustedRootWallets, entryNote, presentedJwt = entryNote?.presentedJwt, serverDid } = admission;
   const root = chain[0]!;
   const refused = rootAdmissionRefusal(root, trustedRootIssuers, trustedRootWallets);
-  if (refused === undefined) return {};
+  const presented = chain[chain.length - 1]!;
+  const elsewhere = audienceRefusal(presented, serverDid) ?? jwtAudienceRefusal(presented, presentedJwt, serverDid);
+  if (refused === undefined) return elsewhere ?? {};
   const issuer = credentialIssuerDid(root);
   if (refused.code !== 'untrusted_root' || trustedRootWallets === undefined || issuer === undefined) return toPresenter(chain, refused);
   if (chain.length > 1) {
     return toPresenter(chain, refusal('untrusted_root', `${refused.reason}, and an entry note admits only the credential a call presents`));
   }
-  const noted = await walletAdmission(root, issuer, trustedRootWallets, admission.entryNote, ask, timeoutMs);
+  if (elsewhere !== undefined) return elsewhere;
+  const noted = await walletAdmission(root, issuer, () => listedWallets(trustedRootWallets, ask), entryNote, ask, timeoutMs);
   return 'valid' in noted ? noted : { noted };
+}
+
+/** Why `credential` is refused for the servers its `constraints.audience` names, or `undefined` when it names none or `serverDid` among them. */
+export function audienceRefusal(credential: DelegationCredential, serverDid: string): Refusal | undefined {
+  const delegation = extractDelegationFromVC(credential);
+  if (verifyDelegationAudience(delegation, serverDid)) return undefined;
+  return refusal('chain_invalid', `Delegation ${delegation.id} audience does not include server DID ${serverDid}`);
+}
+
+/** Why `presented`, which arrived as the VC-JWT `jwt`, is refused for the servers the JWT's `aud` names, as {@link audienceRefusal} reads the credential's own. */
+function jwtAudienceRefusal(presented: DelegationCredential, jwt: string | undefined, serverDid: string): Refusal | undefined {
+  if (jwt === undefined || jwtAudienceAdmits(parseVCJWT(jwt)?.payload?.aud, serverDid)) return undefined;
+  return refusal('chain_invalid', `Delegation ${extractDelegationFromVC(presented).id} JWT aud does not include server DID ${serverDid}`);
+}
+
+/** The wallets `given` lists now, asked through `ask` where it is a function, or why the call is refused when they cannot be had. */
+async function listedWallets(given: TrustedRootWallets, ask: Ask): Promise<{ readonly wallets: readonly string[] } | Refusal> {
+  if (typeof given !== 'function') return { wallets: given };
+  const withheld = 'The list of trusted wallets could not be read';
+  let wallets: readonly string[];
+  try {
+    wallets = await ask('the list of trusted wallets', given);
+  } catch (error) {
+    return refusal(refusalCodeOf(error, 'runtime_error'), thrownReason(error, { withheld, shown: (words) => `${withheld}: ${words}`, tag: '[kya-os]' }));
+  }
+  const invalid = trustedRootWalletsRefusal(wallets);
+  return invalid === undefined ? { wallets } : refusal('configuration_error', thrownReason(new TypeError(invalid), { withheld, tag: '[kya-os]' }));
 }
 
 /** `refused`, the refusal of the root of `chain`, as the presenter is told it when the chain resolver returned that root. */

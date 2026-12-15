@@ -93,6 +93,23 @@ function jwtIssuerRefusal(iss: unknown): Refusal | undefined {
   return refusal("delegation_malformed", `JWT iss ${describeValue(iss)} is not a URL`);
 }
 
+/**
+ * Why the basic stage refuses a VC-JWT for a claim that states again what the credential states, or
+ * `undefined` when the two agree: `sub` is the credential's subject, and `jti` its id (VC-JWT, RFC
+ * 7519 §4.1.2 and §4.1.7). Either claim may be absent, and so may the credential's id, as it was
+ * before the two were compared; a claim that is there and is not the same string is refused.
+ */
+function restatedClaimRefusal(payload: VCJWTPayload, vc: DelegationCredential): Refusal | undefined {
+  const { sub, jti }: { readonly sub?: unknown; readonly jti?: unknown } = payload;
+  if (sub !== undefined && sub !== vc.credentialSubject.id) {
+    return refusal("delegation_malformed", `JWT sub ${describeValue(sub)} is not the credential's subject id ${describeValue(vc.credentialSubject.id)}`);
+  }
+  if (jti !== undefined && vc.id !== undefined && jti !== vc.id) {
+    return refusal("delegation_malformed", `JWT jti ${describeValue(jti)} is not the credential's id ${describeValue(vc.id)}`);
+  }
+  return undefined;
+}
+
 /** A parsed, structurally-valid VC-JWT plus the coordinates to look up its key. */
 export type PreparedVcJwt =
   | {
@@ -110,6 +127,7 @@ export type PreparedVcJwt =
  * issuer other than the key that signs it). Returns the validated credential
  * and its key-lookup coordinates, or a terminal `failure` at the `basic` stage.
  * The issuer DID is taken from the `iss` claim, never the inner `vc.issuer`.
+ * A `sub` or a `jti` it states must agree with the credential too.
  * A present `iss` must be a string, and the credential must name its issuer by
  * one (./credential-issuer), so the issuer DID returned is always a string.
  */
@@ -157,6 +175,9 @@ export function prepareVcJwtCredential(
       ),
     };
   }
+
+  const restated = restatedClaimRefusal(parsed.payload, vc);
+  if (restated) return { failure: jwtBasicFailure(restated, startTime, basicCheckMs) };
 
   return {
     vc,

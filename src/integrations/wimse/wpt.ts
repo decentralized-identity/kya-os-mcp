@@ -151,15 +151,15 @@ export interface ProvenWit {
  * made by the holder of the key `wit` confirms. Nothing about the token or the request makes it throw.
  */
 export async function checkProof(proof: unknown, wit: ProvenWit, request: unknown, settings: ProofSettings, nowMs: number): Promise<ProofResult> {
-  if (!isProofRequest(request)) return rejected('request', 'delegation_malformed');
-  if (!isTextWithin(proof, MAX_PROOF_LENGTH)) return rejected('malformed', 'delegation_malformed');
+  if (!isProofRequest(request)) return rejected('request', 'workload_malformed');
+  if (!isTextWithin(proof, MAX_PROOF_LENGTH)) return rejected('malformed', 'workload_malformed');
   let header: Record<string, unknown>;
   try {
     ({ header } = readCompactToken(proof));
   } catch (error) {
-    return rejected('malformed', 'delegation_malformed', error instanceof ProtoMemberError ? PROTO_MEMBER_REFUSAL : undefined);
+    return rejected('malformed', 'workload_malformed', error instanceof ProtoMemberError ? PROTO_MEMBER_REFUSAL : undefined);
   }
-  if (!isJoseType(header.typ, 'wpt+jwt')) return rejected('malformed', 'delegation_malformed');
+  if (!isJoseType(header.typ, 'wpt+jwt')) return rejected('malformed', 'workload_malformed');
   // wpt §2: the algorithm string-equals the one the WIT's `cnf.jwk` names.
   if (header.alg !== wit.checked.alg) return rejected('algorithm', 'invalid_proof');
 
@@ -176,22 +176,22 @@ export async function checkProof(proof: unknown, wit: ProvenWit, request: unknow
     // A key the WIT confirms that cannot verify this algorithm's signatures verifies no proof of its holder's.
     if (failure === 'key' || failure === 'signature') return rejected('signature', 'invalid_proof');
     // No audience is asked of `jose`, so one it refuses is one the proof leaves out.
-    if (failure === 'audience') return rejected('malformed', 'delegation_malformed');
+    if (failure === 'audience') return rejected('malformed', 'workload_malformed');
     return rejected(failure, VERIFICATION_FAILURE_CODES[failure]);
   }
   const { aud, exp, jti, wth, tth, oth, htm } = claims;
-  if (!isTextWithin(jti, MAX_JTI_LENGTH) || jti.length === 0 || typeof wth !== 'string') return rejected('malformed', 'delegation_malformed');
-  if ((tth !== undefined && typeof tth !== 'string') || (htm !== undefined && typeof htm !== 'string')) return rejected('malformed', 'delegation_malformed');
-  if (oth !== undefined && !isOtherTokenHashes(oth)) return rejected('malformed', 'delegation_malformed');
+  if (!isTextWithin(jti, MAX_JTI_LENGTH) || jti.length === 0 || typeof wth !== 'string') return rejected('malformed', 'workload_malformed');
+  if ((tth !== undefined && typeof tth !== 'string') || (htm !== undefined && typeof htm !== 'string')) return rejected('malformed', 'workload_malformed');
+  if (oth !== undefined && !isOtherTokenHashes(oth)) return rejected('malformed', 'workload_malformed');
   const expiresAt = exp as number;
-  if (outlives(expiresAt, undefined, nowMs, settings.maxLifetimeSec)) return rejected('lifetime', 'delegation_malformed');
+  if (outlives(expiresAt, undefined, nowMs, settings.maxLifetimeSec)) return rejected('lifetime', 'workload_malformed');
 
-  if (!namesTarget(aud, settings, request.path)) return rejected('audience', 'chain_invalid');
-  if (wth !== (await tokenHash(wit.token))) return rejected('identity-token', 'holder_binding_failed');
+  if (!namesTarget(aud, settings, request.path)) return rejected('audience', 'audience_mismatch');
+  if (wth !== (await tokenHash(wit.token))) return rejected('identity-token', 'workload_proof_unbound');
   const transactionToken = request.transactionToken === undefined ? undefined : await tokenHash(request.transactionToken);
-  if (tth !== transactionToken) return rejected('transaction-token', 'holder_binding_failed');
-  if (!(await coversOtherTokens(oth, request.otherTokens ?? {}))) return rejected('other-tokens', 'holder_binding_failed');
-  if (htm !== undefined && htm !== request.method) return rejected('method', 'holder_binding_failed');
+  if (tth !== transactionToken) return rejected('transaction-token', 'workload_proof_unbound');
+  if (!(await coversOtherTokens(oth, request.otherTokens ?? {}))) return rejected('other-tokens', 'workload_proof_unbound');
+  if (htm !== undefined && htm !== request.method) return rejected('method', 'workload_proof_unbound');
   return { ok: true, proof: { jti, expiresAt, ...(transactionToken !== undefined ? { transactionToken } : {}) } };
 }
 

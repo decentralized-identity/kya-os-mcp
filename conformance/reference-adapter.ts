@@ -4,7 +4,10 @@
  * status lists, did:key/did:web resolution, and the Entity Card layer) and
  * re-implements no verification logic — passing the suite here proves the
  * reference implementation is conformant against the same vectors any other
- * implementation would run. Standalone helpers live in `./adapter-helpers.ts`.
+ * implementation would run. The workload identity profile's verifiers (an agent
+ * deployment credential, and a workload's proof of its identity) come from the
+ * package's `spiffe` and `wimse` integrations. Standalone helpers live in
+ * `./adapter-helpers.ts`.
  *
  * All methods are fail-closed: any thrown error or unmet property becomes
  * `{ outcome: 'fail' }`.
@@ -62,8 +65,16 @@ import {
   type VerifyCardResult,
 } from '../src/card/index.js';
 import type { ToolRequest } from '../src/proof/generator.js';
+import {
+  MAX_CLOCK_TOLERANCE_SEC,
+  verifyAgentDeployment as verifyAgentDeploymentPrimitive,
+  type DeploymentTrust,
+  type TrustBundleSource,
+} from '../src/integrations/spiffe/index.js';
+import { createWorkloadIdentityVerifier, type WorkloadProofReplayStore } from '../src/integrations/wimse/index.js';
 import type {
   AdapterResult,
+  AgentDeploymentInput,
   AuditIntegrityInput,
   CardProofInput,
   ConformanceAdapter,
@@ -75,6 +86,7 @@ import type {
   SignedProofInput,
   SignedProofKeyInput,
   StatusListInput,
+  WorkloadIdentityInput,
 } from './types.js';
 import { isRecord } from '../src/utils/guards.js';
 import { parseStatusListIndex } from '../src/utils/statuslist-bits.js';
@@ -270,6 +282,61 @@ async function entityCardVerification(input: EntityCardInput): Promise<{ result:
   };
   const result = await verifyCard(card, deps);
   return { result };
+}
+
+/** A clock that gives no time, for a workload profile vector whose `clockFails` says so. */
+const failingClock = (): number => {
+  throw new Error('the clock gives no time');
+};
+
+/**
+ * The lookup of whom a relying party accepts, or believes as a deployment issuer, for each trust
+ * domain, from a vector's table: a copy of the trust domain's list, or `undefined` for one the table
+ * does not list. Where `unanswered`, the configuration fails to answer, and every lookup throws.
+ */
+function deploymentTrust(table: Record<string, string[]> | undefined, unanswered: boolean): DeploymentTrust {
+  return (trustDomain) => {
+    if (unanswered) throw new Error('the configuration that names the issuers did not answer');
+    const listed = table !== undefined && Object.hasOwn(table, trustDomain) ? table[trustDomain] : undefined;
+    return Array.isArray(listed) ? [...listed] : undefined;
+  };
+}
+
+/**
+ * The trust bundle source of a `workload-identity` vector: a copy of the trust domain's entries, or
+ * `undefined` for one it has no bundle for. A trust domain whose bundle could not be read throws,
+ * and one whose bundle is not read in time never answers.
+ */
+function vectorBundles(input: WorkloadIdentityInput): TrustBundleSource {
+  const unreadable = new Set(input.unreadableBundles ?? []);
+  const unanswered = new Set(input.unansweredBundles ?? []);
+  return (trustDomain) => {
+    if (unreadable.has(trustDomain)) throw new Error('the trust bundle could not be read');
+    if (unanswered.has(trustDomain)) return new Promise<never>(() => {});
+    const entries = Object.hasOwn(input.bundles, trustDomain) ? input.bundles[trustDomain] : undefined;
+    return Array.isArray(entries) ? (structuredClone(entries) as NonNullable<Awaited<ReturnType<TrustBundleSource>>>) : undefined;
+  };
+}
+
+/**
+ * The record of the `jti`s a `workload-identity` vector's relying party accepted: one for each
+ * vector, kept in memory, which `replayRecord` may make fail or never answer.
+ */
+function vectorReplayRecord(input: WorkloadIdentityInput): WorkloadProofReplayStore {
+  if (input.replayRecord === 'fails') return { consume: () => Promise.reject(new Error('the replay record could not be written')) };
+  if (input.replayRecord === 'unanswered') return { consume: () => new Promise<never>(() => {}) };
+  return new MemoryNonceCacheProvider();
+}
+
+/**
+ * A presentation as the verifier takes it: an X.509-SVID's chain, which a vector writes as standard
+ * base64 of each certificate's DER, as bytes, and anything else as the vector gives it.
+ */
+function presentationOf(presented: unknown): unknown {
+  if (!isRecord(presented) || !Array.isArray(presented['x509Svid'])) return presented;
+  const chain = presented['x509Svid'] as unknown[];
+  if (!chain.every((der) => typeof der === 'string')) return presented;
+  return { ...presented, x509Svid: chain.map((der) => new Uint8Array(Buffer.from(der as string, 'base64'))) };
 }
 
 export class ReferenceConformanceAdapter implements ConformanceAdapter {
@@ -581,6 +648,85 @@ export class ReferenceConformanceAdapter implements ConformanceAdapter {
         : fail('audit event canonicalization/digest, Merkle root, or proof rejected');
     } catch (error) {
       return fail(`verifyAuditIntegrity threw: ${asMessage(error)}`);
+    }
+  }
+
+  async verifyAgentDeployment(input: AgentDeploymentInput): Promise<AdapterResult> {
+    try {
+      const unanswered = input.issuersUnanswered === true;
+      const nowMs = input.nowMs;
+      const result = await verifyAgentDeploymentPrimitive(input.credential, {
+        didResolver: input.resolveDid === undefined
+          ? makeMultiResolver(input.didDocuments ?? {}, new StaticFetchProvider({}))
+          : runnerResolver(input.resolveDid),
+        accepted: deploymentTrust(input.accepted, unanswered),
+        ...(input.deploymentIssuers !== undefined || unanswered ? { deploymentIssuers: deploymentTrust(input.deploymentIssuers, unanswered) } : {}),
+        ...(input.expect !== undefined ? { expect: input.expect } : {}),
+        now: input.clockFails === true ? failingClock : (): number => nowMs,
+        // The most tolerance the reference holds a bound with; each vector decides alike under any up to the 600 seconds SPEC-WORKLOAD.md §6.1 rule 4 allows.
+        clockToleranceSec: MAX_CLOCK_TOLERANCE_SEC,
+      });
+      if (!result.ok) return { outcome: 'fail', code: result.code, transient: result.transient, detail: `refused (${result.reason}): ${result.code}` };
+      const { deployment } = result;
+      return {
+        outcome: 'pass',
+        deployment: {
+          id: deployment.id,
+          issuer: deployment.issuer,
+          agent: deployment.agent,
+          workload: deployment.workload.id,
+          trustDomain: deployment.workload.trustDomain,
+          ...(deployment.validUntil !== undefined ? { validUntil: deployment.validUntil } : {}),
+          ...(deployment.responsibleParty !== undefined ? { responsibleParty: deployment.responsibleParty } : {}),
+          status: deployment.status,
+          registration: deployment.registration,
+        },
+      };
+    } catch (error) {
+      return fail(`verifyAgentDeployment threw: ${asMessage(error)}`);
+    }
+  }
+
+  async verifyWorkloadIdentity(input: WorkloadIdentityInput): Promise<AdapterResult> {
+    try {
+      const nowMs = input.nowMs;
+      const waits = (input.unansweredBundles ?? []).length > 0 || input.replayRecord === 'unanswered';
+      const verifier = createWorkloadIdentityVerifier({
+        bundles: vectorBundles(input),
+        audience: input.audience,
+        ...(input.workloadProofs !== undefined
+          ? {
+              workloadProofs: {
+                ...(input.workloadProofs.targets !== undefined ? { targets: input.workloadProofs.targets } : {}),
+                ...(input.workloadProofs.aliases !== undefined ? { aliases: input.workloadProofs.aliases } : {}),
+                replay: vectorReplayRecord(input),
+              },
+            }
+          : {}),
+        now: input.clockFails === true ? failingClock : (): number => nowMs,
+        // The most tolerance the reference holds a bound with; each vector decides alike under any up to the 600 seconds SPEC-WORKLOAD.md §3.2 rule 6 allows.
+        clockToleranceSec: MAX_CLOCK_TOLERANCE_SEC,
+        // A dependency that never answers, under a deadline short enough that the vector does not wait on it.
+        ...(waits ? { dependencyTimeoutMs: UNANSWERED_DEADLINE_MS } : {}),
+        // A vector's chain stands for the one the TLS handshake its request arrived on authenticated (SPEC-WORKLOAD.md §3.3 rule 1).
+        trustCallerSuppliedChain: true,
+      });
+      // Each earlier presentation is verified first, by the same verifier and replay record; only its effect on that record matters.
+      for (const earlier of input.earlier ?? []) await verifier.verify(presentationOf(earlier));
+      const result = await verifier.verify(presentationOf(input.presented));
+      if (!result.ok) return { outcome: 'fail', code: result.code, transient: result.transient, detail: `refused (${result.reason}): ${result.code}` };
+      const { identity } = result;
+      return {
+        outcome: 'pass',
+        identity: {
+          spiffeId: identity.spiffeId,
+          expiresAt: identity.expiresAt,
+          form: identity.form,
+          ...(identity.confirmation !== undefined ? { confirmation: { ...identity.confirmation } as Record<string, string> } : {}),
+        },
+      };
+    } catch (error) {
+      return fail(`verifyWorkloadIdentity threw: ${asMessage(error)}`);
     }
   }
 

@@ -7,6 +7,17 @@
 
 export * from './vc-issuer.js';
 export * from './vc-verifier.js';
+export { embeddedSignatureVerifier } from './embedded-signature.js';
+export {
+  createEddsaJcs2022SigningFunction,
+  type EddsaJcs2022SignerInput,
+  type EddsaJcs2022SigningFunctionOptions,
+} from './eddsa-jcs-signer.js';
+export {
+  DATA_INTEGRITY_V2_CONTEXT,
+  isSupportedCredentialProof,
+  type SupportedCredentialProofCheck,
+} from '../types/protocol.js';
 export { REFUSAL_CODES, isRefusalCode, isTransientRefusal, type RefusalCode } from '../refusal-codes.js';
 export { RefusalError } from '../utils/refusal.js';
 export * from './status-cache.js';
@@ -44,6 +55,9 @@ export * from './holder-binding.js';
 export * from './chain-enforcement.js';
 export type { OperatorList, OperatorListEntry } from './operator-list.js';
 export type { EntryNoteCheck } from './wallet-admission.js';
+export * from './grant-request.js';
+export * from './grant-request-service.js';
+export * from './grant-request-offer.js';
 export {
   delegationCredentialDigest,
   delegationChainDigest,

@@ -66,7 +66,8 @@ To implement KYA-OS, or to check an implementation against it, read the document
    Read it for the Card levels of CONFORMANCE.md.
 4. [SPEC-MCP-EXTENSION.md](./SPEC-MCP-EXTENSION.md) (draft): how an MCP client and server declare KYA-OS support as an MCP extension.
 5. [AUDITABILITY.md](./AUDITABILITY.md), then [SPEC-AUDIT-READ.md](./SPEC-AUDIT-READ.md) (draft), if you record audit trails: how a recorder turns proofs and other events into a signed, append-only ledger, and how a reader retrieves and re-verifies it.
-6. [SPEC-PQ.md](./SPEC-PQ.md) (draft for TAAWG review), if your signatures must stay trustworthy once Ed25519 can be forged: post-quantum companion signatures beside the Ed25519 ones, which a 1.x implementation may ignore.
+6. [SPEC-WORKLOAD.md](./SPEC-WORKLOAD.md), if your agents run as SPIFFE workloads: how a workload proves its SPIFFE ID, and the deployment credential in which an agent's Responsible Party states the workload the agent runs as.
+7. [SPEC-PQ.md](./SPEC-PQ.md) (draft for TAAWG review), if your signatures must stay trustworthy once Ed25519 can be forged: post-quantum companion signatures beside the Ed25519 ones, which a 1.x implementation may ignore.
 
 [SPEC-CHANGES.md](./SPEC-CHANGES.md) lists every edit to the specifications since KYA-OS v1 was ratified, and what each asks of implementations.
 [REFERENCE-IMPLEMENTATION.md](./REFERENCE-IMPLEMENTATION.md) describes what `@kya-os/mcp` does where the specifications leave the choice to an implementation; it is not normative.
@@ -144,6 +145,61 @@ const checkout = kyaos.wrapWithDelegation(
 When an agent calls `checkout` without a delegation credential, it gets back a `needs_authorization` response with a consent URL. The human approves, a scoped credential is issued, and the agent retries, now authorized.
 
 > Try it yourself: [examples/consent-basic](./examples/consent-basic/) walks through the full consent flow end-to-end.
+
+### Take grants people make in their own wallets
+
+List the wallets you take grants from, and your server asks the person itself: it signs what it asks, and their wallet shows them that.
+
+```typescript
+const kyaos = await withKyaOs(server, {
+  crypto,
+  identity, // a did:web or did:webvh, so the person is shown your host
+  delegation: { trustedRootWallets: ['did:web:wallet.example'] },
+});
+
+server.registerTool(
+  'save_note',
+  { inputSchema: { text: z.string() } },
+  toMcpToolCallback(kyaos.wrapWithDelegation('save_note', { scopeId: 'notes:write' }, saveNote)),
+);
+```
+
+No `consentUrl` is needed: the link is the wallet's own page.
+For each call under a grant the server reads the wallet's status list, so a grant the person stops is refused from then on; to keep lists for a while, give a `delegation.statusListResolver` of your own.
+A person can be asked for a scope written `resource:action`, where each half may be any tool's name, such as `save_note:execute`.
+Beside `scopeId` you may set `maxGrantSeconds`, the longest grant you ask for (30 days by default), `assurance: ['passkey:webauthn']` to ask for a passkey touch, and `returnTo`, a page of yours the person goes back to.
+
+An agent answers such a server with `createGrantAgent`, over whatever MCP client it has.
+Name the wallets it may go to with the `wallets` option where you know them, since a server chooses which wallet a person is sent to:
+
+```typescript
+import { createGrantAgent, refusalReadingFetch } from '@kya-os/mcp/agent';
+
+const transport = new StreamableHTTPClientTransport(new URL(serverUrl), { fetch: refusalReadingFetch() });
+await client.connect(transport);
+
+const agent = createGrantAgent({
+  identity, // the agent's own Ed25519 did:key
+  crypto,
+  serverUrl,
+  name: 'Notes helper',
+  wallets: ['did:web:wallet.example'],
+  send: (request) => client.request(request, ResultSchema),
+});
+
+const save = { method: 'tools/call', params: { name: 'save_note', arguments: { text: 'hello' } } };
+const outcome = await agent.request(save);
+if (outcome.state === 'approval-needed') {
+  show(`Open ${outcome.approval.url}, check what it asks for, and type the code it gives you.`);
+  await outcome.approval.collect(await typedCode()); // { state: 'held' }
+  await agent.request(save); // runs, and so do later calls the grant covers
+}
+```
+
+`request` never waits for the person, so a harness can show the link and go on.
+An agent on the person's own machine can take the code with `openLoopback`, and then nothing is typed.
+Nothing comes there when the person declines, so call `collect()` with no code now and then while you wait: it says what the request has come to.
+The format, the wallet's side and every check are in [REFERENCE-IMPLEMENTATION.md](./REFERENCE-IMPLEMENTATION.md#a-grant-request-a-server-signs), which is non-normative.
 
 ### Check which delegation a call was decided under
 
@@ -359,7 +415,7 @@ This starts all example servers and opens [MCP Inspector](https://github.com/mod
 | 3003 | [consent-full](./examples/consent-full/) | Production consent UI ([@kya-os/consent](https://www.npmjs.com/package/@kya-os/consent)) |
 | 3004 | [context7-with-kya-os](./examples/context7-with-kya-os/) | 2-line migration of a real MCP server |
 
-Also available: [chain-by-value](./examples/chain-by-value/) (a merchant verifies an agent for a company it cannot query, the delegation chain carried with the request), [outbound-delegation](./examples/outbound-delegation/) (gateway pattern), [verify-proof](./examples/verify-proof/) (standalone verification), [statuslist](./examples/statuslist/) (revocation lifecycle), [cheqd-dlr](./examples/cheqd-dlr/) (operator DID linkage + DLR publishing), [webvh-version-store](./examples/webvh-version-store/) (the did:webvh versions a deployment has seen, kept in Postgres, Redis or Durable Objects).
+Also available: [wallet-agent](./examples/wallet-agent/) (an agent that has a person approve from their wallet, and a small server for it to call), [chain-by-value](./examples/chain-by-value/) (a merchant verifies an agent for a company it cannot query, the delegation chain carried with the request), [outbound-delegation](./examples/outbound-delegation/) (gateway pattern), [verify-proof](./examples/verify-proof/) (standalone verification), [statuslist](./examples/statuslist/) (revocation lifecycle), [cheqd-dlr](./examples/cheqd-dlr/) (operator DID linkage + DLR publishing), [webvh-version-store](./examples/webvh-version-store/) (the did:webvh versions a deployment has seen, kept in Postgres, Redis or Durable Objects).
 
 To run one example on its own, use its `npm run example:*` script, for example `npm run example:server`. The scripts and `scripts/demo.sh` run the examples from `src/` through `tsconfig.examples.json`, so they need no build step. The scripts also need nothing beyond the root `npm install`; `demo.sh` additionally installs each example's own dependencies.
 
@@ -418,6 +474,7 @@ Grant expiry is bounded by the earliest credential or constraint expiry in the v
 Do not reconstruct unsigned credentials from cached metadata.
 Under `holderBinding: 'enforce'`, did:key session retries also require a fresh holder proof.
 `off` and `warn` retain their documented session behavior, and non-did:key binding remains deferred; neither provides an enforced proof-of-possession guarantee for those requests.
+A grant whose root a wallet's entry note admitted is the exception: it needs its agent's proof on every call, in every mode, and its session alone never reuses it.
 Status and chain providers now receive reads on grant reuse as they do on direct calls, and an unavailable required provider prevents reuse.
 This does not strengthen a provider's own status-cache freshness policy.
 
@@ -436,20 +493,51 @@ To accept grants people make in a wallet you trust, set `delegation.trustedRootW
 A root that `trustedRootIssuers` does not name is then admitted when the call carries an entry note for it from a listed wallet, in `params._meta` under `org.kya-os/entry-note` or as the `_kyaos_entry_note` argument.
 The note is a compact JWS, typed `kya-entry-note+jwt`, that the wallet signs with the `#entry-note` key its DID document lists under `assertionMethod`; it names the presented VC-JWT by its `jti`, its issuer, its status entry and the SHA-256 of the JWT as presented, and the person's DID document must name the wallet as its one `#list-signer` service.
 Either list meets the gate's rule that a server names whose roots it takes, and only `trustedRootIssuers` pins a root: the wallet list admits any person whose DID document names a listed wallet as its list signer.
-A note says that the grant is that person's own, made in that wallet, and nothing of what the person may do on your server: decide that yourself from the person's DID, which a tool handler is given as `context.principal.responsibleParty`.
+A note says that the grant is that person's own, made in that wallet, and nothing of what the person may do on your server: decide that yourself from the person's DID, which a tool handler is given as `context.principal.responsibleParty`, and the wallet that admitted it is `context.principal.wallet`.
 A root a note admits must state the server it is for, as `constraints.audience`, and an end, as the JWT's `exp`, `expirationDate` or `constraints.notAfter`; one that states either not at all is refused as `untrusted_root` before any DID is read, with a reason that says which.
 A grant the gate binds keeps its note, which each reuse checks again.
+Each call under such a grant must carry the agent's own proof, made with `generateRequestProof` and its `delegation` option, in `params._meta` under `org.kya-os/holder-proof` or as the `_kyaos_proof` argument.
+This holds whatever `holderBinding` and `requestBinding` say: a grant and its note travel with every call, so without the proof they would be good for anyone who held a copy.
+The agent must be a did:key, and your `nonceCache` must have an atomic `consume()`, as the default store does; creating the middleware over one that has none throws a `TypeError`.
 A wallet's DID is read as a pinned root's is; the person's, whose root a note admits, is not pinned and is read under the private-network rule.
 The note's format and the order of its checks are in [REFERENCE-IMPLEMENTATION.md](./REFERENCE-IMPLEMENTATION.md#a-root-admitted-by-a-wallets-entry-note), which is non-normative: no specification requires a verifier to take a note.
 Only the credential the call presents can be admitted so: a root that `resolveDelegationChain` returns needs `trustedRootIssuers`.
-The status list the root's own entry names is kept by the wallet, so a list the wallet signed is read with no `statusListIssuers` entry.
+The status list the root's own entry names is kept by the wallet, so a list the wallet signed is read with no `statusListIssuers` entry, and with no `statusListResolver` the gate of a server that lists wallets reads it itself.
 Before it reads any status list or checks any credential's signature, the gate checks every link of the chain and then that the root is admitted, for object credentials and VC-JWTs alike; only an entry note's check reads a DID before then, the wallet's and the person's.
 It then verifies each credential root first, with a key from its issuer's DID document, and reads a credential's status list only after that signature verifies, so a listed issuer still needs a valid signature.
 For a re-delegation, the chain comes from `resolveDelegationChain`, which runs before these checks and must bound its own I/O.
 Without it, any issuer would be accepted, including an agent signing a delegation for itself, so outside development `wrapWithDelegation` throws when it wraps a tool, with an error that names every fix.
 In local development, set `development: true`; to accept any issuer on purpose, set `delegation.allowAnyRootIssuer: true`.
 Either runs with one warning.
+A credential that states a fact twice must state it the same: one whose `credentialSubject.id` and `delegation.subjectDid` differ is refused, and so is a VC-JWT whose `sub` or `jti` is not its credential's subject or id.
+A VC-JWT that states `aud` must name this server there, as a string or as one of a list, beside what `constraints.audience` says; each of the three claims may be left out.
 A root whose `issuerDid` is not the `issuer` of its credential is refused, with or without the list and before any DID is resolved, so the `issuerDid` of an accepted root is the DID that signed it.
+
+**Checking a grant outside the gate:** a gateway or a runtime that authorizes calls itself makes the same check with `createPresentedGrantCheck`.
+**It does not compare the grant with the tool: a valid verdict says nothing about the tool, and a host that does not then call `scopeSatisfies` lets the grant run anything.**
+It takes with each call the server it is for, so one instance serves many servers and keeps the DID documents and status lists it read between their calls, and no answer.
+
+```ts
+const grants = createPresentedGrantCheck({ cryptoProvider, nonceCache });
+
+const verdict = await grants.check(
+  { toolName, args, grant, entryNote, holderProof },
+  { serverDid, trustedRootWallets: ['did:web:wallet.example'] },
+);
+
+// Every scope the tool needs, and a tool that names none is refused.
+const needed = scopesOf(toolName);
+const covered =
+  verdict.valid && needed.length > 0 && needed.every((scope) => scopeSatisfies(scope, verdict.grant.credential).satisfied);
+```
+
+Run the tool only where `covered` is `true`.
+`scopeSatisfies` answers with an object, so read its `satisfied`: the object itself is never falsy.
+`verdict.stage` says whether the `grant` or its `holder-proof` was refused, and `verdict.reason` is fit to show the caller.
+
+For a call that carries no grant, `grants.provenAgent({ toolName, args, holderProof }, { serverDid })` gives the DID of the agent that proved it made the call, or `undefined`.
+Give it to `offerGrantRequest`, so your answer holds a request signed for that agent ([what the answer holds](./REFERENCE-IMPLEMENTATION.md#a-grant-request-a-server-signs)).
+Each proof is good for one call: a proof that names a grant gives no agent here and is still good for `check`, and one that gave an agent is spent.
 
 **The operator's list:** to refuse grants your server has denied, beside the status lists their issuers keep, pass `delegation.operatorList`, an object whose `isDenied({ grantId, agentDid })` answers whether the list denies a grant or the agent it was granted to.
 The gate asks it about every credential of a verified chain, root first, after `revocationChecker`, for a presented delegation and a reused grant alike.
@@ -461,6 +549,7 @@ It must record an unseen `(agentDid, nonce)`, return literal `true` only to the 
 Implement the claim in the shared backend with a conditional insert and expiry, not with a local mutex around remote reads and writes.
 Eventually consistent KV alone cannot provide it.
 The bundled memory provider implements `consume`, but it protects only one cache instance and loses its state on restart.
+Given no `nonceCache`, every middleware and `SessionManager` of a process shares one such provider, in which each server's nonces are kept under its DID, so you may build a server for each session.
 `consume` is optional: a provider without it keeps working by falling back to `has` then `add`, which cannot stop concurrent duplicates of one signed request, and a warning is logged once.
 Set `requireAtomicNonce: true` on the middleware, `ProofVerifier`, `SessionManager` or `consumeFromNonceCacheProvider` to refuse that fallback; each then throws at construction for a provider without `consume`.
 Any result other than literal `true`, or a storage failure, denies admission.
@@ -545,7 +634,28 @@ const bundles = workloadApiBundles(connectWorkloadApi()); // at SPIFFE_ENDPOINT_
 The full reference (the calls, how each one waits, what the operator reads, and how each one fails) lives in [src/integrations/spiffe/README.md](./src/integrations/spiffe/README.md); see [examples/spiffe/spire](./examples/spiffe/spire/) for a run against a real SPIRE server and agent.
 
 `issueAgentDeployment` and `verifyAgentDeployment` pair an agent's DID with the workload it runs as, in one credential its accountable entity signs.
-That credential is experimental: the specification does not define it yet, so its shape may change in a minor release until it does.
+[SPEC-WORKLOAD.md](./SPEC-WORKLOAD.md) specifies that credential, whose word a relying party believes about it, and the `_meta` key `org.kya-os/deployment` a request carries it under.
+Every refusal of a workload's identity or of a deployment credential carries a refusal code from SPEC-WORKLOAD.md Appendix A, such as `workload_expired`, `audience_mismatch` or `deployment_mismatch`, and `transient` is true only for a code that says a dependency failed, such as `bundle_unavailable` for a trust bundle that could not be read.
+
+### Post-quantum signatures (experimental)
+
+`@kya-os/mcp/post-quantum` reads an ML-DSA (FIPS 204) or SLH-DSA-SHA2-128s (FIPS 205) public key as a DID document publishes it, as an `AKP` JWK (RFC 9964) or a `Multikey`, and verifies a JWS signed with it.
+It checks signatures with `node:crypto` where the runtime supports the suite: Node 24, and Node 22 releases built with OpenSSL 3.5, such as 22.23.
+It decides that by testing the runtime, not by reading the Node version.
+Node 20 cannot check these signatures; on Workers or in a browser, pass a `PostQuantumVerifier` of your own.
+
+```typescript
+import { readPostQuantumMethodKey, verifyPostQuantumJws } from '@kya-os/mcp/post-quantum';
+
+const reading = readPostQuantumMethodKey(method); // a verification method of the signer's DID document
+if ('key' in reading) {
+  const result = await verifyPostQuantumJws(jws, reading.key, { detachedPayload });
+  // 'verified', 'refused', or 'unsupported' where this runtime cannot check the suite
+  console.log(result.status);
+}
+```
+
+Nothing else in the package reads a post-quantum signature yet, and these exports may change in a minor release while the post-quantum profile is a draft.
 
 ## Links
 

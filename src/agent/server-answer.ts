@@ -1,0 +1,82 @@
+/**
+ * What a server answers an agent that calls it: whether it needs a grant, and whether it refuses the
+ * grant the call carried. An answer is the result the host's `send` gave, or what it threw, since a
+ * server may refuse the call itself, as a gateway does with HTTP 401 and a JSON-RPC error.
+ */
+
+import { KYA_OS_ERROR_CODES } from '../errors.js';
+import { given, isRecord, isStringList } from '../utils/guards.js';
+
+/** What came of one request. */
+export type Answer<Result> = { readonly result: Result } | { readonly thrown: unknown };
+
+/** What a `needs_authorization` answer says. All of it but the signed request is unsigned. */
+export interface NeedsGrant {
+  readonly audience?: string;
+  readonly wallets: readonly string[];
+  readonly signedRequest?: unknown;
+}
+
+/** A server's refusal of the grant a call carried, in the server's words. */
+export interface GrantRefusal {
+  readonly error: string;
+  readonly reason?: string;
+}
+
+/** The refusals the delegation gate gives of a grant or of the proof beside it. Any other error is the tool's own. */
+const GRANT_REFUSALS: ReadonlySet<unknown> = new Set([
+  KYA_OS_ERROR_CODES.delegation_invalid,
+  KYA_OS_ERROR_CODES.delegation_expired,
+  KYA_OS_ERROR_CODES.delegation_not_yet_valid,
+  KYA_OS_ERROR_CODES.delegation_revoked,
+  KYA_OS_ERROR_CODES.holder_binding_failed,
+  KYA_OS_ERROR_CODES.insufficient_scope,
+]);
+
+/** The JSON object that is the one text of a tool's result, and all of it. */
+function soleJson(result: unknown): Record<string, unknown> | undefined {
+  const content = given(result, 'content');
+  const text = Array.isArray(content) && content.length === 1 ? given(content[0], 'text') : undefined;
+  if (typeof text !== 'string') return undefined;
+  try {
+    const value: unknown = JSON.parse(text);
+    return isRecord(value) ? value : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/** The `needs_authorization` object of an answer: in a JSON-RPC error known by its place, and in a result by its `error`. */
+function needsObjectIn(answer: Answer<unknown>): unknown {
+  if ('thrown' in answer) return given(given(answer.thrown, 'data'), 'needs_authorization');
+  const places = [given(answer.result, 'structuredContent'), soleJson(answer.result)];
+  return places.find((place) => given(place, 'error') === KYA_OS_ERROR_CODES.needs_authorization);
+}
+
+/**
+ * What the server says it needs, or `undefined` where the answer is not `needs_authorization`: the
+ * one text of a result, its `structuredContent`, or `data.needs_authorization` of a JSON-RPC error.
+ * A tool's own answer can read like one, so nothing in it is taken but by the checks of `./server-word.ts`.
+ */
+export function needsGrantIn(answer: Answer<unknown>): NeedsGrant | undefined {
+  const said = needsObjectIn(answer);
+  if (!isRecord(said)) return undefined;
+  const { audience, wallets, signedRequest } = said;
+  return {
+    ...(typeof audience === 'string' ? { audience } : {}),
+    wallets: isStringList(wallets) ? wallets : [],
+    ...(signedRequest === undefined ? {} : { signedRequest }),
+  };
+}
+
+/** The server's refusal of the grant the call carried, or `undefined` where the answer is the call's. */
+export function grantRefusalIn(answer: Answer<unknown>): GrantRefusal | undefined {
+  if (needsGrantIn(answer) !== undefined) {
+    const reason = 'thrown' in answer ? given(given(answer.thrown, 'data'), 'reason') : undefined;
+    return { error: KYA_OS_ERROR_CODES.needs_authorization, ...(typeof reason === 'string' ? { reason } : {}) };
+  }
+  if ('thrown' in answer || given(answer.result, 'isError') !== true) return undefined;
+  const said = soleJson(answer.result);
+  if (said === undefined || !GRANT_REFUSALS.has(said.error)) return undefined;
+  return { error: said.error as string, ...(typeof said.reason === 'string' ? { reason: said.reason } : {}) };
+}

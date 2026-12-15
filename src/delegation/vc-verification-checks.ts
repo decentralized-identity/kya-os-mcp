@@ -13,17 +13,22 @@ import type {
 import {
   isDelegationCredentialExpired,
   isDelegationCredentialNotYetValid,
-  isSupportedCredentialProofType,
+  isSupportedCredentialProof,
   validateDelegationCredential,
 } from "../types/protocol.js";
 import { answerWithinDeadline } from "../utils/deadline.js";
 import { describeValue } from "../utils/describe-value.js";
+import {
+  eddsaJcs2022EmbeddedProofRefusal,
+  isEddsaJcs2022Proof,
+} from "../utils/eddsa-jcs-2022.js";
 import { issuerOf } from "../utils/guards.js";
+import { parseXsdDateTimeStamp } from "../utils/rfc3339.js";
 import { carryingContext } from "../utils/status-check-carrier.js";
 import { readVerdict } from "../utils/verdict.js";
 import { coded, refusal, refusalCodeOf, type Checked, type Refusal } from "../utils/refusal.js";
 import type { RefusalCode } from "../refusal-codes.js";
-import { credentialIssuerRefusal, isIssuerUrl } from "./credential-issuer.js";
+import { credentialIssuerDid, credentialIssuerRefusal, isIssuerUrl } from "./credential-issuer.js";
 import { DID_RESOLUTION_TIMEOUT_MS } from "./did-resource-limits.js";
 import { resolveExplained, unresolvedIssuer, type ExplainedResolution } from "./did-resolution-failure.js";
 import { WRAPPED_REASON_LENGTH, readRevoked, unreadableStatusReason } from "../utils/revocation-answer.js";
@@ -83,6 +88,17 @@ export function validateBasicProperties(
     return refusal("delegation_malformed", issuerRefusal);
   }
 
+  if (
+    isEddsaJcs2022Proof(vc.proof) &&
+    vc.proof["expires"] !== undefined &&
+    parseXsdDateTimeStamp(vc.proof["expires"]) === undefined
+  ) {
+    return refusal(
+      "delegation_malformed",
+      `Proof expires ${describeValue(vc.proof["expires"])} is not an xsd:dateTimeStamp`,
+    );
+  }
+
   if (isDelegationCredentialExpired(vc)) {
     return refusal("delegation_expired", "Delegation credential expired");
   }
@@ -106,6 +122,16 @@ export function validateBasicProperties(
 
   if ((options.requireEmbeddedProof ?? true) && !vc.proof) {
     return refusal("delegation_malformed", "Missing proof");
+  }
+
+  // The key looked up is `issuer`'s, and a reader of the delegation takes `issuerDid` for the party
+  // that gave it. A chain is held to this before its credentials are verified (./chain-linkage).
+  const issuer = credentialIssuerDid(vc);
+  if (issuer !== delegation.issuerDid) {
+    return refusal(
+      "delegation_malformed",
+      `Credential issuer ${describeValue(issuer)} is not the delegation's issuerDid ${describeValue(delegation.issuerDid)}`,
+    );
   }
 
   return validateSubjectShape(vc);
@@ -133,11 +159,22 @@ function delegationStatusCode(status: unknown): RefusalCode {
  * the acting agent's DID, into the audit trail, the tool's context and the log,
  * where a line break or a bidirectional control in it would forge a line or
  * show another agent's DID.
+ *
+ * It is also the DID `delegation.subjectDid` gives, to the character: a delegation states its agent
+ * twice, the call runs as the first, and the operator's list and a re-delegation read the second, so
+ * one whose two differ would be held as one agent's and used as another's.
  */
 function validateSubjectShape(vc: DelegationCredential): Checked {
   const subjectId = vc.credentialSubject.id;
   if (!isIssuerUrl(subjectId)) {
     return refusal("delegation_malformed", `Credential subject id ${describeValue(subjectId)} is not a URL`);
+  }
+  const { subjectDid } = vc.credentialSubject.delegation;
+  if (subjectId !== subjectDid) {
+    return refusal(
+      "delegation_malformed",
+      `Credential subject id ${describeValue(subjectId)} is not the delegation's subjectDid ${describeValue(subjectDid)}`,
+    );
   }
 
   const extraneous = Object.keys(vc.credentialSubject).filter(
@@ -238,16 +275,22 @@ export async function verifySignature(
       );
     }
 
-    // Bind the declared proof suite to one this path can actually verify. The
-    // embedded-proof signature check below authenticates an Ed25519 signature
-    // over `proofValue`; a credential naming an unsupported/unknown `proof.type`
-    // must not verify merely because that signature happens to validate (#151).
-    // Checked here, before resolving the issuer DID, so an unrecognized suite
-    // fails fast without a network round-trip. The VC-JWT path skips signature
-    // verification entirely (its envelope JWS is the proof), so it never reaches
-    // this check and its `JwtProof2020` marker is correctly exempt.
-    if (vc.proof && !isSupportedCredentialProofType(vc.proof.type)) {
-      return refused("invalid_proof", `Unsupported credential proof.type: ${describeValue(vc.proof.type)}`);
+    if (vc.proof) {
+      const suiteCheck = isSupportedCredentialProof(vc.proof);
+      if (!suiteCheck.supported) {
+        return refused("invalid_proof", suiteCheck.reason);
+      }
+      if (suiteCheck.suite === "eddsa-jcs-2022") {
+        const preflight = eddsaJcs2022EmbeddedProofRefusal(
+          vc as unknown as Record<string, unknown>,
+          vc.proof as Record<string, unknown>,
+          issuerDid,
+          { requireExactContext: true },
+        );
+        if (preflight !== undefined) {
+          return refused(preflight.code, preflight.reason);
+        }
+      }
     }
 
     const purposeMismatch = proofPurposeMismatch(vc.proof, ASSERTION_METHOD);

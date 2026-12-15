@@ -68,7 +68,7 @@ describe('a trust bundle source over the Workload API', () => {
     const bundles = workloadApiBundles({ ...api, ...broken });
     const svid = await prod.issueJwtSvid({ path: PLANNER, audience: AUDIENCE });
     const result = await verifyJwtSvid(svid, { bundles, audience: AUDIENCE, now: () => T0 });
-    expect(result).toEqual({ ok: false, reason: 'unavailable', ...coded('did_unavailable') });
+    expect(result).toEqual({ ok: false, reason: 'unavailable', ...coded('bundle_unavailable') });
   });
 
   it('is not made over a client without the bundle RPCs', () => {

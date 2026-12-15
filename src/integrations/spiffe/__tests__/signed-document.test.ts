@@ -100,7 +100,7 @@ describe('a document with no canonical form', () => {
 
   it('is not a deployment credential, though the accountable entity signed it', async () => {
     const { options, deploy } = await world();
-    expect(await verifyAgentDeployment(await noForm(deploy), options)).toEqual({ ok: false, reason: 'malformed', ...coded('delegation_malformed') });
+    expect(await verifyAgentDeployment(await noForm(deploy), options)).toEqual({ ok: false, reason: 'malformed', ...coded('deployment_malformed') });
   });
 
   it('is refused before anyone is asked whose word it is', async () => {
@@ -131,6 +131,25 @@ describe('what is worth checking at all', () => {
     expect(await verifyAgentDeployment(await deploy({ validFrom: T0 - 60_000, validUntil: T0 - 5001 }), at)).toMatchObject({ ok: false, reason: 'expired' });
   });
 
+  it('reads a start finer than a millisecond as the millisecond after it, and an end as the millisecond before it, so it never admits a clock outside the window', async () => {
+    const { acme, options, deploy } = await world();
+    const at = { ...options, now: (): number => T0, clockToleranceSec: 0 };
+    const windowed = async (validFrom: string, validUntil?: string): Promise<Record<string, unknown>> =>
+      resigned(await deploy(), acme.signer, (unsigned) => {
+        unsigned.validFrom = validFrom;
+        if (validUntil === undefined) delete unsigned.validUntil;
+        else unsigned.validUntil = validUntil;
+      });
+    // T0 is 09:00:00.000: a start half a millisecond, or a nanosecond, after it has not come.
+    expect(await verifyAgentDeployment(await windowed('2026-11-12T09:00:00.0005Z'), at)).toEqual({ ok: false, reason: 'not-yet-valid', ...coded('deployment_not_yet_valid') });
+    expect(await verifyAgentDeployment(await windowed('2026-11-12T09:00:00.000000001Z'), at)).toEqual({ ok: false, reason: 'not-yet-valid', ...coded('deployment_not_yet_valid') });
+    // An end half a millisecond before it has passed.
+    expect(await verifyAgentDeployment(await windowed('2026-11-12T08:00:00Z', '2026-11-12T08:59:59.9995Z'), at)).toEqual({ ok: false, reason: 'expired', ...coded('deployment_expired') });
+    // Bounds on the millisecond, and an end a fraction after it, hold it, each inclusive.
+    expect((await verifyAgentDeployment(await windowed('2026-11-12T09:00:00.000Z', '2026-11-12T09:00:00.000Z'), at)).ok).toBe(true);
+    expect((await verifyAgentDeployment(await windowed('2026-11-12T08:59:59.9995Z', '2026-11-12T09:00:00.0005Z'), at)).ok).toBe(true);
+  });
+
   it('checks a deployment credential nested as deep as one may be, the credential itself the first', async () => {
     const { acme, options, deploy } = await world();
     for (const array of [false, true]) {
@@ -143,7 +162,7 @@ describe('what is worth checking at all', () => {
     const { acme, options, deploy } = await world();
     const deep = async (levels: number) => resigned(await deploy(), acme.signer, (c) => (c.extra = nested(levels - 1)));
     expect((await verifyAgentDeployment(await deep(32), options)).ok).toBe(true);
-    expect(await verifyAgentDeployment(await deep(33), options)).toEqual({ ok: false, reason: 'malformed', ...coded('delegation_malformed') });
+    expect(await verifyAgentDeployment(await deep(33), options)).toEqual({ ok: false, reason: 'malformed', ...coded('deployment_malformed') });
   });
 
   it('weighs a deployment credential to the bound: one as heavy as one may be goes on to its signature, and one a character heavier is refused before', async () => {
@@ -167,7 +186,7 @@ describe('what is worth checking at all', () => {
     const fill = MAX_DOCUMENT_WEIGHT - weightOf(credential) - 5;
     expect(weightOf(noted(fill))).toBe(MAX_DOCUMENT_WEIGHT);
     expect(await verifyAgentDeployment(noted(fill), options)).toEqual({ ok: false, reason: 'signature', ...coded('invalid_proof') });
-    expect(await verifyAgentDeployment(noted(fill + 1), options)).toEqual({ ok: false, reason: 'malformed', ...coded('delegation_malformed') });
+    expect(await verifyAgentDeployment(noted(fill + 1), options)).toEqual({ ok: false, reason: 'malformed', ...coded('deployment_malformed') });
   });
 
   // One level, or one character, past the bound is refused for that, before anyone asks whose signature it bears.
@@ -179,7 +198,7 @@ describe('what is worth checking at all', () => {
     const accepted = vi.fn(options.accepted);
     const resolve = vi.fn(options.didResolver.resolve);
     const credential = { ...(await deploy()), extra: extra() };
-    expect(await verifyAgentDeployment(credential, { ...options, accepted, didResolver: { resolve } })).toEqual({ ok: false, reason: 'malformed', ...coded('delegation_malformed') });
+    expect(await verifyAgentDeployment(credential, { ...options, accepted, didResolver: { resolve } })).toEqual({ ok: false, reason: 'malformed', ...coded('deployment_malformed') });
     expect(accepted).not.toHaveBeenCalled();
     expect(resolve).not.toHaveBeenCalled();
   });

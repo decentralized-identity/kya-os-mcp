@@ -5,7 +5,7 @@
  */
 
 import { describe, it, expect } from 'vitest';
-import { rootAdmissionRefusal, trustedRootIssuersRefusal } from '../root-admission.js';
+import { chainRootAdmission, rootAdmissionRefusal, trustedRootIssuersRefusal, type RootAdmission } from '../root-admission.js';
 import type { DelegationCredential } from '../../types/protocol.js';
 
 const ACME = 'did:web:acme.example';
@@ -84,5 +84,30 @@ describe('rootAdmissionRefusal', () => {
     const long = `did:web:long.example:${'a'.repeat(400_000)}`;
     expect(refusalOf(root(long), [ACME])).toBe(untrusted(`"${long.slice(0, 64)}"...`));
     expect(refusalOf(root(`${OTHER}:\uD800`), [ACME])).toBe(untrusted(`"${OTHER}:\\ud800"`));
+  });
+});
+
+describe('chainRootAdmission, of the JWT a host that walks a chain itself was presented', () => {
+  const SERVER = 'did:web:server.example';
+  const jwtFor = (aud: string) => ['{"alg":"EdDSA"}', JSON.stringify({ iss: ACME, aud }), ''].map((part) => Buffer.from(part).toString('base64url')).join('.');
+  const presented = { issuer: ACME, credentialSubject: { delegation: { id: 'del-1', issuerDid: ACME, constraints: {} } } } as unknown as DelegationCredential;
+  const admitted = async (admission: RootAdmission) => {
+    const asking = chainRootAdmission([presented], { serverDid: SERVER, trustedRootIssuers: [ACME], ...admission }, async (_what, get) => get(), 1_000);
+    const answer = await asking.catch((error: Error) => error.name);
+    if (typeof answer === 'string') return answer;
+    return 'valid' in answer ? answer.code : 'admitted';
+  };
+
+  it('holds its aud to the server, given as presentedJwt or with the entry note', async () => {
+    const withNote = (aud: string): RootAdmission => ({ entryNote: { note: undefined, presentedJwt: jwtFor(aud), didResolver: { resolve: async () => null } } });
+    expect([
+      await admitted({}), await admitted({ presentedJwt: jwtFor(SERVER) }), await admitted({ presentedJwt: jwtFor(OTHER) }),
+      await admitted(withNote(SERVER)), await admitted(withNote(OTHER)),
+    ]).toEqual(['admitted', 'admitted', 'chain_invalid', 'admitted', 'chain_invalid']);
+  });
+
+  it('reads no aud of a text that is no JWT, which its verifier refuses', async () => {
+    const none = [Buffer.from('{}').toString('base64url'), Buffer.from('null').toString('base64url'), ''].join('.');
+    expect([await admitted({ presentedJwt: 'not a JWT' }), await admitted({ presentedJwt: none })]).toEqual(['admitted', 'admitted']);
   });
 });

@@ -76,6 +76,14 @@ by attestation_proofs.py: each eddsa-jcs-2022 proof over its RFC 8785 form, an i
 and any other from the vector's DID documents. Every one must verify but those the vectors are made
 so that they do not, and each of those must not.
 
+Every `agent-deployment` vector, and every `workload-identity` vector but those of an X.509-SVID,
+which the standard library cannot parse, is read by workload_codes.py from SPEC-WORKLOAD.md alone:
+each deployment credential's eddsa-jcs-2022 proof against its issuer's DID document, each JWT-SVID,
+WIT and WPT signature with RSASSA-PKCS1-v1_5 or Ed25519, and the codes of every rule each vector
+breaks, which must be the codes the normative suite allows; then the one code the reference gives,
+by the order REFERENCE-IMPLEMENTATION.md states, and no DID document read for a credential the
+reference refuses on its face.
+
 Zero external dependencies: SHA-256 via `hashlib`, JCS via an exact RFC 8785 serializer
 (ECMAScript number formatting and UTF-16 code-unit object-key ordering, covering the full admitted
 value space including fractional numbers and non-BMP keys), and Ed25519 verification via the
@@ -102,6 +110,7 @@ name. What it checks with is in the modules beside it, one job to each:
     attestation_proofs.py  the signatures of the credentials an entity-card-attestation vector carries
     attestation_codes.py   what each entity-card-attestation vector reports, by a second reading of the spec
     webvh_log.py         a did:webvh DID resolved from its log (SPEC-ENTITY-CARD.md 5.5)
+    workload_codes.py    what each agent-deployment and workload-identity vector reports (SPEC-WORKLOAD.md)
 
     run:  python3 conformance/verify.py   (npm run conformance:verify:crosslang)
     exit: 0 on full parity, 1 on any mismatch.
@@ -142,6 +151,10 @@ from signed_form import credential_digest, parent_commitment
 from status_list import verify_input as verify_status_input
 from strict_json import jcs, read_json
 from webvh_log import issued_by_log, lists_assertion_key, verdict as webvh_verdict
+from workload_codes import normative_mismatches as workload_normative_mismatches
+from workload_codes import reference_mismatches as workload_reference_mismatches
+from workload_codes import reference_only_mismatches as workload_reference_only_mismatches
+from workload_codes import suite_files as workload_suite_files
 
 
 # SPEC.md Appendix C.6: the first request proof of Appendix C.5, sent with its payload, and the
@@ -787,6 +800,26 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         print(f"  entity-card-attestation (reference suite): {mismatch}", file=sys.stderr)
     results.append(("entity-card attestation codes, reference suite: each code the reference gives, by the same reading",
                     not reference_mismatches))
+
+    # SPEC-WORKLOAD.md: workload_codes.py reads each agent-deployment vector, and each
+    # workload-identity vector but those of an X.509-SVID, which the standard library cannot parse.
+    workload_found = {}
+    for category in ("agent-deployment", "workload-identity"):
+        workload_vectors, workload_reference = workload_suite_files(category)
+        workload_found[category] = (
+            workload_normative_mismatches(workload_vectors) + workload_reference_only_mismatches(workload_reference),
+            workload_reference_mismatches(with_reference(workload_vectors, workload_reference)))
+        for suite, found in zip(("", " (reference suite)"), workload_found[category]):
+            for mismatch in found:
+                print(f"  {category}{suite}: {mismatch}", file=sys.stderr)
+    results.append(("agent-deployment codes: each credential's eddsa-jcs-2022 proof, verdict, verified deployment and the codes the normative suite allows, by a second reading of SPEC-WORKLOAD.md 4 to 6",
+                    not workload_found["agent-deployment"][0]))
+    results.append(("agent-deployment codes, reference suite: each code the reference gives, and no DID document read for a credential it refuses on its face",
+                    not workload_found["agent-deployment"][1]))
+    results.append(("workload-identity codes: each JWT-SVID, and WIT with its WPT, its RSA or Ed25519 signature, verdict, identity and the codes the normative suite allows, by a second reading of SPEC-WORKLOAD.md 3",
+                    not workload_found["workload-identity"][0]))
+    results.append(("workload-identity codes, reference suite: each code the reference gives, by the same reading",
+                    not workload_found["workload-identity"][1]))
 
     if tier == "core":
         shown_results = [(label, passed) for label, passed in results if label in CORE_CHECK_LABELS or label in core_ids]

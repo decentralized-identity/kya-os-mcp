@@ -13,7 +13,12 @@
  * vector by its outcome alone, nor by giving back what it was given. A vector
  * the loader's `loadReferenceVectors` gives a `referenceReport`, the reference
  * suite's, needs the report to match that as well (CONFORMANCE.md, "The
- * normative suite and the reference suite").
+ * normative suite and the reference suite"). An `agent-deployment` or
+ * `workload-identity` vector (suite 1.18.0 or later) needs the adapter's `code`
+ * and `transient`, and what it states of a credential it verified, to match the
+ * vector's `expectedReport`; the runner skips such a vector, and counts it as
+ * skipped, for an adapter that has no method for its category, as the profile
+ * is optional.
  *
  * The runner is implementation-agnostic: it never imports `@kya-os/mcp`. To run
  * the reference implementation, pass {@link ./reference-adapter}; a third party
@@ -22,6 +27,7 @@
 
 import type {
   AdapterResult,
+  AgentDeploymentInput,
   AuditIntegrityInput,
   CardProofInput,
   ConformanceAdapter,
@@ -38,6 +44,8 @@ import type {
   SignedProofInput,
   SignedProofKeyInput,
   StatusListInput,
+  WorkloadExpectation,
+  WorkloadIdentityInput,
 } from './types.js';
 
 export interface VectorRunResult {
@@ -45,7 +53,8 @@ export interface VectorRunResult {
   category: ConformanceVector['category'];
   description: string;
   expected: ExpectedOutcome;
-  actual: ExpectedOutcome | 'error';
+  /** The adapter's outcome; `error` when it threw, and `skipped` when it has no method for the vector's category. */
+  actual: ExpectedOutcome | 'error' | 'skipped';
   ok: boolean;
   detail?: string;
 }
@@ -55,11 +64,17 @@ export interface ConformanceReport {
   total: number;
   passed: number;
   failed: number;
+  /**
+   * The vectors of an optional category the adapter has no method for (suite 1.18.0 or later: an
+   * `agent-deployment` or `workload-identity` vector), which it neither passed nor failed.
+   */
+  skipped: number;
   results: VectorRunResult[];
   /**
-   * True iff every vector passed: its actual outcome matched its expected outcome,
-   * and, for an `entity-card` vector that states what a verifier reports of its
-   * Card, the adapter's report matched that.
+   * True iff every vector the adapter ran passed: its actual outcome matched its expected outcome,
+   * and, for an `entity-card` vector that states what a verifier reports of its Card, or an
+   * `agent-deployment` or `workload-identity` vector, the adapter's report matched that. A skipped
+   * vector is not run.
    */
   allMatched: boolean;
 }
@@ -82,14 +97,34 @@ export function servedEntityCardInput(input: EntityCardInput, resolutions: { cou
 }
 
 /**
- * Dispatch a single vector to the adapter method for its category; for an `entity-card` vector,
- * counting in `resolutions` each DID the adapter resolves.
+ * An `agent-deployment` vector's input as the adapter gets it: its `didDocuments` withheld and served
+ * through `resolveDid`, as {@link servedEntityCardInput} serves an `entity-card` vector's.
+ */
+function servedDeploymentInput(input: AgentDeploymentInput, resolutions: { count: number }): AgentDeploymentInput {
+  const { didDocuments = {}, ...rest } = input;
+  return {
+    ...rest,
+    resolveDid: async (did: string): Promise<Record<string, unknown> | null> => {
+      resolutions.count += 1;
+      const document = typeof did === 'string' && Object.hasOwn(didDocuments, did) ? didDocuments[did] : undefined;
+      return typeof document === 'object' && document !== null ? (structuredClone(document) as Record<string, unknown>) : null;
+    },
+  };
+}
+
+/** What the runner records for a vector of an optional category the adapter has no method for. */
+const SKIPPED = Symbol('skipped');
+
+/**
+ * Dispatch a single vector to the adapter method for its category; for an `entity-card` or
+ * `agent-deployment` vector, counting in `resolutions` each DID the adapter resolves. {@link SKIPPED}
+ * for a vector of an optional category the adapter has no method for.
  */
 async function dispatch(
   adapter: ConformanceAdapter,
   vector: ConformanceVector,
   resolutions: { count: number },
-): Promise<AdapterResult> {
+): Promise<AdapterResult | typeof SKIPPED> {
   switch (vector.category) {
     case 'signed-proof':
       return adapter.verifySignedProof(vector.input as SignedProofInput | SignedProofKeyInput);
@@ -111,6 +146,12 @@ async function dispatch(
       return adapter.verifyAuditIntegrity(vector.input as AuditIntegrityInput);
     case 'negotiation':
       return adapter.evaluateNegotiation(vector.input as NegotiationInput);
+    case 'agent-deployment':
+      return adapter.verifyAgentDeployment === undefined
+        ? SKIPPED
+        : adapter.verifyAgentDeployment(servedDeploymentInput(vector.input as AgentDeploymentInput, resolutions));
+    case 'workload-identity':
+      return adapter.verifyWorkloadIdentity === undefined ? SKIPPED : adapter.verifyWorkloadIdentity(vector.input as WorkloadIdentityInput);
     default: {
       const exhaustive: never = vector.category;
       throw new Error(`Unknown vector category: ${String(exhaustive)}`);
@@ -124,6 +165,13 @@ async function dispatch(
  * other code.
  */
 export const TRANSIENT_CODES: ReadonlySet<string> = new Set(['did_unavailable', 'status_unavailable', 'deadline_exceeded', 'runtime_error']);
+
+/**
+ * The transient codes SPEC-WORKLOAD.md's Conformance section lists, which the codes of an
+ * `agent-deployment` or `workload-identity` vector are held to: those of {@link TRANSIENT_CODES},
+ * and `bundle_unavailable`.
+ */
+export const WORKLOAD_TRANSIENT_CODES: ReadonlySet<string> = new Set([...TRANSIENT_CODES, 'bundle_unavailable']);
 
 /**
  * Where `report`, what an adapter says its implementation reports of an
@@ -198,15 +246,73 @@ export function entityCardReportMismatch(
   return differences.length === 0 ? undefined : differences.join('; ');
 }
 
+/** JSON text of `value` with each object's members in code-point order, so two values compare by what they hold. */
+function canonicalText(value: unknown): string {
+  if (Array.isArray(value)) return `[${value.map((each) => canonicalText(each ?? null)).join(',')}]`;
+  if (typeof value === 'object' && value !== null) {
+    const members = Object.entries(value as Record<string, unknown>)
+      .filter(([, each]) => each !== undefined)
+      .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
+    return `{${members.map(([name, each]) => `${JSON.stringify(name)}:${canonicalText(each)}`).join(',')}}`;
+  }
+  return JSON.stringify(value) ?? 'null';
+}
+
+/**
+ * Where `result`, what an adapter returns for an `agent-deployment` or `workload-identity` vector,
+ * differs from `expected`, what the vector says a verifier reports, or `undefined` when it does not.
+ * The `code` is compared always, an absent one meaning none, and a code `expected` gives as a list
+ * is met by any code it holds; `transient` where `expected` gives it, and, beside a list that
+ * gives none, as {@link WORKLOAD_TRANSIENT_CODES} says of the code the result gives. `deployment`
+ * and `identity` are compared as JSON, member by member, where `expected` gives them, and
+ * `didResolutions` with `resolutions`, the number of times the runner counted the adapter calling
+ * its `resolveDid`, where it gives that.
+ */
+export function workloadReportMismatch(result: AdapterResult, expected: WorkloadExpectation, resolutions: number): string | undefined {
+  const differences: string[] = [];
+  const code: unknown = result.code ?? undefined;
+  const wanted = expected.code;
+  if (typeof wanted === 'string' || wanted === undefined) {
+    if (wanted !== code) differences.push(`code: expected ${String(wanted)}, got ${String(code)}`);
+  } else if (typeof code !== 'string' || !wanted.includes(code)) {
+    differences.push(`code: expected one of ${wanted.join(', ')}, got ${String(code)}`);
+  }
+  if (differences.length === 0 && code !== undefined) {
+    const transient = expected.transient ?? (typeof wanted === 'string' || wanted === undefined ? undefined : WORKLOAD_TRANSIENT_CODES.has(code as string));
+    if (transient !== undefined && transient !== (result.transient ?? undefined)) {
+      differences.push(`transient: expected ${String(transient)}, got ${String(result.transient)}`);
+    }
+  }
+  for (const member of ['deployment', 'identity'] as const) {
+    if (expected[member] === undefined) continue;
+    const wantedText = canonicalText(expected[member]);
+    const gotText = result[member] === undefined ? 'nothing' : canonicalText(result[member]);
+    if (wantedText !== gotText) differences.push(`${member}: expected ${wantedText}, got ${gotText}`);
+  }
+  if (expected.didResolutions !== undefined && expected.didResolutions !== resolutions) {
+    differences.push(`DID resolutions: expected ${expected.didResolutions}, got ${resolutions}`);
+  }
+  return differences.length === 0 ? undefined : differences.join('; ');
+}
+
 /**
  * Why `result` fails `vector` although its outcome is the vector's `expected`,
  * or `undefined` when it does not: an `entity-card` vector that states
  * `expectedReport` needs a `report` that matches it, and one the reference suite gives a
- * `referenceReport` needs one that matches that too.
+ * `referenceReport` needs one that matches that too. An `agent-deployment` or `workload-identity`
+ * vector needs a result that matches its `expectedReport`, and its `referenceReport` where it has one
+ * ({@link workloadReportMismatch}).
  */
 function reportMismatch(vector: ConformanceVector, result: AdapterResult, resolutions: number): string | undefined {
+  if (vector.category === 'agent-deployment' || vector.category === 'workload-identity') {
+    const what = vector.category === 'agent-deployment' ? 'deployment credential' : 'workload identity';
+    const normative = vector.expectedReport === undefined ? undefined : workloadReportMismatch(result, vector.expectedReport as WorkloadExpectation, resolutions);
+    if (normative !== undefined) return `another report of the ${what}: ${normative}`;
+    const reference = vector.referenceReport === undefined ? undefined : workloadReportMismatch(result, vector.referenceReport as WorkloadExpectation, resolutions);
+    return reference === undefined ? undefined : `another report of the ${what} than the reference suite's: ${reference}`;
+  }
   if (vector.category !== 'entity-card') return undefined;
-  const expected = vector.expectedReport;
+  const expected = vector.expectedReport as EntityCardExpectation | undefined;
   if (expected === undefined && vector.referenceReport === undefined) return undefined;
   const report: unknown = result.report;
   if (typeof report !== 'object' || report === null) {
@@ -214,7 +320,7 @@ function reportMismatch(vector: ConformanceVector, result: AdapterResult, resolu
   }
   const mismatch = expected === undefined ? undefined : entityCardReportMismatch(report as EntityCardReport, expected, resolutions);
   if (mismatch !== undefined) return `another report of the Card: ${mismatch}`;
-  const reference = vector.referenceReport === undefined ? undefined : entityCardReportMismatch(report as EntityCardReport, vector.referenceReport, resolutions);
+  const reference = vector.referenceReport === undefined ? undefined : entityCardReportMismatch(report as EntityCardReport, vector.referenceReport as EntityCardExpectation, resolutions);
   return reference === undefined ? undefined : `another report of the Card than the reference suite's: ${reference}`;
 }
 
@@ -223,7 +329,9 @@ function reportMismatch(vector: ConformanceVector, result: AdapterResult, resolu
  *
  * A thrown error from an adapter method is recorded as `actual: 'error'` and
  * counts as a mismatch — adapters are required to be fail-closed and return
- * `{ outcome: 'fail' }` rather than throw.
+ * `{ outcome: 'fail' }` rather than throw. A vector of an optional category the
+ * adapter has no method for is recorded as `actual: 'skipped'`, and counted in
+ * `skipped`, neither passed nor failed.
  */
 export async function runConformance(
   adapter: ConformanceAdapter,
@@ -233,11 +341,16 @@ export async function runConformance(
 
   for (const vector of vectors) {
     let result: AdapterResult | undefined;
-    let actual: ExpectedOutcome | 'error';
+    let actual: ExpectedOutcome | 'error' | 'skipped';
     let detail: string | undefined;
     const resolutions = { count: 0 };
     try {
-      result = await dispatch(adapter, vector, resolutions);
+      const dispatched = await dispatch(adapter, vector, resolutions);
+      if (dispatched === SKIPPED) {
+        results.push({ id: vector.id, category: vector.category, description: vector.description, expected: vector.expected, actual: 'skipped', ok: false });
+        continue;
+      }
+      result = dispatched;
       actual = result.outcome;
       detail = result.detail;
     } catch (error) {
@@ -262,13 +375,15 @@ export async function runConformance(
   }
 
   const passed = results.filter((r) => r.ok).length;
-  const failed = results.length - passed;
+  const skipped = results.filter((r) => r.actual === 'skipped').length;
+  const failed = results.length - passed - skipped;
 
   return {
     adapter: adapter.name,
     total: results.length,
     passed,
     failed,
+    skipped,
     results,
     allMatched: failed === 0,
   };
@@ -280,7 +395,7 @@ export function formatReport(report: ConformanceReport): string {
   lines.push(`KYA-OS Conformance — adapter: ${report.adapter}`);
   lines.push('');
   for (const r of report.results) {
-    const mark = r.ok ? 'PASS' : 'FAIL';
+    const mark = r.ok ? 'PASS' : r.actual === 'skipped' ? 'SKIP' : 'FAIL';
     lines.push(`  [${mark}] ${r.id} (${r.category}) — expected ${r.expected}, got ${r.actual}`);
     if (!r.ok && r.detail) {
       lines.push(`         ${r.detail}`);
@@ -288,7 +403,7 @@ export function formatReport(report: ConformanceReport): string {
   }
   lines.push('');
   lines.push(
-    `Total: ${report.total}  Passed: ${report.passed}  Failed: ${report.failed}`,
+    `Total: ${report.total}  Passed: ${report.passed}  Failed: ${report.failed}${report.skipped > 0 ? `  Skipped: ${report.skipped}` : ''}`,
   );
   lines.push(report.allMatched ? 'RESULT: PASS (all vectors matched)' : 'RESULT: FAIL');
   return lines.join('\n');

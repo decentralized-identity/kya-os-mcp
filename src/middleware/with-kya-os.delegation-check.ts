@@ -32,10 +32,11 @@ import type { Digest } from "../audit/types.js";
  * A presented delegation as authenticated. A valid one names `rootIssuer`, the issuer of its
  * chain's root credential, whose signature the chain walk verified and whom `trustedRootIssuers`
  * admitted: the call's Responsible Party (SPEC.md §2, §6.4). It is the credential's own issuer
- * when the credential has no parent. A refused one carries the code of why, for the operator.
+ * when the credential has no parent. `rootWallet` is the listed wallet whose entry note admitted that
+ * root, where one did (`trustedRootWallets`): such a delegation needs its agent's proof. A refused one carries the code of why, for the operator.
  */
 export type Verdict =
-  | { valid: true; vc: DelegationCredential; isJwt: boolean; rootIssuer: string; expiresAt?: number }
+  | { valid: true; vc: DelegationCredential; isJwt: boolean; rootIssuer: string; rootWallet?: string; expiresAt?: number }
   | ({ valid: false; reason: string; vc?: DelegationCredential } & Coded);
 
 /** A verdict, with what it was reached on. */

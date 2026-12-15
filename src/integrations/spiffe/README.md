@@ -91,7 +91,8 @@ A `fetchJwtSvid` the agent refuses, or answers without the JWT-SVID it asked for
 No other call's answer wakes it or sets it back, and its tries move nothing of the connection's.
 A unary call is sent at once, while the connection is down too, and a call that waits makes a last try 250 ms before its deadline.
 
-A verifier given `workloadApiBundles(connection)` waits for it no longer than its own `dependencyTimeoutMs`, 5 seconds by default, and then refuses as `unavailable`.
+A verifier given `workloadApiBundles(connection)` waits for it no longer than its own `dependencyTimeoutMs`, 5 seconds by default, and then refuses as `unavailable`, with the code `deadline_exceeded`.
+A bundle source that fails, rather than runs late, is refused as `unavailable` with `bundle_unavailable`; both codes are transient, and say nothing against the credential.
 With the defaults the two deadlines do not meet: a verifier refuses as `unavailable` at 5 seconds (`DEFAULT_SVID_DEPENDENCY_TIMEOUT_MS`), while the call it waits on goes on to 10 seconds (`DEFAULT_ANSWER_WITHIN_MS`).
 So at a start the refusal carries none of the client's words, and why the call waits is in the operator's log, in the connection's `[workload-api]` line, said within one second.
 An adopter who wants the client's own words in the failure sets `answerWithinMs` under `dependencyTimeoutMs`.
@@ -191,6 +192,7 @@ The test runs with the others, on each operating system and Node version CI buil
 
 `verifyAgentDeployment` and `resolveAgentDeployments` say that an agent runs as a workload, and whose word that is.
 They read no status list, so they do not say whether the deployment still stands.
+A refusal carries a reason and a refusal code from SPEC-WORKLOAD.md Appendix A: `deployment_malformed`, `untrusted_issuer`, `deployment_expired`, `deployment_not_yet_valid` and `deployment_mismatch` are the profile's verdicts on the credential, and the proof's codes are those SPEC-ENTITY-CARD.md Appendix D.6 gives a credential's proof.
 
 ### Whose word it is
 

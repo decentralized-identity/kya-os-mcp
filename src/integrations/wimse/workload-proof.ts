@@ -210,12 +210,12 @@ async function checkWithin(presented: PresentedWorkloadProof, settings: Workload
     return { ok: false, reason: 'proof-unavailable', ...coded(passedDeadline(error) ? 'deadline_exceeded' : 'runtime_error') };
   }
   // Only the literal `true` says this call recorded it: any other answer is taken for a replay.
-  if (first !== true) return { ok: false, reason: 'proof-replayed', ...coded('holder_binding_failed') };
+  if (first !== true) return { ok: false, reason: 'proof-replayed', ...coded('workload_replayed') };
   // A store that answered late may have outlasted either token: each is held again to the clock as it reads now.
   const answeredMs = readClock(moment.now);
   if (answeredMs === undefined) return { ok: false, reason: 'wit-clock', ...coded('runtime_error') };
-  if (hasExpired(wit.wit.expiresAt, answeredMs, settings.wit.toleranceSec)) return { ok: false, reason: 'wit-expired', ...coded('delegation_expired') };
-  if (hasExpired(proof.proof.expiresAt, answeredMs, settings.proof.toleranceSec)) return { ok: false, reason: 'proof-expired', ...coded('delegation_expired') };
+  if (hasExpired(wit.wit.expiresAt, answeredMs, settings.wit.toleranceSec)) return { ok: false, reason: 'wit-expired', ...coded('workload_expired') };
+  if (hasExpired(proof.proof.expiresAt, answeredMs, settings.proof.toleranceSec)) return { ok: false, reason: 'proof-expired', ...coded('workload_expired') };
   return {
     ok: true,
     verified: {

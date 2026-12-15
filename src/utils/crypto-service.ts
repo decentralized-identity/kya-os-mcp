@@ -8,7 +8,7 @@
 import { CryptoProvider } from '../providers/base.js';
 import { logger } from '../logging/index.js';
 import { base64urlEncodeFromBytes, bytesToBase64 } from './base64.js';
-import { describeValue } from './describe-value.js';
+import { quoteText } from './quote-text.js';
 import { strictBase64urlBytes, strictBase64urlText } from './base64-reading.js';
 import { ed25519KeyBytes } from './ed25519-public-key.js';
 
@@ -173,7 +173,7 @@ export class CryptoService {
 
       const expectedAlg = options?.alg || 'EdDSA';
       if (parsed.header['alg'] !== expectedAlg) {
-        logger.error(`[CryptoService] Unsupported algorithm ${describeValue(parsed.header['alg'])}, expected ${expectedAlg}`);
+        logger.error(`[CryptoService] Unsupported algorithm ${quoteText(parsed.header['alg'])}, expected ${expectedAlg}`);
         return false;
       }
       if (

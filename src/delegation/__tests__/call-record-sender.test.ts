@@ -190,12 +190,12 @@ describe('what the wallet answers', () => {
     const next = await fate(() => results({ status: 'kept' }, { status: 'refused', fault: 'unknown_grant' }, { status: 'later', retryAfter: 37 }));
     expect(next).toBe(NOW + 37);
     expect(dropped).toEqual([{ grant: grantN(1), why: 'refused' }]);
-    expect((await store.due(NOW + 37, 10)).map(({ key: k }) => k.split('\u0000')[0])).toEqual([grantN(2)]);
+    expect((await store.due(NOW + 37, 10)).map(({ key: k }) => k.slice(k.indexOf(' ') + 1))).toEqual([grantN(2)]);
   });
 
   it('takes a status it does not know, and a result that is missing, as later', async () => {
     await fate(() => results({ status: 'kept' }, { status: 'maybe' }));
-    expect((await store.due(NOW + 99_999, 10)).map(({ key: k }) => k.split('\u0000')[0])).toEqual([grantN(1), grantN(2)]);
+    expect((await store.due(NOW + 99_999, 10)).map(({ key: k }) => k.slice(k.indexOf(' ') + 1))).toEqual([grantN(1), grantN(2)]);
   });
 
   it.each([['seconds', '45', NOW + 45], ['a date', new Date((NOW + 90) * 1000).toUTCString(), NOW + 90]])('on 429 and 503 keeps every record and waits as Retry-After says, in %s', async (_what, header, at) => {
@@ -277,6 +277,13 @@ describe('the queue', () => {
     const small = makeSender({ limit: 3 });
     for (let n = 1; n <= 4; n += 1) await small.record(call({ grant: grantN(n) }), signer());
     expect(dropped).toEqual([{ grant: grantN(1), why: 'queue_full' }]);
+  });
+
+  it('names a dropped record by its grant, even where the grant has spaces in it', async () => {
+    const small = makeSender({ limit: 1 });
+    await small.record(call({ grant: 'urn:example:a grant with spaces' }), signer());
+    await small.record(call({ grant: grantN(2) }), signer());
+    expect(dropped).toEqual([{ grant: 'urn:example:a grant with spaces', why: 'queue_full' }]);
   });
 
   it('drops the oldest calls before a stop, which the person is never told of otherwise', async () => {

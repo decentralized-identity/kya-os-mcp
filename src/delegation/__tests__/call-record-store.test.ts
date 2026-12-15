@@ -8,7 +8,7 @@ import { callRecordRow, createMemoryCallRecordStore, signCallRecord, type CallRe
 import { serverAt, NOW, SHOP, WALLET, anAgent } from './helpers/grant-requests.js';
 
 const row = (n: number, changed: Partial<CallRecordRow> = {}): CallRecordRow => ({
-  key: `grant-${n}\u0000jti-${n}`, event: 'call', iss: 'did:web:shop.example', wallet: 'did:web:wallet.example', jws: `jws-${n}`, iat: 1000 + n, tries: 0, nextTry: 0, ...changed,
+  key: `jti-${n} grant-${n}`, event: 'call', iss: 'did:web:shop.example', wallet: 'did:web:wallet.example', jws: `jws-${n}`, iat: 1000 + n, tries: 0, nextTry: 0, ...changed,
 });
 
 describe('createMemoryCallRecordStore', () => {
@@ -86,7 +86,8 @@ describe('callRecordRow', () => {
     const call = await signCallRecord({ wallet: WALLET, grant, agent, scopes: ['notes:read'], outcome: 'allowed', arguments: new TextEncoder().encode('{}'), at: NOW }, signer, secret);
     const stop = await signCallRecord({ wallet: WALLET, grant, agent, at: NOW }, signer, secret);
     expect(callRecordRow(call, 99)).toMatchObject({ iss: SHOP, wallet: WALLET, iat: NOW, event: 'call', tries: 0, nextTry: 99, jws: call });
-    expect(callRecordRow(call, 99).key).toMatch(/^urn:uuid:3f2b8c64-5d1e-4a7b-9c0d-1e2f3a4b5c6d\u0000[A-Za-z0-9_-]{24}$/);
+    expect(callRecordRow(call, 99).key).toMatch(/^[A-Za-z0-9_-]{24} urn:uuid:3f2b8c64-5d1e-4a7b-9c0d-1e2f3a4b5c6d$/);
+    expect(callRecordRow(call, 99).key).not.toContain('\u0000');
     expect(callRecordRow(stop, 99)).toMatchObject({ event: 'stopped' });
   });
 

@@ -544,7 +544,7 @@ A stop is told again at the next call that finds it until the sink has kept it, 
 
 The default sender signs a record once and keeps the signed text, so a record that stays is sent as the same text and never signed again.
 Its store is a port, `CallRecordStore`: in memory by default, which a restart empties, or a runtime's own, with `autoFlush: false` and its own alarm calling `flush()`, which resolves to when the next record is due.
-The store holds at most 10,000 records by default and drops the oldest calls first, and a stop only when no call is left, since a stop is the one record whose loss the person cannot learn of.
+The store holds at most 10,000 records of each server by default, so that a gateway that serves every organisation from one store lets none push out another's, and drops the oldest calls first, and a stop only when no call of that server is left, since a stop is the one record whose loss the person cannot learn of.
 A runtime that holds a signed record builds its store row with `callRecordRow`.
 A server whose DID is not on the web (`callRecordServerOnWeb`: a local name, or a loopback or private address) queues none, and one log line says so, since no wallet can read its DID document.
 An identity that is a `CryptoKey` handle needs `createCallRecordSender({ secret })`, or it sends none, and one log line says so.

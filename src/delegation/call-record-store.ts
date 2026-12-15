@@ -36,8 +36,10 @@ export interface CallRecordRow {
  */
 export interface CallRecordStore {
   /**
-   * Adds `rows`, and gives back what it dropped to keep at most `limit`: the oldest calls first, and a
-   * stop only when no call is left. A stop is the one record whose loss the person cannot learn of,
+   * Adds `rows`, and gives back what it dropped to keep at most `limit` rows of each server (`iss`):
+   * a gateway serves every organisation from one store, and one busy server must not push out
+   * another's records. Of one server's rows it drops the oldest calls first, and a stop only when no
+   * call of its own is left. A stop is the one record whose loss the person cannot learn of,
    * since the sender and the gate remember it as kept, so a busy agent and a wallet that is down for
    * hours must not push it out. Only the store knows what is oldest.
    */
@@ -79,11 +81,16 @@ export function createMemoryCallRecordStore(): CallRecordStore {
     async put(added, limit) {
       for (const row of added) if (!rows.has(row.key)) rows.set(row.key, row);
       const dropped: CallRecordRow[] = [];
-      while (rows.size > limit) {
-        // The oldest call, else the oldest stop.
-        const [key, row] = [...rows].find(([, one]) => one.event === 'call') ?? [...rows][0]!;
-        rows.delete(key);
-        dropped.push(row);
+      // Each server over its share, named by the rows just added, loses its own oldest calls, and only then its oldest stops.
+      for (const iss of new Set(added.map((row) => row.iss))) {
+        const held = [...rows].filter(([, one]) => one.iss === iss);
+        const over = held.length - limit;
+        if (over <= 0) continue;
+        const order = [...held.filter(([, one]) => one.event === 'call'), ...held.filter(([, one]) => one.event === 'stopped')];
+        for (const [key, row] of order.slice(0, over)) {
+          rows.delete(key);
+          dropped.push(row);
+        }
       }
       return dropped;
     },

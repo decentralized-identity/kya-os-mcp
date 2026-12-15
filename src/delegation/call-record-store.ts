@@ -4,10 +4,14 @@
  * a record that stays is sent as the same text and never signed again.
  */
 
+import { base64urlDecodeToString } from '../utils/base64.js';
+
 /** One record waiting to be sent. */
 export interface CallRecordRow {
   /** The grant, a zero character, and the record's `jti`: one row for each, so a record put twice is held once. */
   readonly key: string;
+  /** What the record says: a `call`, or that the operator `stopped` the agent. A store drops a stop last. */
+  readonly event: 'call' | 'stopped';
   /** The server that signed it, the record's `iss`. */
   readonly iss: string;
   /** The wallet it is for, the record's `aud`. */
@@ -27,7 +31,12 @@ export interface CallRecordRow {
  * since the epoch. Every method may reject, and a sender then logs it and goes on.
  */
 export interface CallRecordStore {
-  /** Adds `rows`, and gives back the oldest it dropped to keep at most `limit`. Only the store knows what is oldest. */
+  /**
+   * Adds `rows`, and gives back what it dropped to keep at most `limit`: the oldest calls first, and a
+   * stop only when no call is left. A stop is the one record whose loss the person cannot learn of,
+   * since the sender and the gate remember it as kept, so a busy agent and a wallet that is down for
+   * hours must not push it out. Only the store knows what is oldest.
+   */
   put(rows: readonly CallRecordRow[], limit: number): Promise<readonly CallRecordRow[]>;
   /** At most `limit` rows due at `now`, oldest first. */
   due(now: number, limit: number): Promise<readonly CallRecordRow[]>;
@@ -39,6 +48,26 @@ export interface CallRecordStore {
   next(): Promise<number | undefined>;
 }
 
+/**
+ * The row of `jws`, a signed record, due at `nextTry`: what a runtime that holds signed text puts in
+ * its store, as the sender does for what it signs.
+ *
+ * @throws {TypeError} for text that is no record.
+ */
+export function callRecordRow(jws: string, nextTry: number): CallRecordRow {
+  let payload: { jti?: unknown; iat?: unknown; iss?: unknown; aud?: unknown; grant?: unknown; event?: unknown };
+  try {
+    payload = JSON.parse(base64urlDecodeToString(jws.split('.')[1] ?? '')) as typeof payload;
+  } catch {
+    throw new TypeError('[kya-os] A call record row is made of a signed record');
+  }
+  const { jti, iat, iss, aud, grant, event } = payload;
+  if (typeof jti !== 'string' || typeof iat !== 'number' || typeof iss !== 'string' || typeof aud !== 'string' || typeof grant !== 'string' || (event !== 'call' && event !== 'stopped')) {
+    throw new TypeError('[kya-os] A call record row is made of a signed record');
+  }
+  return { key: `${grant}\u0000${jti}`, event, iss, wallet: aud, jws, iat, tries: 0, nextTry };
+}
+
 /** The store of a sender that is given none: rows in memory, which a restart empties. */
 export function createMemoryCallRecordStore(): CallRecordStore {
   const rows = new Map<string, CallRecordRow>();
@@ -46,8 +75,9 @@ export function createMemoryCallRecordStore(): CallRecordStore {
     async put(added, limit) {
       for (const row of added) if (!rows.has(row.key)) rows.set(row.key, row);
       const dropped: CallRecordRow[] = [];
-      for (const [key, row] of rows) {
-        if (rows.size <= limit) break;
+      while (rows.size > limit) {
+        // The oldest call, else the oldest stop.
+        const [key, row] = [...rows].find(([, one]) => one.event === 'call') ?? [...rows][0]!;
         rows.delete(key);
         dropped.push(row);
       }

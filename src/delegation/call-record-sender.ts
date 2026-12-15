@@ -14,7 +14,6 @@
 import { logger } from '../logging/index.js';
 import { RuntimeFetchProvider } from '../providers/runtime-fetch.js';
 import type { FetchProvider } from '../providers/base.js';
-import { base64urlDecodeToString } from '../utils/base64.js';
 import { readCappedBody } from '../utils/bounded-read.js';
 import { answerWithinDeadline } from '../utils/deadline.js';
 import { describeValue } from '../utils/describe-value.js';
@@ -26,7 +25,7 @@ import { readCallRecordService, callRecordServerOnWeb } from './call-record-serv
 import { signCallRecord, type CallRecordCall, type CallRecordSigner, type CallRecordStop } from './call-record-signing.js';
 import type { CallRecordGate, CallRecordSink } from './call-record-sink.js';
 import { callRecordSink } from './call-record-tap.js';
-import { createMemoryCallRecordStore, type CallRecordRow, type CallRecordStore } from './call-record-store.js';
+import { callRecordRow, createMemoryCallRecordStore, type CallRecordRow, type CallRecordStore } from './call-record-store.js';
 
 /** Why a record left the queue without a wallet keeping it. */
 export type CallRecordDropped = 'too_old' | 'queue_full' | 'refused' | 'no_address';
@@ -101,11 +100,6 @@ function retryAfterOf(header: string | null, at: number): number | undefined {
   if (header === null) return undefined;
   const seconds = /^\d+$/.test(header.trim()) ? Number(header) : (Date.parse(header) / 1000 - at);
   return Number.isFinite(seconds) ? Math.min(Math.max(Math.ceil(seconds), 1), MOST_WAIT_SECONDS) : undefined;
-}
-
-/** The members of `jws`'s payload the sender keeps a row by. */
-function claimsOf(jws: string): { jti: string; iat: number } {
-  return JSON.parse(base64urlDecodeToString(jws.split('.')[1]!)) as { jti: string; iat: number };
 }
 
 /** The wallet's answer: its status, `Retry-After`, and body as JSON, or `undefined` where it is none. */
@@ -185,8 +179,7 @@ export function createCallRecordSender(options: CallRecordSenderOptions = {}): C
       const stop = 'scopes' in what ? undefined : `${signer.did}\u0000${what.grant}`;
       if (stop !== undefined && stopsSent.has(stop)) return true;
       const jws = await signCallRecord(what, signer, secret);
-      const { jti, iat } = claimsOf(jws);
-      const row: CallRecordRow = { key: `${what.grant}\u0000${jti}`, iss: signer.did, wallet: what.wallet, jws, iat, tries: 0, nextTry: seconds() };
+      const row = callRecordRow(jws, seconds());
       for (const dropped of await store.put([row], limit)) drop(dropped, 'queue_full');
       if (stop !== undefined) {
         stopsSent.add(stop);

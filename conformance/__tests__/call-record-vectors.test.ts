@@ -5,7 +5,7 @@
  * the committed file is what its generator writes.
  */
 
-import { createHmac, createPublicKey, hkdfSync, verify } from 'node:crypto';
+import { createHash, createHmac, createPublicKey, hkdfSync, verify } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import {
@@ -44,8 +44,11 @@ const secret = Uint8Array.from(Buffer.from(file.secret, 'hex'));
 
 const prefixed = (parts: string[]): Buffer =>
   Buffer.concat(parts.map((part) => Buffer.concat([Buffer.from(new Uint32Array([Buffer.byteLength(part)]).buffer).reverse(), Buffer.from(part)])));
+// OpenSSL takes at most 1,024 bytes of HKDF info, and a grant may be 2,048 characters, so the info is the SHA-256 of the length-prefixed members.
 const nodeKey = (of: { iss: string; grant: string; jti: string }): string =>
-  base64urlEncodeFromBytes(new Uint8Array(hkdfSync('sha256', secret, new Uint8Array(0), prefixed(['kya-os/call-record-key/v1', of.iss, of.grant, of.jti]), 32)));
+  base64urlEncodeFromBytes(
+    new Uint8Array(hkdfSync('sha256', secret, new Uint8Array(0), createHash('sha256').update(prefixed(['kya-os/call-record-key/v1', of.iss, of.grant, of.jti])).digest(), 32)),
+  );
 
 describe('the call record vectors', () => {
   it('are what the generator writes', async () => {

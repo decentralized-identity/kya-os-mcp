@@ -36,6 +36,7 @@ export async function keyCases(): Promise<KeyCase[]> {
     await entry('other-call', 'Another jti gives another key.', { ...OF, jti: 'AQIDBAUGBwgJCgsMDQ4PEBES' }),
     await entry('other-grant', 'Another grant gives another key.', { ...OF, grant: 'urn:uuid:00000000-0000-4000-8000-000000000000' }),
     await entry('other-server', 'Another iss gives another key.', { ...OF, iss: 'did:web:records.server.example.com' }),
+    await entry('longest-members', 'A grant and an iss of 2,048 characters each: the info is a hash of the members, since OpenSSL takes at most 1,024 bytes of it.', { iss: `did:web:${'a'.repeat(2040)}`, grant: `urn:x:${'g'.repeat(2042)}`, jti: CALL_ID }),
     await entry('split-after-one-character', 'Each member is prefixed by its length, so moving a character from the grant to the end of the iss changes the key.', { iss: `${SERVER_DID}u`, grant: GRANT.slice(1), jti: CALL_ID }),
   ];
 }

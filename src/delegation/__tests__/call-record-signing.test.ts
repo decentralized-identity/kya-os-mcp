@@ -97,6 +97,13 @@ describe('signCallRecord', () => {
     expect(await callRecordArgsMatch(args, await callRecordKey(SECRET, { iss: SHOP, grant: GRANT, jti: payloadOf(other).jti as string }), ARGUMENTS)).toBe(false);
   });
 
+  it('signs a record of a grant of 2,000 characters, and its arguments are still checked by the record\'s key', async () => {
+    const grant = `urn:example:${'g'.repeat(1988)}`;
+    const jws = await signCallRecord(call({ grant }), signer(), SECRET);
+    const { jti, args } = payloadOf(jws) as { jti: string; args: string };
+    expect(await callRecordArgsMatch(args, await callRecordKey(SECRET, { iss: SHOP, grant, jti }), ARGUMENTS)).toBe(true);
+  });
+
   it('writes a stopped record with the id that follows from the grant, and no scopes, outcome or args', async () => {
     const jws = await signCallRecord(stop(), signer(), SECRET);
     expect(payloadOf(jws)).toEqual({ iss: SHOP, aud: WALLET, jti: await stoppedRecordId(GRANT), iat: NOW, grant: GRANT, agent, event: 'stopped' });

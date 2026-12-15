@@ -1,0 +1,6 @@
+kind: Fixed
+body: |-
+    `buildCardProof` now accepts a compact VC-JWT string in its typed
+    `delegation` option. Pass the signed token exactly as presented to
+    bind the proof to that credential.
+time: 2026-12-14T23:18:00.000000-06:00

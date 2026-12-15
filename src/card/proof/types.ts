@@ -13,6 +13,7 @@
  */
 
 import * as z from 'zod';
+import type { ReceivedCredential } from '../../delegation/chain-digest.js';
 import type { StatedDelegation } from '../../delegation/stated-delegation.js';
 import { Did, LEGACY_PROOF_PROFILE_ID, PROOF_PROFILE_ID, type ProofPublicJwk } from '../schema.js';
 
@@ -178,8 +179,9 @@ export interface BuildProofContext {
    * `params._meta['org.kya-os/delegation-chain']`: the proof then states that chain's leaf, or
    * `'none'` when the request holds no chain. Pass it when the chain is added to `_meta` after the
    * proof is made, or to name the delegation a verifier resolves by reference.
+   * For a compact VC-JWT, pass the exact string sent as the bearer (without the scheme).
    */
-  delegation?: object | 'none';
+  delegation?: ReceivedCredential;
 }
 
 /**

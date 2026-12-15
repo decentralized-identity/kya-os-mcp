@@ -32,6 +32,8 @@ export const CALL_RECORD_TYPE = 'kya-call-record+jwt';
 export const CALL_RECORD_MAX_LENGTH = 4_096;
 /** The most records a request to a wallet carries. */
 export const CALL_RECORD_MAX_BATCH = 100;
+/** The most bytes the body of a request to a wallet has: 256 KiB. A hundred of the longest records are about 400 KB, so a sender stops at whichever limit it reaches first. */
+export const CALL_RECORD_MAX_BODY_BYTES = 262_144;
 /** How far ahead of a wallet's clock a record's `iat` may be, in seconds. */
 export const CALL_RECORD_SKEW_SECONDS = 120;
 /** How long after its `iat` a wallet takes a record, in seconds: 24 hours. A sender stops an hour sooner. */

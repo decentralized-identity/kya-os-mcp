@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
+  CALL_RECORD_MAX_BATCH,
+  CALL_RECORD_MAX_BODY_BYTES,
   CALL_RECORD_MAX_LENGTH,
   CALL_RECORD_SECRET_BYTES,
   callRecordArgs,
@@ -82,4 +84,11 @@ describe('readCallRecord', () => {
       expect((await readCallRecord(value)).read).toBe(false);
     },
   );
+});
+
+describe('the limits of a request to a wallet', () => {
+  it('are 100 records and 256 KiB of body', () => {
+    expect(CALL_RECORD_MAX_BATCH).toBe(100);
+    expect(CALL_RECORD_MAX_BODY_BYTES).toBe(256 * 1024);
+  });
 });

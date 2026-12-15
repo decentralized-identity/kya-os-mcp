@@ -65,7 +65,7 @@ export async function allowedPayload(): Promise<Record<string, unknown>> {
     grant: GRANT,
     agent: AGENT.did,
     event: 'call',
-    scope: 'notes:write',
+    scopes: ['notes:write'],
     outcome: 'allowed',
     args: await callRecordArgs(await callRecordKey(SECRET, members), ARGUMENTS),
   };

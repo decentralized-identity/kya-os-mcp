@@ -17,7 +17,10 @@
  * never `passed` if the good control grant was not itself admitted.
  */
 
-import { ed25519SignerFromJwk, signStatusListCredential } from "../card/index.js";
+import { signStatusListCredential } from "../card/index.js";
+import { ed25519SignRaw } from "../card/proof/canonical.js";
+import type { ProofSigner } from "../card/proof/types.js";
+import { base64urlEncodeFromBytes } from "../utils/base64.js";
 import { generateRequestProof } from "../delegation/holder-binding.js";
 import { completeVCJWT, createUnsignedVCJWT } from "../delegation/utils.js";
 import { logger } from "../logging/index.js";
@@ -237,6 +240,21 @@ async function makeParties(crypto: CryptoProvider): Promise<Parties> {
   return { agent, person, wallet, otherWallet, stranger: { did: strangerDid, kid: `${strangerDid}#${didKeyFragment(strangerDid)}`, ...other } };
 }
 
+/**
+ * The signer of a probe's list: a status list's proof is signed through `signRaw` alone (eddsa-jcs-2022), so the signer has no detached JWS and no thumbprint, which `ed25519SignerFromJwk`
+ * makes with `jose` and every server that starts with this suite would then carry.
+ */
+function listSignerOf(party: Party): ProofSigner {
+  const key = jwkOf(party);
+  return {
+    did: party.did,
+    kid: party.kid,
+    alg: "EdDSA",
+    sign: () => Promise.reject(new Error("a probe's list is signed by signRaw")),
+    signRaw: (payload) => ed25519SignRaw(key, payload).then(base64urlEncodeFromBytes),
+  };
+}
+
 /** The probe's documents and lists: the wallets', the person's, and the list the good grant names, signed by the wallet. */
 async function makeKit(parties: Parties, defect: Defect | undefined): Promise<ProbeKit> {
   const { person, wallet, otherWallet } = parties;
@@ -248,7 +266,7 @@ async function makeKit(parties: Parties, defect: Defect | undefined): Promise<Pr
   ]);
   // A list the wallet's note admits is the wallet's to keep: one another DID issued and signed is refused as signed by none the server trusts.
   const signedBy = defect?.listSignedBy === "other" ? otherWallet : wallet;
-  const signer = await ed25519SignerFromJwk({ did: signedBy.did, kid: signedBy.kid, privateJwk: jwkOf(signedBy) });
+  const signer = listSignerOf(signedBy);
   const now = Date.now();
   const list = await signStatusListCredential(
     {

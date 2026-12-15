@@ -426,3 +426,8 @@ export async function grantOfProbe(crypto: CryptoProvider, serverDid: string): P
   const built = await build(crypto, parties, serverDid);
   return { grant: built.grant, note: built.note, proof: await built.proofFor(TOOL, serverDid) };
 }
+
+/** How many runs and reports a process remembers: for the tests, which hold it to a bound. */
+export function personGrantRefusalMemory(): { readonly runs: number; readonly reports: number } {
+  return { runs: runs.size, reports: reports.size };
+}

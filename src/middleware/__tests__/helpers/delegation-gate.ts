@@ -54,6 +54,8 @@ export interface GateOptions {
   readonly nonceCache?: NonceCacheProvider;
   /** Further `delegation` options of the middleware. */
   readonly config?: KyaOsDelegationConfig;
+  /** What the tool does, in place of answering `placed`: given the arguments it is called with, and its context. */
+  readonly tool?: (args: Record<string, unknown>, context: KyaOsCallContext | undefined) => Promise<void> | void;
 }
 
 /** What a call carries beside its delegation: further arguments, such as `_kyaos_entry_note`, and its `params._meta`. */
@@ -73,6 +75,7 @@ export async function delegationGate({
   nonceCache,
   config,
   development,
+  tool,
 }: GateOptions) {
   const { did, keys: server } = identity ?? (await gateServer());
   const kyaos = await served(createKyaOsMiddleware(
@@ -93,9 +96,10 @@ export async function delegationGate({
   const handler = kyaos.wrapWithDelegation(
     'orders.place',
     { scopeId, consentUrl: 'https://acme.example/consent' },
-    async (_args, _sessionId, context) => {
+    async (args, _sessionId, context) => {
       runs += 1;
       contexts.push(context);
+      await tool?.(args, context);
       return { content: [{ type: 'text', text: 'placed' }] };
     },
   );

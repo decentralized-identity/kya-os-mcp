@@ -5,6 +5,43 @@ All notable changes to @kya-os/mcp will be documented here.
 Format: https://keepachangelog.com/en/1.0.0/
 Versioning: https://semver.org/spec/v2.0.0.html
 
+## [1.29.2] - 2026-12-15
+
+### Security
+
+- **`wrapDelegationAsVC` now replaces both copies of the string scopes.**
+  When you supplied fewer scopes, the original `constraints.scopes`
+  could still grant omitted operations. Check credentials you issued
+  with an override and revoke and reissue any that grant more than
+  intended. CRISP matchers still apply. A child may keep the same
+  authority as its parent or narrow it. See “Explicit scopes in
+  wrapDelegationAsVC” in UPGRADING.md.
+- **`DelegationCredentialVerifier` refuses a credential whose two names
+  for its issuer differ.** The key that signs a delegation credential
+  is looked up for its `issuer`, and `delegation.issuerDid` names the
+  party that gave the delegation. The chain walk compared the two, so
+  the gate and `validateDelegationChain` refused such a credential
+  already, but a host that called `verifyDelegationCredential` or
+  `verifyDelegationJwt` alone was told it was valid. It is now
+  `delegation_malformed` there, in either wire form. Every credential
+  this library issues states the two the same. See UPGRADING.md, "A
+  credential's issuer is its delegation's issuerDid".
+- **Server instances now share the default nonce store.**
+  When a host built a server for each session, each instance could
+  accept the same holder proof or handshake once. By default,
+  `withKyaOs`, `createKyaOsMiddleware` and `SessionManager` now share
+  one store per JavaScript global, keyed by server DID. Custom stores
+  are unchanged. Share an atomic store across workers or processes.
+  See “One default nonce store for the process” in UPGRADING.md.
+
+## [1.29.1] - 2026-12-15
+
+### Fixed
+
+- `buildCardProof` now accepts a compact VC-JWT string in its typed
+  `delegation` option. Pass the signed token exactly as presented to
+  bind the proof to that credential.
+
 ## [1.29.0] - 2026-12-11
 
 ### Upgrading

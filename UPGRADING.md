@@ -4,23 +4,45 @@ This file holds the detail behind the Upgrading entries in CHANGELOG.md: the ste
 Each release has one section, newest first, and declares every change of behaviour against the release before it.
 CHANGELOG.md says what changed and names the section here that says what to do about it.
 
-## From 1.29.0
+## Unreleased
+
+### A bundle that reads no did:webvh DID can leave its code out
+
+Nothing here changes what an app gets.
+`RuntimeFetchProvider` resolves a did:webvh DID with the package's resolver, so every bundle that builds it carries that resolver and `didwebvh-ts`: a browser's bundle of it is 166 KB minified.
+Loading them with `import()` would not leave them out, since a bundler that does not split code, as esbuild does not by default, puts what `import()` loads in the same file.
+`BaseRuntimeFetchProvider` is `RuntimeFetchProvider` without that resolver, and a bundle of it is 44 KB.
+It reads did:key, did:web and status lists as `RuntimeFetchProvider` does, with the same options except `didWebvh`, and under the same private-network rule.
+`RuntimeFetchProvider` extends it, and its default and options are as they were.
+
+| You | Do this |
+| --- | --- |
+| Build `RuntimeFetchProvider` in a Worker or a page, and read no did:webvh DID | Build `BaseRuntimeFetchProvider` with the same options. A did:webvh DID then resolves to nothing, and nothing is read for it. |
+| Read did:webvh DIDs too, and build `BaseRuntimeFetchProvider` | Pass the resolver, `didResolvers: { webvh: createDidWebvhResolver }`, and the bundle carries it. A policy you gave `RuntimeFetchProvider` as `didWebvh` goes to the resolver: `(provider, context) => createDidWebvhResolver(provider, { ...context, requireWitnesses: true })`, with `trustedRootIssuers` too if a root you name serves its log on a private host. The base class refuses `didWebvh`. |
+| Read did:webvh DIDs with `RuntimeFetchProvider` | Nothing. |
+| Verify grants with `withKyaOs`, or call tools with `@kya-os/mcp/agent` | Nothing. They bring the did:webvh resolver themselves, since a person's wallet is a did:webvh DID. |
+
+## From 1.29.0 or 1.29.1 to 1.29.2
+
+Both versions need these fixes. Version 1.29.1 only changed the TypeScript type for a compact credential in a Card proof.
+If you signed credentials with a narrower explicit scope list, check what they actually grant. Revoke and reissue those that grant more than intended.
 
 ### Do I need to do anything?
 
 Most apps need nothing.
 Check these, where they apply to you:
 
-- You call `wrapDelegationAsVC` with its `scopes` option: [Scopes given to wrapDelegationAsVC are the only ones granted](#scopes-given-to-wrapdelegationasvc-are-the-only-ones-granted).
+- You call `wrapDelegationAsVC` with its `scopes` option: [Explicit scopes in wrapDelegationAsVC](#explicit-scopes-in-wrapdelegationasvc).
 - You verify credentials with `DelegationCredentialVerifier` yourself, and take some from an issuer with code of its own: [A credential's issuer is its delegation's issuerDid](#a-credentials-issuer-is-its-delegations-issuerdid).
 - You call `withKyaOs` or `createKyaOsMiddleware` more than once in a process, as a host that builds a server for each session does, and give no `nonceCache`: [One default nonce store for the process](#one-default-nonce-store-for-the-process).
 
-### Scopes given to wrapDelegationAsVC are the only ones granted
+### Explicit scopes in wrapDelegationAsVC
 
 A delegation credential can state its scopes as `delegation.scopes` and as `delegation.constraints.scopes`, and a verifier grants what either one states.
 `wrapDelegationAsVC(record, { scopes })` wrote the scopes it was given to the first and left the record's own in the second, so the credential granted those too.
 
-The scopes given now take the place of the record's in both, and an empty list leaves none.
+An explicit list now replaces the record's string scopes in both places. An empty list clears those string scopes.
+This option controls what the issuer writes. Chain verification still permits a child to keep the same scopes or narrow them and rejects broader scopes (SPEC.md §6.4).
 A record with no `constraints.scopes` still gets none there.
 `constraints.crisp.scopes` is kept as it is, and its matchers are still granted beside the scopes given.
 
@@ -50,7 +72,8 @@ Given no `nonceCache`, `withKyaOs`, `createKyaOsMiddleware` and `SessionManager`
 A server built anew for each session therefore knew only the nonces of that session, and a proof was good once in each.
 The table under [A grant a wallet admits needs its agent's proof](#a-grant-a-wallet-admits-needs-its-agents-proof) asked nothing of a server with the default store, which was right only where one middleware serves every session.
 
-All of them now share one default store in the process, and each server's nonces are kept under its DID.
+All of them now share a default store on the same JavaScript global object, keyed by server DID.
+Across worker threads, isolates, processes or replicas, configure a shared atomic `nonceCache` for each server identity.
 A proof taken in one session is refused in every other as `holder_binding_failed`, and a handshake as `nonce_replay`.
 Servers with different DIDs in one process take no nonce from each other.
 The store drops nonces past their time as new ones come, and runs no timer.
@@ -65,22 +88,6 @@ The store drops nonces past their time as new ones come, and runs no timer.
 | Send a fixed nonce, or one proof, to several middlewares of one DID in your tests | Give each `nonceCache: new MemoryNonceCacheProvider()`. |
 
 `createPresentedGrantCheck` has no default store, so it is unchanged.
-
-### A bundle that reads no did:webvh DID can leave its code out
-
-Nothing here changes what an app gets.
-`RuntimeFetchProvider` resolves a did:webvh DID with the package's resolver, so every bundle that builds it carries that resolver and `didwebvh-ts`: a browser's bundle of it is 166 KB minified.
-Loading them with `import()` would not leave them out, since a bundler that does not split code, as esbuild does not by default, puts what `import()` loads in the same file.
-`BaseRuntimeFetchProvider` is `RuntimeFetchProvider` without that resolver, and a bundle of it is 44 KB.
-It reads did:key, did:web and status lists as `RuntimeFetchProvider` does, with the same options except `didWebvh`, and under the same private-network rule.
-`RuntimeFetchProvider` extends it, and its default and options are as they were.
-
-| You | Do this |
-| --- | --- |
-| Build `RuntimeFetchProvider` in a Worker or a page, and read no did:webvh DID | Build `BaseRuntimeFetchProvider` with the same options. A did:webvh DID then resolves to nothing, and nothing is read for it. |
-| Read did:webvh DIDs too, and build `BaseRuntimeFetchProvider` | Pass the resolver, `didResolvers: { webvh: createDidWebvhResolver }`, and the bundle carries it. A policy you gave `RuntimeFetchProvider` as `didWebvh` goes to the resolver: `(provider, context) => createDidWebvhResolver(provider, { ...context, requireWitnesses: true })`, with `trustedRootIssuers` too if a root you name serves its log on a private host. The base class refuses `didWebvh`. |
-| Read did:webvh DIDs with `RuntimeFetchProvider` | Nothing. |
-| Verify grants with `withKyaOs`, or call tools with `@kya-os/mcp/agent` | Nothing. They bring the did:webvh resolver themselves, since a person's wallet is a did:webvh DID. |
 
 ## From 1.28.0
 

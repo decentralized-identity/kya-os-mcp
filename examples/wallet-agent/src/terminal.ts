@@ -79,7 +79,11 @@ export async function runTerminal(agent: WalletAgent, { serverUrl, lines, say }:
   }
 
   async function takeCode(approval: GrantApproval, typed: string): Promise<void> {
-    const { state } = await approval.collect(typed);
+    // The agent may ask you a question before it takes the grant. The call that waits for the approval says why it was not taken.
+    const { state } = await approval.collect(typed).catch((error: unknown) => {
+      if (error instanceof GrantAgentError && error.fault === 'issuer_changed') return { state: 'ended' as const };
+      throw error;
+    });
     if (state === 'code-wrong') say('The wallet says that is not the code. Read it again on the page, and type it here. After a few wrong codes the wallet closes the request.');
     if (state === 'waiting') say('You have not approved the request yet. Approve it on the page first, then type the code it shows you.');
   }
@@ -92,7 +96,8 @@ export async function runTerminal(agent: WalletAgent, { serverUrl, lines, say }:
     const [tool = ''] = typed.split(/\s/, 1);
     const code = asking !== undefined && tools?.includes(tool) !== true && readGrantCode(typed) !== undefined;
     if (code) {
-      await takeCode(asking!, typed).catch((error: unknown) => whyNot(error, 'The code', serverUrl).forEach(say));
+      // Not awaited: the line that answers a question of the agent is read while the code is being taken.
+      follow('The code', takeCode(asking!, typed));
       continue;
     }
     if (tools !== undefined && !tools.includes(tool)) {

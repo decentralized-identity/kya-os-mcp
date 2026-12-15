@@ -6,7 +6,7 @@ body: |-
     grant (`agent.issuer`, and an `issuer` option), and puts a grant of
     another issuer to the new `onIssuerChange` hook, awaited when the grant is
     collected. Without the hook it refuses, with the new fault
-    `issuer_changed`. The issuer is what the grant says: the server still
+    `issuer_changed`. The hook is told when its time is up. The issuer is what the grant says: the server still
     checks the signature on every call, and a false issuer is not kept as the
     first. `examples/wallet-agent` asks at the terminal and takes only `yes`.
     A host that serves several people with one agent should make one agent

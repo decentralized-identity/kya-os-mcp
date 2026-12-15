@@ -77,7 +77,7 @@ A line that cannot be a code is not sent, so it costs no try.
 
 The agent keeps the DID of the first grant it takes, for as long as it runs, and takes later grants of that DID only.
 A grant of another DID is put to you at the terminal, with both DIDs, the wallet and the server, and is taken only if you type `yes`.
-Anything else is no, and so is no answer within five minutes.
+Anything else is no, and so is no answer within five minutes, when the terminal says that the question ran out and the next line you type is a call again.
 If you changed wallet or recovered one, so that your DID is new, type `yes` once, and the agent takes grants of the new DID from then on.
 If you did not, answer no: someone else may have answered the request first, and a grant of theirs would make the agent act as them.
 The DIDs are what the grant says. The server checks the signature on every call, so a grant that names someone it was not issued by is one the server refuses.
@@ -188,7 +188,7 @@ const agent = createGrantAgent({
 - `wallets` lists the wallets your agent may go to. Where the server accepts none of them, nobody is asked.
 - `name` is the agent's word for itself, which the wallet shows beside the agent's DID. Characters a wallet refuses are left out for you.
 - `loopback` is where the wallet's page brings the code.
-- `onIssuerChange` is asked when a grant is of another issuer than the first this agent took, and for the first grant too, with `was` then `undefined`. It gets the server, the wallet and both DIDs. Answer true only on the person's word, and make no the default. A throw, a late answer (`issuerAnswerMs`, five minutes) and anything but true are no. Without it, a grant of another issuer is refused, and the first grant is taken.
+- `onIssuerChange` is asked when a grant is of another issuer than the first this agent took, and for the first grant too, with `was` then `undefined`. It gets the server, the wallet and both DIDs. Answer true only on the person's word, and make no the default. A throw, a late answer (`issuerAnswerMs`, five minutes, at most 2147483647) and anything but true are no. It gets a second argument, an `AbortSignal` that fires when the time is up, so that a question put to the person can be taken back. Without it, a grant of another issuer is refused, and the first grant is taken.
 - `agent.issuer` is the DID of the person whose grants the agent takes. It is what a grant says: the server checks the signature on every call, and refuses a grant that names someone it was not issued by. Keep it with `agent.grants`, and give both back as `issuer` and `grants` when you build the agent again with the same key.
 
 ### 4. A call
@@ -266,9 +266,10 @@ The person can stop it sooner in their wallet, which can take a few minutes to r
 The server then refuses the next call, and the agent says so.
 
 The agent keeps the issuer of its first grant after the grant has ended, and asks the person about any other.
+Where it is given grants for several servers, only the grants for the server it calls count.
 It is kept for good once the server has taken a call under a grant of it, so a grant that names a false issuer, which the server refuses, leaves nothing behind.
 Where you restore grants of more than one issuer, the agent takes those of the oldest grant's issuer, by the order of the list, and keeps the others without sending them.
-A call that only a newer grant of another issuer covers asks the person again.
+A call that only a newer grant of another issuer covers asks the person again, and that grant stays set aside, even when the first has ended or been refused, until the host says yes to its issuer or gives it.
 
 ## Rules for your agent
 

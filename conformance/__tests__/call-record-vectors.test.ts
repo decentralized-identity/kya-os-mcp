@@ -15,6 +15,7 @@ import {
   callRecordKey,
   readCallRecord,
   stoppedRecordId,
+  verifyCallRecordSignature,
   type CallRecordGrant,
 } from '../../src/delegation/index.js';
 import { canonicalizeJSON } from '../../src/delegation/utils.js';
@@ -23,6 +24,7 @@ import { VECTORS_FILE, callRecordVectorText } from '../call-record/generate.js';
 import type { ReadCase } from '../call-record/cases.js';
 import type { HoldCase } from '../call-record/hold-cases.js';
 import type { KeyCase, TagCase } from '../call-record/key-cases.js';
+import type { SignatureCase } from '../call-record/signature-cases.js';
 
 interface File {
   now: number;
@@ -30,6 +32,7 @@ interface File {
   secret: string;
   read: ReadCase[];
   hold: HoldCase[];
+  signatures: SignatureCase[];
   keys: KeyCase[];
   tags: TagCase[];
   stopped: { grant: string; jti: string }[];
@@ -74,6 +77,18 @@ describe('the call record vectors', () => {
     if (!reading.read) throw new Error('a hold case is a record that is read');
     const grant: CallRecordGrant | undefined = vector.grant ?? undefined;
     expect(callRecordFault(reading.record, { wallet: vector.wallet, grant, now: vector.now }) ?? null).toBe(vector.expect);
+  });
+
+  it.each(file.signatures.map((vector) => [vector.id, vector] as const))('signature: %s', async (_id, vector) => {
+    const asked: string[] = [];
+    const didResolver = { resolve: async (did: string) => (asked.push(did), vector.document as never) };
+    expect(await verifyCallRecordSignature(vector.record, { didResolver })).toMatchObject(vector.expect);
+    expect(asked.length > 0).toBe(vector.asksForDocument);
+  });
+
+  it('signature: covers each code a check can refuse with', () => {
+    const codes = new Set(file.signatures.map(({ expect: e }) => (e.valid ? 'valid' : e.code)));
+    expect([...codes].sort()).toEqual(['did_invalid', 'did_unavailable', 'invalid_proof', 'key_not_authorized', 'valid']);
   });
 
   it.each(file.keys.map((vector) => [vector.id, vector] as const))('key: %s, by the library and by Node', async (_id, vector) => {

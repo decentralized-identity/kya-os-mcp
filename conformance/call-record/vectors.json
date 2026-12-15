@@ -1,6 +1,6 @@
 {
   "suite": "kya-call-record",
-  "description": "Vectors of the call record (REFERENCE-IMPLEMENTATION.md, \"A call record a server signs\"). `read` is what a reader makes of a record; `hold` is what a wallet holds a record that was read to; `keys`, `tags` and `stopped` are what an implementation derives. The parties and the secret are test-only.",
+  "description": "Vectors of the call record (REFERENCE-IMPLEMENTATION.md, \"A call record a server signs\"). `read` is what a reader makes of a record; `hold` is what a wallet holds a record that was read to; `signatures` is what the check of the signature of a record against the DID document of its server comes to; `keys`, `tags` and `stopped` are what an implementation derives. The parties and the secret are test-only.",
   "now": 1750000000,
   "parties": {
     "server": {
@@ -1099,6 +1099,261 @@
       "wallet": "did:web:wallet.example",
       "now": 1750000000,
       "expect": "before_grant"
+    }
+  ],
+  "signatures": [
+    {
+      "id": "listed-key",
+      "description": "A record signed by the key the document lists under assertionMethod.",
+      "record": "eyJhbGciOiJFZERTQSIsInR5cCI6Imt5YS1jYWxsLXJlY29yZCtqd3QiLCJraWQiOiJkaWQ6d2ViOnNlcnZlci5leGFtcGxlLmNvbSNrZXktMSJ9.eyJpc3MiOiJkaWQ6d2ViOnNlcnZlci5leGFtcGxlLmNvbSIsImF1ZCI6ImRpZDp3ZWI6d2FsbGV0LmV4YW1wbGUiLCJqdGkiOiJBQUVDQXdRRkJnY0lDUW9MREEwT0R4QVIiLCJpYXQiOjE3NTAwMDAwMDAsImdyYW50IjoidXJuOnV1aWQ6M2YyYjhjNjQtNWQxZS00YTdiLTljMGQtMWUyZjNhNGI1YzZkIiwiYWdlbnQiOiJkaWQ6a2V5Ono2TWtvYkNnaVN1enZEM1NkaFBHUVBDQ1NKb0g1OGRQeERXQ1phWkdCbzE0S3draSIsImV2ZW50IjoiY2FsbCIsInNjb3BlcyI6WyJub3Rlczp3cml0ZSJdLCJvdXRjb21lIjoiYWxsb3dlZCIsImFyZ3MiOiJTcV84U2ZGNVNWeTktWWpsbmRxMVZEbEVqRUsxZlZjUnNzVFU2YXBDVERzIn0.o1kt_4c_imCTfiKkb0AQHut0R13ZMOT1J2ITm7n2us8jpSuH2CSQX71YqZbPOl3PToyNDYT2_Y82pCGcgCJ4Cg",
+      "document": {
+        "id": "did:web:server.example.com",
+        "verificationMethod": [
+          {
+            "id": "did:web:server.example.com#key-1",
+            "type": "JsonWebKey2020",
+            "controller": "did:web:server.example.com",
+            "publicKeyJwk": {
+              "kty": "OKP",
+              "crv": "Ed25519",
+              "x": "1nCeUzuNd9ZAfQQS1dT27ts5UMnN6fkL46kk_h6iOp8"
+            }
+          }
+        ],
+        "assertionMethod": [
+          "did:web:server.example.com#key-1"
+        ]
+      },
+      "asksForDocument": true,
+      "expect": {
+        "valid": true
+      }
+    },
+    {
+      "id": "another-key",
+      "description": "A record signed by a key the document does not list.",
+      "record": "eyJhbGciOiJFZERTQSIsInR5cCI6Imt5YS1jYWxsLXJlY29yZCtqd3QiLCJraWQiOiJkaWQ6d2ViOnNlcnZlci5leGFtcGxlLmNvbSNrZXktMSJ9.eyJpc3MiOiJkaWQ6d2ViOnNlcnZlci5leGFtcGxlLmNvbSIsImF1ZCI6ImRpZDp3ZWI6d2FsbGV0LmV4YW1wbGUiLCJqdGkiOiJBQUVDQXdRRkJnY0lDUW9MREEwT0R4QVIiLCJpYXQiOjE3NTAwMDAwMDAsImdyYW50IjoidXJuOnV1aWQ6M2YyYjhjNjQtNWQxZS00YTdiLTljMGQtMWUyZjNhNGI1YzZkIiwiYWdlbnQiOiJkaWQ6a2V5Ono2TWtvYkNnaVN1enZEM1NkaFBHUVBDQ1NKb0g1OGRQeERXQ1phWkdCbzE0S3draSIsImV2ZW50IjoiY2FsbCIsInNjb3BlcyI6WyJub3Rlczp3cml0ZSJdLCJvdXRjb21lIjoiYWxsb3dlZCIsImFyZ3MiOiJTcV84U2ZGNVNWeTktWWpsbmRxMVZEbEVqRUsxZlZjUnNzVFU2YXBDVERzIn0.qIBL5mV1-B_P-Rdi03AjyjLtWBT1el9TELYXmtf8_AnRHW6rjy6WDNmTI2RI0V9KaXgLgdDINfx7qgjbjbZnCA",
+      "document": {
+        "id": "did:web:server.example.com",
+        "verificationMethod": [
+          {
+            "id": "did:web:server.example.com#key-1",
+            "type": "JsonWebKey2020",
+            "controller": "did:web:server.example.com",
+            "publicKeyJwk": {
+              "kty": "OKP",
+              "crv": "Ed25519",
+              "x": "1nCeUzuNd9ZAfQQS1dT27ts5UMnN6fkL46kk_h6iOp8"
+            }
+          }
+        ],
+        "assertionMethod": [
+          "did:web:server.example.com#key-1"
+        ]
+      },
+      "asksForDocument": true,
+      "expect": {
+        "valid": false,
+        "code": "invalid_proof",
+        "transient": false
+      }
+    },
+    {
+      "id": "changed-after-signing",
+      "description": "A record whose payload changed after it was signed.",
+      "record": "eyJhbGciOiJFZERTQSIsInR5cCI6Imt5YS1jYWxsLXJlY29yZCtqd3QiLCJraWQiOiJkaWQ6d2ViOnNlcnZlci5leGFtcGxlLmNvbSNrZXktMSJ9.eyJpc3MiOiJkaWQ6d2ViOnNlcnZlci5leGFtcGxlLmNvbSIsImF1ZCI6ImRpZDp3ZWI6d2FsbGV0LmV4YW1wbGUiLCJqdGkiOiJBQUVDQXdRRkJnY0lDUW9MREEwT0R4QVIiLCJpYXQiOjE3NTAwMDAwMDAsImdyYW50IjoidXJuOnV1aWQ6M2YyYjhjNjQtNWQxZS00YTdiLTljMGQtMWUyZjNhNGI1YzZkIiwiYWdlbnQiOiJkaWQ6a2V5Ono2TWtvYkNnaVN1enZEM1NkaFBHUVBDQ1NKb0g1OGRQeERXQ1phWkdCbzE0S3draSIsImV2ZW50IjoiY2FsbCIsInNjb3BlcyI6WyJub3RlczpkZWxldGUiXSwib3V0Y29tZSI6ImFsbG93ZWQiLCJhcmdzIjoiU3FfOFNmRjVTVnk5LVlqbG5kcTFWRGxFakVLMWZWY1Jzc1RVNmFwQ1REcyJ9.o1kt_4c_imCTfiKkb0AQHut0R13ZMOT1J2ITm7n2us8jpSuH2CSQX71YqZbPOl3PToyNDYT2_Y82pCGcgCJ4Cg",
+      "document": {
+        "id": "did:web:server.example.com",
+        "verificationMethod": [
+          {
+            "id": "did:web:server.example.com#key-1",
+            "type": "JsonWebKey2020",
+            "controller": "did:web:server.example.com",
+            "publicKeyJwk": {
+              "kty": "OKP",
+              "crv": "Ed25519",
+              "x": "1nCeUzuNd9ZAfQQS1dT27ts5UMnN6fkL46kk_h6iOp8"
+            }
+          }
+        ],
+        "assertionMethod": [
+          "did:web:server.example.com#key-1"
+        ]
+      },
+      "asksForDocument": true,
+      "expect": {
+        "valid": false,
+        "code": "invalid_proof",
+        "transient": false
+      }
+    },
+    {
+      "id": "key-for-signing-in",
+      "description": "A key the document lists under authentication and not assertionMethod.",
+      "record": "eyJhbGciOiJFZERTQSIsInR5cCI6Imt5YS1jYWxsLXJlY29yZCtqd3QiLCJraWQiOiJkaWQ6d2ViOnNlcnZlci5leGFtcGxlLmNvbSNrZXktMSJ9.eyJpc3MiOiJkaWQ6d2ViOnNlcnZlci5leGFtcGxlLmNvbSIsImF1ZCI6ImRpZDp3ZWI6d2FsbGV0LmV4YW1wbGUiLCJqdGkiOiJBQUVDQXdRRkJnY0lDUW9MREEwT0R4QVIiLCJpYXQiOjE3NTAwMDAwMDAsImdyYW50IjoidXJuOnV1aWQ6M2YyYjhjNjQtNWQxZS00YTdiLTljMGQtMWUyZjNhNGI1YzZkIiwiYWdlbnQiOiJkaWQ6a2V5Ono2TWtvYkNnaVN1enZEM1NkaFBHUVBDQ1NKb0g1OGRQeERXQ1phWkdCbzE0S3draSIsImV2ZW50IjoiY2FsbCIsInNjb3BlcyI6WyJub3Rlczp3cml0ZSJdLCJvdXRjb21lIjoiYWxsb3dlZCIsImFyZ3MiOiJTcV84U2ZGNVNWeTktWWpsbmRxMVZEbEVqRUsxZlZjUnNzVFU2YXBDVERzIn0.o1kt_4c_imCTfiKkb0AQHut0R13ZMOT1J2ITm7n2us8jpSuH2CSQX71YqZbPOl3PToyNDYT2_Y82pCGcgCJ4Cg",
+      "document": {
+        "id": "did:web:server.example.com",
+        "verificationMethod": [
+          {
+            "id": "did:web:server.example.com#key-1",
+            "type": "JsonWebKey2020",
+            "controller": "did:web:server.example.com",
+            "publicKeyJwk": {
+              "kty": "OKP",
+              "crv": "Ed25519",
+              "x": "1nCeUzuNd9ZAfQQS1dT27ts5UMnN6fkL46kk_h6iOp8"
+            }
+          }
+        ],
+        "authentication": [
+          "did:web:server.example.com#key-1"
+        ]
+      },
+      "asksForDocument": true,
+      "expect": {
+        "valid": false,
+        "code": "key_not_authorized",
+        "transient": false
+      }
+    },
+    {
+      "id": "kid-not-listed",
+      "description": "A document that lists no method of the kid.",
+      "record": "eyJhbGciOiJFZERTQSIsInR5cCI6Imt5YS1jYWxsLXJlY29yZCtqd3QiLCJraWQiOiJkaWQ6d2ViOnNlcnZlci5leGFtcGxlLmNvbSNrZXktMSJ9.eyJpc3MiOiJkaWQ6d2ViOnNlcnZlci5leGFtcGxlLmNvbSIsImF1ZCI6ImRpZDp3ZWI6d2FsbGV0LmV4YW1wbGUiLCJqdGkiOiJBQUVDQXdRRkJnY0lDUW9MREEwT0R4QVIiLCJpYXQiOjE3NTAwMDAwMDAsImdyYW50IjoidXJuOnV1aWQ6M2YyYjhjNjQtNWQxZS00YTdiLTljMGQtMWUyZjNhNGI1YzZkIiwiYWdlbnQiOiJkaWQ6a2V5Ono2TWtvYkNnaVN1enZEM1NkaFBHUVBDQ1NKb0g1OGRQeERXQ1phWkdCbzE0S3draSIsImV2ZW50IjoiY2FsbCIsInNjb3BlcyI6WyJub3Rlczp3cml0ZSJdLCJvdXRjb21lIjoiYWxsb3dlZCIsImFyZ3MiOiJTcV84U2ZGNVNWeTktWWpsbmRxMVZEbEVqRUsxZlZjUnNzVFU2YXBDVERzIn0.o1kt_4c_imCTfiKkb0AQHut0R13ZMOT1J2ITm7n2us8jpSuH2CSQX71YqZbPOl3PToyNDYT2_Y82pCGcgCJ4Cg",
+      "document": {
+        "id": "did:web:server.example.com",
+        "verificationMethod": [],
+        "assertionMethod": []
+      },
+      "asksForDocument": true,
+      "expect": {
+        "valid": false,
+        "code": "key_not_authorized",
+        "transient": false
+      }
+    },
+    {
+      "id": "method-with-no-key",
+      "description": "A method under assertionMethod that publishes no key.",
+      "record": "eyJhbGciOiJFZERTQSIsInR5cCI6Imt5YS1jYWxsLXJlY29yZCtqd3QiLCJraWQiOiJkaWQ6d2ViOnNlcnZlci5leGFtcGxlLmNvbSNrZXktMSJ9.eyJpc3MiOiJkaWQ6d2ViOnNlcnZlci5leGFtcGxlLmNvbSIsImF1ZCI6ImRpZDp3ZWI6d2FsbGV0LmV4YW1wbGUiLCJqdGkiOiJBQUVDQXdRRkJnY0lDUW9MREEwT0R4QVIiLCJpYXQiOjE3NTAwMDAwMDAsImdyYW50IjoidXJuOnV1aWQ6M2YyYjhjNjQtNWQxZS00YTdiLTljMGQtMWUyZjNhNGI1YzZkIiwiYWdlbnQiOiJkaWQ6a2V5Ono2TWtvYkNnaVN1enZEM1NkaFBHUVBDQ1NKb0g1OGRQeERXQ1phWkdCbzE0S3draSIsImV2ZW50IjoiY2FsbCIsInNjb3BlcyI6WyJub3Rlczp3cml0ZSJdLCJvdXRjb21lIjoiYWxsb3dlZCIsImFyZ3MiOiJTcV84U2ZGNVNWeTktWWpsbmRxMVZEbEVqRUsxZlZjUnNzVFU2YXBDVERzIn0.o1kt_4c_imCTfiKkb0AQHut0R13ZMOT1J2ITm7n2us8jpSuH2CSQX71YqZbPOl3PToyNDYT2_Y82pCGcgCJ4Cg",
+      "document": {
+        "id": "did:web:server.example.com",
+        "verificationMethod": [
+          {
+            "id": "did:web:server.example.com#key-1",
+            "type": "JsonWebKey2020",
+            "controller": "did:web:server.example.com"
+          }
+        ],
+        "assertionMethod": [
+          "did:web:server.example.com#key-1"
+        ]
+      },
+      "asksForDocument": true,
+      "expect": {
+        "valid": false,
+        "code": "did_invalid",
+        "transient": false
+      }
+    },
+    {
+      "id": "key-of-small-order",
+      "description": "The identity point as the published key, under which one signature holds for every record.",
+      "record": "eyJhbGciOiJFZERTQSIsInR5cCI6Imt5YS1jYWxsLXJlY29yZCtqd3QiLCJraWQiOiJkaWQ6d2ViOnNlcnZlci5leGFtcGxlLmNvbSNrZXktMSJ9.eyJpc3MiOiJkaWQ6d2ViOnNlcnZlci5leGFtcGxlLmNvbSIsImF1ZCI6ImRpZDp3ZWI6d2FsbGV0LmV4YW1wbGUiLCJqdGkiOiJBQUVDQXdRRkJnY0lDUW9MREEwT0R4QVIiLCJpYXQiOjE3NTAwMDAwMDAsImdyYW50IjoidXJuOnV1aWQ6M2YyYjhjNjQtNWQxZS00YTdiLTljMGQtMWUyZjNhNGI1YzZkIiwiYWdlbnQiOiJkaWQ6a2V5Ono2TWtvYkNnaVN1enZEM1NkaFBHUVBDQ1NKb0g1OGRQeERXQ1phWkdCbzE0S3draSIsImV2ZW50IjoiY2FsbCIsInNjb3BlcyI6WyJub3Rlczp3cml0ZSJdLCJvdXRjb21lIjoiYWxsb3dlZCIsImFyZ3MiOiJTcV84U2ZGNVNWeTktWWpsbmRxMVZEbEVqRUsxZlZjUnNzVFU2YXBDVERzIn0.AQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+      "document": {
+        "id": "did:web:server.example.com",
+        "verificationMethod": [
+          {
+            "id": "did:web:server.example.com#key-1",
+            "type": "JsonWebKey2020",
+            "controller": "did:web:server.example.com",
+            "publicKeyJwk": {
+              "kty": "OKP",
+              "crv": "Ed25519",
+              "x": "AQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+            }
+          }
+        ],
+        "assertionMethod": [
+          "did:web:server.example.com#key-1"
+        ]
+      },
+      "asksForDocument": true,
+      "expect": {
+        "valid": false,
+        "code": "did_invalid",
+        "transient": false
+      }
+    },
+    {
+      "id": "document-unavailable",
+      "description": "A document that cannot be read: a later try may find it.",
+      "record": "eyJhbGciOiJFZERTQSIsInR5cCI6Imt5YS1jYWxsLXJlY29yZCtqd3QiLCJraWQiOiJkaWQ6d2ViOnNlcnZlci5leGFtcGxlLmNvbSNrZXktMSJ9.eyJpc3MiOiJkaWQ6d2ViOnNlcnZlci5leGFtcGxlLmNvbSIsImF1ZCI6ImRpZDp3ZWI6d2FsbGV0LmV4YW1wbGUiLCJqdGkiOiJBQUVDQXdRRkJnY0lDUW9MREEwT0R4QVIiLCJpYXQiOjE3NTAwMDAwMDAsImdyYW50IjoidXJuOnV1aWQ6M2YyYjhjNjQtNWQxZS00YTdiLTljMGQtMWUyZjNhNGI1YzZkIiwiYWdlbnQiOiJkaWQ6a2V5Ono2TWtvYkNnaVN1enZEM1NkaFBHUVBDQ1NKb0g1OGRQeERXQ1phWkdCbzE0S3draSIsImV2ZW50IjoiY2FsbCIsInNjb3BlcyI6WyJub3Rlczp3cml0ZSJdLCJvdXRjb21lIjoiYWxsb3dlZCIsImFyZ3MiOiJTcV84U2ZGNVNWeTktWWpsbmRxMVZEbEVqRUsxZlZjUnNzVFU2YXBDVERzIn0.o1kt_4c_imCTfiKkb0AQHut0R13ZMOT1J2ITm7n2us8jpSuH2CSQX71YqZbPOl3PToyNDYT2_Y82pCGcgCJ4Cg",
+      "document": null,
+      "asksForDocument": true,
+      "expect": {
+        "valid": false,
+        "code": "did_unavailable",
+        "transient": true
+      }
+    },
+    {
+      "id": "not-a-record",
+      "description": "Text that is no record: no document is asked for.",
+      "record": "e30.e30.-Ym7wYCM4Re2Y8vBdhlxsdZNwKhvhUDSgBlTMmCJb44vkIolmm9zI5S78gYQS1P39guG0ljBGdF6GxJYVaA6AQ",
+      "document": {
+        "id": "did:web:server.example.com",
+        "verificationMethod": [
+          {
+            "id": "did:web:server.example.com#key-1",
+            "type": "JsonWebKey2020",
+            "controller": "did:web:server.example.com",
+            "publicKeyJwk": {
+              "kty": "OKP",
+              "crv": "Ed25519",
+              "x": "1nCeUzuNd9ZAfQQS1dT27ts5UMnN6fkL46kk_h6iOp8"
+            }
+          }
+        ],
+        "assertionMethod": [
+          "did:web:server.example.com#key-1"
+        ]
+      },
+      "asksForDocument": false,
+      "expect": {
+        "valid": false,
+        "code": "invalid_proof",
+        "transient": false
+      }
+    },
+    {
+      "id": "agent-as-iss",
+      "description": "A record in the format whose issuer is the agent, a did:key, is refused as no record, since an issuer names a host.",
+      "record": "eyJhbGciOiJFZERTQSIsInR5cCI6Imt5YS1jYWxsLXJlY29yZCtqd3QiLCJraWQiOiJkaWQ6d2ViOnNlcnZlci5leGFtcGxlLmNvbSNrZXktMSJ9.eyJpc3MiOiJkaWQ6a2V5Ono2TWtvYkNnaVN1enZEM1NkaFBHUVBDQ1NKb0g1OGRQeERXQ1phWkdCbzE0S3draSIsImF1ZCI6ImRpZDp3ZWI6d2FsbGV0LmV4YW1wbGUiLCJqdGkiOiJBQUVDQXdRRkJnY0lDUW9MREEwT0R4QVIiLCJpYXQiOjE3NTAwMDAwMDAsImdyYW50IjoidXJuOnV1aWQ6M2YyYjhjNjQtNWQxZS00YTdiLTljMGQtMWUyZjNhNGI1YzZkIiwiYWdlbnQiOiJkaWQ6a2V5Ono2TWtvYkNnaVN1enZEM1NkaFBHUVBDQ1NKb0g1OGRQeERXQ1phWkdCbzE0S3draSIsImV2ZW50IjoiY2FsbCIsInNjb3BlcyI6WyJub3Rlczp3cml0ZSJdLCJvdXRjb21lIjoiYWxsb3dlZCIsImFyZ3MiOiJTcV84U2ZGNVNWeTktWWpsbmRxMVZEbEVqRUsxZlZjUnNzVFU2YXBDVERzIn0.zi9_3ywobKoU7XzDFF-x13c3w1bC7szwWnTd3z9-iFkqHjBkAz9NuPUaZM0B-h5MIK20t3V7V_HxCrQObU2BBQ",
+      "document": {
+        "id": "did:web:server.example.com",
+        "verificationMethod": [
+          {
+            "id": "did:web:server.example.com#key-1",
+            "type": "JsonWebKey2020",
+            "controller": "did:web:server.example.com",
+            "publicKeyJwk": {
+              "kty": "OKP",
+              "crv": "Ed25519",
+              "x": "1nCeUzuNd9ZAfQQS1dT27ts5UMnN6fkL46kk_h6iOp8"
+            }
+          }
+        ],
+        "assertionMethod": [
+          "did:web:server.example.com#key-1"
+        ]
+      },
+      "asksForDocument": false,
+      "expect": {
+        "valid": false,
+        "code": "invalid_proof",
+        "transient": false
+      }
     }
   ],
   "keys": [

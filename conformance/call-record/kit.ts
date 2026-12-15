@@ -24,6 +24,8 @@ export const GRANT = 'urn:uuid:3f2b8c64-5d1e-4a7b-9c0d-1e2f3a4b5c6d';
 export const CALL_ID = 'AAECAwQFBgcICQoLDA0ODxAR';
 
 const server = fixedParty('org.kya-os/conformance/call-record/server');
+/** Another party, whose key the server's document does not list. */
+export const OTHER = fixedParty('org.kya-os/conformance/call-record/other');
 export const AGENT = fixedParty('org.kya-os/conformance/call-record/agent');
 /** The secret the record keys derive from: 32 bytes, test-only. */
 export const SECRET = Uint8Array.from({ length: 32 }, (_, index) => index);
@@ -34,20 +36,21 @@ export const ARGUMENTS = { note: 'buy milk', done: false };
 export const SERVER_JWK = { ...publicKeyToJwk(Uint8Array.from(Buffer.from(server.publicKey, 'base64'))), kid: SERVER_KID };
 export const AGENT_JWK = publicKeyToJwk(extractPublicKeyFromDidKey(AGENT.did)!);
 
-/** The server's private key, from the 32-byte seed of its fixed party. */
-const signingKey = createPrivateKey({
-  key: Buffer.concat([ED25519_PKCS8_DER_HEADER, Buffer.from(server.privateKey, 'base64').subarray(0, ED25519_KEY_SIZE)]),
-  format: 'der',
-  type: 'pkcs8',
-});
+/** The private key of a party, from the 32-byte seed of its fixed key. */
+const privateKeyOf = (party: { privateKey: string }) =>
+  createPrivateKey({
+    key: Buffer.concat([ED25519_PKCS8_DER_HEADER, Buffer.from(party.privateKey, 'base64').subarray(0, ED25519_KEY_SIZE)]),
+    format: 'der',
+    type: 'pkcs8',
+  });
 
 /** `text` as a compact JWS's segment. */
 const segment = (text: string): string => base64urlEncodeFromString(text);
 
-/** A compact JWS of `headerText` and `payloadText`, as written, signed by the server's key unless another is given. */
-export function compact(headerText: string, payloadText: string, signature?: Uint8Array): string {
+/** A compact JWS of `headerText` and `payloadText`, as written, with `signature` if given, else signed by `by`, the server's key unless another is. */
+export function compact(headerText: string, payloadText: string, signature?: Uint8Array, by: { privateKey: string } = server): string {
   const signing = `${segment(headerText)}.${segment(payloadText)}`;
-  const bytes = signature ?? sign(null, Buffer.from(signing), signingKey);
+  const bytes = signature ?? sign(null, Buffer.from(signing), privateKeyOf(by));
   return `${signing}.${base64urlEncodeFromBytes(new Uint8Array(bytes))}`;
 }
 
@@ -72,8 +75,8 @@ export async function allowedPayload(): Promise<Record<string, unknown>> {
 }
 
 /** The record of `payload` under `header`, both as JSON. */
-export const recordOf = (payload: Record<string, unknown>, header: Record<string, unknown> = HEADER): string =>
-  compact(JSON.stringify(header), JSON.stringify(payload));
+export const recordOf = (payload: Record<string, unknown>, header: Record<string, unknown> = HEADER, by?: { privateKey: string }): string =>
+  compact(JSON.stringify(header), JSON.stringify(payload), undefined, by);
 
 /** `payload` with each member of `changes` set, and a member whose change is `undefined` removed. */
 export function changed(payload: Record<string, unknown>, changes: Record<string, unknown>): Record<string, unknown> {

@@ -469,6 +469,8 @@ A server makes a `call` record, allowed or refused, only once the agent's proof 
 A call whose proof failed is not the agent's, nor the person's, and a record names the agent, so it never says that the agent tried; and anyone who held a copy of a grant could otherwise fill the person's page and use up the grant's limit.
 A server that answers a grant it finds ended or revoked before it looks at the proof checks the proof too, before it makes the record.
 A `stopped` record has no more, and needs no proof of a call, since it speaks only of the business's own list.
+A server learns that its operator stopped an agent where its `operatorList` denies a grant that verified, and `createPresentedGrantCheck` then answers the refusal (`stage: "grant"`, code `delegation_revoked`) with `verified`: the grant as a valid answer has it, without `expiresAt`, since the walk reports that only for a chain that passed.
+The list is asked only once every signature, the root, the audience and the status held, so `verified` is never on another refusal, and a list that cannot answer, which refuses as `status_unavailable`, carries none.
 It says that the operator's list, the server's own denials, now denies the grant (SPEC.md §6.5.3), and is sent once for a grant.
 `jti` follows from the grant, so a server that restarted and sends it again sends a record with the same `jti`, though not the same `iat`, and a wallet that keeps one row for each grant and `jti` keeps one.
 

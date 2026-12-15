@@ -1,0 +1,15 @@
+kind: Added
+body: |-
+    **A server can send call records to a person's wallet.** Give
+    `delegation.callRecords: createCallRecordSender()`, imported from
+    `@kya-os/mcp/delegation`, and the server signs a short record of each call
+    a listed wallet's grant allowed, of a call it refused for its scope, and of
+    a stop by its operator, and sends them in batches to the address the
+    wallet's DID document names as `#call-records`. A server that gives none
+    carries none of this code and sends nothing. The records hold no tool
+    name, no argument and no result, only a keyed hash of the arguments that
+    only the server can check. A server whose DID is not on the web sends none,
+    and an identity that is a key handle gives its own secret. The grant
+    requests of a server that sends say so. REFERENCE-IMPLEMENTATION.md has the
+    format, the sender's rules and the wallet's.
+time: 2026-12-15T14:30:00.000000-06:00

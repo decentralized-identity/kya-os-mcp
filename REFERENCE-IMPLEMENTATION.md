@@ -523,6 +523,62 @@ It refuses at the first of these, and stores nothing:
 A call that was allowed after the grant ended or ran out is kept, and flagged, since it is the server's own word that it let the call through.
 A sender stops retrying a record an hour before the wallet's 24 hours are out, so that its last try is never late.
 The records of one request are held to these one by one, and the answer says which were refused.
+#### Sending records
+
+A server turns sending on by giving what it imports: `delegation.callRecords: createCallRecordSender()`, from `@kya-os/mcp/delegation`.
+A server that gives none carries none of the code behind it, and sends nothing to any wallet, since an open library does not send use data to another host unasked.
+The gate does not know the sender, only the `CallRecordSink` it implements, so a runtime or a gateway gives a sink of its own.
+A server that gives one states `records: true` in the grant requests it signs, unless its DID is not on the web.
+
+The gate tells the sink after the call, without waiting for it, and a throw, a rejection or a sink that never answers changes nothing for the call.
+It tells it of a call a listed wallet's grant allowed, once the tool has answered.
+A tool that fails with its own error was still allowed, so the call is told all the same.
+It takes the arguments' canonical bytes before the tool runs, since a tool may change the object it was given; arguments that cannot be canonicalized give no record, and one log line says so.
+It tells a call it refused for its scope, as `insufficient_scope`, where the agent's proof of the call verified.
+The refusals of an ended or revoked grant come before the gate reads the proof, so the gate tells none of them; a gateway or a runtime that checks the proof of such a call may tell it with `reason` as the format lists.
+It tells a stop where `delegation.operatorList` denies a grant that verified.
+
+The default sender signs a record once and keeps the signed text, so a record that stays is sent as the same text and never signed again.
+Its store is a port, `CallRecordStore`: in memory by default, which a restart empties, or a runtime's own, with `autoFlush: false` and its own alarm calling `flush()`, which resolves to when the next record is due.
+The store holds at most 10,000 records by default and drops the oldest.
+A server whose DID is not on the web (`callRecordServerOnWeb`: a local name, or a loopback or private address) queues none, and one log line says so, since no wallet can read its DID document.
+An identity that is a `CryptoKey` handle needs `createCallRecordSender({ secret })`, or it sends none, and one log line says so.
+
+The wallet takes records at the address of its `#call-records` service, of type `KyaOsCallRecords`, beside `#grant-requests`: `{ "records": "<an https address>" }`.
+A sender reads it from the wallet's DID document, and drops the records of a wallet that names none.
+One request carries records of one server and one wallet, at most 100 records and 262,144 bytes of body, and the sender stops at whichever comes first.
+It is a POST of `{ "records": ["<record>", ...] }` and follows no redirect, waits at most ten seconds, and reads at most 64 KiB of the answer.
+
+The answer is a 200 with `{ "results": [...] }`, one result for each record, in the request's order:
+
+| Result | The sender |
+| --- | --- |
+| `{ "status": "kept" }` | ends the record |
+| `{ "status": "refused", "fault": "<fault>" }` | ends it, and tells `onDrop` |
+| `{ "status": "later", "retryAfter": <seconds> }` | keeps it for that long |
+| a status it does not know, or a result that is missing | keeps it, as `later` |
+
+The faults a wallet gives are those of `readCallRecord` and `callRecordFault`, and `not_signed`, `server_not_on_web` and `too_many`.
+A 429 or a 503 keeps every record until `Retry-After`, in seconds or as a date.
+A 400, a 413 or a 415 splits the batch in half and sends each half, and a single record that still gets one is dropped, with one log line.
+Anything else, and a request that gets no answer, keeps every record for a later try, after 30 seconds and then twice as long, at most an hour.
+A sender keeps a record for 23 hours and then drops it, an hour before the wallet's 24 are out, so its last try is never late.
+
+A record sent again, character for character, is answered `kept` without another signature check, so a sender that lost the answer sends the batch again.
+A wallet answers a record that is ahead of its own clock by more than 120 seconds `later`, with `retryAfter` the seconds until it is within 120, since the call happened and only the clocks differ.
+It answers `refused` as `not_yet_valid` only for a record more than 24 hours ahead, which no clock explains.
+The sender logs a line for a `not_yet_valid` it is told, since the server's clock is the operator's to set right.
+
+A wallet makes the checks of a request in this order: the form of each record; `unknown_grant`; a record already kept; the other faults, `wrong_agent`, `scope_not_granted` and the time; `server_not_on_web`; the signature; the server's count, which is `later`; and `too_many`.
+A server whose DID names the host `localhost`, with or without a port, is on somebody's own computer.
+The wallet cannot read its DID document, so it refuses its records as `server_not_on_web`, even for a grant it holds.
+A sender's rule is wider, a local name or a loopback or private address, so such a record is never sent.
+
+A server that replaces the key it signs records with publishes the new key before it signs with it, so that a record is never signed by a key a wallet's copy of the document does not list.
+A wallet answers a record whose `kid` its document does not list `later` while a read of the document that could show the key is still owed, and `not_signed` after it.
+A read counts as late enough once it was made at least 120 seconds after the record's `iat`.
+The old key stays listed until the records signed with it have been sent, or for 24 hours, since a record waits in a sender's queue for up to 23, and a record whose key was taken out of the document cannot be checked and is refused as `not_signed`.
+
 `signCallRecord` writes a record and reads it back as a wallet will, so it throws a `TypeError` naming the member the format does not take.
 It is given the 32-byte secret the keys derive from, and takes the arguments as their canonical bytes (`canonicalArgumentsOf`), which a server takes before the tool runs, since a tool may change the object it was given.
 Arguments that cannot be canonicalized give no record.

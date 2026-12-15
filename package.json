@@ -117,6 +117,13 @@
     "AUDITABILITY.md",
     "CONFORMANCE.md",
     "SPEC.md",
+    "SPEC-*.md",
+    "REFERENCE-IMPLEMENTATION.md",
+    "DEPRECATIONS.md",
+    "GOVERNANCE.md",
+    "CODEOWNERS",
+    "CONTRIBUTING.md",
+    "SECURITY.md",
     "UPGRADING.md"
   ],
   "scripts": {

@@ -148,6 +148,9 @@ When an agent calls `checkout` without a delegation credential, it gets back a `
 
 ### Take grants people make in their own wallets
 
+**A wallet grant can authorize repeated calls.** The one-time code collects the grant. The agent can reuse it within its scope and lifetime until it is revoked.
+For example, approving `orders.place` does not establish that a person approved a particular $500 purchase. The signed grant request carries no payee, amount or currency. Where a purchase needs individual approval, verify separate evidence bound to those exact terms before execution.
+
 List the wallets you take grants from, and your server asks the person itself: it signs what it asks, and their wallet shows them that.
 
 ```typescript
@@ -203,15 +206,19 @@ The format, the wallet's side and every check are in [REFERENCE-IMPLEMENTATION.m
 
 ### Check which delegation a call was decided under
 
+From a source checkout, run `pnpm test:adopters delegated-call` for a complete walkthrough against the packed SDK, from key generation to checking exported evidence. Follow the numbered blocks in `adopters/fixtures/delegated-call.ts`.
+
 SPEC.md §7.8 defines two claims a response proof may carry about a delegated call: `delegationRef`, the reference of the credential the caller presented, and `delegationChainDigest`, a digest of the whole chain, root to leaf.
 A reference is a name and does not pin bytes; the digest does.
-Signing either claim from the server is not part of this release: `withKyaOs` sets neither, and the verifier checks both against a chain it is given.
+Set `bindResponseProofs: true` in `withKyaOs` to sign the presented delegation and bind a response to a request proof. The option defaults to false in 1.x.
+For an allowed call, use `delegation.holderBinding: 'enforce'` so the server verifies the request proof. Save that proof alongside the chain and the response. Two invocations with identical arguments can have different request proofs.
 Whoever holds the chain checks it against a proof that carries them:
 
 ```typescript
 const result = await verifier.verifyProofArtifact(proof, serverKey, {
   request,
   response,
+  requestProof: sentProof, // the exact proof the caller sent
   delegationChain: [root, middle, leaf], // root first: credential objects or compact VC-JWTs
 });
 // result.valid: the proof's signer allowed this call under exactly this chain

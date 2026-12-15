@@ -16,7 +16,7 @@ import {
 import { canonicalizeJson } from '../dist/utils/canonical-json.js';
 import { computeRequestHash } from '../dist/card/index.js';
 import { canonicalPayloadBytes } from '../dist/card/proof/canonical.js';
-import { CryptoProviderAuditHasher, Rfc9162MerkleTree } from '../dist/audit/index.js';
+import { CryptoProviderAuditHasher, Rfc9162MerkleProver, Rfc9162MerkleTree } from '../dist/audit/index.js';
 
 function stats(samples) {
   const sorted = [...samples].sort((a, b) => a - b);
@@ -130,3 +130,27 @@ await measure('RFC 9162 Merkle root (64 leaves)', 300, async () => {
 await measure('RFC 9162 Merkle verifyInclusion (64)', 500, async () => {
   await tree.verifyInclusion({ leaf: leaves[31], leafIndex: 31, treeSize: 64, root, auditPath: inclusion });
 });
+
+// One export per sample. Share the prover across the batch and rebuild it for the next export.
+// Include the wire encoding and a simultaneous proof check. No external storage or network I/O.
+const batch = await Promise.all(Array.from({ length: 1000 }, (_, i) => crypto.hash(new TextEncoder().encode(`event-${i}`))));
+const concurrent = [];
+let bytes = 0;
+const baselineRss = process.memoryUsage().rss;
+let maxRss = baselineRss;
+await measure('RFC 9162 export (1,000 paths + JSON)', 30, async () => {
+  const prover = new Rfc9162MerkleProver(hasher, batch);
+  const paths = [];
+  for (let i = 0; i < batch.length; i++) {
+    paths.push(await prover.inclusionProof(i));
+    if (i % 100 === 0) maxRss = Math.max(maxRss, process.memoryUsage().rss);
+  }
+  const start = performance.now();
+  const check = verifier.verifyProofArtifact(sampleProof, pubJwk, { request: sampleRequest, response: sampleResponse });
+  bytes = Buffer.byteLength(JSON.stringify({ root: await prover.root(), paths }));
+  if (!(await check).valid) throw new Error('artifact check failed during export');
+  concurrent.push(performance.now() - start);
+  maxRss = Math.max(maxRss, process.memoryUsage().rss);
+});
+console.log('Encoded bytes per export', bytes, 'sampled process RSS increase (bytes)', maxRss - baselineRss);
+console.log('Proof check overlapping JSON export (ms, last 30 samples)', stats(concurrent.slice(-30)));

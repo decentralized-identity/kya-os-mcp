@@ -81,9 +81,42 @@ export function probeHostOf(handle: object, server?: unknown): ProbeHost | undef
   return hosts.get(handle)?.(server);
 }
 
-/** The key of a server's settings: its values, and which hooks it gives, but not the hooks themselves, which a key cannot tell apart. */
-export function settingsKey(parts: Record<string, unknown>): string {
-  return JSON.stringify(parts, (_name, value: unknown) => (typeof value === "function" ? "[hook]" : value));
+/** What a setting is as part of a key: a string, number or boolean as it is, a list of strings as it is, `"given"` for anything else, and `"unreadable"` where reading it threw. */
+type Plain = string | number | boolean | readonly string[] | null | undefined;
+
+function plainOf(value: unknown): Plain {
+  if (value === undefined || value === null || typeof value === "boolean" || typeof value === "string") return value;
+  if (typeof value === "number") return Number.isFinite(value) ? value : "given";
+  if (Array.isArray(value) && value.every((one): one is string => typeof one === "string")) return [...value];
+  return "given";
+}
+
+/** The setting `name` of `config` as a plain value, read once and never walked: anything a host passes that is not plain is only "given". */
+function settingOf(config: unknown, name: string): Plain {
+  try {
+    return plainOf((config as Record<string, unknown> | null | undefined)?.[name]);
+  } catch {
+    return "unreadable";
+  }
+}
+
+/** The settings of `delegation` a server reads a grant by, by name: these, and which hooks are given, and nothing else of it. */
+const READING_SETTINGS = [
+  "trustedRootIssuers", "trustedRootWallets", "holderBinding", "requestBinding", "dependencyTimeoutMs", "totalTimeoutMs", "maxChainLength",
+  "allowAnyRootIssuer", "refusalSuite", "operatorList", "statusListResolver", "revocationChecker", "resolveDelegationChain", "didResolver",
+  "didResolvers", "fetchProvider", "verificationCache", "didWebvh", "statusListCacheTtlMs", "didCacheTtlMs", "development",
+] as const;
+
+/**
+ * The key of a server's settings: its server DID, the values of the named settings of `delegation` that are plain, and "given" for each that is not, a
+ * hook or anything else. Two servers with one key run the suite once. Nothing a host passes is walked, so none can throw, loop, or change the key by
+ * what it holds: a client, a counter or a BigInt in a hook is "given" and no more. The key therefore cannot tell two functions given as one hook apart.
+ */
+export function settingsKey(serverDid: string, delegation: unknown, extra: Record<string, unknown> = {}): string {
+  const plain: Record<string, Plain> = { serverDid: plainOf(serverDid) };
+  for (const name of READING_SETTINGS) plain[name] = settingOf(delegation, name);
+  for (const name of Object.keys(extra).sort()) plain[`x.${name}`] = plainOf(extra[name]);
+  return JSON.stringify(plain);
 }
 
 const verifications = new WeakMap<object, { readonly trust: CallTrust; readonly presentation: PresentationCheck }>();

@@ -234,8 +234,11 @@ export interface KyaOsDelegationConfig {
    * - `"warn"`: the run is logged and the server serves.
    * - `"off"`: no run.
    *
-   * The suite runs once for a server DID and the settings it reads a grant by in a process, however often the server is built. It needs no
-   * network. Without `trustedRootWallets` it does not run. A host with no start runs it by calling `runPersonGrantRefusals` itself. Any other
+   * The suite runs once for a server DID and the settings it reads a grant by in a process, however often the server is built; a server whose DID
+   * is made anew for each request runs it at each start, so give it `"off"`. Its own parties need no network, but it asks the hooks you gave
+   * (`operatorList`, `revocationChecker`, `resolveDelegationChain`, a status list resolver) as they are, so a start can wait for them up to 15
+   * seconds in all. Without `trustedRootWallets` it does not run. It runs where the KYA-OS transport starts, in `withKyaOs` and `serveInProcess`: a
+   * server over the low-level `Server` built with `createKyaOsMiddleware`, and a host with no start, call `runPersonGrantRefusals` themselves. Any other
    * value throws a `TypeError` naming the option.
    */
   refusalSuite?: "enforce" | "strict" | "warn" | "off";

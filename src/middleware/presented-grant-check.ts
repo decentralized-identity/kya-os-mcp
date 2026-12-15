@@ -384,7 +384,7 @@ export function createPresentedGrantCheck(options: PresentedGrantCheckOptions): 
       holderRule: (serverDid, nonces) => ({ serverDid, holderBinding, requestBinding, proofVerifier: proofVerifierFor(serverDid, nonces), hash }),
       throwawayNonces: () => new MemoryNonceCacheProvider(),
       mode: "off",
-      key: settingsKey({ serverDid: trust.serverDid, wallets: trust.trustedRootWallets, issuers: trust.trustedRootIssuers, holderBinding, requestBinding, delegation: options.delegation, didCacheTtlMs, statusListCacheTtlMs, development, operatorList: trust.operatorList !== undefined }),
+      key: settingsKey(trust.serverDid, options.delegation, { wallets: trust.trustedRootWallets, issuers: trust.trustedRootIssuers, operatorList: trust.operatorList, development, holderBinding, requestBinding, didCacheTtlMs, statusListCacheTtlMs }),
     };
   });
   return checker;

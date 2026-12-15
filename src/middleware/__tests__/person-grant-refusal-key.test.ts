@@ -20,8 +20,10 @@ async function serverOf(delegation: Record<string, unknown> = {}) {
   const keys = await crypto.generateKeyPair();
   const did = generateDidKeyFromBase64(keys.publicKey);
   const identity = { did, kid: `${did}#${didKeyFragment(did)}`, ...keys };
-  return (over: Record<string, unknown> = {}) =>
-    createKyaOsMiddleware({ identity, session: { sessionTtlMinutes: 60 }, delegation: { trustedRootWallets: [WALLET], refusalSuite: 'warn', ...delegation, ...over } as never }, crypto);
+  // Copied by descriptor, so that a getter stays a getter and is not called here.
+  const merged = (over: Record<string, unknown>): Record<string, unknown> =>
+    Object.defineProperties({ trustedRootWallets: [WALLET], refusalSuite: 'warn' }, { ...Object.getOwnPropertyDescriptors(delegation), ...Object.getOwnPropertyDescriptors(over) });
+  return (over: Record<string, unknown> = {}) => createKyaOsMiddleware({ identity, session: { sessionTtlMinutes: 60 }, delegation: merged(over) as never }, crypto);
 }
 const quietly = () => vi.spyOn(logger, 'error').mockImplementation(() => undefined);
 
@@ -45,9 +47,11 @@ describe('what a host passes is never walked, and never throws', () => {
         return this.#secret > 5n;
       }
     }
-    const hostile = { get hostile(): never { throw new Error('a getter'); } };
+    // A setting only the suite's key reads, whose getter throws.
+    const delegation: Record<string, unknown> = { statusListResolver: new Reader(), extra: 10n };
+    Object.defineProperty(delegation, 'didCacheTtlMs', { enumerable: true, get(): never { throw new Error('a getter'); } });
     const error = quietly();
-    const make = await serverOf({ statusListResolver: new Reader(), extra: 10n, ...hostile });
+    const make = await serverOf(delegation);
     expect(await serveInProcess(make()).tool('t', reply)({})).toBeDefined();
     error.mockRestore();
   });

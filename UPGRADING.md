@@ -10,7 +10,7 @@ CHANGELOG.md says what changed and names the section here that says what to do a
 
 A server that sets `delegation.trustedRootWallets` now runs the refusal suite of `kya-person-grant-1` when its transport starts, and does not serve, with `connect()` rejecting a `PersonGrantRefusalError`, if one of the bad grants is admitted.
 See [the refusal suite](./REFERENCE-IMPLEMENTATION.md#the-refusal-suite) for what it tries.
-It needs no network, runs once for a server and its settings in a process, and takes about 25 ms once the modules are loaded.
+Its own parties need no network, but it asks the hooks you gave (`operatorList`, `revocationChecker`, `resolveDelegationChain`, a status list resolver) as they are, so a start can wait for them up to 15 seconds in all. It runs once for a server and its settings in a process, and takes about 25 ms once the modules are loaded.
 
 Do I need to do anything?
 Not if your server refuses what the profile says: it starts as before.
@@ -19,6 +19,8 @@ A status list resolver of your own that answers clear for every entry, which som
 A status list resolver of your own that cannot answer the suite's list leaves the run `unexercised`, logged once, and the server serves.
 `delegation.refusalSuite` takes `"warn"` (log and serve), `"strict"` (refuse on anything but a pass) and `"off"`.
 A host with no start, such as a gateway, calls `runPersonGrantRefusals(check, server)` in its deploy test or at its own start.
+A server built with `createKyaOsMiddleware` over the low-level `Server` (as `examples/consent-basic` and `examples/consent-full` are) never goes through the KYA-OS transport, so the suite does not run there by itself. Add to its start: `const report = await runPersonGrantRefusals(kyaos); if (report.status === 'failed') throw new PersonGrantRefusalError(report);`.
+A server whose DID is made anew for each request runs the suite at every start; give it `"off"` and run the suite in a deploy test.
 
 ## From 1.29.3 to 1.30.0
 

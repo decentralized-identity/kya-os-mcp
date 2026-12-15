@@ -15,6 +15,7 @@ import type { ToolRequest } from '../../proof/generator.js';
 import { base64ToBytes, base64urlDecodeToBytes, bytesToBase64 } from '../../utils/base64.js';
 import { isSmallOrderEd25519CryptoKey } from '../../utils/ed25519-public-key.js';
 import { isRecord } from '../../utils/guards.js';
+import { sha256 } from '../../utils/digest.js';
 import type { CardProofMeta } from './types.js';
 
 const encoder = new TextEncoder();
@@ -34,7 +35,6 @@ type CryptoKeyLike = object;
 
 /** The minimal WebCrypto surface this module needs — typed locally to avoid a DOM lib dependency. */
 interface SubtleCryptoLike {
-  digest(algorithm: string, data: Uint8Array): Promise<ArrayBuffer>;
   importKey(
     format: 'jwk',
     keyData: RawSigningJwk,
@@ -62,10 +62,7 @@ function subtle(): SubtleCryptoLike {
   return c.subtle;
 }
 
-/** SHA-256 over `bytes`. */
-export async function sha256(bytes: Uint8Array): Promise<Uint8Array> {
-  return new Uint8Array(await subtle().digest('SHA-256', bytes));
-}
+export { sha256 };
 
 /**
  * A RAW EdDSA signature (NOT JWS-framed) over `data` with an Ed25519 private JWK. This is the

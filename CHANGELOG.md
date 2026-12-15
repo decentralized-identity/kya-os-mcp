@@ -14,7 +14,7 @@ Versioning: https://semver.org/spec/v2.0.0.html
   request, response, session, options }`. A browser's bundle of it is 20 KB
   minified, against 30 KB for `ProofGenerator`, whose `verifyProof` a bundler
   keeps. `ProofGenerator` is built on it and signs what it signed.
-  `generateRequestProof` uses it too, and is about 8.6 KB smaller in a bundle.
+  `generateRequestProof` uses it too, and is about 8.4 KB smaller in a bundle.
 - **`context.principal.wallet`, the wallet that admitted a grant's
   root, for a tool that reports its calls.** A tool behind
   `wrapWithDelegation` was handed the root as
@@ -41,7 +41,7 @@ Versioning: https://semver.org/spec/v2.0.0.html
   out".
 - **`@kya-os/mcp/encoding` exports `canonicalizeJSON`, `base58Encode`,
   `base58Decode` and `MAX_BASE58_DECODE_LENGTH`, and nothing else.** A
-  bundler reads 6 modules for them, against 466 through the package root.
+  bundler reads 6 modules for them, against 467 through the package root.
   They are the root's functions, and the root keeps them.
 
 ### Security

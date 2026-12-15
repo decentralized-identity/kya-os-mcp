@@ -54,14 +54,18 @@ describe('callRecordSink', () => {
     expect(warn.mock.calls.filter(([line]) => String(line).includes('canonicalized'))).toHaveLength(1);
   });
 
-  it('tells one stop for a grant, whatever number of calls find it, and none without a wallet', () => {
+  it('tells one stop for a grant once the sink has kept it, whatever number of calls find it, and none without a wallet', async () => {
     const { sink, stops } = spy();
     const gate = callRecordSink(sink);
     const stop = { wallet: CALL.wallet, grant: 'urn:uuid:g', agent: CALL.agent };
+    const tick = (): Promise<void> => new Promise((resolve) => setTimeout(resolve, 5));
     gate.stop(stop, SIGNER);
+    await tick();
     gate.stop(stop, SIGNER);
     gate.stop({ ...stop, grant: 'urn:uuid:other' }, SIGNER);
     gate.stop({ ...stop, wallet: undefined, grant: 'urn:uuid:third' }, SIGNER);
+    await tick();
+    gate.stop(stop, SIGNER);
     expect(stops.map(({ grant }) => grant)).toEqual(['urn:uuid:g', 'urn:uuid:other']);
   });
 

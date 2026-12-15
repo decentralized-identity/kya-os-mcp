@@ -67,8 +67,9 @@ export interface CallRecordSenderOptions {
 
 /** A sink that also sends what it was told, and is what `delegation.callRecords` takes: it is its own gate. */
 export interface CallRecordSender extends CallRecordSink, CallRecordGate {
-  record(call: CallRecordCall, signer: CallRecordSigner): Promise<void>;
-  stopped(stop: CallRecordStop, signer: CallRecordSigner): Promise<void>;
+  /** Whether the record is kept, or needs no keeping (the server is not on the web, or has no secret). `false` says it was not kept: a store failed. */
+  record(call: CallRecordCall, signer: CallRecordSigner): Promise<boolean>;
+  stopped(stop: CallRecordStop, signer: CallRecordSigner): Promise<boolean>;
   /**
    * Sends every record that is due now, once, and resolves when those tries are over, to when the next
    * record is due in whole seconds since the epoch, or `undefined` for none. A call while a pass runs
@@ -170,19 +171,19 @@ export function createCallRecordSender(options: CallRecordSenderOptions = {}): C
     (timer as { unref?: () => void }).unref?.();
   }
 
-  async function queue(what: CallRecordCall | CallRecordStop, signer: CallRecordSigner): Promise<void> {
+  async function queue(what: CallRecordCall | CallRecordStop, signer: CallRecordSigner): Promise<boolean> {
     try {
       if (!callRecordServerOnWeb(signer.did)) {
         sayOnce(`web:${signer.did}`, `[kya-os] No call record is sent for ${describeValue(signer.did)}: its DID is not on the web, so no wallet can read its DID document to check a record.`);
-        return;
+        return true;
       }
       const secret = callRecordSecretOf(signer.privateKey, options.secret);
       if (secret === undefined) {
         sayOnce('secret', '[kya-os] No call record is sent: this server signs with a key handle, which has no secret to derive record keys from. Give createCallRecordSender({ secret }) 32 bytes of your own.');
-        return;
+        return true;
       }
       const stop = 'scopes' in what ? undefined : `${signer.did}\u0000${what.grant}`;
-      if (stop !== undefined && stopsSent.has(stop)) return;
+      if (stop !== undefined && stopsSent.has(stop)) return true;
       const jws = await signCallRecord(what, signer, secret);
       const { jti, iat } = claimsOf(jws);
       const row: CallRecordRow = { key: `${what.grant}\u0000${jti}`, iss: signer.did, wallet: what.wallet, jws, iat, tries: 0, nextTry: seconds() };
@@ -192,8 +193,10 @@ export function createCallRecordSender(options: CallRecordSenderOptions = {}): C
         if (stopsSent.size > MOST_STOPS_KEPT) stopsSent.delete(stopsSent.values().next().value as string);
       }
       schedule(SOON_MS);
+      return true;
     } catch (error) {
       logger.warn(`[kya-os] A call record was not kept: ${loggedWords(error)}`);
+      return false;
     }
   }
 

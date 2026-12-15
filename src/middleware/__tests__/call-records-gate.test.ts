@@ -233,7 +233,10 @@ describe('two grants the gate kept for one agent', () => {
 
   /** A gate where the agent presented two grants, and a list that denies what `deny` holds, or all. */
   async function twoKept(sink: CallRecordSink) {
-    const second = await grantBy(person, agent.did, entryOn(LIST), server.did);
+    // Other scopes, since the gate keeps one grant for an agent, a session and a set of scopes.
+    const second = await grantBy(person, agent.did, entryOn(LIST), server.did, (payload) => {
+      payload.vc.credentialSubject.delegation.constraints.scopes = ['orders:place', 'orders:cancel'];
+    });
     const deny = { all: false, ids: new Set<string>() };
     const gate = await delegationGate({
       server,

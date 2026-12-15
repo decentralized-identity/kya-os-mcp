@@ -62,10 +62,11 @@ export interface DeniedGrant {
 export interface GrantLookup {
   readonly resolved?: ResolvedGrant;
   /**
-   * Set where the operator's list denies a grant the server kept for the agent whose proof the call
-   * carries: the grant had verified, so it was real, and the agent that holds it has been stopped.
+   * Set where the operator's list denies grants the server kept for the agent whose proof the call
+   * carries: each had verified, so it was real, and the agent that holds it has been stopped. All that
+   * were found, whether or not another grant then resolved.
    */
-  readonly denied?: DeniedGrant;
+  readonly denied?: readonly DeniedGrant[];
   /** The agent whose holder proof over this call verified. Its nonce is spent, so nothing after this can check it again. */
   readonly provenAgent?: string;
 }
@@ -324,6 +325,7 @@ export function createGrantResolution(
     const holder = await provenHolder(toolName, args, requestMeta);
     const proven = holder === undefined ? {} : { provenAgent: holder.agentDid };
     const denied: DeniedGrant[] = [];
+    const found = (): { denied?: readonly DeniedGrant[] } => (denied.length === 0 ? {} : { denied });
     if (holder !== undefined) {
       // A session-bound grant is usable only from its own session; an
       // agent-anchored (session-less) grant is portable across transports.
@@ -334,7 +336,7 @@ export function createGrantResolution(
       // With holderBinding off a proof decides only for a root a wallet admitted: any other grant is
       // resolved by its session below, as a call that carries no proof is.
       if (agentGrant && (holderBindingMode !== "off" || agentGrant.rootWallet !== undefined)) {
-        return { ...proven, resolved: { ...agentGrant, holderProofBound: true } };
+        return { ...proven, resolved: { ...agentGrant, holderProofBound: true }, ...found() };
       }
     }
 
@@ -356,10 +358,10 @@ export function createGrantResolution(
           holderBindingMode !== "off" && holder !== undefined && holder.agentDid === grant.agentDid ? holder.claims : undefined,
           false,
         );
-        if (resolved) return { ...proven, resolved };
+        if (resolved) return { ...proven, resolved, ...found() };
       }
     }
-    return denied.length === 0 ? proven : { ...proven, denied: denied[0]! };
+    return { ...proven, ...found() };
   }
 
   async function bindGrantOnSuccess(

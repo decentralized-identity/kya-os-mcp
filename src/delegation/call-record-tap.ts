@@ -33,13 +33,16 @@ export function callRecordSink(sink: CallRecordSink): CallRecordGate {
   const told = new Set<string>();
   let saidArguments = false;
 
-  /** Tells the sink, and catches what it throws or rejects with. */
-  const tell = (telling: () => void | Promise<void>): void => {
+  /** Tells the sink, catches what it throws or rejects with, and says whether it kept what it was told. */
+  const tell = (telling: () => void | boolean | Promise<void | boolean>): Promise<boolean> => {
+    const failed = (error: unknown): boolean => {
+      logger.warn(`[kya-os] A call record sink did not keep what it was told: ${loggedWords(error)}`);
+      return false;
+    };
     try {
-      const pending = telling();
-      if (pending !== undefined) pending.catch((error: unknown) => logger.warn(`[kya-os] A call record sink rejected: ${loggedWords(error)}`));
+      return Promise.resolve(telling()).then((kept) => kept !== false, failed);
     } catch (error) {
-      logger.warn(`[kya-os] A call record sink threw: ${loggedWords(error)}`);
+      return Promise.resolve(failed(error));
     }
   };
 
@@ -54,15 +57,19 @@ export function callRecordSink(sink: CallRecordSink): CallRecordGate {
       }
       const base = { wallet, grant, agent, scopes: [scopeId], arguments: canonical, at: nowSeconds() };
       return {
-        allowed: () => tell(() => sink.record({ ...base, outcome: 'allowed' }, signer)),
-        refused: (reason) => tell(() => sink.record({ ...base, outcome: 'refused', reason }, signer)),
+        allowed: () => void tell(() => sink.record({ ...base, outcome: 'allowed' }, signer)),
+        refused: (reason) => void tell(() => sink.record({ ...base, outcome: 'refused', reason }, signer)),
       };
     },
     stop({ wallet, grant, agent }, signer) {
-      if (wallet === undefined || told.has(`${signer.did}\u0000${grant}`)) return;
-      told.add(`${signer.did}\u0000${grant}`);
-      if (told.size > MOST_STOPS_KEPT) told.delete(told.values().next().value as string);
-      tell(() => sink.stopped({ wallet, grant, agent, at: nowSeconds() }, signer));
+      const key = `${signer.did}\u0000${grant}`;
+      if (wallet === undefined || told.has(key)) return;
+      // Remembered once the sink has kept it, and told again at the next call otherwise; two calls at the same moment may both tell it, which its `jti` makes harmless.
+      void tell(() => sink.stopped({ wallet, grant, agent, at: nowSeconds() }, signer)).then((kept) => {
+        if (!kept) return;
+        told.add(key);
+        if (told.size > MOST_STOPS_KEPT) told.delete(told.values().next().value as string);
+      });
     },
   };
 }

@@ -164,8 +164,8 @@ export function createDelegationGate(
           config.scopeId,
           requestMeta,
         );
-        // The operator's list denies a grant the server kept, and the agent that holds it called with nothing to present.
-        if (denied !== undefined) stop(denied.wallet, denied.grantId, denied.agentDid);
+        // The operator's list denies grants the server kept, and the agent that holds them called with nothing to present.
+        for (const one of denied ?? []) stop(one.wallet, one.grantId, one.agentDid);
         if (resolvedGrant) {
           const existingGrant = resolvedGrant.grant;
           const grantArgs = withoutControlArgs(args);

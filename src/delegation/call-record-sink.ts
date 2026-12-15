@@ -19,12 +19,16 @@ export type { CallRecordCall, CallRecordSigner, CallRecordStop } from './call-re
 /**
  * Where a call's facts go. It may be asynchronous, as a runtime's is that hands a record to storage
  * that outlives the call. {@link callRecordSink} catches a throw and a rejection, and never waits.
+ *
+ * A sink says that it did not keep what it was told by throwing, by rejecting, or by answering `false`.
+ * A stop that was not kept is told again by the next call that finds it, since the person is not told
+ * until it is; the record's `jti` makes a stop told twice harmless.
  */
 export interface CallRecordSink {
   /** A call the server took: allowed, or refused where the agent's proof of it verified. */
-  record(call: CallRecordCall, signer: CallRecordSigner): void | Promise<void>;
+  record(call: CallRecordCall, signer: CallRecordSigner): void | boolean | Promise<void | boolean>;
   /** The server found that its operator's list denies a grant that verified. */
-  stopped(stop: CallRecordStop, signer: CallRecordSigner): void | Promise<void>;
+  stopped(stop: CallRecordStop, signer: CallRecordSigner): void | boolean | Promise<void | boolean>;
 }
 
 /** What the gate knows of a call a record may be made of. */
@@ -60,6 +64,6 @@ export interface TakenCall {
 export interface CallRecordGate {
   /** Takes up a call before its tool runs, or `undefined` where no record is to be made of it. */
   take(call: RecordedCall, signer: CallRecordSigner): TakenCall | undefined;
-  /** The operator's list denies a grant that verified: told once for each grant. */
+  /** The operator's list denies a grant that verified: told until the sink has kept it, and not again after. */
   stop(stop: RecordedStop, signer: CallRecordSigner): void;
 }

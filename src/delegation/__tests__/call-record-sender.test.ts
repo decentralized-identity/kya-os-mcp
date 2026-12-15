@@ -112,9 +112,9 @@ describe('a record the sender is given', () => {
 
   it('is never thrown into the call: a signer that throws, a record the format refuses and a store that fails', async () => {
     const broken = { ...store, put: async () => { throw new Error('disk full'); } } as CallRecordStore;
-    await expect(makeSender({ store: broken }).record(call(), signer())).resolves.toBeUndefined();
-    await expect(sender.record(call({ scopes: [] }), signer())).resolves.toBeUndefined();
-    await expect(sender.record(call(), { ...signer(), kid: 'did:web:other.example#key-1' })).resolves.toBeUndefined();
+    await expect(makeSender({ store: broken }).record(call(), signer())).resolves.toBe(false);
+    await expect(sender.record(call({ scopes: [] }), signer())).resolves.toBe(false);
+    await expect(sender.record(call(), { ...signer(), kid: 'did:web:other.example#key-1' })).resolves.toBe(false);
     await expect(sender.flush()).resolves.toBeUndefined();
     expect(wallets.sent).toEqual([]);
     expect(warn).toHaveBeenCalled();

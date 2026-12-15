@@ -200,8 +200,9 @@ describe('verifyCallRecordSignature', () => {
   });
 
   it('names the call record in its reasons, not a grant request', async () => {
-    const login = documentOf({ verificationMethod: [methodOf(key)], authentication: [key.kid] }, SHOP);
-    const verdict = await verifyCallRecordSignature(await record(), { didResolver: resolving(login) });
+    const other = await keyOf(SHOP, 'key-1');
+    const jws = await signCallRecord(call(), { did: SHOP, kid: key.kid, privateKey: other.privateKey }, SECRET);
+    const verdict = await verifyCallRecordSignature(jws, { didResolver: resolving(document) });
     expect(JSON.stringify(verdict)).toMatch(/call record/i);
     expect(JSON.stringify(verdict)).not.toMatch(/grant request/i);
   });

@@ -61,6 +61,8 @@ export * from './grant-request-offer.js';
 export * from './call-record.js';
 export * from './call-record-key.js';
 export * from './call-record-faults.js';
+export * from './call-record-signing.js';
+export * from './assertion-signature.js';
 export {
   delegationCredentialDigest,
   delegationChainDigest,

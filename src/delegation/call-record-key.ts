@@ -83,10 +83,30 @@ export async function callRecordKey(secret: Uint8Array, of: CallRecordKeyOf): Pr
  * call's arguments, `{}` where it had none; 32 bytes, base64url, so 43 characters.
  */
 export async function callRecordArgs(key: string, args: unknown): Promise<string> {
+  const canonical = canonicalArgumentsOf(args);
+  if (canonical === undefined) throw new TypeError('[kya-os] The arguments of a call cannot be canonicalized, so no call record is made of them');
+  return callRecordTag(key, canonical);
+}
+
+/**
+ * The RFC 8785 (JCS) bytes of a call's arguments, `{}` where it had none, or `undefined` for
+ * arguments that cannot be canonicalized, such as a cycle or a BigInt. A server takes them before the
+ * tool runs, since a tool may change the object it was given. Never throws.
+ */
+export function canonicalArgumentsOf(args: unknown): Uint8Array | undefined {
+  try {
+    return canonicalizeJsonBytes(args ?? {});
+  } catch {
+    return undefined;
+  }
+}
+
+/** The tag of `canonical`, the bytes {@link canonicalArgumentsOf} gives, under `key`: HMAC-SHA-256, 43 characters of base64url. */
+export async function callRecordTag(key: string, canonical: Uint8Array): Promise<string> {
   const keyBytes = strictBase64urlBytes(key);
   if (keyBytes?.length !== CALL_RECORD_SECRET_BYTES) throw new TypeError('[kya-os] A call record key is 32 bytes in base64url');
   const hmac = await globalThis.crypto.subtle.importKey('raw', own(keyBytes), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']);
-  const tag = await globalThis.crypto.subtle.sign('HMAC', hmac, own(canonicalizeJsonBytes(args ?? {})));
+  const tag = await globalThis.crypto.subtle.sign('HMAC', hmac, own(canonical));
   return base64urlEncodeFromBytes(new Uint8Array(tag));
 }
 

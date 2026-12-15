@@ -4,7 +4,12 @@ This file holds the detail behind the Upgrading entries in CHANGELOG.md: the ste
 Each release has one section, newest first, and declares every change of behaviour against the release before it.
 CHANGELOG.md says what changed and names the section here that says what to do about it.
 
-## Unreleased
+## From 1.29.3 to 1.30.0
+
+Existing imports continue to work. Check these two cases if they apply to your deployment.
+
+- If `delegation.trustedRootWallets` is empty, the server now warns that no wallet can admit a grant. A tool can still use `consentUrl` with an empty list. To request a grant through a wallet or set `maxGrantSeconds`, `assurance` or `returnTo`, list at least one wallet you trust.
+- If your Entity acts on a resource named in a call's arguments, check how the caller delegates authority over that resource. [Entity Card §10.6](./SPEC-ENTITY-CARD.md#106-resources-a-call-names) explains when the Entity may use its own authority and when it should require a delegation from the caller.
 
 ### A bundle that reads no did:webvh DID can leave its code out
 

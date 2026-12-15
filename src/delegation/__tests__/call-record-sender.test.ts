@@ -362,3 +362,16 @@ describe('a pass of the sender', () => {
     expect(warn.mock.calls.some(([line]) => String(line).includes('store refused'))).toBe(true);
   });
 });
+
+describe('a stop the sender could not keep', () => {
+  it('is told again by the next call, and once kept is not told again', async () => {
+    let failures = 1;
+    const flaky = { ...store, put: (rows: Parameters<CallRecordStore['put']>[0], max: number) => (failures-- > 0 ? Promise.reject(new Error('disk full')) : store.put(rows, max)) } as CallRecordStore;
+    const own = makeSender({ store: flaky });
+    const stop = { wallet: WALLET, grant: call().grant, agent, at: NOW };
+    expect(await own.stopped(stop, signer())).toBe(false);
+    expect(await own.stopped(stop, signer())).toBe(true);
+    expect(await own.stopped(stop, signer())).toBe(true);
+    expect(await store.due(NOW, 10)).toHaveLength(1);
+  });
+});

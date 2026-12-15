@@ -228,6 +228,50 @@ describe('a grant the gate kept, which the agent calls under with no grant to pr
   });
 });
 
+describe('two grants the gate kept for one agent', () => {
+  const metaFor = async (named: string) => ({ requestMeta: { [KYA_OS_HOLDER_PROOF_META_KEY]: await proofBy(agent, { toolName: 'orders.place', args: ARGS, audience: server.did, grant: named }) } });
+
+  /** A gate where the agent presented two grants, and a list that denies what `deny` holds, or all. */
+  async function twoKept(sink: CallRecordSink) {
+    const second = await grantBy(person, agent.did, entryOn(LIST), server.did);
+    const deny = { all: false, ids: new Set<string>() };
+    const gate = await delegationGate({
+      server,
+      config: { statusListResolver: clear, fetchProvider: nothingServed, didResolver: resolver, trustedRootWallets: [WALLET], operatorList: { isDenied: async (entry) => deny.all || deny.ids.has(entry.grantId) }, ...gateConfig({ callRecords: sink }) },
+    });
+    const session = await gate.session();
+    for (const one of [grant, second]) {
+      await gate.callWith(one.jwt, { args: ARGS, requestMeta: { [KYA_OS_ENTRY_NOTE_META_KEY]: await entryNoteOf(wallet, one), ...(await metaFor(one.jwt)).requestMeta } }, session);
+    }
+    return { second, deny, again: async (named: Grant) => gate.callWith(undefined, { args: ARGS, ...(await metaFor(named.jwt)) }, session) };
+  }
+
+  it('are both told as stops when the operator stops the agent, each once', async () => {
+    const { sink, told } = spySink();
+    const { second, deny, again } = await twoKept(sink);
+    told.length = 0;
+    deny.all = true;
+    expect(await again(second)).toBe('needs_authorization');
+    expect(await again(second)).toBe('needs_authorization');
+    expect(told.map(([kind, stop]) => [kind, (stop as CallRecordStop).grant]).sort()).toEqual([
+      ['stopped', grant.payload.jti],
+      ['stopped', second.payload.jti],
+    ].sort());
+  });
+
+  it('are told as one stop, where one is denied and the other is live, and the call goes through', async () => {
+    const { sink, told } = spySink();
+    const { second, deny, again } = await twoKept(sink);
+    told.length = 0;
+    deny.ids.add(grant.payload.jti);
+    expect(await again(second)).toBe('ran');
+    expect(told.map(([kind, record]) => [kind, (record as CallRecordStop).grant])).toEqual([
+      ['stopped', grant.payload.jti],
+      ['record', second.payload.jti],
+    ]);
+  });
+});
+
 describe('a sink the gate is given', () => {
   it('is refused as the middleware is made unless it is what createCallRecordSender or callRecordSink gives', async () => {
     const { sink } = spySink();

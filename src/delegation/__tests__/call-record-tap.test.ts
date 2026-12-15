@@ -65,6 +65,22 @@ describe('callRecordSink', () => {
     expect(stops.map(({ grant }) => grant)).toEqual(['urn:uuid:g', 'urn:uuid:other']);
   });
 
+  it('tells a stop again, at the next call, until the sink has kept it: not after a throw, a rejection or a false', async () => {
+    vi.spyOn(logger, 'warn').mockImplementation(() => undefined);
+    const stop = { wallet: CALL.wallet, grant: 'urn:uuid:g', agent: CALL.agent };
+    for (const failing of [() => { throw new Error('down'); }, () => Promise.reject(new Error('down')), () => false, () => Promise.resolve(false)]) {
+      let tried = 0;
+      const gate = callRecordSink({ record: () => undefined, stopped: () => (tried += 1) === 1 ? failing() : undefined });
+      gate.stop(stop, SIGNER);
+      await new Promise((resolve) => setTimeout(resolve, 5));
+      gate.stop(stop, SIGNER);
+      await new Promise((resolve) => setTimeout(resolve, 5));
+      gate.stop(stop, SIGNER);
+      await new Promise((resolve) => setTimeout(resolve, 5));
+      expect(tried).toBe(2);
+    }
+  });
+
   it('never throws into the gate: a sink that throws, rejects or never answers', async () => {
     const warn = vi.spyOn(logger, 'warn').mockImplementation(() => undefined);
     for (const record of [() => { throw new Error('down'); }, () => Promise.reject(new Error('down')), () => new Promise<void>(() => undefined)]) {

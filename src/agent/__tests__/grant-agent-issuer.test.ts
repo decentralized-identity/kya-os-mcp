@@ -8,7 +8,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { logger } from '../../logging/index.js';
 import { GrantAgentError } from '../grant-agent-error.js';
 import type { AgentRequest, GrantAgent, GrantAgentOptions, GrantApproval, HeldGrant, IssuerChange } from '../grant-agent.js';
-import { aWorld, callOf, IMPOSTOR, OTHER_PERSON, PERSON, WALLET, SHOP, type ToolResult, type World } from './helpers/world.js';
+import { aWorld, callOf, carries, IMPOSTOR, OTHER_PERSON, PERSON, WALLET, SHOP, type ToolResult, type World } from './helpers/world.js';
 
 let world: World;
 let warn: ReturnType<typeof vi.spyOn>;
@@ -42,7 +42,7 @@ const faultOf = (work: Promise<unknown>) =>
   );
 const agentWith = (changed: Partial<GrantAgentOptions<ToolResult>> = {}): Agent => world.agentWith(changed);
 /** What the shop was sent under a grant, by the person it names: nothing for a call that carried none. */
-const grantsSent = (): number => world.sent.filter(({ params }) => (params._meta as Record<string, unknown> | undefined)?.['org.kya-os/delegation'] !== undefined).length;
+const grantsSent = (): number => world.sent.filter(({ params }) => (params._meta as Record<string, unknown> | undefined)?.['org.kya-os/delegation-credential'] !== undefined).length;
 
 describe('the first issuer', () => {
   it('is that of the first grant held, and a grant of the same issuer for other scopes is held too', async () => {
@@ -383,6 +383,61 @@ describe('a request that ends while the host is deciding', () => {
     expect(agent.issuer).toBe(PERSON);
     expect(agent.grants).toHaveLength(1);
     expect(await approval.collect()).toEqual({ state: 'ended', why: 'ended' });
+  });
+});
+
+describe('a call made while the host is deciding', () => {
+  it('is given the open approval at once, and does not wait for the host\'s answer', async () => {
+    let yes: (answer: boolean) => void = () => undefined;
+    let asked = false;
+    const agent = agentWith({ onIssuerChange: (change) => (change.was === undefined ? true : new Promise<boolean>((resolve) => ((asked = true), (yes = resolve)))) });
+    await collected(agent, SAVE);
+    world.wallet.issuer = () => world.other;
+    const approval = approvalOf(await agent.request(READ));
+    const taking = approval.collect(world.wallet.approve(approval.id));
+    await vi.waitFor(() => expect(asked).toBe(true));
+    const again = await Promise.race([agent.request(READ), new Promise<string>((resolve) => setTimeout(() => resolve('waits'), 300))]);
+    expect(again).toMatchObject({ state: 'approval-needed', approval: { id: approval.id } });
+    yes(true);
+    expect(await taking).toEqual({ state: 'held' });
+    expect(await (again as { approval: GrantApproval }).approval.collect()).toEqual({ state: 'held' });
+    expect(await agent.request(READ)).toMatchObject({ state: 'answered' });
+  });
+});
+
+describe('an answer that comes late', () => {
+  it('proves the issuer of the grant it was made under, and not the first issuer of the day it comes', async () => {
+    const maker = agentWith();
+    await collected(maker, SAVE);
+    // The first call under the grant of the first issuer is held back on its way to the agent.
+    let release: () => void = () => undefined;
+    let held: Promise<void> | undefined;
+    const slow = async (request: AgentRequest): Promise<ToolResult> => {
+      const answer = await world.shop(request);
+      if (held === undefined && carries(request).includes('delegation-credential')) {
+        held = new Promise<void>((resolve) => (release = resolve));
+        await held;
+      }
+      return answer;
+    };
+    const agent = agentWith({ grants: maker.grants, send: slow });
+    const late = agent.request(SAVE);
+    await vi.waitFor(() => expect(held).toBeDefined());
+    // The first grant is stopped, refused twice and dropped. The first issuer is given up, and a false grant of another is taken in its place.
+    world.list.state = 'stopped';
+    expect((await agent.request(SAVE)).state).toBe('refused');
+    const asked = await agent.request(SAVE);
+    world.list.state = 'clear';
+    world.wallet.issuer = () => world.impostor;
+    const approval = approvalOf(asked);
+    expect(await approval.collect(world.wallet.approve(approval.id))).toEqual({ state: 'held' });
+    expect(agent.issuer).toBe(IMPOSTOR);
+    release();
+    expect(await late).toMatchObject({ state: 'answered' });
+    // The server refuses the false grant twice. No call has taken it, so it leaves no first issuer behind and the right person is taken.
+    expect((await agent.request(SAVE)).state).toBe('refused');
+    expect((await agent.request(SAVE)).state).toBe('approval-needed');
+    expect(agent.issuer).toBeUndefined();
   });
 });
 

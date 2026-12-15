@@ -196,6 +196,29 @@ describe('nothing comes of it', () => {
       await at.heard('add_note answered: Saved. Notes: 2');
     });
 
+    it('reads the line that answers the question even where another call was typed at once after the code', async () => {
+      const here = await world();
+      const at = await terminal(here);
+      at.type('add_note {"text":"hello"}');
+      here.wallet.approve(requestIn(await at.heard(SHEET)));
+      at.type('K7M2X9QD');
+      await at.heard('Saved. Notes: 1');
+      here.now.stopped = [7];
+      at.type('add_note {"text":"again"}');
+      await at.heard('The server refused the grant');
+      at.type('add_note {"text":"again"}');
+      const link = await at.heard(SHEET, 2);
+      here.now.stopped = [];
+      here.wallet.issuer = () => here.other;
+      here.wallet.approve(requestIn(link));
+      at.type('K7M2X9QD');
+      at.type('add_note {"text":"three"}');
+      await at.heard('This agent first took a grant issued as did:web:person.example.');
+      at.type('yes');
+      await at.heard('add_note answered: Saved. Notes: 2');
+      await at.heard('add_note answered: Saved. Notes: 3');
+    });
+
     it('does not take it on a no, or on any other word, and says what to do', async () => {
       for (const answer of ['no', 'maybe', 'y', 'y e s']) {
         const here = await world();

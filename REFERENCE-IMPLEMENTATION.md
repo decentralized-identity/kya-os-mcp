@@ -289,6 +289,7 @@ Its payload has exactly these members, each named once:
 | `assurance` | The words the approval must meet, each once, empty for none. `passkey:webauthn` is a passkey touch for this approval |
 | `rules` | The name of the rules the server holds the grant to. `kya-person-grant-1` is below |
 | `returnTo` | Optional. Where the wallet sends the person's browser once they answered: an https URL in the one spelling the URL Standard gives it, on the host and port `iss` names, with no user, password or fragment |
+| `records` | Optional, and only `true`. The server sends call records for the grant to the wallet. A request that does not state it says nothing of them |
 
 A name is at most 2,048 characters.
 A scope is `resource:action`, with one colon, and each half is 1 to 128 of `A-Z`, `a-z`, `0-9`, `_`, `.` and `-`: the characters MCP allows in a tool's name, so `place_order:execute` is one.
@@ -302,6 +303,8 @@ The signature is Ed25519, over `header.payload`, by the key of the method `kid` 
 It is the server's identity key, the one its response proofs are signed with.
 A member the format does not name refuses the request, because the wallet shows the person everything the server signed.
 A later version that adds one has a `typ` of its own.
+`records` is the one member added since: a reader of an earlier version refuses a request that has it, so a server states it only once the wallet it asks has a reader that takes it.
+`signGrantRequest` states it only when asked to, with `records: true`, and `records: false` states nothing.
 
 A server states `kya-person-grant-1` while its own configuration makes all of these true:
 

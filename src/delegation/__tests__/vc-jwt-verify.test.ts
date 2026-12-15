@@ -170,10 +170,10 @@ describe("verifyDelegationJwt (VC-JWT / compact JWS wire format)", () => {
   });
 
   it("rejects a token whose credential `issuer` differs from the signed `iss`", async () => {
-    const jwt = await mintVcJwt(
-      privateKey,
-      delegationVcClaim({ issuer: "did:web:evil.example:u:mallory" }),
-    );
+    const other = "did:web:evil.example:u:mallory";
+    const claim = delegationVcClaim({ issuer: other }) as unknown as DelegationCredential;
+    claim.credentialSubject.delegation.issuerDid = other;
+    const jwt = await mintVcJwt(privateKey, claim as unknown as Record<string, unknown>);
     const result = await verifier.verifyDelegationJwt(jwt, { skipCache: true });
     expect(result.valid).toBe(false);
     expect(result.stage).toBe("basic");

@@ -22,6 +22,7 @@ import {
 } from '../types/protocol.js';
 import type { CryptoProvider } from '../providers/base.js';
 import { MemoryNonceCacheProvider } from '../providers/memory.js';
+import { ServerNonces, defaultNonceStore } from '../providers/server-nonces.js';
 import { nonceRetentionSeconds } from '../providers/nonce-retention.js';
 import { admitNonce, checkNonceStore } from '../providers/nonce-admission.js';
 import { SessionStore, MemorySessionStore } from './session-store.js';
@@ -32,6 +33,10 @@ export interface SessionConfig {
   timestampSkewSeconds?: number;
   sessionTtlMinutes?: number;
   absoluteSessionLifetime?: number;
+  /**
+   * Where used nonces are kept. Default: the one in-memory store of the process, under `serverDid`,
+   * so that managers made for several sessions of one server take each handshake once between them.
+   */
   nonceCache?: NonceCache;
   /**
    * Refuse a nonce cache without an atomic `consume()` instead of falling back
@@ -76,16 +81,19 @@ export class SessionManager {
   };
   private cryptoProvider: CryptoProvider;
   private sessionStore: SessionStore;
+  /** Whether the host gave no `nonceCache`, so that this server's nonces are in the process's default store. */
+  private readonly sharesNonceStore: boolean;
 
   constructor(cryptoProvider: CryptoProvider, config: SessionConfig = {}) {
     this.cryptoProvider = cryptoProvider;
     this.sessionStore =
       config.sessionStore ??
       new MemorySessionStore({ maxSessions: config.maxSessions ?? 10_000 });
+    this.sharesNonceStore = !config.nonceCache;
     this.config = {
       timestampSkewSeconds: config.timestampSkewSeconds ?? 120,
       sessionTtlMinutes: config.sessionTtlMinutes ?? 30,
-      nonceCache: config.nonceCache ?? new MemoryNonceCacheProvider(),
+      nonceCache: config.nonceCache ?? defaultNonceStore(),
       requireAtomicNonce: config.requireAtomicNonce ?? false,
       metaPolicy: config.metaPolicy ?? 'strict',
       ...(config.absoluteSessionLifetime !== undefined && {
@@ -98,7 +106,7 @@ export class SessionManager {
       requireAtomicNonce: this.config.requireAtomicNonce,
     });
 
-    if (this.config.nonceCache instanceof MemoryNonceCacheProvider) {
+    if (this.sharesNonceStore || this.config.nonceCache instanceof MemoryNonceCacheProvider) {
       logger.warn(
         '[SessionManager] Using MemoryNonceCacheProvider — not suitable for ' +
           'multi-instance deployments. Use a shared provider with an atomic ' +
@@ -109,6 +117,15 @@ export class SessionManager {
 
   setServerDid(serverDid: string): void {
     this.config.serverDid = serverDid;
+  }
+
+  /**
+   * Where this server's used nonces are: the store the host gave, as given, or the server's part of
+   * the process's default one. Managers with no `serverDid` share one part.
+   */
+  private usedNonces(): NonceCache {
+    const { nonceCache, serverDid } = this.config;
+    return this.sharesNonceStore ? new ServerNonces(defaultNonceStore(), serverDid ?? '') : nonceCache;
   }
 
   /**
@@ -166,7 +183,7 @@ export class SessionManager {
         Date.now(),
       );
       const consumed = await admitNonce(
-        this.config.nonceCache,
+        this.usedNonces(),
         request.nonce,
         nonceTtlSeconds,
         request.agentDid,

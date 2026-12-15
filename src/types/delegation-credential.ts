@@ -217,6 +217,7 @@ export function wrapDelegationAsVC(
     userDid?: string;
     userIdentifier?: string;
     sessionId?: string;
+    /** The scopes to state in place of the record's, even none. Its `constraints.crisp` is kept. */
     scopes?: string[];
     includeDataIntegrityContext?: boolean;
   }
@@ -232,6 +233,9 @@ export function wrapDelegationAsVC(
   }
 
   const scopes = options?.scopes || delegation.constraints.scopes;
+  // A verifier adds `constraints.scopes` to `delegation.scopes`, so scopes left there would be granted too.
+  const constraints =
+    delegation.constraints.scopes === undefined ? delegation.constraints : { ...delegation.constraints, scopes };
 
   return {
     '@context': [
@@ -257,7 +261,7 @@ export function wrapDelegationAsVC(
         ...(delegation.controller !== undefined && { controller: delegation.controller }),
         ...(delegation.parentId !== undefined && { parentId: delegation.parentId }),
         ...(delegation.parentCredentialDigest !== undefined && { parentCredentialDigest: delegation.parentCredentialDigest }),
-        constraints: delegation.constraints,
+        constraints,
         status: delegation.status,
         ...(delegation.createdAt !== undefined && { createdAt: delegation.createdAt }),
         ...(delegation.metadata !== undefined && { metadata: delegation.metadata }),

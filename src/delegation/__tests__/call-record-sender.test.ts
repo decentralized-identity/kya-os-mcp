@@ -297,7 +297,7 @@ describe('the queue', () => {
     vi.useFakeTimers({ now: NOW * 1000 });
     try {
       const timers = vi.spyOn(globalThis, 'setTimeout');
-      const own = createCallRecordSender({ store, secret: SECRET, fetchProvider: wallets.provider });
+      const own = createCallRecordSender({ secret: SECRET, fetchProvider: wallets.provider });
       await own.record(call(), signer());
       const timer = timers.mock.results.at(-1)!.value as { hasRef?: () => boolean };
       expect(timer.hasRef?.()).toBe(false);

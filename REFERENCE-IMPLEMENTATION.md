@@ -520,6 +520,11 @@ It refuses at the first of these, and stores nothing:
 A call that was allowed after the grant ended or ran out is kept, and flagged, since it is the server's own word that it let the call through.
 A sender stops retrying a record an hour before the wallet's 24 hours are out, so that its last try is never late.
 The records of one request are held to these one by one, and the answer says which were refused.
+`signCallRecord` writes a record and reads it back as a wallet will, so it throws a `TypeError` naming the member the format does not take.
+It is given the 32-byte secret the keys derive from, and takes the arguments as their canonical bytes (`canonicalArgumentsOf`), which a server takes before the tool runs, since a tool may change the object it was given.
+Arguments that cannot be canonicalized give no record.
+`verifyCallRecordSignature` is steps 1 to 5 of the signature: it reads the record, then the DID document of `iss`, with the same refusals as for a grant request.
+A `key_not_authorized` or an `invalid_proof` may come of a key the server has since replaced, so a wallet that keeps documents reads the document anew once, at a limited rate, before it refuses.
 The vectors are `conformance/call-record/vectors.json`, written by `npm run conformance:generate:call-record`.
 
 ## SPEC.md §6.5.3 The verifier's own denials

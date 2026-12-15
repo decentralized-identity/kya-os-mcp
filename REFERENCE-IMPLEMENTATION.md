@@ -487,7 +487,8 @@ A member the format names for another event or outcome is refused, as a `reason`
 #### The keyed hash
 
 `args` is HMAC-SHA-256, under the record's key, of the RFC 8785 (JCS) form of the call's arguments, `{}` where the call had none.
-The record's key is HKDF-SHA-256 of a 32-byte secret, with no salt, and as its info the label `kya-os/call-record-key/v1`, `iss`, `grant` and `jti`, each as 4 bytes of its length in UTF-8 bytes, big-endian, and then those bytes.
+The record's key is HKDF-SHA-256 of a 32-byte secret, with no salt, and as its info the SHA-256 of the label `kya-os/call-record-key/v1`, `iss`, `grant` and `jti`, each as 4 bytes of its length in UTF-8 bytes, big-endian, and then those bytes.
+The info is a hash because OpenSSL takes at most 1,024 bytes of it, and a name may be 2,048 characters.
 The key is 32 bytes.
 
 The secret is the Ed25519 seed of the identity's private key where that is given as base64 raw key bytes.

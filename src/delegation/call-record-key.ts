@@ -9,10 +9,10 @@
  * opens no other record, since each has its own and the derivation cannot be run backwards.
  */
 
-import { canonicalizeJsonBytes } from '../utils/canonical-json.js';
 import { base64ToBytes, base64urlEncodeFromBytes } from '../utils/base64.js';
 import { strictBase64urlBytes } from '../utils/base64-reading.js';
 import { sha256 } from '../utils/digest.js';
+import { canonicalArgumentsOf } from './call-record-arguments.js';
 
 /** The label the key derivation names itself by, so that no other use of the secret yields these keys. */
 export const CALL_RECORD_KEY_LABEL = 'kya-os/call-record-key/v1';
@@ -68,12 +68,14 @@ export function callRecordSecretOf(privateKey: string | CryptoKey, secret?: Uint
 }
 
 /**
- * The key of one record: HKDF-SHA-256 of `secret`, with no salt, and as its info the label, `iss`,
- * `grant` and `jti`, each as 4 bytes of its length and then its UTF-8 bytes. 32 bytes, base64url.
+ * The key of one record: HKDF-SHA-256 of `secret`, with no salt, and as its info the SHA-256 of the
+ * label, `iss`, `grant` and `jti`, each as 4 bytes of its length and then its UTF-8 bytes. 32 bytes,
+ * base64url.
  */
 export async function callRecordKey(secret: Uint8Array, of: CallRecordKeyOf): Promise<string> {
   const base = await globalThis.crypto.subtle.importKey('raw', own(secret), 'HKDF', false, ['deriveBits']);
-  const info = lengthPrefixed([CALL_RECORD_KEY_LABEL, of.iss, of.grant, of.jti]);
+  // The info is the hash of the members: OpenSSL takes at most 1,024 bytes of it, and a name may be 2,048 characters.
+  const info = await sha256(lengthPrefixed([CALL_RECORD_KEY_LABEL, of.iss, of.grant, of.jti]));
   const bits = await globalThis.crypto.subtle.deriveBits({ name: 'HKDF', hash: 'SHA-256', salt: new Uint8Array(0), info: own(info) }, base, 256);
   return base64urlEncodeFromBytes(new Uint8Array(bits));
 }
@@ -86,19 +88,6 @@ export async function callRecordArgs(key: string, args: unknown): Promise<string
   const canonical = canonicalArgumentsOf(args);
   if (canonical === undefined) throw new TypeError('[kya-os] The arguments of a call cannot be canonicalized, so no call record is made of them');
   return callRecordTag(key, canonical);
-}
-
-/**
- * The RFC 8785 (JCS) bytes of a call's arguments, `{}` where it had none, or `undefined` for
- * arguments that cannot be canonicalized, such as a cycle or a BigInt. A server takes them before the
- * tool runs, since a tool may change the object it was given. Never throws.
- */
-export function canonicalArgumentsOf(args: unknown): Uint8Array | undefined {
-  try {
-    return canonicalizeJsonBytes(args ?? {});
-  } catch {
-    return undefined;
-  }
 }
 
 /** The tag of `canonical`, the bytes {@link canonicalArgumentsOf} gives, under `key`: HMAC-SHA-256, 43 characters of base64url. */

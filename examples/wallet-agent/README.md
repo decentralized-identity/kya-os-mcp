@@ -4,6 +4,8 @@ Your agent calls an MCP server, and the server answers that it needs a grant fro
 This example shows what the agent does next.
 It gives the person a link to their wallet, waits for the answer, collects the grant, and makes the call again.
 
+**The approval covers a scope.** The code is used once to collect the grant. Later calls in scope may use that grant until it expires or is revoked. For a purchase that needs individual approval, verify the precise payment terms separately. This example grants no payment authority.
+
 It has two programs.
 One is the agent, in a terminal where a chat with a model would be.
 The other is a small server for it to call.

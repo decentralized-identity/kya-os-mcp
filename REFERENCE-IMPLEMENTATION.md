@@ -264,6 +264,9 @@ The server answers without `signedRequest`, and its log says why, in these cases
 Its `consentUrl` may be left out where the first listed wallet is a did:web or a did:webvh: the link is then that wallet's sheet, or its host while its DID document names no sheet.
 A server with a gate of its own adds the same members with `offerGrantRequest`, for the agent that `provenAgent` of `createPresentedGrantCheck` names, and `verifyOrHints` adds them where its `grantRequest` is set.
 
+**What the person approves.** The wallet issues a reusable capability for the named agent, server, scope and lifetime. The collection code is single-use. A passkey touch authenticates the approval of that grant.
+For a payment, check economic authority separately. If policy requires approval of a particular transaction, verify evidence for the exact intent, including the payer, payee, amount and currency. Reject changed terms and enforce idempotency at execution. A signed tool response records the call and its outcome. It cannot supply a missing approval.
+
 A request has no member for a budget or an amount limit, so a person asked for a scope that has one would not be told of it.
 The library does not see a limit that a server's own policy sets: a server that sets one on a scope answers for that scope from a gate of its own, and signs no request for it.
 

@@ -31,6 +31,16 @@ export default tseslint.config(
     },
   },
   {
+    files: ['src/delegation/**/*.ts'],
+    ignores: ['**/__tests__/**'],
+    rules: {
+      'no-restricted-imports': ['error', { patterns: [{
+        group: ['**/card/proof/canonical.js'], importNames: ['sha256'],
+        message: 'Import sha256 from utils/digest.js to keep hashing independent of Card proofs.',
+      }] }],
+    },
+  },
+  {
     // The adopter suite's runners are plain Node ESM, with the Node globals they use.
     files: ['adopters/*.mjs', 'adopters/runner/*.mjs'],
     languageOptions: {

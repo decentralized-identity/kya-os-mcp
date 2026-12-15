@@ -20,6 +20,7 @@
  * ConformanceAdapter. See CONFORMANCE.md.
  */
 
+import { readFileSync } from 'node:fs';
 import { Command } from 'commander';
 import { filterVectorsByTier, loadReferenceVectors, loadVectors } from './loader.js';
 import { runConformance, formatReport } from './runner.js';
@@ -40,7 +41,8 @@ program
     const tier = (opts.tier ?? 'all') as VectorTier;
     if (!VALID_TIERS.includes(tier)) {
       console.error(`Invalid tier "${String(opts.tier)}" (expected core, adversarial, or all)`);
-      process.exit(2);
+      process.exitCode = 2;
+      return;
     }
 
     let vectors = opts.reference === true ? loadReferenceVectors() : loadVectors();
@@ -49,22 +51,31 @@ program
       vectors = vectors.filter((v) => v.category === (opts.category as VectorCategory));
       if (vectors.length === 0) {
         console.error(`No vectors found for category "${opts.category}" in tier "${tier}"`);
-        process.exit(2);
+        process.exitCode = 2;
+        return;
       }
     }
 
     const report = await runConformance(new ReferenceConformanceAdapter(), vectors);
 
     if (opts.json) {
-      console.log(JSON.stringify(report, null, 2));
+      const { suiteVersion, fullVectorSetHash, coreVectorSetHash } = JSON.parse(
+        readFileSync(new URL('./SUITE-MANIFEST.json', import.meta.url), 'utf8'),
+      );
+      console.log(JSON.stringify({
+        ...report,
+        selection: { tier, category: opts.category ?? null, reference: opts.reference === true },
+        manifest: { suiteVersion, fullVectorSetHash, coreVectorSetHash },
+      }, null, 2));
     } else {
       console.log(formatReport(report));
     }
 
-    process.exit(report.allMatched ? 0 : 1);
+    // The reference adapter implements every category. Let stdout drain even when a CI pipe is slow.
+    process.exitCode = report.allSelectedPassed ? 0 : 1;
   });
 
 program.parseAsync(process.argv).catch((error) => {
   console.error(`Conformance runner error: ${error instanceof Error ? error.message : String(error)}`);
-  process.exit(2);
+  process.exitCode = 2;
 });

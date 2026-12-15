@@ -539,11 +539,13 @@ It tells a call it refused for its scope, as `insufficient_scope`, where the age
 The refusals of an ended or revoked grant come before the gate reads the proof, so the gate tells none of them; a gateway or a runtime that checks the proof of such a call may tell it with `reason` as the format lists.
 It tells a stop where `delegation.operatorList` denies a grant that verified: for a grant a call presents, and for each grant the server kept for the agent, when the agent calls with nothing to present, which is the usual way an agent calls.
 An operator stops an agent, so every grant it holds is denied, and each is told, whether or not another grant then lets the call through.
+A call examines the kept grants in the store's order until one resolves, so a denied grant that comes after a live one is not told until a call reaches it; an operator who stops an agent denies all its grants, so the first examined is denied then.
 A stop is told again at the next call that finds it until the sink has kept it, and not after: a sink says it did not keep it by throwing, rejecting or answering `false`, and a second telling is harmless, since the record's `jti` follows from the grant.
 
 The default sender signs a record once and keeps the signed text, so a record that stays is sent as the same text and never signed again.
 Its store is a port, `CallRecordStore`: in memory by default, which a restart empties, or a runtime's own, with `autoFlush: false` and its own alarm calling `flush()`, which resolves to when the next record is due.
-The store holds at most 10,000 records by default and drops the oldest.
+The store holds at most 10,000 records by default and drops the oldest calls first, and a stop only when no call is left, since a stop is the one record whose loss the person cannot learn of.
+A runtime that holds a signed record builds its store row with `callRecordRow`.
 A server whose DID is not on the web (`callRecordServerOnWeb`: a local name, or a loopback or private address) queues none, and one log line says so, since no wallet can read its DID document.
 An identity that is a `CryptoKey` handle needs `createCallRecordSender({ secret })`, or it sends none, and one log line says so.
 

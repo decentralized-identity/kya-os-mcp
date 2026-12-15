@@ -8,6 +8,9 @@ import { createHash, createPrivateKey, sign } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import {
+  buildCardProof, ed25519SignerFromJwk, InMemoryNonceCache, KYA_OS_CARD_PROOF_META_KEY, verifyCardProof,
+} from '../../card/proof/index.js';
 import { delegationCredentialDigest } from '../chain-digest.js';
 import { verifyDelegatedCallProof } from '../delegated-call-proof.js';
 import { delegationStatement, statedDelegationOf } from '../stated-delegation.js';
@@ -128,6 +131,23 @@ describe('SPEC Appendix C.5: a request proof that names its delegation', () => {
     expect(await delegationStatement(VC_JWT, hash)).toBe(VC_JWT_DIGEST);
     expect(VC_JWT_DIGEST).not.toBe(DIGEST);
     expect(signedByHand(headerStating(VC_JWT_DIGEST)).split('.')[2]).toBe(SIGNATURE_NAMING_VC_JWT);
+  });
+
+  it('accepts the same compact VC-JWT in a card proof and verifies its C.5 statement', async () => {
+    const publicJwk = { kty: 'OKP', crv: 'Ed25519', x: base64url(Buffer.from(PUBLIC_KEY, 'hex')) } as const;
+    const signer = await ed25519SignerFromJwk({
+      did: DID, kid: KID, privateJwk: { ...publicJwk, d: base64url(Buffer.from(SEED, 'hex')) },
+    });
+    const context = { audience: SERVER, nonce: META.nonce, delegation: VC_JWT };
+    const meta = await buildCardProof(REQUEST, signer, context);
+    const result = await verifyCardProof(meta[KYA_OS_CARD_PROOF_META_KEY], REQUEST, {
+      expectedAudience: SERVER,
+      resolveKey: () => ({ ...publicJwk, kid: KID }),
+      resolveDidKeys: () => [publicJwk],
+      consumeNonceIfFresh: new InMemoryNonceCache().consume,
+    });
+    expect(result).toMatchObject({ ok: true, statedDelegation: { kind: 'credential', digest: VC_JWT_DIGEST } });
+    await expect(buildCardProof(REQUEST, signer, { ...context, delegation: 'malformed' })).rejects.toThrow();
   });
 
   it('is bound beside the form it names, and not beside the other form of the same delegation', async () => {

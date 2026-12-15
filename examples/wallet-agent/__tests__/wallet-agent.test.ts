@@ -68,6 +68,17 @@ describe('a person approves', () => {
     await at.heard('add_note answered: Saved. Notes: 1');
   });
 
+  it('takes the first grant where the lines have ended, as with input that is piped in', async () => {
+    const here = await world();
+    const at = await terminal(here);
+    at.type('add_note {"text":"hello"}');
+    const id = requestIn(await at.heard(SHEET));
+    at.type(undefined);
+    await at.heard('Waiting for your answer to the link.');
+    await bring(here, id);
+    await at.heard('add_note answered: Saved. Notes: 1');
+  });
+
   it('runs other calls while it waits, and both calls that wait for one answer', async () => {
     const here = await world();
     const at = await terminal(here);

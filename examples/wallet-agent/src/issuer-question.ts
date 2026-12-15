@@ -34,13 +34,13 @@ export function createIssuerQuestions(): IssuerQuestions {
       return true;
     },
     ask({ server, wallet, was, now }, signal) {
-      if (say === undefined || closed) return Promise.resolve(false);
+      if (say === undefined) return Promise.resolve(false);
       if (was === undefined) {
         // The first grant is taken. The person is shown who it says it is from, to compare with their wallet.
         say(`The grant is issued as ${now}, by ${wallet}, for ${server}. This agent takes later grants only of that issuer.`);
         return Promise.resolve(true);
       }
-      if (waiting !== undefined || signal.aborted) return Promise.resolve(false);
+      if (closed || waiting !== undefined || signal.aborted) return Promise.resolve(false);
       say(`This agent first took a grant issued as ${was}. A new grant is issued as ${now}, by ${wallet}, for ${server}.`);
       say('If you changed wallet or recovered one, and that is your new DID, the agent can take it, and will take grants of it from now on.');
       say(`If you did not, answer no: someone else may have answered the request. Take a grant issued as ${now}? Type yes to take it. Anything else is no.`);

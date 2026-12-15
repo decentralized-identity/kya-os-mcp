@@ -302,15 +302,16 @@ export function createGrantAgent<Result>(options: GrantAgentOptions<Result>): Gr
       approvals.delete(request.scopes.join(' '));
       return (over = outcome);
     };
-    /**
-     * Asks the wallet, and takes what it gives. Where the host is deciding on a grant, a collect that `waits` has the host's outcome and one that does not
-     * says `deciding`, so that a call never waits for the host's answer.
-     */
+    /** The outcome of a request that is over: what came of it, or why the host did not take the grant. */
     function ended(): CollectOutcome {
       if (refused !== undefined) throw refused;
       return over!;
     }
 
+    /**
+     * Asks the wallet, and takes what it gives. Where the host is deciding on a grant, a collect that `waits` has the host's outcome and one that does not
+     * says `deciding`, so that a call never waits for the host's answer.
+     */
     async function step(typed: string | undefined, waits: boolean): Promise<CollectOutcome | 'deciding'> {
       if (over !== undefined) return ended();
       // The wallet has given the grant, and the host is deciding.

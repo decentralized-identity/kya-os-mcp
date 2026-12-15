@@ -1,0 +1,14 @@
+kind: Security
+body: |-
+    **An agent takes the grants of the person who first granted it.**
+    `createGrantAgent` kept no issuer, so a grant of anyone who answered a
+    request first was held and sent. It now keeps the issuer of its first
+    grant (`agent.issuer`, and an `issuer` option), and puts a grant of
+    another issuer to the new `onIssuerChange` hook, awaited when the grant is
+    collected. Without the hook it refuses, with the new fault
+    `issuer_changed`. The issuer is what the grant says: the server still
+    checks the signature on every call, and a false issuer is not kept as the
+    first. `examples/wallet-agent` asks at the terminal and takes only `yes`.
+    A host that serves several people with one agent should make one agent
+    for each. See UPGRADING.md.
+time: 2026-12-15T16:00:00.000000-06:00

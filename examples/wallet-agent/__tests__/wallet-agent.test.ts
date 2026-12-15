@@ -145,6 +145,48 @@ describe('nothing comes of it', () => {
     await at.heard(SHEET, 2);
   });
 
+  describe('a grant of another issuer than the first', () => {
+    /** The person has the grant stopped, and the wallet then gives the next one as another person. Returns the terminal, with the question asked. */
+    async function askedAbout(here: World) {
+      const at = await terminal(here);
+      at.type('add_note {"text":"hello"}');
+      await bring(here, requestIn(await at.heard(SHEET)));
+      await at.heard('Saved. Notes: 1');
+      expect(await at.heard('The grant is issued as')).toContain('issued as did:web:person.example, by did:web:wallet.example');
+      here.now.stopped = [7];
+      at.type('add_note {"text":"again"}');
+      await at.heard('The server refused the grant');
+      at.type('add_note {"text":"again"}');
+      const link = await at.heard(SHEET, 2);
+      here.now.stopped = [];
+      here.wallet.issuer = () => here.other;
+      await bring(here, requestIn(link));
+      await at.heard('This agent first took a grant issued as did:web:person.example.');
+      return at;
+    }
+
+    it('names both DIDs, the wallet and the server, and takes the grant on a yes only', async () => {
+      const here = await world();
+      const at = await askedAbout(here);
+      const question = at.said.find((line) => line.startsWith('This agent first took'))!;
+      expect(question).toContain('A new grant is issued as did:web:other-person.example, by did:web:wallet.example, for did:web:localhost');
+      expect(at.said.at(-1)).toMatch(/Anything else is no\.$/);
+      at.type('yes');
+      await at.heard('add_note answered: Saved. Notes: 2');
+    });
+
+    it('does not take it on a no, or on any other word, and says what to do', async () => {
+      for (const answer of ['no', 'maybe', 'y e s']) {
+        const here = await world();
+        const at = await askedAbout(here);
+        at.type(answer);
+        expect(await at.heard('was not accepted')).toContain('add_note did not run. The grant is of the issuer did:web:other-person.example');
+        await at.heard('type the line again for a new link and answer yes when asked');
+        expect(at.said.join('\n')).not.toContain('Saved. Notes: 2');
+      }
+    });
+  });
+
   it('goes to no wallet but its own, where the server lists another', async () => {
     const here = await world({ wallets: ['did:web:other-wallet.example'] });
     const at = await terminal(here);

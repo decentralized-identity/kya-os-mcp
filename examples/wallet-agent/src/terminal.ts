@@ -24,6 +24,7 @@ export interface TerminalOptions {
 
 /** Makes the calls that are typed, until there are no more and each has come to an end. */
 export async function runTerminal(agent: WalletAgent, { serverUrl, lines, say }: TerminalOptions): Promise<void> {
+  agent.questions.attach(say);
   const tools = await toolsOf(agent);
   say(`Your agent is ${agent.did}. The key is new, and is gone when you stop the agent.`);
   say(`The server at ${serverUrl} ${tools === undefined ? 'names its tools only to an agent that holds a grant. Call one you know' : `has these tools: ${tools.join(', ')}`}.`);
@@ -86,6 +87,8 @@ export async function runTerminal(agent: WalletAgent, { serverUrl, lines, say }:
   for await (const line of lines) {
     const typed = line.trim();
     if (typed === '') continue;
+    // A question the agent has asked is answered first, by the next line, whatever it is.
+    if (agent.questions.answer(typed)) continue;
     const [tool = ''] = typed.split(/\s/, 1);
     const code = asking !== undefined && tools?.includes(tool) !== true && readGrantCode(typed) !== undefined;
     if (code) {
@@ -157,6 +160,7 @@ const NEXT: Readonly<Record<GrantAgentError['fault'], string>> = {
   wallet_unavailable: 'Type the line again in a moment.',
   wallet_refused: 'You were asked for nothing. Type the line again for a new request.',
   grant_invalid: 'The agent did not keep it. Type the line again for a new link.',
+  issuer_changed: 'The agent did not take it, and its code is spent. If the grant was yours, type the line again for a new link and answer yes when asked.',
 };
 
 /** Who could not do what, and what to do next, for a call of `tool` that came to nothing. */

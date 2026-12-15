@@ -49,9 +49,23 @@ export interface ResolvedGrant extends DelegationRecords {
   holderProofBound?: true;
 }
 
+/** A grant the operator's list denies, as the gate tells a call record sink of it. */
+export interface DeniedGrant {
+  /** The listed wallet that admitted the grant's root, if one did. */
+  readonly wallet: string | undefined;
+  /** The credential's own id, as SPEC §7.8 reads it. */
+  readonly grantId: string;
+  readonly agentDid: string;
+}
+
 /** What a call that presents no delegation came to: the grant that authorizes it, if one does, and who proved to make it. */
 export interface GrantLookup {
   readonly resolved?: ResolvedGrant;
+  /**
+   * Set where the operator's list denies a grant the server kept for the agent whose proof the call
+   * carries: the grant had verified, so it was real, and the agent that holds it has been stopped.
+   */
+  readonly denied?: DeniedGrant;
   /** The agent whose holder proof over this call verified. Its nonce is spent, so nothing after this can check it again. */
   readonly provenAgent?: string;
 }
@@ -146,6 +160,7 @@ export function createGrantResolution(
     scopeId: string,
     claims: ProofDelegationClaims | undefined,
     byHolder: boolean,
+    denied?: DeniedGrant[],
   ): Promise<ResolvedGrant | undefined> {
     if (grant.status !== "active" || !grant.scopes.includes(scopeId)) return undefined;
     if (
@@ -160,7 +175,13 @@ export function createGrantResolution(
     try {
       // The note the grant kept is checked again with it, its DIDs read anew.
       const check = await verifyEncodableDelegation(evidence, grant.credentialJwt === undefined ? undefined : grant.entryNote);
-      if (!check.valid) return undefined;
+      if (!check.valid) {
+        // Only the agent's own call, proved by its holder proof, is told of the stop.
+        if (byHolder && check.denied !== undefined && check.vc !== undefined) {
+          denied?.push({ wallet: check.denied.rootWallet, grantId: grantIdOf(check.vc, check.vc.credentialSubject.delegation.id), agentDid: check.vc.credentialSubject.id });
+        }
+        return undefined;
+      }
       if (check.rootWallet !== undefined && (!byHolder || claims === undefined || claims.statement.kind === "absent")) return undefined;
       const subject = check.vc.credentialSubject;
       if (
@@ -265,18 +286,18 @@ export function createGrantResolution(
    * nothing says which the holder means, and `prefer` takes the first with a
    * warning. A first whose root a wallet admitted is held to `require`.
    */
-  async function firstAdmitted(grants: readonly Grant[], scopeId: string, holder: Holder): Promise<ResolvedGrant | undefined> {
+  async function firstAdmitted(grants: readonly Grant[], scopeId: string, holder: Holder, denied: DeniedGrant[]): Promise<ResolvedGrant | undefined> {
     const unnamed = holder.claims.statement.kind === "none";
     let first: ResolvedGrant | undefined;
     for (const grant of grants) {
       if (first === undefined) {
-        first = await authorizeGrant(grant, scopeId, holder.claims, true);
+        first = await authorizeGrant(grant, scopeId, holder.claims, true, denied);
         if (first !== undefined && !unnamed) return first;
         continue;
       }
       const own = first.evidence.delegationCredentialDigest;
       if (requestBindingMode === "require" || first.rootWallet !== undefined) {
-        const another = await authorizeGrant(grant, scopeId, holder.claims, true);
+        const another = await authorizeGrant(grant, scopeId, holder.claims, true, denied);
         if (another !== undefined && another.evidence.delegationCredentialDigest !== own) {
           logger.warn(
             `[kya-os] No grant resolved for scope "${scopeId}": the request proof names no delegation, and the grants retained for its subject hold more than one`,
@@ -302,13 +323,14 @@ export function createGrantResolution(
   ): Promise<GrantLookup> {
     const holder = await provenHolder(toolName, args, requestMeta);
     const proven = holder === undefined ? {} : { provenAgent: holder.agentDid };
+    const denied: DeniedGrant[] = [];
     if (holder !== undefined) {
       // A session-bound grant is usable only from its own session; an
       // agent-anchored (session-less) grant is portable across transports.
       const grants = (await grantStore.getByAgent(holder.agentDid, [scopeId])).filter(
         (grant) => grant.agentDid === holder.agentDid && (grant.sessionId === undefined || grant.sessionId === sessionId),
       );
-      const agentGrant = await firstAdmitted(grants, scopeId, holder);
+      const agentGrant = await firstAdmitted(grants, scopeId, holder, denied);
       // With holderBinding off a proof decides only for a root a wallet admitted: any other grant is
       // resolved by its session below, as a call that carries no proof is.
       if (agentGrant && (holderBindingMode !== "off" || agentGrant.rootWallet !== undefined)) {
@@ -337,7 +359,7 @@ export function createGrantResolution(
         if (resolved) return { ...proven, resolved };
       }
     }
-    return proven;
+    return denied.length === 0 ? proven : { ...proven, denied: denied[0]! };
   }
 
   async function bindGrantOnSuccess(

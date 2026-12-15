@@ -28,7 +28,7 @@ import type {
 import type { DIDResolverRegistry } from "../delegation/did-resolver-registry.js";
 import type { RevocationChecker } from "../delegation/chain-enforcement.js";
 import type { OperatorList } from "../delegation/operator-list.js";
-import type { CallRecordSink } from "../delegation/call-record-sink.js";
+import type { CallRecordGate } from "../delegation/call-record-sink.js";
 import type { RequestBindingMode } from "../delegation/stated-delegation.js";
 import type { DidWebvhPolicy } from "../delegation/did-webvh-policy.js";
 import type { DelegationCredential, ResponseProofProfile } from "../types/protocol.js";
@@ -160,14 +160,14 @@ export interface KyaOsDelegationConfig {
   /**
    * Where the server tells of the calls a person's grant covered, so that the person's wallet can show
    * what an agent did and that the operator stopped it (REFERENCE-IMPLEMENTATION.md, "A call record a
-   * server signs"). Give `createCallRecordSender()`, imported from `@kya-os/mcp/delegation`: a server
-   * that gives none carries none of its code and sends nothing to any wallet. The gate tells it after
+   * server signs"). Give `createCallRecordSender()`, imported from `@kya-os/mcp/delegation`, or
+   * `callRecordSink({ record, stopped })` of a sink of your own: a server that gives none carries none
+   * of their code and sends nothing to any wallet. The gate tells it after
    * a call a listed wallet's grant allowed, and after one it refused for its scope where the agent's
    * proof of the call verified, and does not wait for it; a grant `operatorList` denies is told as a
-   * stop. Creating the middleware throws a `TypeError` for a value without `record` and `stopped`
-   * functions.
+   * stop, once. Creating the middleware throws a `TypeError` for a value that is neither.
    */
-  callRecords?: CallRecordSink;
+  callRecords?: CallRecordGate;
   /**
    * DIDs allowed to issue root delegations, the chain's Responsible Party
    * (SPEC §6). When set, a delegation whose root credential is issued by any

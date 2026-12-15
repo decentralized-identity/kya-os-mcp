@@ -37,8 +37,9 @@ import {
 } from "./with-kya-os.delegation-verify.js";
 import type { AuthorizationEvidence } from "../audit/types.js";
 import { carriedRequestProofDigest, withCallBinding, type CallBinding } from "./with-kya-os.call-binding.js";
-import { createCallRecordTap } from "./with-kya-os.call-records.js";
+import type { TakenCall } from "../delegation/call-record-sink.js";
 import { grantIdOf } from "../delegation/operator-list.js";
+import type { DelegationCredential } from "../types/protocol.js";
 
 /**
  * Approval grants for a composed policy gate. They ride the call's
@@ -96,7 +97,15 @@ export function createDelegationGate(
   wiring: DelegationGateWiring,
 ): Pick<KyaOsDelegationGate, "wrapWithDelegation"> {
   const { identity, holderBindingMode, holderBindingVerifier, requestBindingMode, cryptoProvider, audit, bindResponseProofs } = deps;
-  const tap = createCallRecordTap(deps.delegationConfig?.callRecords, { did: identity.did, kid: identity.kid, privateKey: identity.privateKey });
+  const callRecords = deps.delegationConfig?.callRecords;
+  if (callRecords !== undefined && (typeof callRecords.take !== "function" || typeof callRecords.stop !== "function")) {
+    throw new TypeError("[kya-os] delegation.callRecords must be createCallRecordSender() or callRecordSink(sink)");
+  }
+  const signer = { did: identity.did, kid: identity.kid, privateKey: identity.privateKey };
+  /** The credential's own id (SPEC §7.8), which a call record names its grant by. */
+  const credentialId = (vc: DelegationCredential): string => grantIdOf(vc, vc.credentialSubject.delegation.id);
+  /** The operator's list denies the grant: told once to the sink. */
+  const stop = (wallet: string | undefined, grant: string, agent: string): void => callRecords?.stop({ wallet, grant, agent }, signer);
   const hash = (bytes: Uint8Array): Promise<string> => cryptoProvider.hash(bytes);
   const { attachOutcomeProof, requireProofLayer, resolveExistingGrant, bindGrantOnSuccess } =
     wiring;
@@ -148,13 +157,15 @@ export function createDelegationGate(
         // Holder-of-key first, then policy-permitted session reuse. The resolver
         // revalidates signed evidence on both paths. On a hit, run the handler
         // with exactly the call shape a verified delegation would have produced.
-        const { resolved: resolvedGrant, provenAgent } = await resolveExistingGrant(
+        const { resolved: resolvedGrant, provenAgent, denied } = await resolveExistingGrant(
           toolName,
           args,
           sessionId,
           config.scopeId,
           requestMeta,
         );
+        // The operator's list denies a grant the server kept, and the agent that holds it called with nothing to present.
+        if (denied !== undefined) stop(denied.wallet, denied.grantId, denied.agentDid);
         if (resolvedGrant) {
           const existingGrant = resolvedGrant.grant;
           const grantArgs = withoutControlArgs(args);
@@ -182,14 +193,14 @@ export function createDelegationGate(
             context: withChainEvidence(grantContext, resolvedGrant),
           });
           // Taken before the tool runs, which may change the arguments it is given.
-          const taken = tap?.begin({
+          const taken = callRecords?.take({
             wallet: resolvedGrant.rootWallet,
             bound: resolvedGrant.holderProofBound === true,
             grant: resolvedGrant.credentialId,
             agent: existingGrant.agentDid,
             scopeId: config.scopeId,
             args: grantArgs,
-          });
+          }, signer);
           try {
             return await handler(grantArgs, sessionId, withCallBinding({
               ...grantContext,
@@ -237,7 +248,7 @@ export function createDelegationGate(
       if (!check.valid) {
         if (check.denied !== undefined && check.vc !== undefined) {
           // The operator's list denied a grant that verified: its stop, told to the person's wallet.
-          tap?.stopped({ wallet: check.denied.rootWallet, grant: grantIdOf(check.vc, check.vc.credentialSubject.delegation.id), agent: check.vc.credentialSubject.id });
+          stop(check.denied.rootWallet, credentialId(check.vc), check.vc.credentialSubject.id);
         }
         try {
           await audit?.delegation('rejected', {
@@ -305,6 +316,10 @@ export function createDelegationGate(
         );
       }
 
+      /** The call as the sink is told of it: of a grant a listed wallet admitted, with the agent's proof of it. */
+      const took = (args: Record<string, unknown>): TakenCall | undefined =>
+        callRecords?.take({ wallet: check.rootWallet, bound: holder.proved, grant: credentialId(vc), agent: vc.credentialSubject.id, scopeId: config.scopeId, args }, signer);
+
       // Safe to call directly: the structural guard + validateDelegationChain
       // above guarantee a well-formed credential here, and scopeSatisfies is
       // bounded (ReDoS-guarded) and returns rather than throws.
@@ -322,7 +337,7 @@ export function createDelegationGate(
           coded("insufficient_scope"),
         );
         // The agent's proof of the call verified, so the call is the agent's: told as refused.
-        tap?.begin({ wallet: check.rootWallet, bound: holder.proved, grant: grantIdOf(vc, vc.credentialSubject.delegation.id), agent: vc.credentialSubject.id, scopeId: config.scopeId, args: withoutControlArgs(args) })?.refused('insufficient_scope');
+        took(withoutControlArgs(args))?.refused('insufficient_scope');
         return attachOutcomeProof(
           buildDelegationErrorResponse(KYA_OS_ERROR_CODES.insufficient_scope, reason),
           toolName,
@@ -377,14 +392,7 @@ export function createDelegationGate(
       logger.debug(
         `[kya-os] Delegation verified for "${toolName}", scope "${config.scopeId}"`,
       );
-      const taken = tap?.begin({
-        wallet: check.rootWallet,
-        bound: holder.proved,
-        grant: grantIdOf(vc, vc.credentialSubject.delegation.id),
-        agent: vc.credentialSubject.id,
-        scopeId: config.scopeId,
-        args: cleanArgs,
-      });
+      const taken = took(cleanArgs);
       try {
         return await handler(cleanArgs, sessionId, withCallBinding({
           ...callContext,

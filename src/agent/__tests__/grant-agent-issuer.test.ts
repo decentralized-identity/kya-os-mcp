@@ -158,10 +158,14 @@ describe('a grant of another issuer, where the host gives a hook', () => {
     world.wallet.issuer = ({ scopes }) => (scopes.includes('notes:write') ? world.person : world.other);
     const second = approvalOf(await agent.request(READ));
     const results = await Promise.all([first, second].map((one) => faultOf(one.collect(world.wallet.approve(one.id)))));
-    expect(changes.map(({ was, now }) => [was, now])).toEqual([[undefined, PERSON], [PERSON, OTHER_PERSON]]);
-    expect(results[0]).toMatch(/^no fault/);
-    expect(results[1]).toBe('issuer_changed');
-    expect(agent.issuer).toBe(PERSON);
+    // Whichever reaches the hook first is the first, and the other is asked with that one as `was`.
+    expect(changes).toHaveLength(2);
+    expect(changes[0]!.was).toBeUndefined();
+    expect(changes[1]!.was).toBe(changes[0]!.now);
+    expect([changes[0]!.now, changes[1]!.now].sort()).toEqual([OTHER_PERSON, PERSON]);
+    expect(results.filter((result) => result.startsWith('no fault'))).toHaveLength(1);
+    expect(results.filter((result) => result === 'issuer_changed')).toHaveLength(1);
+    expect(agent.issuer).toBe(changes[0]!.now);
     expect(agent.grants).toHaveLength(1);
   });
 });

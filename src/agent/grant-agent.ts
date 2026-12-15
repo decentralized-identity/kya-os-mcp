@@ -261,6 +261,8 @@ export function createGrantAgent<Result>(options: GrantAgentOptions<Result>): Gr
   const doubted = new Set<HeldGrant>();
   /** What each tool, or other method, was found to need: scopes, or none for one that needs any grant. */
   const needs = new Map<string, readonly string[]>();
+  /** The scopes of the approvals whose grant the wallet has given and the host is deciding on. A call for them gives the approval back at once. */
+  const hostDeciding = new Set<string>();
   /** The approvals not known to have ended, by the scopes they ask, so that a person is asked once for one thing. */
   const approvals = new Map<string, Promise<GrantApproval>>();
 
@@ -353,7 +355,7 @@ export function createGrantAgent<Result>(options: GrantAgentOptions<Result>): Gr
     if (refusal === undefined) {
       doubted.delete(grant);
       // The server took a call under it, so the grant's issuer is the first for good. A call that never reached the server proves nothing.
-      if ('result' in answer) proved = true;
+      if ('result' in answer && issuerOfHeld(grant) === first) proved = true;
       return handBack(answer);
     }
     // It holds for what it grants, and this request needs something else now.
@@ -389,6 +391,7 @@ export function createGrantAgent<Result>(options: GrantAgentOptions<Result>): Gr
     /** What the host is deciding for the grant the wallet gave, which every collect then waits for. */
     let taking: Promise<CollectOutcome> | undefined;
     const end = (outcome: CollectOutcome): CollectOutcome => {
+      hostDeciding.delete(request.scopes.join(' '));
       approvals.delete(request.scopes.join(' '));
       return (over = outcome);
     };
@@ -416,6 +419,7 @@ export function createGrantAgent<Result>(options: GrantAgentOptions<Result>): Gr
         if (over !== undefined) return over;
         if (taking !== undefined) return taking;
         // Each grant is taken in turn, so that two collected at once are not both the first.
+        hostDeciding.add(request.scopes.join(' '));
         taking = inTurn(() => takeIssuer(grant, wallet)).then(
           () => end({ state: 'held' }),
           (error: unknown) => {
@@ -436,6 +440,8 @@ export function createGrantAgent<Result>(options: GrantAgentOptions<Result>): Gr
     const key = request.scopes.join(' ');
     if (approvals.has(key)) {
       const open = await approvals.get(key)!;
+      // The host is deciding on its grant. A call does not wait for the host's answer: it is given the approval, and made again once it is held.
+      if (hostDeciding.has(key)) return open;
       const { state } = await open.collect();
       if (state === 'held') return undefined;
       if (state !== 'ended') return open;

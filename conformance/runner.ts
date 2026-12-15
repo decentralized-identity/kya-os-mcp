@@ -69,9 +69,15 @@ export interface ConformanceReport {
    * `agent-deployment` or `workload-identity` vector), which it neither passed nor failed.
    */
   skipped: number;
+  /** Checks with an actual verdict or an adapter error. */
+  executed: number;
+  skippedCategories: ConformanceVector['category'][];
+  status: 'pass' | 'pass_with_skips' | 'no_checks_run' | 'fail';
+  /** Every selected vector ran and passed. A filtered selection can still be a subset of the suite. */
+  allSelectedPassed: boolean;
   results: VectorRunResult[];
   /**
-   * True iff every vector the adapter ran passed: its actual outcome matched its expected outcome,
+   * True iff the adapter ran at least one vector and every executed check passed: its actual outcome matched its expected outcome,
    * and, for an `entity-card` vector that states what a verifier reports of its Card, or an
    * `agent-deployment` or `workload-identity` vector, the adapter's report matched that. A skipped
    * vector is not run.
@@ -376,7 +382,10 @@ export async function runConformance(
 
   const passed = results.filter((r) => r.ok).length;
   const skipped = results.filter((r) => r.actual === 'skipped').length;
-  const failed = results.length - passed - skipped;
+  const executed = results.length - skipped;
+  const failed = executed - passed;
+  const allMatched = executed > 0 && failed === 0;
+  const skippedCategories = [...new Set(results.filter((r) => r.actual === 'skipped').map((r) => r.category))].sort();
 
   return {
     adapter: adapter.name,
@@ -385,7 +394,11 @@ export async function runConformance(
     failed,
     skipped,
     results,
-    allMatched: failed === 0,
+    executed,
+    skippedCategories,
+    status: failed > 0 ? 'fail' : executed === 0 ? 'no_checks_run' : skipped > 0 ? 'pass_with_skips' : 'pass',
+    allMatched,
+    allSelectedPassed: allMatched && skipped === 0,
   };
 }
 
@@ -405,6 +418,12 @@ export function formatReport(report: ConformanceReport): string {
   lines.push(
     `Total: ${report.total}  Passed: ${report.passed}  Failed: ${report.failed}${report.skipped > 0 ? `  Skipped: ${report.skipped}` : ''}`,
   );
-  lines.push(report.allMatched ? 'RESULT: PASS (all vectors matched)' : 'RESULT: FAIL');
+  const verdict = {
+    pass: 'PASS (all selected vectors matched)',
+    pass_with_skips: 'PASS WITH SKIPS (all executed checks matched)',
+    no_checks_run: 'NO CHECKS RUN',
+    fail: 'FAIL',
+  };
+  lines.push(`RESULT: ${verdict[report.status]}`);
   return lines.join('\n');
 }

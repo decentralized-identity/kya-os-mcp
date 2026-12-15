@@ -1,0 +1,7 @@
+kind: Fixed
+body: |-
+    **Conformance reports distinguish skipped checks from complete coverage.**
+    Empty and entirely skipped selections no longer pass. JSON reports drain
+    fully through pipes. The reference CLI records the selected tier, category,
+    reference mode and pinned suite hashes.
+time: 2026-12-15T02:50:00.000000-06:00

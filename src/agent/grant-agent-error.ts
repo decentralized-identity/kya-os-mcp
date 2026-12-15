@@ -10,6 +10,8 @@
  * - `wallet_unavailable`: the wallet names no address, could not be reached, or answered out of form.
  * - `wallet_refused`: the wallet refused, with the code in {@link GrantAgentError.walletCode}.
  * - `grant_invalid`: what the wallet gave is not the grant that was asked for.
+ * - `issuer_changed`: the grant is of another issuer than the agent's first, and it was not taken: no `onIssuerChange` was given, or it answered no, threw, or
+ *   did not answer in time. The one-time code is spent; a new request is approved.
  * The two that end in `_unavailable` may pass: the same call may succeed later.
  */
 export type GrantAgentFault =
@@ -21,7 +23,8 @@ export type GrantAgentFault =
   | 'wallet_not_allowed'
   | 'wallet_unavailable'
   | 'wallet_refused'
-  | 'grant_invalid';
+  | 'grant_invalid'
+  | 'issuer_changed';
 
 /** An error a {@link createGrantAgent} agent throws, with the fault it stands for. Its message holds no secret, and may be shown to a person or a model. */
 export class GrantAgentError extends Error {

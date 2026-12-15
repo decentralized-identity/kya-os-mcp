@@ -52,6 +52,7 @@ add_note needs your approval. The server asks for: notes:write
 Open this link, read what it asks for, and approve it with your passkey:
   https://wallet.example/approve/#...
 The link is open until 14:05:09. If the page shows you a code, type it here.
+The grant is issued as <your DID>, by <the wallet's DID>, for <the server's DID>. This agent takes later grants only of that issuer.
 You approved it. Calling add_note again, with your grant.
 add_note answered: Saved. Notes: 1
 ```
@@ -59,6 +60,7 @@ add_note answered: Saved. Notes: 1
 - `did:key:z6Mk...` is your agent's own name, which the wallet shows you. A grant is made out to it, so a copy of the grant is of no use to another agent.
 - `notes:write` is the scope the server asks for. The wallet asks you for that scope and nothing more.
 - The link is open for five minutes. You can type other calls while the agent waits.
+- The agent shows who the grant says it is issued by, and takes later grants only of that issuer. Compare it with your wallet's name for you.
 - The next `add_note` runs at once, under the same grant.
 
 ### The code
@@ -70,6 +72,15 @@ Small or capital letters, spaces and hyphens make no difference.
 
 The wallet of this example takes five wrong codes, and then closes the request.
 A line that cannot be a code is not sent, so it costs no try.
+
+### A grant of someone else
+
+The agent keeps the DID of the first grant it takes, for as long as it runs, and takes later grants of that DID only.
+A grant of another DID is put to you at the terminal, with both DIDs, the wallet and the server, and is taken only if you type `yes`.
+Anything else is no, and so is no answer within five minutes, when the terminal says that the question ran out and the next line you type is a call again.
+If you changed wallet or recovered one, so that your DID is new, type `yes` once, and the agent takes grants of the new DID from then on.
+If you did not, answer no: someone else may have answered the request first, and a grant of theirs would make the agent act as them.
+The DIDs are what the grant says. The server checks the signature on every call, so a grant that names someone it was not issued by is one the server refuses.
 
 ## The server
 
@@ -159,6 +170,8 @@ The MCP client drops the body of a 401, and `refusalReadingFetch` keeps what it 
 // Where no address can be opened on this machine, the person types the code.
 const loopback = await openLoopback().catch(() => undefined);
 
+// A grant of another issuer than the first is put to the person at the terminal, and is not taken on any answer but yes.
+const questions = createIssuerQuestions();
 const agent = createGrantAgent({
   identity,
   crypto,
@@ -166,6 +179,7 @@ const agent = createGrantAgent({
   wallets: [wallet],
   name: 'Wallet agent example',
   loopback: loopback?.address,
+  onIssuerChange: questions.ask,
   fetchProvider,
   send: (request) => client.request(request, ResultSchema),
 });
@@ -174,6 +188,8 @@ const agent = createGrantAgent({
 - `wallets` lists the wallets your agent may go to. Where the server accepts none of them, nobody is asked.
 - `name` is the agent's word for itself, which the wallet shows beside the agent's DID. Characters a wallet refuses are left out for you.
 - `loopback` is where the wallet's page brings the code.
+- `onIssuerChange` is asked when a grant is of another issuer than the first this agent took, and for the first grant too, with `was` then `undefined`. It gets the server, the wallet and both DIDs. Answer true only on the person's word, and make no the default. A throw, a late answer (`issuerAnswerMs`, five minutes, at most 2147483647) and anything but true are no. It gets a second argument, an `AbortSignal` that fires when the time is up, so that a question put to the person can be taken back. Without it, a grant of another issuer is refused, and the first grant is taken.
+- `agent.issuer` is the DID of the person whose grants the agent takes. It is what a grant says: the server checks the signature on every call, and refuses a grant that names someone it was not issued by. Keep it with `agent.grants`, and give both back as `issuer` and `grants` when you build the agent again with the same key.
 
 ### 4. A call
 
@@ -249,6 +265,12 @@ A grant ends at the time it states, and `agent.grants` has that time as `expires
 The person can stop it sooner in their wallet, which can take a few minutes to reach the server.
 The server then refuses the next call, and the agent says so.
 
+The agent keeps the issuer of its first grant after the grant has ended, and asks the person about any other.
+Where it is given grants for several servers, only the grants for the server it calls count.
+It is kept for good once the server has taken a call under a grant of it, so a grant that names a false issuer, which the server refuses, leaves nothing behind.
+Where you restore grants of more than one issuer, the agent takes those of the oldest grant's issuer, by the order of the list, and keeps the others without sending them.
+A call that only a newer grant of another issuer covers asks the person again, and that grant stays set aside, even when the first has ended or been refused, until the host says yes to its issuer or gives it.
+
 ## Rules for your agent
 
 - Never open the wallet's page in a browser your agent drives, and never approve for the person.
@@ -269,4 +291,5 @@ The server then refuses the next call, and the agent says so.
 | `cannot be asked: its DID document could not be read` | The wallet's DID document did not come within five seconds, or did not hold. | Type the line again in a moment. If it stays, check the DID in `src/wallet.ts`. |
 | `cannot be asked: it could not be reached` | The wallet did not answer. | Type the line again in a moment. |
 | `is not a JSON object` | The arguments were not JSON, so nothing was called. | Type them as in `add_note {"text":"hello"}`. |
+| `was not accepted, or not in time` | The grant is of another issuer than the first this agent took, and the person did not say yes, or there was no one to ask. | Check that the issuer is you. If it is, type the line again for a new link, answer yes, or build the agent anew with `issuer`. If it is not, someone else answered the request. |
 | `The server refused the grant` | The grant was stopped or has ended, or the server could not check it just then. | Type the line again. If the server refuses again, you get a new link. |

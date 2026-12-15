@@ -1,0 +1,85 @@
+/**
+ * The suite runs once for a server and its settings in a process (the key), and nothing it does, short of a bad grant admitted, may stop a
+ * server from starting. The key is made of named plain settings alone: nothing a host passes is walked, so a client that refers to itself, a
+ * BigInt or a counter that moves does not throw or change it, and what a process remembers of runs is bounded.
+ */
+import { describe, expect, it, vi } from 'vitest';
+import { NodeCryptoProvider } from '../../__tests__/utils/node-crypto-provider.js';
+import { didKeyFragment, generateDidKeyFromBase64 } from '../../utils/did-helpers.js';
+import { logger } from '../../logging/index.js';
+import type { StatusListResolver } from '../../delegation/vc-verifier.types.js';
+import { personGrantRefusalMemory } from '../person-grant-refusals.js';
+import { serveInProcess } from '../serve-in-process.js';
+import { createKyaOsMiddleware } from '../with-kya-os.js';
+
+const crypto = new NodeCryptoProvider();
+const WALLET = 'did:web:real-wallet.example';
+const reply = async () => ({ content: [{ type: 'text' as const, text: 'ok' }] });
+
+async function serverOf(delegation: Record<string, unknown> = {}) {
+  const keys = await crypto.generateKeyPair();
+  const did = generateDidKeyFromBase64(keys.publicKey);
+  const identity = { did, kid: `${did}#${didKeyFragment(did)}`, ...keys };
+  // Copied by descriptor, so that a getter stays a getter and is not called here.
+  const merged = (over: Record<string, unknown>): Record<string, unknown> =>
+    Object.defineProperties({ trustedRootWallets: [WALLET], refusalSuite: 'warn' }, { ...Object.getOwnPropertyDescriptors(delegation), ...Object.getOwnPropertyDescriptors(over) });
+  return (over: Record<string, unknown> = {}) => createKyaOsMiddleware({ identity, session: { sessionTtlMinutes: 60 }, delegation: merged(over) as never }, crypto);
+}
+const quietly = () => vi.spyOn(logger, 'error').mockImplementation(() => undefined);
+
+describe('what a host passes is never walked, and never throws', () => {
+  it('starts with a status resolver that holds a client that refers to itself, and keeps the report', async () => {
+    const client: Record<string, unknown> = {};
+    client['self'] = client;
+    const resolver = { client, checkStatus: async () => false } as unknown as StatusListResolver;
+    const error = quietly();
+    const make = await serverOf({ statusListResolver: resolver });
+    const kyaos = make();
+    expect(await serveInProcess(kyaos).tool('t', reply)({})).toBeDefined();
+    expect(kyaos.refusalReport?.()).toBeDefined();
+    error.mockRestore();
+  });
+
+  it('starts with a BigInt, a class instance and a getter that throws in what it passes', async () => {
+    class Reader implements StatusListResolver {
+      readonly #secret = 1n;
+      async checkStatus(): Promise<boolean> {
+        return this.#secret > 5n;
+      }
+    }
+    // A setting only the suite's key reads, whose getter throws.
+    const delegation: Record<string, unknown> = { statusListResolver: new Reader(), extra: 10n };
+    Object.defineProperty(delegation, 'didCacheTtlMs', { enumerable: true, get(): never { throw new Error('a getter'); } });
+    const error = quietly();
+    const make = await serverOf(delegation);
+    expect(await serveInProcess(make()).tool('t', reply)({})).toBeDefined();
+    error.mockRestore();
+  });
+});
+
+describe('once for a server and its settings, whatever state a hook has', () => {
+  it('runs once in five starts where the resolver counts its own calls', async () => {
+    const resolver = { calls: 0, async checkStatus() { this.calls += 1; return false; } };
+    const error = quietly();
+    const make = await serverOf({ statusListResolver: resolver });
+    await serveInProcess(make()).tool('t', reply)({});
+    const once = resolver.calls;
+    for (let i = 0; i < 4; i += 1) await serveInProcess(make()).tool('t', reply)({});
+    expect(resolver.calls).toBe(once);
+    error.mockRestore();
+  });
+});
+
+describe('what a process remembers of runs', () => {
+  it('is bounded, however many servers with other identities start', async () => {
+    const error = quietly();
+    for (let i = 0; i < 70; i += 1) {
+      const make = await serverOf();
+      await serveInProcess(make()).tool('t', reply)({});
+    }
+    const { runs, reports } = personGrantRefusalMemory();
+    expect(runs).toBeLessThanOrEqual(64);
+    expect(reports).toBeLessThanOrEqual(64);
+    error.mockRestore();
+  }, 60_000);
+});

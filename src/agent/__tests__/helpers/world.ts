@@ -31,6 +31,8 @@ export const WALLET = 'did:web:wallet.example';
 export const REQUESTS = 'https://wallet.example/agent-requests';
 export const SHEET = 'https://wallet.example/approve/';
 export const PERSON = 'did:web:person.example';
+export const OTHER_PERSON = 'did:web:other-person.example';
+export const IMPOSTOR = 'did:web:impostor.example';
 /** The status list the wallet keeps of its people's grants. */
 export const LIST = 'https://lists.wallet.example/1';
 
@@ -87,6 +89,8 @@ export class WalletServer {
   answer: (body: { grant: string; entryNote: string }) => unknown = (body) => body;
   /** What a case has the wallet answer in place of what it would, by the end of the URL's path. */
   readonly instead = new Map<'ask' | 'collect', () => Response | Promise<Response>>();
+  /** Who a case has the wallet give each grant as, by the request: the person of the world unless it says another. */
+  issuer: (request: GrantRequest) => Person = () => this.person;
   /** The DID the wallet's notes name, and the key that signs them. */
   noteBy: Wallet;
   private readonly verifier: ProofVerifier;
@@ -167,8 +171,9 @@ export class WalletServer {
     const { audience = request.iss, scopes = [...request.scopes], subject = request.sub, seconds = 3600 } = this.grantFor(request);
     const id = `urn:uuid:${globalThis.crypto.randomUUID()}`;
     const constraints = { scopes, notAfter: Math.floor(Date.now() / 1000) + seconds, audience };
-    const record = delegationRecord(this.person.did, { vcId: id, subjectDid: subject, constraints });
-    const jwt = await signedJwt(this.person.key, { record, credentialStatus: entryOn(LIST), kid: this.person.key.kid });
+    const by = this.issuer(request);
+    const record = delegationRecord(by.did, { vcId: id, subjectDid: subject, constraints });
+    const jwt = await signedJwt(by.key, { record, credentialStatus: entryOn(LIST), kid: by.key.kid });
     return { jwt, payload: JSON.parse(Buffer.from(jwt.split('.')[1]!, 'base64url').toString('utf8')) as Grant['payload'] };
   }
 }
@@ -183,14 +188,16 @@ export async function statusListOf(wallet: Wallet, stopped: readonly number[]) {
 
 /** The world a case runs in. Its shop lists the wallet and sets nothing beside that, but for what `shopSets`. */
 export async function aWorld(shopSets: Pick<KyaOsDelegationConfig, 'holderBinding'> = {}) {
-  const [{ key: shopKey, document: shopDocument }, wallet, person, agent] = await Promise.all([
-    serverAt(SHOP), walletAt(WALLET), personAt(PERSON), agentKey(),
+  const [{ key: shopKey, document: shopDocument }, wallet, person, other, impostor, agent] = await Promise.all([
+    serverAt(SHOP), walletAt(WALLET), personAt(PERSON), personAt(OTHER_PERSON), personAt(IMPOSTOR), agentKey(),
   ]);
   /** The DID documents of the world, by DID. A case may take one out. */
   const documents = new Map<string, DIDDocument>([
     [SHOP, shopDocument],
     [WALLET, { ...wallet.document, service: [WALLET_SERVICE] } as DIDDocument],
     [PERSON, person.document([listSignerService(WALLET)])],
+    // Another person of the wallet. The impostor has no document, so a grant that names it as its issuer is one no server can check.
+    [OTHER_PERSON, other.document([listSignerService(WALLET)])],
   ]);
   const walletServer = new WalletServer(wallet, person, () => documents.get(SHOP)!);
 
@@ -224,6 +231,8 @@ export async function aWorld(shopSets: Pick<KyaOsDelegationConfig, 'holderBindin
       delegation: {
         ...shopSets,
         trustedRootWallets: [WALLET],
+        // The status resolver below is a stub the cases drive, which clears or stops every entry as they say: the refusal suite is for a resolver that answers for a list.
+        refusalSuite: 'off',
         didResolver: { resolve: async (did) => documents.get(did) ?? null },
         statusListResolver: {
           checkStatus: async () => {
@@ -270,7 +279,7 @@ export async function aWorld(shopSets: Pick<KyaOsDelegationConfig, 'holderBindin
       proofVerifier: proofVerifier(),
     })).status;
 
-  return { crypto, network, binds, agent, shop, shopKey, wallet: walletServer, documents, exchanges, sent, ran, list, agentWith };
+  return { crypto, network, binds, agent, shop, shopKey, wallet: walletServer, person, other, impostor, documents, exchanges, sent, ran, list, agentWith };
 }
 
 export type World = Awaited<ReturnType<typeof aWorld>>;

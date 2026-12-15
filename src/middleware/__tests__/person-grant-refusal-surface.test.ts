@@ -16,7 +16,7 @@ describe('every path of the package\'s exports', () => {
   const manifest = JSON.parse(readFileSync(new URL('../../../package.json', import.meta.url), 'utf8')) as { exports: Record<string, string | { default?: string }> };
   const paths = Object.entries(manifest.exports).flatMap(([name, target]) => {
     const file = typeof target === 'string' ? target : target.default;
-    return file?.startsWith('./dist/') ? [[name, file.replace('./dist/', '../../').replace(/\.js$/, '.js')] as const] : [];
+    return file?.startsWith('./dist/') ? [[name, file.replace('./dist/', '../../')] as const] : [];
   });
 
   it('is read, all of them', () => {

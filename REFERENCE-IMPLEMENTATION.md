@@ -525,9 +525,10 @@ A sender stops retrying a record an hour before the wallet's 24 hours are out, s
 The records of one request are held to these one by one, and the answer says which were refused.
 #### Sending records
 
-A server turns sending on by giving what it imports: `delegation.callRecords: createCallRecordSender()`, from `@kya-os/mcp/delegation`.
+A server turns sending on by giving what it imports: `delegation.callRecords: createCallRecordSender()`, from `@kya-os/mcp/delegation`, or `callRecordSink(sink)` of a sink of its own.
 A server that gives none carries none of the code behind it, and sends nothing to any wallet, since an open library does not send use data to another host unasked.
-The gate does not know the sender, only the `CallRecordSink` it implements, so a runtime or a gateway gives a sink of its own.
+The gate knows only the `CallRecordGate` it is given, `take` and `stop`, and the work behind them is behind the import: taking the arguments' canonical bytes, catching what a sink throws, telling a stop once.
+A runtime or a gateway writes a `CallRecordSink` of its own, `record` and `stopped`, and `callRecordSink` makes a gate of it, which does the same work.
 A server that gives one states `records: true` in the grant requests it signs, unless its DID is not on the web.
 
 The gate tells the sink after the call, without waiting for it, and a throw, a rejection or a sink that never answers changes nothing for the call.
@@ -536,7 +537,7 @@ A tool that fails with its own error was still allowed, so the call is told all 
 It takes the arguments' canonical bytes before the tool runs, since a tool may change the object it was given; arguments that cannot be canonicalized give no record, and one log line says so.
 It tells a call it refused for its scope, as `insufficient_scope`, where the agent's proof of the call verified.
 The refusals of an ended or revoked grant come before the gate reads the proof, so the gate tells none of them; a gateway or a runtime that checks the proof of such a call may tell it with `reason` as the format lists.
-It tells a stop where `delegation.operatorList` denies a grant that verified.
+It tells a stop where `delegation.operatorList` denies a grant that verified, once for each grant: for a grant a call presents, and for one the server kept, when the agent that holds it calls with nothing to present, which is the usual way an agent calls.
 
 The default sender signs a record once and keeps the signed text, so a record that stays is sent as the same text and never signed again.
 Its store is a port, `CallRecordStore`: in memory by default, which a restart empties, or a runtime's own, with `autoFlush: false` and its own alarm calling `flush()`, which resolves to when the next record is due.
@@ -559,9 +560,9 @@ The answer is a 200 with `{ "results": [...] }`, one result for each record, in 
 | a status it does not know, or a result that is missing | keeps it, as `later` |
 
 The faults a wallet gives are those of `readCallRecord` and `callRecordFault`, and `not_signed`, `server_not_on_web` and `too_many`.
-A 429 or a 503 keeps every record until `Retry-After`, in seconds or as a date.
+A 429 or a 503 keeps every record until `Retry-After`, in seconds or as a date, or for 30 seconds where the header is missing, and the rest of that wallet's queue is kept unsent.
 A 400, a 413 or a 415 splits the batch in half and sends each half, and a single record that still gets one is dropped, with one log line.
-Anything else, and a request that gets no answer, keeps every record for a later try, after 30 seconds and then twice as long, at most an hour.
+Anything else, a request that gets no answer, and an answer that cannot be read, keep every record for a later try, and the rest of that wallet's queue unsent, after 30 seconds and then twice as long, at most an hour.
 A sender keeps a record for 23 hours and then drops it, an hour before the wallet's 24 are out, so its last try is never late.
 
 A record sent again, character for character, is answered `kept` without another signature check, so a sender that lost the answer sends the batch again.
@@ -575,7 +576,7 @@ The wallet cannot read its DID document, so it refuses its records as `server_no
 A sender's rule is wider, a local name or a loopback or private address, so such a record is never sent.
 
 A server that replaces the key it signs records with publishes the new key before it signs with it, so that a record is never signed by a key a wallet's copy of the document does not list.
-A wallet answers a record whose `kid` its document does not list `later` while a read of the document that could show the key is still owed, and `not_signed` after it.
+A wallet answers a record its copy of the document does not verify, whether the `kid` is not listed or its key is another, `later` while a read of the document that could show the key is still owed, and `not_signed` after it.
 A read counts as late enough once it was made at least 120 seconds after the record's `iat`.
 The old key stays listed until the records signed with it have been sent, or for 24 hours, since a record waits in a sender's queue for up to 23, and a record whose key was taken out of the document cannot be checked and is refused as `not_signed`.
 

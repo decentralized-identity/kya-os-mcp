@@ -103,7 +103,10 @@ describe('a refusal that is not the operator\'s denial of a verified grant', () 
   it('carries none, and the list is not asked, for a grant whose signature was changed', async () => {
     const [header, payload, signature] = grant.jwt.split('.') as [string, string, string];
     const { verdict, asked } = checkWith(() => true);
-    await refusedWith(verdict(`${header}.${payload}.${signature.slice(0, -2)}AA`));
+    // One character of the signature that is a whole sixth of its bytes, made another, so the signature is never what it was.
+    const at = signature.length - 3;
+    const changed = `${signature.slice(0, at)}${signature[at] === 'A' ? 'B' : 'A'}${signature.slice(at + 1)}`;
+    await refusedWith(verdict(`${header}.${payload}.${changed}`));
     expect(asked).toEqual([]);
   });
 

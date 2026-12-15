@@ -9,9 +9,13 @@
  * did:key, so nothing is read over a network.
  */
 import assert from 'node:assert/strict';
+import { randomBytes } from 'node:crypto';
+import { buildCardProof, KYA_OS_CARD_PROOF_META_KEY } from '@kya-os/mcp/card';
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import {
   ProofGenerator,
+  completeVCJWT,
+  createUnsignedVCJWT,
   base64urlEncodeFromBytes,
   generateRequestProof,
   serveInProcess,
@@ -88,6 +92,26 @@ async function twoOwners(delegation: NonNullable<WithKyaOsOptions['delegation']>
 }
 
 await runCases('request-proof-binding', 'a proof generateRequestProof makes from the arguments a call sends is refused beside any other delegation, and requestBinding: require refuses a proof that names none', [
+  {
+    name: 'a TypeScript consumer can pass a compact VC-JWT directly to buildCardProof',
+    run: async () => {
+      const owner = await didKeyParty();
+      const agent = await didKeyParty();
+      const audience = 'did:web:payments.example';
+      const credential = await issueDelegation(owner, {
+        id: 'urn:example:compact', subjectDid: agent.did, scopes: [SCOPE], audience,
+      });
+      const { signingInput } = createUnsignedVCJWT({ ...credential }, { keyId: owner.kid });
+      const signature = await crypto.sign(new TextEncoder().encode(signingInput), owner.privateKey);
+      const delegation = completeVCJWT(signingInput, base64urlEncodeFromBytes(signature));
+      const meta = await buildCardProof(
+        { method: 'tools/call', params: { name: TOOL, arguments: PAYMENT } },
+        agent.signer,
+        { audience, nonce: randomBytes(16).toString('base64url'), delegation },
+      );
+      assert.ok(meta[KYA_OS_CARD_PROOF_META_KEY]);
+    },
+  },
   {
     name: 'control: the call the agent sends runs under the delegation it chose',
     run: async () => {

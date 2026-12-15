@@ -15,6 +15,24 @@ It exits 1 when a fixture fails or has a type error.
 `--keep` keeps the directory, `--no-build` packs the `dist/` already built, and naming fixtures runs only those, as in `pnpm test:adopters localhost-development`.
 A run reads the npm registry for the project's install, and no other network.
 
+## From an agent identity to evidence a reader can check
+
+Run `pnpm test:adopters delegated-call` from the repository root. The runner packs and installs the SDK, then compiles and runs [one TypeScript application](./fixtures/delegated-call.ts). No wallet or external DID service is needed.
+
+```mermaid
+sequenceDiagram
+  Owner->>Agent: Delegate notes.read for this server
+  Agent->>Server: Send the chain and a fresh signed request
+  Server->>Server: Check caller, grant, resource and action, then read the note
+  Server->>Agent: Sign the result, request proof and chain
+  Agent->>Reader: Export the evidence and inclusion path
+  Reader->>Reader: Verify against the pinned server key and separately retained root
+```
+
+Follow the numbered blocks. First create three identities. Sign a stateless request as the agent, then check the signature and the owner's delegation before reading a note. Verify the bound response live. Serialize the evidence and use a fresh verifier to check the saved response offline. The same arguments under a different request proof and an edited response must both fail.
+
+The two-leaf tree demonstrates inclusion against a trusted root. For a persistent journal, add signed checkpoints, historical key and status policy, and independent retention. This demo uses ephemeral keys and a grant without a status entry. [The audit walkthrough](../examples/audit-trail/) covers recording and checkpoints.
+
 ## Fixtures
 
 Each fixture in `fixtures/` issues everything it verifies with the library's public API, so it also shows that what the library issues, the library verifies.
@@ -23,6 +41,7 @@ A fixture prints `PASS <fixture>: <what it showed>`, or one `FAIL <fixture>: <ca
 
 | Fixture | The integration it uses |
 | --- | --- |
+| [delegated-call](./fixtures/delegated-call.ts) | Bound request and response, delegated tool execution, exported evidence and offline inclusion verification. |
 | `safe-fetch-provider` | A `FetchProvider` whose `fetch` returns what `createSafeFetch` returns, given to `createDidWebResolver`. |
 | `wrapped-status-checker` | The adopter's own `StatusListResolver` around `createRevocationChecker`, passing on only the status entry. |
 | `localhost-development` | did:web documents on `*.localhost` names, read with `development: true`, which production refuses. |

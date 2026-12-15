@@ -14,6 +14,12 @@ export async function buildAndPack(repoRoot, destination, { build = true } = {})
   if (build) await runOrThrow(NPM, ['run', '--silent', 'build'], { cwd: repoRoot });
   const { stdout } = await runOrThrow(NPM, ['pack', '--json', '--pack-destination', destination], { cwd: repoRoot });
   const [packed] = JSON.parse(stdout.slice(stdout.indexOf('[')));
+  // Every top-level Markdown guide linked from the README should open after installation.
+  const shipped = new Set(packed.files.map((file) => file.path));
+  const readme = readFileSync(join(repoRoot, 'README.md'), 'utf8');
+  for (const [, guide] of readme.matchAll(/\]\(\.\/([\w.-]+\.md)(?:#[^)]*)?\)/g)) {
+    if (!shipped.has(guide)) throw new Error(`README links to ${guide}, which npm pack omitted`);
+  }
   return { tarball: join(destination, packed.filename), name: packed.name, version: packed.version };
 }
 

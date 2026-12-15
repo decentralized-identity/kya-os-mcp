@@ -442,12 +442,15 @@ A `call` has these members beside them:
 | --- | --- |
 | `scope` | The scope the call needed, `resource:action`, as a grant request writes one (`isGrantScope`) |
 | `outcome` | `allowed`, or `refused` |
-| `reason` | Only with `refused`: one of `delegation_expired`, `delegation_revoked`, `insufficient_scope`, `invalid_proof`, `holder_binding_failed`, `status_unavailable`, each a code of the refusal catalog |
+| `reason` | Only with `refused`: one of `delegation_expired`, `delegation_revoked`, `insufficient_scope`, `status_unavailable`, each a code of the refusal catalog |
 | `args` | The keyed hash of the call's arguments, 32 bytes as 43 characters of base64url |
 
-A `stopped` record has no more.
+A server makes a `call` record, allowed or refused, only once the agent's proof of that call has verified.
+A call whose proof failed is not the agent's, nor the person's, and a record names the agent, so it never says that the agent tried; and anyone who held a copy of a grant could otherwise fill the person's page and use up the grant's limit.
+A server that answers a grant it finds ended or revoked before it looks at the proof checks the proof too, before it makes the record.
+A `stopped` record has no more, and needs no proof of a call, since it speaks only of the business's own list.
 It says that the operator's list, the server's own denials, now denies the grant (SPEC.md §6.5.3), and is sent once for a grant.
-`jti` follows from the grant, so a server that restarted and sends it again sends the same record, and a wallet that keeps one row for each grant and `jti` keeps one.
+`jti` follows from the grant, so a server that restarted and sends it again sends a record with the same `jti`, though not the same `iat`, and a wallet that keeps one row for each grant and `jti` keeps one.
 
 The signature is Ed25519, over `header.payload`, by the key of the method `kid` names, which the audience's DID document lists under `assertionMethod`.
 It is the key the audience's grant requests are signed with.
@@ -487,7 +490,7 @@ It refuses at the first of these, and stores nothing:
 2. `agent` is the grant's agent: else `wrong_agent`.
 3. An allowed call's `scope` is one the grant covers: else `scope_not_granted`.
    A refused call may name one it does not, which is why it was refused.
-4. `iat` is at most 120 seconds ahead of the wallet's clock, at most 24 hours behind it, and not before the grant was issued: else `not_yet_valid`, `too_old` or `before_grant`.
+4. `iat` is at most 120 seconds ahead of the wallet's clock, at most 24 hours behind it, and at most 120 seconds before the grant was issued, so that a server whose clock is a little behind does not lose the first record of a grant: else `not_yet_valid`, `too_old` or `before_grant`.
 5. The signature verifies, by the key `kid` names, which the DID document of `iss` lists under `assertionMethod`.
    A `kid` that the wallet's copy of the document does not list is looked up once more before the record is refused, so that a key change does not lose the records of the five minutes a copy may be kept.
 6. One row for each grant and `jti`: a second record with the same pair is answered as kept, and stores nothing.

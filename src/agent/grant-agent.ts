@@ -23,18 +23,19 @@ import { RuntimeFetchProvider } from '../providers/runtime-fetch.js';
 import { dependencyTimeout } from '../utils/deadline.js';
 import { describeValue } from '../utils/describe-value.js';
 import { developmentMode } from '../utils/development-mode.js';
-import { logger } from '../logging/index.js';
 import { wholeNumberOption } from '../utils/whole-number-option.js';
 import { isRecord } from '../utils/guards.js';
 import { asAgentName } from './agent-name.js';
 import { readGrantCode } from './grant-code.js';
 import { GrantAgentError } from './grant-agent-error.js';
-import { heldGrantOf, issuerOfHeld, type HeldGrant } from './held-grant.js';
+import { heldGrantOf, type HeldGrant } from './held-grant.js';
+import { createIssuerKeeper, type IssuerChange } from './issuer-keeper.js';
 import { grantRefusalIn, needsGrantIn, type Answer, type NeedsGrant } from './server-answer.js';
 import { checkedRequest, dialledServer, serverNamed } from './server-word.js';
 import { collect, handIn, walletAddress, type WalletCaller } from './wallet-client.js';
 
 export type { HeldGrant } from './held-grant.js';
+export type { IssuerChange } from './issuer-keeper.js';
 
 /** A request of the MCP server, as the host would send it: `tools/call`, or another method such as `tools/list`. */
 export interface AgentRequest {
@@ -88,18 +89,6 @@ export interface GrantAgentOptions<Result> {
   readonly development?: boolean;
   /** How long one read, or one call of the wallet, may take, in milliseconds. Default 5,000. */
   readonly dependencyTimeoutMs?: number;
-}
-
-/** What `onIssuerChange` is asked: a grant is of an issuer the agent has not had. The DIDs are what the grant says; the server checks it on every call. */
-export interface IssuerChange {
-  /** The DID of the server the grant is for. */
-  readonly server: string;
-  /** The wallet that gave it. */
-  readonly wallet: string;
-  /** The issuer of the agent's first grant, or `undefined` where it has none and this is its first. */
-  readonly was: string | undefined;
-  /** The issuer of this grant. */
-  readonly now: string;
 }
 
 /** What an approval has come to. */
@@ -222,41 +211,7 @@ export function createGrantAgent<Result>(options: GrantAgentOptions<Result>): Gr
 
   let server = options.serverDid;
   let held: readonly HeldGrant[] = [...(options.grants ?? [])];
-  /** The issuer of this agent's first grant at this server, or `undefined` before it has one. */
-  let first: string | undefined = options.issuer;
-  /** Whether `first` is certain: the host gave it, a call was taken under a grant of it, or the person said yes to it instead of another. Until then a refused first grant gives it up. */
-  let proved = options.issuer !== undefined;
-  /** The server whose grants `first` was read from, or `undefined` before it has been. */
-  let settledFor: string | undefined;
-  /** The issuers whose grants were given with another first issuer. Their grants are kept and never sent, until that issuer is the first again by the host's yes. */
-  const aside = new Set<string>();
-
-  /** The issuers of the grants held for `at`, oldest first by the order of the list. */
-  const issuersAt = (at: string): string[] => held.filter((grant) => grant.server === at).map(issuerOfHeld).filter((one): one is string => one !== undefined);
-
-  /** The server the grants given are for: the one called, or, before that is known, the one all of them are for. */
-  const serverOfGrants = (): string | undefined => server ?? (new Set(held.map(({ server: at }) => at)).size === 1 ? held[0]!.server : undefined);
-
-  /** Reads the first issuer from the grants this agent was given, once the server they are for is known: only this server's grants count. */
-  function settle(): void {
-    const at = serverOfGrants();
-    if (at === undefined || settledFor === at) return;
-    settledFor = at;
-    aside.clear();
-    const issuers = issuersAt(at);
-    first = options.issuer ?? issuers[0];
-    for (const issuer of issuers) if (issuer !== first) aside.add(issuer);
-    if (aside.size > 0) {
-      logger.warn('[kya-os] The grants this agent was given are of more than one issuer. It takes those of the first issuer and keeps the others without sending them.');
-    }
-  }
-  settle();
-
-  /** The issuer of the first grant. */
-  function firstIssuer(): string | undefined {
-    settle();
-    return first;
-  }
+  const keeper = createIssuerKeeper({ issuer: options.issuer, onIssuerChange, answerMs: issuerAnswerMs, held: () => held, server: () => server });
   /** The grants the server refused at their last use. */
   const doubted = new Set<HeldGrant>();
   /** What each tool, or other method, was found to need: scopes, or none for one that needs any grant. */
@@ -269,11 +224,11 @@ export function createGrantAgent<Result>(options: GrantAgentOptions<Result>): Gr
   /** The newest grant held for this server that covers `scopes`. */
   function grantFor(scopes: readonly string[]): HeldGrant | undefined {
     // Read before the expired ones are dropped, so that the first grant's issuer is known once it has ended.
-    settle();
+    keeper.settle();
     const now = Math.floor(Date.now() / 1000);
     held = held.filter(({ expires }) => expires === undefined || expires > now);
     // A grant of an issuer other than the first is kept and never sent: the next call that needs what it grants asks the person again.
-    return first === undefined ? undefined : [...held].reverse().find((grant) => grant.server === server && issuerOfHeld(grant) === first && scopes.every((scope) => grant.scopes.includes(scope)));
+    return [...held].reverse().find((grant) => grant.server === server && keeper.sends(grant) && scopes.every((scope) => grant.scopes.includes(scope)));
   }
 
   /** What is being decided now, so that decisions are made one after the other. */
@@ -282,54 +237,6 @@ export function createGrantAgent<Result>(options: GrantAgentOptions<Result>): Gr
     const turn = deciding.then(work, work);
     deciding = turn.catch(() => undefined);
     return turn;
-  }
-
-  /** Whether the host says yes to `change` in time: a throw, a late answer and anything but true are no. The host is told when its time is up. */
-  async function accepted(change: IssuerChange): Promise<boolean> {
-    const stop = new AbortController();
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    const late = new Promise<boolean>((resolve) => {
-      timer = setTimeout(() => {
-        stop.abort();
-        resolve(false);
-      }, issuerAnswerMs);
-    });
-    try {
-      return (await Promise.race([Promise.resolve().then(() => onIssuerChange!(change, stop.signal)), late])) === true;
-    } catch {
-      return false;
-    } finally {
-      clearTimeout(timer);
-    }
-  }
-
-  /** Take `grant`, of `wallet`, if its issuer is the first or the host says yes. The grant is held and its issuer made the first together, or neither. */
-  async function takeIssuer(grant: HeldGrant, wallet: string): Promise<void> {
-    settle();
-    const now = issuerOfHeld(grant)!;
-    const was = first;
-    let certain = proved;
-    if (was !== now && (was !== undefined || onIssuerChange !== undefined)) {
-      if (onIssuerChange === undefined) {
-        throw new GrantAgentError(
-          'issuer_changed',
-          `The grant is of the issuer ${now}, and this agent's first grant was of ${was}, so it is not taken, and its one-time code is spent: approve a new request. ` +
-            `If ${now} is you (you changed wallet, or recovered one), check that by a means of your own, and then give the agent the issuer ${now} or an onIssuerChange that asks you; or use a new key`,
-        );
-      }
-      if (!(await accepted({ server: grant.server, wallet, was, now }))) {
-        throw new GrantAgentError(
-          'issuer_changed',
-          `The grant is of the issuer ${now}${was === undefined ? '' : `, and this agent's first grant was of ${was}`}, and it was not accepted, or not in time, so it is not taken. Approve a new request`,
-        );
-      }
-      // The person's word for another issuer than the first makes it certain. Their word for the very first grant does not: a call has to take it.
-      if (was !== undefined) certain = true;
-    }
-    held = [...held, grant];
-    first = now;
-    proved = certain;
-    aside.delete(now);
   }
 
   async function answerTo(request: AgentRequest): Promise<Answer<Result>> {
@@ -355,7 +262,7 @@ export function createGrantAgent<Result>(options: GrantAgentOptions<Result>): Gr
     if (refusal === undefined) {
       doubted.delete(grant);
       // The server took a call under it, so the grant's issuer is the first for good. A call that never reached the server proves nothing.
-      if ('result' in answer && issuerOfHeld(grant) === first) proved = true;
+      if ('result' in answer) keeper.proves(grant);
       return handBack(answer);
     }
     // It holds for what it grants, and this request needs something else now.
@@ -366,8 +273,7 @@ export function createGrantAgent<Result>(options: GrantAgentOptions<Result>): Gr
       return { state: 'refused', ...refusal };
     }
     held = held.filter((one) => one !== grant);
-    // A first issuer no call has taken is given up with its last grant, so that a false first grant does not shut out the right person.
-    if (!proved && issuerOfHeld(grant) === first && !issuersAt(grant.server).includes(first!)) first = undefined;
+    keeper.dropped(grant);
     return undefined;
   }
 
@@ -424,7 +330,7 @@ export function createGrantAgent<Result>(options: GrantAgentOptions<Result>): Gr
       if (over !== undefined) return ended();
       if (taking !== undefined) return waits ? taking : 'deciding';
       // Each grant is taken in turn, so that two collected at once are not both the first.
-      const deciding = inTurn(() => takeIssuer(grant, wallet)).then(
+      const deciding = inTurn(() => keeper.admit(grant, wallet, () => { held = [...held, grant]; })).then(
         () => end({ state: 'held' }),
         (error: unknown) => {
           refused = error;
@@ -506,7 +412,7 @@ export function createGrantAgent<Result>(options: GrantAgentOptions<Result>): Gr
       return held;
     },
     get issuer() {
-      return firstIssuer();
+      return keeper.first();
     },
     request,
   };

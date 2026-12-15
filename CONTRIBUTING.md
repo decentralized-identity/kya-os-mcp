@@ -77,6 +77,23 @@ npx tsx examples/outbound-delegation/demo.ts
 
 ---
 
+## Consumer bundle sizes
+
+Run `pnpm install --frozen-lockfile`, `pnpm build`, then `pnpm run check:bundles`.
+CI runs the check on Ubuntu with Node 22 so that every PR uses the same compression environment.
+The job summary shows each consumer's minified and gzipped bytes alongside its limits.
+
+The check in `scripts/check-bundle-sizes.mjs` bundles public imports from the built package with esbuild.
+It includes dependencies, leaves Node built-ins external and measures a single ES2022 module per consumer.
+Server imports must also leave out `dist/agent/`, even when tree shaking would remove the wallet client.
+The initial limits allow a small margin above the 1.30.0 build with the locked dependencies.
+
+If a bundle grows past either limit, check the changed imports and lockfile first.
+For a deliberate increase, explain the benefit and include the before and after sizes in the PR.
+Adjust only the affected limits.
+
+---
+
 ## Changelog
 
 CHANGELOG.md is generated from the files in `.changes/`, so do not edit it directly.

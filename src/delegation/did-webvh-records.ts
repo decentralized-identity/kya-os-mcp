@@ -24,6 +24,7 @@
  */
 
 import { describeOptionValue } from '../utils/describe-value.js';
+import { statusListTimeRefusal } from '../utils/statuslist-newest.js';
 import {
   lastVersionOf,
   webvhVersionRefusal,
@@ -103,7 +104,37 @@ export function createWebvhVersionStore(records: WebvhVersionRecords): WebvhVers
     async lastSeen(did: string, options?: WebvhStoreCallOptions): Promise<SeenWebvhVersion | undefined> {
       return recordOf(await records.read(did, callOptions(options)), did);
     },
+
+    /**
+     * A status list's newest time, kept as a record beside the DIDs': its `versionId` the time in epoch milliseconds as text, and its
+     * `number` 1 and `deactivated` false, under the key `statuslist:...`, which no DID's begins with. So the records need no change
+     * to keep lists too, and none of them has to hold a number as large as a time: a column of 32-bit integers keeps them.
+     */
+    async admitStatusList(key: string, time: number, options?: WebvhStoreCallOptions): Promise<string | undefined> {
+      const calls = callOptions(options);
+      const next: SeenWebvhVersion = { number: 1, versionId: String(time), deactivated: false };
+      for (let attempt = 1; attempt <= WEBVH_RECORD_ATTEMPTS; attempt++) {
+        const read = recordOf(await records.read(key, calls), key);
+        const refusal = statusListTimeRefusal(listTimeOf(read, key), time);
+        if (refusal !== undefined) return refusal;
+        if ((await records.compareAndSet(key, read, next, calls)) === true) return undefined;
+        calls.signal?.throwIfAborted();
+      }
+      throw new Error(
+        `[kya-os] The did:webvh version records kept no time for ${key}: compareAndSet answered each of the ${WEBVH_RECORD_ATTEMPTS} times that the record kept was not the one read, which it is not while read answers from a replica or a cache behind the record`,
+      );
+    },
   };
+}
+
+/** The time a status list's record `kept` holds, epoch milliseconds; `undefined` for none; a `TypeError` when the record is not a time. */
+function listTimeOf(kept: SeenWebvhVersion | undefined, key: string): number | undefined {
+  if (kept === undefined) return undefined;
+  const time = Number(kept.versionId);
+  if (!Number.isSafeInteger(time) || time < 0 || String(time) !== kept.versionId) {
+    throw new TypeError(`[kya-os] The did:webvh version records answered a record for ${key} whose versionId is ${describeOptionValue(kept.versionId)}, not a time in milliseconds`);
+  }
+  return time;
 }
 
 /** The options a store passes on to its records: the call's `signal`, when it has one. */

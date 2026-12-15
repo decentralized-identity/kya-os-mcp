@@ -223,6 +223,26 @@ export interface KyaOsDelegationConfig {
    */
   allowAnyRootIssuer?: boolean;
   /**
+   * What a server that sets `trustedRootWallets` does at its start with the refusal suite of `kya-person-grant-1`
+   * (`runPersonGrantRefusals`): a fixed set of bad grants, each a good one with one defect, run through this server's own check with its own
+   * settings, and the good one beside them.
+   *
+   * - `"enforce"` (the default where `trustedRootWallets` is set): the server does not start serving, and `server.connect()` rejects with a
+   *   `PersonGrantRefusalError`, if it would admit one of the bad grants. A run that could not be exercised or could not finish is logged, once,
+   *   and the server serves.
+   * - `"strict"`: as `"enforce"`, and the server does not serve either if the run could not be exercised or could not finish.
+   * - `"warn"`: the run is logged and the server serves.
+   * - `"off"`: no run.
+   *
+   * The suite runs once for a server DID and the settings it reads a grant by in a process, however often the server is built; a server whose DID
+   * is made anew for each request runs it at each start, so give it `"off"`. Its own parties need no network, but it asks the hooks you gave
+   * (`operatorList`, `revocationChecker`, `resolveDelegationChain`, a status list resolver) as they are, so a start can wait for them up to 15
+   * seconds in all. Without `trustedRootWallets` it does not run. It runs where the KYA-OS transport starts, in `withKyaOs` and `serveInProcess`: a
+   * server over the low-level `Server` built with `createKyaOsMiddleware`, and a host with no start, call `runPersonGrantRefusals` themselves. Any other
+   * value throws a `TypeError` naming the option.
+   */
+  refusalSuite?: "enforce" | "strict" | "warn" | "off";
+  /**
    * Local cost limit: the most credentials this server will verify in one
    * delegation chain, root to leaf inclusive, checked once the chain is
    * resolved and before any of them is verified. Each costs a signature

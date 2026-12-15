@@ -6,6 +6,40 @@ CHANGELOG.md says what changed and names the section here that says what to do a
 
 ## From 1.30.0
 
+### A status list older than one already seen is refused
+
+A reader that verifies a status list's proof now keeps the newest time of each list it accepts, and refuses a list stated as older, as `status_unavailable`.
+Before, an older version of a list, signed before a credential was revoked, was read for the rest of its window.
+A cache or a replica that is behind still causes no failure: the verifier answers from the newer list it holds while that list's window runs.
+
+Do I need to do anything?
+Not to get the protection within a process: the process's shared store keeps the times in memory.
+A restart empties it, so a deployment that restarts, or that runs more than one process, gives the readers the store it keeps did:webvh versions in.
+`withKyaOs` does that for the reader it builds, from `delegation.didWebvh.versionsSeen`.
+A checker or resolver you build takes `versionsSeen`.
+A store of your own adds `admitStatusList`, which `createWebvhVersionStore` has already; see `examples/webvh-version-store`.
+
+A list whose time goes backwards for one signer and URL, such as a test that serves lists of 2030 and then of today at one URL in one process, is refused.
+Give such a test a store of its own: `new WebvhVersionsSeen()`.
+
+### A server that lists wallets does not start if its own check would admit a bad grant
+
+A server that sets `delegation.trustedRootWallets` now runs the refusal suite of `kya-person-grant-1` when its transport starts, and does not serve, with `connect()` rejecting a `PersonGrantRefusalError`, if one of the bad grants is admitted.
+See [the refusal suite](./REFERENCE-IMPLEMENTATION.md#the-refusal-suite) for what it tries.
+Its own parties need no network, but it asks the hooks you gave (`operatorList`, `revocationChecker`, `resolveDelegationChain`, a status list resolver) as they are, so a start can wait for them up to 15 seconds in all. It runs once for a server and its settings in a process, and takes about 25 ms once the modules are loaded.
+
+Do I need to do anything?
+Not if your server refuses what the profile says: it starts as before.
+Where it would admit a bad grant, the error names the case.
+A status list resolver of your own that answers clear for every entry, which some wrote to get past an error, is the one setting known to do it; give it the lists' real answers.
+A status list resolver of your own that cannot answer the suite's list leaves the run `unexercised`, logged once, and the server serves.
+`delegation.refusalSuite` takes `"warn"` (log and serve), `"strict"` (refuse on anything but a pass) and `"off"`.
+A host with no start, such as a gateway, calls `runPersonGrantRefusals(check, server)` in its deploy test or at its own start.
+A server built with `createKyaOsMiddleware` over the low-level `Server` (as `examples/consent-basic` and `examples/consent-full` are) never goes through the KYA-OS transport, so the suite does not run there by itself. Add to its start: `const report = await runPersonGrantRefusals(kyaos); if (report.status === 'failed') throw new PersonGrantRefusalError(report);`.
+A server whose DID is made anew for each request runs the suite at every start; give it `"off"` and run the suite in a deploy test.
+
+### An agent takes the grants of one issuer
+
 An agent made with `createGrantAgent` now takes the grants of one issuer.
 A host that serves one person with each agent changes nothing, except that a grant of another issuer is refused.
 A host that serves several people with one agent at one server is the one that notices.

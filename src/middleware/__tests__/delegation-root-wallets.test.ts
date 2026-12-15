@@ -278,6 +278,23 @@ describe('delegation.trustedRootWallets, what a root a note admits must state', 
     expect(outcomes).toEqual([untrustedUnread, untrustedUnread, untrustedUnread, untrustedUnread]);
   });
 
+  it('refuses as untrusted_root, before it reads any DID, a root with no status entry, though the note names one: nothing could revoke it', async () => {
+    const dropped = (change: (payload: GrantPayload) => void = () => undefined) => async () => {
+      const theirs = await grantBy(person, agent.did, entryOn(LIST), server.did, (payload) => {
+        delete (payload.vc as { credentialStatus?: unknown }).credentialStatus;
+        change(payload);
+      });
+      // The note is the wallet's for this very grant, as it would sign for one whose entry it was told, so only the entry is missing from the grant.
+      const told = { jwt: theirs.jwt, payload: { ...theirs.payload, vc: { ...theirs.payload.vc, credentialStatus: entryOn(LIST) } } };
+      const note = asArgument(await entryNoteOf(wallet, told));
+      const gate = await delegationGate({ server, config: { statusListResolver: clear, fetchProvider: nothingServed, ...WALLETS }, resolution: { didResolver: resolver } });
+      expect(await gate.loggedReason(theirs.jwt, note)).toMatch(/its entry note names another status entry/);
+      return answer(note, WALLETS, theirs.jwt);
+    };
+    expect(await dropped()()).toEqual(untrustedUnread);
+    expect(await dropped((payload) => { delete payload.vc.credentialSubject.delegation.constraints.audience; })()).toEqual(untrustedUnread);
+  });
+
   it('says which the root does not state', async () => {
     const reasons = [
       await reasoned(without('audience')),

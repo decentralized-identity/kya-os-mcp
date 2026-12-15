@@ -64,6 +64,9 @@ import { acceptStatusListValidity } from '../utils/statuslist-validity.js';
 import { clockSkewOption } from '../utils/validity-window.js';
 import type { SafeFetch } from '../utils/safe-fetch.js';
 import type { BitstringStatusListEntry } from './schema.js';
+import { sharedWebvhVersionsSeen, webvhVersionStoreOption, type WebvhVersionStore } from '../delegation/did-webvh-seen.js';
+import { admitNewestStatusList } from '../delegation/status-list-newest.js';
+import { AcceptedStatusLists, statusListKey, statusListTimeOf } from '../utils/statuslist-newest.js';
 import { markStatusPurpose, markUnauthenticated } from './status-checker-mark.js';
 import { statusEntryReadingRefusal } from '../utils/status-entry-reading.js';
 import type { StatusListProofVerifier } from './status-list-proof.js';
@@ -226,6 +229,15 @@ export interface RevocationCheckerDeps {
    * 2,147,483,647. Default 5,000. Any other value throws a `TypeError` naming the option.
    */
   dependencyTimeoutMs?: number;
+  /**
+   * Where the newest time of each status list the checker has accepted is kept, with `verifyStatusList`: a list older than one the
+   * checker has seen is refused as `status_unavailable`, unless it holds the newer one and its window still runs, when that one answers.
+   * Give the store the verifier keeps its did:webvh versions in (`delegation.didWebvh.versionsSeen`), which `withKyaOs` does, so the times
+   * outlive the process and every process of the deployment shares them. Default the process's shared store, in memory, which a restart
+   * loses. A store with no `admitStatusList` keeps the times in memory too. Any other value throws a `TypeError` naming the option.
+   * A list that states no time keeps nothing, and two lists with the same time are not told apart.
+   */
+  versionsSeen?: WebvhVersionStore;
 }
 
 export { CHECKER_REASON_LENGTH } from '../utils/revocation-answer.js';
@@ -301,6 +313,9 @@ export function createRevocationChecker(
   const decompress = deps.decompress ?? statusListGzipCodec.decompress;
   const timeoutMs = dependencyTimeout(deps.dependencyTimeoutMs);
   const skewMs = clockSkewOption(deps.maxClockSkewMs);
+  const versionsSeen = webvhVersionStoreOption(deps.versionsSeen, 'versionsSeen') ?? sharedWebvhVersionsSeen();
+  // The newest list this checker has accepted for each list it reads, held for its own window (utils/statuslist-newest.ts).
+  const accepted = new AcceptedStatusLists({ now: clock });
   const read = async function check(
     entry: RevocationStatusEntry,
     context?: StatusCheckContext,
@@ -346,7 +361,20 @@ export function createRevocationChecker(
       // reaches the presenter only once the list's proof verifies, so with no proof checked it is logged.
       const window = acceptStatusListValidity(credential, clock(), skewMs);
       if (!window.valid) throw new (deps.verifyStatusList ? RefusalError : NetworkRefusalError)('status_unavailable', window.reason);
-      const bits = await decodeStatusList(credential, decompress);
+      // With the proof verified, the list is held to the newest time seen of it: a copy from before one this checker has seen is answered
+      // from the newer list while its window runs, and refused when that list is no longer held.
+      let source = credential;
+      const signer = deps.verifyStatusList ? issuerOf(credential.issuer) : undefined;
+      const time = statusListTimeOf(credential);
+      if (signer !== undefined && time !== undefined) {
+        const key = statusListKey(signer, statusListCredential);
+        const nowMs = clock();
+        const accepts = (held: Record<string, unknown>): boolean => (expectation === undefined ? acceptStatusPurpose(held, wantedPurpose) : acceptStatusList(held, expectation)).valid;
+        const answer = await admitNewestStatusList({ store: versionsSeen, key, time, list: credential, held: accepted.get(key), nowMs, skewMs, timeoutMs, holdsUp: accepts });
+        source = answer.list;
+        if (answer.taken) accepted.hold(key, credential, time, nowMs, skewMs);
+      }
+      const bits = await decodeStatusList(source, decompress);
       const revoked = readStatusBit(bits, index);
       return revoked ? { revoked, fresh: true, ...coded('delegation_revoked') } : { revoked, fresh: true };
     } catch (error) {

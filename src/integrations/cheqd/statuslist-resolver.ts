@@ -99,6 +99,9 @@ import { RefusalError } from '../../utils/refusal.js';
 import { NetworkRefusalError } from '../../utils/thrown-words.js';
 import { TtlCache } from '../../utils/ttl-cache.js';
 import { cacheTtlOption } from '../../utils/cache-options.js';
+import { sharedWebvhVersionsSeen, webvhVersionStoreOption, type WebvhVersionStore } from '../../delegation/did-webvh-seen.js';
+import { admitNewestStatusList } from '../../delegation/status-list-newest.js';
+import { AcceptedStatusLists, statusListKey, statusListTimeOf } from '../../utils/statuslist-newest.js';
 
 export interface CheqdStatusListResolverOptions {
   /**
@@ -148,6 +151,14 @@ export interface CheqdStatusListResolverOptions {
    * does not throw: keep it out of production configuration.
    */
   development?: boolean;
+  /**
+   * Where the newest time of each list the resolver has accepted is kept: a list older than one it has seen is refused as
+   * `status_unavailable`, unless it holds the newer one and its window still runs, when that one answers. The store the verifier keeps its
+   * did:webvh versions in, so the times outlive the process; default the process's shared store, in memory, which a restart loses.
+   * A list that states no time keeps nothing, and two lists with the same time are not told apart. Any other value throws a `TypeError`
+   * naming the option.
+   */
+  versionsSeen?: WebvhVersionStore;
 }
 
 export class CheqdStatusListResolver implements StatusListResolver {
@@ -161,8 +172,12 @@ export class CheqdStatusListResolver implements StatusListResolver {
   private bustNextFetch = false;
   private readonly timeoutMs: number;
   private readonly skewMs: number;
+  private readonly versionsSeen: WebvhVersionStore;
+  /** The newest list accepted for each URL, held for its own window: the `cache` above is a freshness knob of `cacheTtlMs` and cannot be it. */
+  private readonly newest = new AcceptedStatusLists();
 
   constructor(options: CheqdStatusListResolverOptions) {
+    this.versionsSeen = webvhVersionStoreOption(options.versionsSeen, 'CheqdStatusListResolverOptions.versionsSeen') ?? sharedWebvhVersionsSeen();
     this.development = developmentMode(options.development, 'CheqdStatusListResolverOptions.development');
     this.opts = options;
     this.transport = this.development ? admittingPrivateHosts(options.fetchProvider) : options.fetchProvider;
@@ -247,10 +262,39 @@ export class CheqdStatusListResolver implements StatusListResolver {
     if (!cached) {
       await this.assertSignature(credential);
       assertStatusListValidity(credential, Date.now(), this.skewMs);
+      const newest = await this.heldToNewest(url, credential, statusPurpose);
       this.bustNextFetch = false;
-      this.cache.set(url, credential);
+      this.cache.set(url, newest);
+      return newest;
     }
     return credential;
+  }
+
+  /**
+   * `credential`, whose signature verified, held to the newest time seen of the list at `url` (utils/statuslist-newest.ts): taken and held, or
+   * the newer list held in its place while its window runs, or refused as `status_unavailable`.
+   */
+  private async heldToNewest(url: string, credential: StatusList2021Credential, statusPurpose: string): Promise<StatusList2021Credential> {
+    const time = statusListTimeOf(credential);
+    if (time === undefined) return credential;
+    const key = statusListKey(this.opts.expectedIssuerDid, url);
+    const nowMs = Date.now();
+    const answer = await admitNewestStatusList({
+      store: this.versionsSeen,
+      key,
+      time,
+      list: credential as unknown as Record<string, unknown>,
+      held: this.newest.get(key),
+      nowMs,
+      skewMs: this.skewMs,
+      timeoutMs: this.timeoutMs,
+      // A held list answers only if it passes what the arriving one passed: the entry's purpose, this resolver's issuer and its `id`, and a proof that has not expired.
+      holdsUp: (held) =>
+        acceptStatusList(held, { statusListCredential: url, statusPurpose, keeper: { did: this.opts.expectedIssuerDid, why: 'resolver-issuer' }, requireId: true }).valid &&
+        proofIsCurrent((held as unknown as StatusList2021Credential).proof, nowMs),
+    });
+    if (answer.taken) this.newest.hold(key, credential as unknown as Record<string, unknown>, time, nowMs, this.skewMs);
+    return answer.list as unknown as StatusList2021Credential;
   }
 
   private async fetchList(url: string): Promise<StatusList2021Credential> {

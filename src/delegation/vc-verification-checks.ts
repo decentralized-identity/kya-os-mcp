@@ -28,7 +28,7 @@ import { carryingContext } from "../utils/status-check-carrier.js";
 import { readVerdict } from "../utils/verdict.js";
 import { coded, refusal, refusalCodeOf, type Checked, type Refusal } from "../utils/refusal.js";
 import type { RefusalCode } from "../refusal-codes.js";
-import { credentialIssuerRefusal, isIssuerUrl } from "./credential-issuer.js";
+import { credentialIssuerDid, credentialIssuerRefusal, isIssuerUrl } from "./credential-issuer.js";
 import { DID_RESOLUTION_TIMEOUT_MS } from "./did-resource-limits.js";
 import { resolveExplained, unresolvedIssuer, type ExplainedResolution } from "./did-resolution-failure.js";
 import { WRAPPED_REASON_LENGTH, readRevoked, unreadableStatusReason } from "../utils/revocation-answer.js";
@@ -122,6 +122,16 @@ export function validateBasicProperties(
 
   if ((options.requireEmbeddedProof ?? true) && !vc.proof) {
     return refusal("delegation_malformed", "Missing proof");
+  }
+
+  // The key looked up is `issuer`'s, and a reader of the delegation takes `issuerDid` for the party
+  // that gave it. A chain is held to this before its credentials are verified (./chain-linkage).
+  const issuer = credentialIssuerDid(vc);
+  if (issuer !== delegation.issuerDid) {
+    return refusal(
+      "delegation_malformed",
+      `Credential issuer ${describeValue(issuer)} is not the delegation's issuerDid ${describeValue(delegation.issuerDid)}`,
+    );
   }
 
   return validateSubjectShape(vc);

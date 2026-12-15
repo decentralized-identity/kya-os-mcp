@@ -23,8 +23,9 @@ import { assertTrustedRootIssuers, assertTrustedRootWallets } from "../delegatio
 import { requestBindingMode } from "../delegation/stated-delegation.js";
 import { logger } from "../logging/index.js";
 import { ProofVerifier } from "../proof/verifier.js";
-import { NonceCacheProvider, type CryptoProvider } from "../providers/base.js";
+import type { CryptoProvider, NonceCacheProvider } from "../providers/base.js";
 import { NoopFetchProvider } from "../providers/runtime-fetch.js";
+import { ServerNonces } from "../providers/server-nonces.js";
 import { SystemClockProvider } from "../providers/system-clock.js";
 import type { RefusalCode } from "../refusal-codes.js";
 import type { DelegationCredential } from "../types/protocol.js";
@@ -229,33 +230,6 @@ function assertReadingOptions(delegation: KyaOsDelegationConfig | undefined): vo
   }
   for (const name of NOT_TAKEN) {
     if (delegation?.[name] !== undefined) throw new TypeError(`[kya-os] createPresentedGrantCheck does not take delegation.${name}`);
-  }
-}
-
-/** The host's store of used proofs as one server sees it: each nonce is kept under the server's DID, so no other server's proof uses it up. */
-class ServerNonces extends NonceCacheProvider {
-  constructor(private readonly store: NonceCacheProvider, private readonly serverDid: string) {
-    super();
-  }
-  /** A DID holds no space, so no two servers' nonces are kept under one key. */
-  private key(nonce: string): string {
-    return `${this.serverDid} ${nonce}`;
-  }
-  // The store was held to have one as the check was built.
-  override consume(nonce: string, ttlSeconds: number, agentDid?: string): Promise<boolean> {
-    return this.store.consume!(this.key(nonce), ttlSeconds, agentDid);
-  }
-  has(nonce: string, agentDid?: string): Promise<boolean> {
-    return this.store.has(this.key(nonce), agentDid);
-  }
-  add(nonce: string, ttlSeconds: number, agentDid?: string): Promise<void> {
-    return this.store.add(this.key(nonce), ttlSeconds, agentDid);
-  }
-  cleanup(): Promise<void> {
-    return this.store.cleanup();
-  }
-  destroy(): Promise<void> {
-    return this.store.destroy();
   }
 }
 

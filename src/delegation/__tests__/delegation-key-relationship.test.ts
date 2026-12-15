@@ -204,7 +204,7 @@ describe('the Data Integrity path', () => {
     const verifier = verifierFor(acmeDocument(login, assert));
     const objectType = JSON.parse('{"toString":"DataIntegrityProof"}');
     for (const [issuer, quoted] of QUOTED_ISSUERS) {
-      expect(await verifier.verifyDelegationCredential({ ...credential, issuer }, { skipCache: true }))
+      expect(await verifier.verifyDelegationCredential(await credentialNaming(assert, issuer), { skipCache: true }))
         .toMatchObject({ valid: false, stage: 'signature', reason: `Could not resolve issuer DID: ${quoted}${WITHHELD_SUFFIX}` });
     }
     for (const [value, quoted] of [...QUOTED_ISSUERS, QUOTED_UNSEEN, [objectType, 'of type object']] as [unknown, string][]) {

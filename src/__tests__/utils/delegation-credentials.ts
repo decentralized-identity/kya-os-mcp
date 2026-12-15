@@ -10,6 +10,7 @@ import { DelegationCredentialIssuer } from '../../delegation/vc-issuer.js';
 import { canonicalizeJSON, completeVCJWT, createUnsignedVCJWT } from '../../delegation/utils.js';
 import { wrapDelegationAsVC, type CredentialStatus, type DelegationCredential, type DelegationRecord } from '../../types/protocol.js';
 import type { AgentIdentity } from '../../providers/base.js';
+import { issuerOf } from '../../utils/guards.js';
 
 const crypto = new NodeCryptoProvider();
 
@@ -108,14 +109,14 @@ export async function resignedCredential(
 }
 
 /**
- * `record` (default: a delegation by `key`'s DID) with `issuer` as its issuer, as written, and a
- * Data Integrity proof `key` makes over it naming `kid`.
+ * `record` (default: a delegation by the DID `issuer` names, or by `key`'s where it names none) with
+ * `issuer` as its issuer, as written, and a Data Integrity proof `key` makes over it naming `kid`.
  */
 export function credentialNaming(
   key: AgentIdentity,
   issuer: unknown,
   kid: string = key.kid,
-  record: DelegationRecord = delegationRecord(key.did),
+  record: DelegationRecord = delegationRecord(issuerOf(issuer) ?? key.did),
 ): Promise<DelegationCredential> {
   return resignedCredential(wrapDelegationAsVC(record), { issuer }, key, kid);
 }
@@ -134,8 +135,11 @@ export function credentialJwt(
   return envelope(key, Buffer.from(JSON.stringify({ ...payload, ...claims })).toString('base64url'), kid);
 }
 
-/** A VC-JWT `key` signs whose claims are `claims` and a delegation by `key`'s DID with `issuer` as its issuer, as written. */
+/**
+ * A VC-JWT `key` signs whose claims are `claims` and a delegation with `issuer` as its issuer, as
+ * written: one by the DID `issuer` names, or by `key`'s where it names none.
+ */
 export function jwtClaiming(key: AgentIdentity, claims: Record<string, unknown>, issuer: unknown, kid?: string): Promise<string> {
-  const vc = { ...wrapDelegationAsVC(delegationRecord(key.did)), issuer };
+  const vc = { ...wrapDelegationAsVC(delegationRecord(issuerOf(issuer) ?? key.did)), issuer };
   return envelope(key, Buffer.from(JSON.stringify({ ...claims, vc })).toString('base64url'), kid);
 }

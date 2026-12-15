@@ -115,6 +115,7 @@ describe('VC Round-Trip Audit', () => {
     // which won't match the issuer's signature
     const tampered = structuredClone(vc);
     tampered.issuer = subjectIdentity.did;
+    tampered.credentialSubject.delegation.issuerDid = subjectIdentity.did;
 
     const result = await verifier.verifyDelegationCredential(tampered, {
       skipStatus: true,
@@ -122,6 +123,7 @@ describe('VC Round-Trip Audit', () => {
     });
 
     expect(result.valid).toBe(false);
+    expect(result.stage).toBe('signature');
   });
 
   it('should reject expired VC', async () => {

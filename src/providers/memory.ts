@@ -47,11 +47,12 @@ export class MemoryStorageProvider extends StorageProvider {
 }
 
 /**
- * In-memory replay store, and the default one for `withKyaOs` and
- * `SessionManager`. Single process only. Expired entries are swept as the
- * cache is written to (every {@link SWEEP_EVERY} writes, or after
- * {@link SWEEP_INTERVAL_MS}), so a long-running server stays bounded by its
- * live nonces without anyone scheduling {@link cleanup}.
+ * In-memory replay store, and the class of the one `withKyaOs`,
+ * `createKyaOsMiddleware` and `SessionManager` share by default. Single
+ * process only. Expired entries are swept as the cache is written to (every
+ * {@link SWEEP_EVERY} writes, or after {@link SWEEP_INTERVAL_MS}), so a
+ * long-running server stays bounded by its live nonces without anyone
+ * scheduling {@link cleanup}.
  */
 export class MemoryNonceCacheProvider extends NonceCacheProvider {
   private nonces: Map<string, number> = new Map();

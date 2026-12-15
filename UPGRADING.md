@@ -4,6 +4,73 @@ This file holds the detail behind the Upgrading entries in CHANGELOG.md: the ste
 Each release has one section, newest first, and declares every change of behaviour against the release before it.
 CHANGELOG.md says what changed and names the section here that says what to do about it.
 
+## From 1.29.0 or 1.29.1 to 1.29.2
+
+Both versions need these fixes. Version 1.29.1 only changed the TypeScript type for a compact credential in a Card proof.
+If you signed credentials with a narrower explicit scope list, check what they actually grant. Revoke and reissue those that grant more than intended.
+
+### Do I need to do anything?
+
+Most apps need nothing.
+Check these, where they apply to you:
+
+- You call `wrapDelegationAsVC` with its `scopes` option: [Explicit scopes in wrapDelegationAsVC](#explicit-scopes-in-wrapdelegationasvc).
+- You verify credentials with `DelegationCredentialVerifier` yourself, and take some from an issuer with code of its own: [A credential's issuer is its delegation's issuerDid](#a-credentials-issuer-is-its-delegations-issuerdid).
+- You call `withKyaOs` or `createKyaOsMiddleware` more than once in a process, as a host that builds a server for each session does, and give no `nonceCache`: [One default nonce store for the process](#one-default-nonce-store-for-the-process).
+
+### Explicit scopes in wrapDelegationAsVC
+
+A delegation credential can state its scopes as `delegation.scopes` and as `delegation.constraints.scopes`, and a verifier grants what either one states.
+`wrapDelegationAsVC(record, { scopes })` wrote the scopes it was given to the first and left the record's own in the second, so the credential granted those too.
+
+An explicit list now replaces the record's string scopes in both places. An empty list clears those string scopes.
+This option controls what the issuer writes. Chain verification still permits a child to keep the same scopes or narrow them and rejects broader scopes (SPEC.md §6.4).
+A record with no `constraints.scopes` still gets none there.
+`constraints.crisp.scopes` is kept as it is, and its matchers are still granted beside the scopes given.
+
+| You | Do this |
+| --- | --- |
+| Pass `scopes` to narrow what the record states | Nothing in your code. A credential you signed before this release still grants the record's own scopes: revoke it and issue it anew. |
+| Pass `scopes` to add to what the record states | Pass the whole list, the record's own scopes included. |
+| Pass the record's own scopes, or no `scopes` | Nothing. |
+| Issue with `DelegationCredentialIssuer` | Nothing: it takes the record's scopes alone. |
+
+### A credential's issuer is its delegation's issuerDid
+
+A delegation credential names its issuer as `issuer`, whose key signs it, and as `credentialSubject.delegation.issuerDid`.
+The gate and `validateDelegationChain` refuse a chain in which the two differ, as `chain_invalid`.
+`DelegationCredentialVerifier` used by itself compared nothing, so it took a credential signed by one party for a delegation that names another.
+
+`verifyDelegationCredential` and `verifyDelegationJwt` now refuse it as `delegation_malformed`, at the `basic` stage and before any DID is read.
+The gate and `validateDelegationChain` answer as before.
+
+Everything this library issues states the two the same.
+An issuer that overwrites `issuer` after `wrapDelegationAsVC` must give that DID as the record's `issuerDid`, and issue the credential anew.
+
+### One default nonce store for the process
+
+A server keeps the nonces it has taken, so that a holder proof or a handshake is good once.
+Given no `nonceCache`, `withKyaOs`, `createKyaOsMiddleware` and `SessionManager` each made a store in memory, one for every call of theirs.
+A server built anew for each session therefore knew only the nonces of that session, and a proof was good once in each.
+The table under [A grant a wallet admits needs its agent's proof](#a-grant-a-wallet-admits-needs-its-agents-proof) asked nothing of a server with the default store, which was right only where one middleware serves every session.
+
+All of them now share a default store on the same JavaScript global object, keyed by server DID.
+Across worker threads, isolates, processes or replicas, configure a shared atomic `nonceCache` for each server identity.
+A proof taken in one session is refused in every other as `holder_binding_failed`, and a handshake as `nonce_replay`.
+Servers with different DIDs in one process take no nonce from each other.
+The store drops nonces past their time as new ones come, and runs no timer.
+
+| You | Do this |
+| --- | --- |
+| Run one process and give no `nonceCache` | Nothing in your code. |
+| Cannot upgrade yet, and build a server for each session | Make one `new MemoryNonceCacheProvider()` as the process starts, and pass it as `nonceCache` each time. |
+| Run more than one process or instance | Pass a `nonceCache` they all share, with an atomic `consume()`, as before. The default store protects one process. |
+| Give a `nonceCache` of your own | Nothing, if every middleware of a server gets the same one. It is used as given. |
+| Check one call with two middlewares of one DID in one process | Give each a `nonceCache` of its own. With the default store the second finds the proof already taken. |
+| Send a fixed nonce, or one proof, to several middlewares of one DID in your tests | Give each `nonceCache: new MemoryNonceCacheProvider()`. |
+
+`createPresentedGrantCheck` has no default store, so it is unchanged.
+
 ## From 1.28.0
 
 ### Do I need to do anything?
@@ -48,7 +115,7 @@ A grant the gate kept is held to the same: a later call with no delegation reuse
 
 | You | Do this |
 | --- | --- |
-| Take grants under `delegation.trustedRootWallets` with the default nonce store | Nothing in your code. |
+| Take grants under `delegation.trustedRootWallets` with the default nonce store | Nothing in your code, where one middleware serves every session. If you build one for each session, see [One default nonce store for the process](#one-default-nonce-store-for-the-process). |
 | Give a `nonceCache` of your own beside `trustedRootWallets` | Give it an atomic `consume(nonce, ttlSeconds, agentDid?)`. Creating the middleware over one that has none now throws a `TypeError` that says so, since two copies of one proof sent together could both pass. |
 | Write an agent that presents a person's grant, and make a proof for each call with `delegation` set to that grant | Nothing: your proof already names its grant. |
 | Write an agent that presents a person's grant and sends no proof, or one that does not name the grant | Pass the grant as `delegation` to `generateRequestProof`, and send the proof with the call. |

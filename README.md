@@ -549,6 +549,7 @@ It must record an unseen `(agentDid, nonce)`, return literal `true` only to the 
 Implement the claim in the shared backend with a conditional insert and expiry, not with a local mutex around remote reads and writes.
 Eventually consistent KV alone cannot provide it.
 The bundled memory provider implements `consume`, but it protects only one cache instance and loses its state on restart.
+Given no `nonceCache`, every middleware and `SessionManager` of a process shares one such provider, in which each server's nonces are kept under its DID, so you may build a server for each session.
 `consume` is optional: a provider without it keeps working by falling back to `has` then `add`, which cannot stop concurrent duplicates of one signed request, and a warning is logged once.
 Set `requireAtomicNonce: true` on the middleware, `ProofVerifier`, `SessionManager` or `consumeFromNonceCacheProvider` to refuse that fallback; each then throws at construction for a provider without `consume`.
 Any result other than literal `true`, or a storage failure, denies admission.

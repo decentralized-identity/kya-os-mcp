@@ -89,6 +89,8 @@ export interface GrantRequest {
   readonly rules: string;
   /** Where the wallet sends the person's browser once they answered: an https address on the host `iss` names. */
   readonly returnTo?: string;
+  /** Present, and `true`, only where the server sends call records for the grant; absent for none. */
+  readonly records?: true;
 }
 
 /** A request read from its JWS: its payload, and the method of the server's DID its header names. */
@@ -104,6 +106,8 @@ export interface GrantRequestTerms {
   readonly assurance?: readonly string[];
   /** Where the wallet sends the person's browser once they answered: an https address on the host the server's DID names. */
   readonly returnTo?: string;
+  /** Whether the server sends call records for the grant, which the request then states. Default `false`: it says nothing of them. */
+  readonly records?: boolean;
 }
 
 /** What {@link signGrantRequest} signs, and with which key. */
@@ -197,6 +201,7 @@ const PAYLOAD_RULES: {
   assurance: (value) => isListOf(value, isAssurance) && isOnce(value),
   rules: (value) => typeof value === 'string' && RULES_NAME.test(value),
   returnTo: (value, { iss }) => value === undefined || isReturnTo(value, iss as string),
+  records: (value) => value === undefined || value === true,
 };
 
 /** The first member of `payload` the format does not take as it is, or `undefined` when it takes the payload. */
@@ -217,7 +222,10 @@ function spelled(returnTo: string): string {
  */
 export function assertGrantRequestTerms(server: string, terms: GrantRequestTerms): void {
   const returnTo = terms.returnTo === undefined ? undefined : spelled(terms.returnTo);
-  for (const [term, value] of Object.entries({ ...terms, returnTo })) {
+  if (terms.records !== undefined && typeof terms.records !== 'boolean') {
+    throw new TypeError(`[kya-os] records is ${describeValue(terms.records)}, which a grant request by ${describeValue(server)} does not take`);
+  }
+  for (const [term, value] of Object.entries({ ...terms, returnTo, records: terms.records === true ? true : undefined })) {
     if (value !== undefined && !PAYLOAD_RULES[term as keyof GrantRequestTerms](value, { iss: server })) {
       throw new TypeError(`[kya-os] ${term} is ${describeValue(value)}, which a grant request by ${describeValue(server)} does not take`);
     }
@@ -253,6 +261,7 @@ export async function signGrantRequest(input: GrantRequestInput): Promise<string
     assurance: input.assurance ?? [],
     rules: PERSON_GRANT_RULES,
     ...(returnTo === undefined ? {} : { returnTo: spelled(returnTo) }),
+    ...(input.records === true ? { records: true as const } : {}),
   };
   const refuse = (what: string): TypeError => new TypeError(`[kya-os] A grant request cannot be signed: ${what}`);
   if (!isMethodOf(identity.did, identity.kid)) throw refuse(`its kid, ${describeValue(identity.kid)}, is no method of ${describeValue(identity.did)}`);

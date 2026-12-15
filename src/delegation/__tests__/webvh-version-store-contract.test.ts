@@ -23,6 +23,7 @@ const FIRST_LOGS_AT_ONCE = 'takes one of several first logs of a DID admitted at
 const FORKS_AT_ONCE = 'takes one of several forks of the version kept admitted at once';
 const LENGTHS_AT_ONCE = 'never moves the version kept back when logs of several lengths are admitted at once';
 const SHARED = 'shares the versions it keeps with every store createStore makes';
+const SHARED_TIMES = 'shares the times it keeps with every store createStore makes';
 const FAILING = 'fails, rather than answers, when its storage fails';
 
 const failed = (report: WebvhVersionStoreContractReport): string[] => report.checks.filter((item) => !item.passed).map((item) => item.name);
@@ -55,7 +56,7 @@ describe('evaluateWebvhVersionStoreContract', () => {
     const report = await evaluateWebvhVersionStoreContract(() => store);
     expect(failed(report)).toEqual([]);
     expect(report.passed).toBe(true);
-    expect(report.checks).toHaveLength(11);
+    expect(report.checks).toHaveLength(15);
     expect(report.checks.filter((item) => item.skipped !== undefined)).toEqual([
       { name: FAILING, passed: true, skipped: expect.stringMatching(/fixtures\.createFailingStore/) },
     ]);
@@ -78,8 +79,31 @@ describe('evaluateWebvhVersionStoreContract', () => {
 
   it('fails a store that each process keeps apart, rather than one over storage they share', async () => {
     const report = await evaluateWebvhVersionStoreContract(() => new WebvhVersionsSeen());
-    expect(failed(report)).toEqual([FIRST_LOGS_AT_ONCE, FORKS_AT_ONCE, SHARED]);
+    expect(failed(report)).toEqual([FIRST_LOGS_AT_ONCE, FORKS_AT_ONCE, SHARED, SHARED_TIMES]);
     expect(errorOf(report, SHARED)).toMatch(/lastSeen answered undefined, not \{"number":2/);
+  });
+
+  it('skips the status list checks, as one, for a store with no admitStatusList, and runs them for one that has it', async () => {
+    const kept = new Map<string, SeenWebvhVersion>();
+    const plain: WebvhVersionStore = {
+      admit: (did, log) => {
+        const refusal = webvhVersionRefusal(kept.get(did), log);
+        if (refusal === undefined) kept.set(did, lastVersionOf(log));
+        return refusal;
+      },
+      lastSeen: (did) => kept.get(did),
+    };
+    const report = await evaluateWebvhVersionStoreContract(() => plain);
+    expect(report.checks.filter((item) => item.skipped !== undefined).map((item) => item.name)).toEqual(['keeps the newest time of a status list', FAILING]);
+    const withLists = await evaluateWebvhVersionStoreContract(() => new WebvhVersionsSeen());
+    expect(withLists.checks.filter((item) => item.name.includes('status list') || item.name.includes('times')).every((item) => item.skipped === undefined)).toBe(true);
+  });
+
+  it('fails a store that keeps whatever time of a status list it is given last, refusing none', async () => {
+    const times = new Map<string, number>();
+    const store: WebvhVersionStore = { admit: () => undefined, lastSeen: () => undefined, admitStatusList: (key, time) => (times.set(key, time), undefined) };
+    const report = await evaluateWebvhVersionStoreContract(() => store);
+    expect(failed(report)).toContain('takes the first time of a status list, and one that is equal or newer, and refuses an older time, keeping the newest');
   });
 
   it('fails a store that keeps whatever log it is given last, refusing none', async () => {

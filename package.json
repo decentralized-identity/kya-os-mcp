@@ -133,6 +133,7 @@
   "scripts": {
     "build": "tsc",
     "bench": "node scripts/bench.mjs",
+    "check:bundles": "node scripts/check-bundle-sizes.mjs",
     "test": "vitest run",
     "test:adopters": "node adopters/run.mjs",
     "test:released-verifiers": "node adopters/released-verifiers.mjs",
@@ -155,7 +156,7 @@
     "conformance:generate:workload": "tsx conformance/workload-vectors.ts",
     "conformance:verify:crosslang": "python3 conformance/verify.py",
     "conformance:typecheck": "tsc --noEmit -p conformance/tsconfig.json",
-    "lint": "eslint src adopters/run.mjs adopters/released-verifiers.mjs adopters/runner scripts/check-product-references.mjs scripts/fetch-x509-limbo.mjs --ext .ts",
+    "lint": "eslint src adopters/run.mjs adopters/released-verifiers.mjs adopters/runner scripts/check-bundle-sizes.mjs scripts/check-product-references.mjs scripts/fetch-x509-limbo.mjs --ext .ts",
     "clean": "rm -rf dist",
     "changie": "npx --yes changie@1.26.0",
     "prepublishOnly": "npm run clean && npm run build && npm run test",

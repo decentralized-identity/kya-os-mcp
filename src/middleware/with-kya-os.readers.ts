@@ -71,7 +71,7 @@ export function delegationReaders(
   const statusListResolver =
     delegationConfig?.statusListResolver ??
     (statusLists !== undefined && fetchProvider !== undefined
-      ? createStatusListReader({ fetchProvider, didResolver, dependencyTimeoutMs, cacheTtlMs: statusLists.cacheTtlMs, development })
+      ? createStatusListReader({ fetchProvider, didResolver, dependencyTimeoutMs, cacheTtlMs: statusLists.cacheTtlMs, development, versionsSeen: didWebvh.versionsSeen })
       : undefined);
   return { didResolver, statusListResolver };
 }

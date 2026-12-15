@@ -38,11 +38,13 @@ export function documentsOf(...parties: readonly WebParty[]): DIDResolver {
 /**
  * A Bitstring Status List for revocation at `url`, issued and signed by `signer`, stating `url` as
  * its `id`, with each index in `revoked` set: 16 KiB, most significant bit first, gzip-compressed.
+ * It starts at `validFrom` (2026-01-01 unless given, and none at all when `false`) and ends at `validUntil` when that is given.
  */
 export function signedStatusList(
   signer: WebParty,
   url: string,
   revoked: readonly number[] = [],
+  window: { readonly validFrom?: string | false; readonly validUntil?: string } = {},
 ): Promise<Record<string, unknown>> {
   const bits = new Uint8Array(16 * 1024);
   for (const index of revoked) bits[index >>> 3] = (bits[index >>> 3] ?? 0) | (0x80 >> (index & 7));
@@ -52,7 +54,8 @@ export function signedStatusList(
       id: url,
       type: ['VerifiableCredential', 'BitstringStatusListCredential'],
       issuer: signer.did,
-      validFrom: '2026-01-01T00:00:00Z',
+      ...(window.validFrom === false ? {} : { validFrom: window.validFrom ?? '2026-01-01T00:00:00Z' }),
+      ...(window.validUntil === undefined ? {} : { validUntil: window.validUntil }),
       credentialSubject: {
         id: `${url}#list`,
         type: 'BitstringStatusList',

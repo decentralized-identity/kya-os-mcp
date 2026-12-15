@@ -12,6 +12,7 @@ import { RefusalError } from '../utils/refusal.js';
 import type { SafeFetch } from '../utils/safe-fetch-types.js';
 import { DidDocumentCache, type LoadedDidDocument } from './did-document-cache.js';
 import { fetchStatusListJson } from './status-list-fetch.js';
+import type { WebvhVersionStore } from './did-webvh-seen.js';
 import type { DIDResolver, StatusListResolver } from './vc-verifier.types.js';
 
 /** What {@link createStatusListReader} reads with. */
@@ -23,11 +24,13 @@ export interface StatusListReaderDeps {
   /** How long a list is kept, in milliseconds; 0 keeps none, and calls at one moment still share a read. */
   readonly cacheTtlMs: number;
   readonly development: boolean;
+  /** Where the newest time of each list read is kept: the store the verifier keeps its did:webvh versions in, so that a restart does not forget them. */
+  readonly versionsSeen?: WebvhVersionStore;
 }
 
 /** Build the resolver. An entry whose status cannot be read is thrown as the `RefusalError` of why, and is never clear. */
 export function createStatusListReader(deps: StatusListReaderDeps): StatusListResolver {
-  const { fetchProvider, didResolver, dependencyTimeoutMs, cacheTtlMs, development } = deps;
+  const { fetchProvider, didResolver, dependencyTimeoutMs, cacheTtlMs, development, versionsSeen } = deps;
   const lists = new DidDocumentCache<{ readonly json: unknown }>(dependencyTimeoutMs);
 
   const load = async (url: string): Promise<LoadedDidDocument<{ readonly json: unknown }>> => {
@@ -44,6 +47,7 @@ export function createStatusListReader(deps: StatusListReaderDeps): StatusListRe
     fetch,
     verifyStatusList: createStatusListProofVerifier({ didResolver, dependencyTimeoutMs }),
     dependencyTimeoutMs,
+    ...(versionsSeen === undefined ? {} : { versionsSeen }),
   });
   return {
     async checkStatus(status, context) {

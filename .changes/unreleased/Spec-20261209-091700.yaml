@@ -1,0 +1,16 @@
+kind: Spec
+body: |-
+    **The Entity Card review's answers**: SPEC.md §6.5.3 lets a verifier
+    refuse delegations by a list of its own, asked about every credential
+    of a verified chain after the issuers' status lists and failing
+    closed, which the Entity Card's §10.3 and §11.4 step 7 cite.
+    SPEC-ENTITY-CARD.md §10.6 asks an Entity to act on a resource a call
+    names among its arguments only under a delegation over it from the
+    caller, and SPEC.md §11.6 points to it. A capability's name should be
+    the tool name or A2A skill id the Entity's interface gives it, and a
+    Verifier may check only the entries a did:webvh log added since it
+    last verified it. The text states that an organization takes part as
+    a Responsible Party, that a Principal may be a person, an organization
+    or an agent, and that a delegator may delegate to its own DID, and it
+    answers the review's questions of wording.
+time: 2026-12-09T09:17:00.000000-06:00

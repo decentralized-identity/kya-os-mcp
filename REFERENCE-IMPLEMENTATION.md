@@ -409,6 +409,17 @@ For readers that keep a document for at most five minutes:
 A request signed with the new key before the second step is refused by a reader whose copy does not list that key.
 A key that is no longer listed is still accepted by a reader whose copy lists it, so taking a stolen key out of the document stops it only once those copies have ended.
 
+## SPEC.md §6.5.3 The verifier's own denials
+
+Annotates [SPEC.md §6.5.3](./SPEC.md#653-the-verifiers-own-denials).
+
+The delegation middleware takes the list as `delegation.operatorList` and `validateDelegationChain` takes it as `operatorList`.
+After `revocationChecker`, each calls `isDenied({ grantId, agentDid })` for every credential in the verified chain, root first, for both presented delegations and reused grants.
+`grantId` is the credential id from §7.8 step 1, before any hashing for the audit reference. `agentDid` is the DID that received the grant.
+Only `false` lets the check continue. A denial returns `delegation_revoked`, and an answer other than a boolean returns `status_unavailable`.
+A thrown `RefusalError` keeps its code. An expired dependency or chain deadline returns `deadline_exceeded`, a host refusal returns `host_refused`, and other errors return `status_unavailable`.
+`verifyRequestDelegation`, the Entity Card path of SPEC-ENTITY-CARD.md §11.4, does not consult this list.
+
 ## SPEC.md §6.6 Status lists
 
 Annotates [SPEC.md §6.6](./SPEC.md#66-status-list-revocation).

@@ -5,6 +5,23 @@ All notable changes to @kya-os/mcp will be documented here.
 Format: https://keepachangelog.com/en/1.0.0/
 Versioning: https://semver.org/spec/v2.0.0.html
 
+## [1.29.3] - 2026-12-15
+
+### Fixed
+
+- **Conformance reports distinguish skipped checks from complete coverage.**
+  Empty and entirely skipped selections no longer pass. JSON reports drain
+  fully through pipes. The reference CLI records the selected tier, category,
+  reference mode and pinned suite hashes.
+
+### Documentation
+
+- **Check a delegated call from key generation to exported evidence.**
+  Run `pnpm test:adopters delegated-call` from a source checkout. The wallet
+  guide distinguishes a reusable grant from approval of an individual
+  purchase. The npm package now includes the top-level guides linked from
+  the README.
+
 ## [1.29.2] - 2026-12-15
 
 ### Security

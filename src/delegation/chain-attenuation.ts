@@ -24,7 +24,7 @@ export function getDelegationScopes(credential: DelegationCredential): string[] 
 }
 
 /**
- * A child re-delegation may only narrow (attenuate) its parent's authority
+ * A child re-delegation may retain or narrow its parent's scope authority
  * (SPEC.md §6.4). Scope authority comes in two representations (SPEC.md §6.3):
  * flat scopes, matched exactly, and CRISP scope matchers. Both credentials are
  * read as one typed authority ({@link scopeAuthority}), and every flat scope and

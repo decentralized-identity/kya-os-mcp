@@ -8,7 +8,11 @@ import { base64urlDecodeToString } from '../utils/base64.js';
 
 /** One record waiting to be sent. */
 export interface CallRecordRow {
-  /** The grant, a zero character, and the record's `jti`: one row for each, so a record put twice is held once. */
+  /**
+   * The grant, a zero character, and the record's `jti`: one row for each, so a record put twice is held once.
+   * A store that keeps it in a text column must encode the zero character: some SQLite bindings stop a
+   * text at it, and two records of one grant would then be taken for one.
+   */
   readonly key: string;
   /** What the record says: a `call`, or that the operator `stopped` the agent. A store drops a stop last. */
   readonly event: 'call' | 'stopped';

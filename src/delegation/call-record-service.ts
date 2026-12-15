@@ -50,9 +50,6 @@ export function readCallRecordService(document: DIDDocument, wallet: string, { d
 export function callRecordServerOnWeb(iss: string): boolean {
   const host = didHost(iss);
   if (host === undefined) return false;
-  try {
-    return !isPrivateHost(new URL(`https://${host}`).hostname);
-  } catch {
-    return false;
-  }
+  // `didHost` read the host as the host of an https URL, so this one reads.
+  return !isPrivateHost(new URL(`https://${host}`).hostname);
 }

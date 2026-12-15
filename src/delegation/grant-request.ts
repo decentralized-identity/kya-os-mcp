@@ -224,10 +224,8 @@ function spelled(returnTo: string): string {
  */
 export function assertGrantRequestTerms(server: string, terms: GrantRequestTerms): void {
   const returnTo = terms.returnTo === undefined ? undefined : spelled(terms.returnTo);
-  if (terms.records !== undefined && typeof terms.records !== 'boolean') {
-    throw new TypeError(`[kya-os] records is ${describeValue(terms.records)}, which a grant request by ${describeValue(server)} does not take`);
-  }
-  for (const [term, value] of Object.entries({ ...terms, returnTo, records: terms.records === true ? true : undefined })) {
+  // `records: false` states nothing; any other value that is not `true` is refused as the others are.
+  for (const [term, value] of Object.entries({ ...terms, returnTo, records: terms.records === false ? undefined : terms.records })) {
     if (value !== undefined && !PAYLOAD_RULES[term as keyof GrantRequestTerms](value, { iss: server })) {
       throw new TypeError(`[kya-os] ${term} is ${describeValue(value)}, which a grant request by ${describeValue(server)} does not take`);
     }

@@ -31,10 +31,17 @@
  *   then the least recently held.
  *
  * An attacker who controls many DIDs can still push other DIDs of the same kind out of a bound.
+ *
+ * It keeps the newest time of each status list a verifier accepted, by the list's signer and URL, beside the DIDs, in a bound of
+ * its own (`maxLists`) so that no list pushes a DID out and no DID a list. When it is full it forgets the list it has held
+ * longest, which a list of any other signer's can make it do by flooding it, as a flood of DIDs can for the DIDs'
+ * bound; the first list it forgets is logged once. A list whose time is forgotten can be replayed until its window ends.
  */
 
 import { describeOptionValue } from '../utils/describe-value.js';
+import { statusListTimeRefusal } from '../utils/statuslist-newest.js';
 import { wholeNumberOption } from '../utils/whole-number-option.js';
+import { logger } from '../logging/index.js';
 
 /**
  * How many DIDs a {@link WebvhVersionsSeen} keeps the last log version of, beside the pinned roots
@@ -48,6 +55,12 @@ export const DEFAULT_MAX_SEEN_DIDS = 16_384;
  * the log from before it be taken again.
  */
 export const DEFAULT_MAX_DEACTIVATED_DIDS = 65_536;
+
+/**
+ * How many status lists' newest times a {@link WebvhVersionsSeen} keeps, apart from every DID, unless it is told otherwise. Each is
+ * kept by its signer and URL, so a flood of lists of unknown signers can fill it as a flood of DIDs can fill its DIDs' bound.
+ */
+export const DEFAULT_MAX_SEEN_LISTS = 16_384;
 
 /** A log of a DID whose method checks hold, as the verifier holds it to the last version it has seen. */
 export interface CheckedWebvhLog {
@@ -142,6 +155,16 @@ export interface WebvhVersionStore {
    * when it has no answer within its resolution's deadline.
    */
   lastSeen(did: string, options?: WebvhStoreCallOptions): SeenWebvhVersion | undefined | Promise<SeenWebvhVersion | undefined>;
+  /**
+   * Optional. Hold a status list, whose proof verified, to the newest time kept for it under `key`, and keep `time` when the list is
+   * taken: answer the refusal ({@link statusListTimeRefusal}: `time` is before the time kept), or `undefined`. A time equal to the
+   * one kept is taken. `key` is the list's signer and URL (`statusListKey`), and begins `statuslist:`, as no DID does, so a store that
+   * keeps DIDs and lists in one place never mixes them. `time` is epoch milliseconds. The two steps are one step, as `admit`'s are:
+   * a time never moves back. A store that throws, or rejects, refuses the list as unavailable. A store with no such method keeps no
+   * list's time: a verifier then keeps the lists' times in memory, in the process's {@link sharedWebvhVersionsSeen}, which a restart
+   * loses.
+   */
+  admitStatusList?(key: string, time: number, options?: WebvhStoreCallOptions): string | undefined | Promise<string | undefined>;
 }
 
 /** Options of {@link WebvhVersionsSeen}. */
@@ -158,6 +181,11 @@ export interface WebvhVersionsSeenOptions {
    * option.
    */
   readonly maxDeactivatedDids?: number;
+  /**
+   * How many status lists' newest times it keeps: a whole number greater than 0. Default {@link DEFAULT_MAX_SEEN_LISTS}. Any other
+   * value throws a `TypeError` naming the option.
+   */
+  readonly maxLists?: number;
 }
 
 /**
@@ -176,10 +204,15 @@ export class WebvhVersionsSeen implements WebvhVersionStore {
   private readonly firstOnly = new Map<string, SeenWebvhVersion>();
   /** The other DIDs seen at a later version, in order of use, least recent first. */
   private readonly later = new Map<string, SeenWebvhVersion>();
+  /** The newest time of each status list seen, in order of use, least recent first. */
+  private readonly lists = new Map<string, number>();
+  private warnedListsFull = false;
   private readonly maxDids: number;
   private readonly maxDeactivatedDids: number;
+  private readonly maxLists: number;
 
   constructor(options?: WebvhVersionsSeenOptions) {
+    this.maxLists = wholeNumberOption(options?.maxLists, 'WebvhVersionsSeenOptions.maxLists') ?? DEFAULT_MAX_SEEN_LISTS;
     this.maxDids = wholeNumberOption(options?.maxDids, 'WebvhVersionsSeenOptions.maxDids') ?? DEFAULT_MAX_SEEN_DIDS;
     this.maxDeactivatedDids = wholeNumberOption(options?.maxDeactivatedDids, 'WebvhVersionsSeenOptions.maxDeactivatedDids') ?? DEFAULT_MAX_DEACTIVATED_DIDS;
   }
@@ -208,6 +241,24 @@ export class WebvhVersionsSeen implements WebvhVersionStore {
     return undefined;
   }
 
+  admitStatusList(key: string, time: number): string | undefined {
+    const seen = this.lists.get(key);
+    const refusal = statusListTimeRefusal(seen, time);
+    if (refusal !== undefined) return refusal;
+    this.lists.delete(key);
+    this.lists.set(key, time);
+    if (this.lists.size > this.maxLists) {
+      this.lists.delete(this.lists.keys().next().value!);
+      if (!this.warnedListsFull) {
+        this.warnedListsFull = true;
+        logger.warn(
+          `[kya-os] The store of the status list times seen is full at ${this.maxLists} lists, and has forgotten the one held longest: a list whose time it forgets can be replayed until its window ends. Give the verifier a store over shared storage (createWebvhVersionStore), which forgets none.`,
+        );
+      }
+    }
+    return undefined;
+  }
+
   lastSeen(did: string): SeenWebvhVersion | undefined {
     return this.pinned.get(did) ?? this.deactivated.get(did) ?? this.later.get(did) ?? this.firstOnly.get(did);
   }
@@ -215,6 +266,11 @@ export class WebvhVersionsSeen implements WebvhVersionStore {
   /** How many DIDs' last versions are kept, of every kind. */
   get size(): number {
     return this.pinned.size + this.deactivated.size + this.firstOnly.size + this.later.size;
+  }
+
+  /** How many status lists' newest times are kept. */
+  get listCount(): number {
+    return this.lists.size;
   }
 }
 

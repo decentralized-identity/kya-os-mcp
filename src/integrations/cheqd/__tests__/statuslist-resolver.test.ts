@@ -5,6 +5,7 @@
  * `FetchProvider`, with the issuer's key published MULTIBASE-ONLY in the DID
  * document — the cheqd-realistic shape `verificationMethodJwk` exists for.
  */
+import { WebvhVersionsSeen } from '../../../delegation/did-webvh-seen.js';
 import { describe, it, expect, vi, afterEach, beforeAll, beforeEach } from 'vitest';
 import { DEADLINES, REFUSED_TIMEOUTS, settledAt, timeoutTypeError } from '../../../__tests__/utils/deadlines.js';
 import {
@@ -69,6 +70,7 @@ describe('CheqdStatusListResolver (real crypto, stubbed transport)', () => {
       expectedIssuerDid: issuerIdentity.did,
       decompressor: statusListGzipCodec,
       cacheTtlMs: 0, // test isolation; caching cases opt in explicitly
+      versionsSeen: new WebvhVersionsSeen(), // test isolation: a store of each resolver's own
       ...overrides,
     });
 
@@ -167,6 +169,40 @@ describe('CheqdStatusListResolver (real crypto, stubbed transport)', () => {
 
   it('returns true for a revoked index', async () => {
     expect(await makeResolver().checkStatus(revokedEntry)).toBe(true);
+  });
+
+  // ── Versions of one list ──────────────────────────────────────
+
+  describe('an older list after a newer one (utils/statuslist-newest.ts)', () => {
+    /** The issuer's list, signed to be issued `minutesAgo` minutes ago, with its revoked entry set, or with no entry set. */
+    const issuedAgo = async (minutesAgo: number, revoked: boolean) => {
+      const encodedList = revoked
+        ? signedList.credentialSubject.encodedList
+        : await encodeStatusListPayload(new Uint8Array(16 * 1024), (bytes) => statusListGzipCodec.compress(bytes));
+      return listWithExpiringProof(Date.now() - minutesAgo * 60_000, Date.now() + 3_600_000, { encodedList, validUntil: Date.now() + 3_600_000 });
+    };
+
+    it('answers from the newer list while its window runs, so the entry it revoked stays revoked', async () => {
+      const newer = await issuedAgo(1, true);
+      const older = await issuedAgo(2, false);
+      const resolver = makeResolver();
+      serveOverride = () => newer;
+      expect(await resolver.checkStatus(revokedEntry)).toBe(true);
+      serveOverride = () => older;
+      expect(await resolver.checkStatus(revokedEntry)).toBe(true);
+    });
+
+    it('refuses the older list when the store has seen the newer one and this resolver holds nothing of it, as after a restart', async () => {
+      const store = new WebvhVersionsSeen();
+      const bodyOfNewer = await issuedAgo(1, true);
+      serveOverride = () => bodyOfNewer;
+      expect(await makeResolver({ versionsSeen: store }).checkStatus(revokedEntry)).toBe(true);
+      const bodyOfOlder = await issuedAgo(2, false);
+      serveOverride = () => bodyOfOlder;
+      await expect(makeResolver({ versionsSeen: store }).checkStatus(revokedEntry)).rejects.toThrow(/older than one this verifier has seen/);
+      // A store of another process that has seen nothing takes it, which is what the README says of one in memory.
+      expect(await makeResolver({ versionsSeen: new WebvhVersionsSeen() }).checkStatus(revokedEntry)).toBe(false);
+    });
   });
 
   it.each([['"false"', 'false'], ['1', 1], ['{}', {}], ['undefined', undefined], ['false', false]])(

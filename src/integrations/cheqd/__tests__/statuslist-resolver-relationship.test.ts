@@ -9,6 +9,7 @@
  * `#key-1` as a JWK, to read its `x` as every proof's key is read (SPEC.md §7.4). A real signed
  * list, served through a stub transport, as in `statuslist-resolver.test.ts`.
  */
+import { WebvhVersionsSeen } from '../../../delegation/did-webvh-seen.js';
 import { describe, it, expect, beforeAll, beforeEach, vi } from 'vitest';
 import { CheqdStatusListResolver } from '../statuslist-resolver.js';
 import { createRealCryptoProvider, createRealStatusListManager } from '../../../__tests__/audit/helpers/crypto-helpers.js';
@@ -56,6 +57,7 @@ describe('CheqdStatusListResolver and the verification relationship of the list 
       expectedIssuerDid: ISSUER,
       decompressor: statusListGzipCodec,
       cacheTtlMs: 0,
+      versionsSeen: new WebvhVersionsSeen(), // test isolation: a store of each resolver's own
     });
 
   const issuerDocument = () => documentWith({ authentication: [login.kid], assertionMethod: [assert.kid] });

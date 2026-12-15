@@ -4,6 +4,24 @@ This file holds the detail behind the Upgrading entries in CHANGELOG.md: the ste
 Each release has one section, newest first, and declares every change of behaviour against the release before it.
 CHANGELOG.md says what changed and names the section here that says what to do about it.
 
+## From 1.30.0
+
+### A status list older than one already seen is refused
+
+A reader that verifies a status list's proof now keeps the newest time of each list it accepts, and refuses a list stated as older, as `status_unavailable`.
+Before, an older version of a list, signed before a credential was revoked, was read for the rest of its window.
+A cache or a replica that is behind still causes no failure: the verifier answers from the newer list it holds while that list's window runs.
+
+Do I need to do anything?
+Not to get the protection within a process: the process's shared store keeps the times in memory.
+A restart empties it, so a deployment that restarts, or that runs more than one process, gives the readers the store it keeps did:webvh versions in.
+`withKyaOs` does that for the reader it builds, from `delegation.didWebvh.versionsSeen`.
+A checker or resolver you build takes `versionsSeen`.
+A store of your own adds `admitStatusList`, which `createWebvhVersionStore` has already; see `examples/webvh-version-store`.
+
+A list whose time goes backwards for one signer and URL, such as a test that serves lists of 2030 and then of today at one URL in one process, is refused.
+Give such a test a store of its own: `new WebvhVersionsSeen()`.
+
 ## From 1.29.3 to 1.30.0
 
 Existing imports continue to work. Check these two cases if they apply to your deployment.

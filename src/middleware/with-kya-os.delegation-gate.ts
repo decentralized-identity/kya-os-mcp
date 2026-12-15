@@ -37,6 +37,8 @@ import {
 } from "./with-kya-os.delegation-verify.js";
 import type { AuthorizationEvidence } from "../audit/types.js";
 import { carriedRequestProofDigest, withCallBinding, type CallBinding } from "./with-kya-os.call-binding.js";
+import { createCallRecordTap } from "./with-kya-os.call-records.js";
+import { grantIdOf } from "../delegation/operator-list.js";
 
 /**
  * Approval grants for a composed policy gate. They ride the call's
@@ -94,6 +96,7 @@ export function createDelegationGate(
   wiring: DelegationGateWiring,
 ): Pick<KyaOsDelegationGate, "wrapWithDelegation"> {
   const { identity, holderBindingMode, holderBindingVerifier, requestBindingMode, cryptoProvider, audit, bindResponseProofs } = deps;
+  const tap = createCallRecordTap(deps.delegationConfig?.callRecords, { did: identity.did, kid: identity.kid, privateKey: identity.privateKey });
   const hash = (bytes: Uint8Array): Promise<string> => cryptoProvider.hash(bytes);
   const { attachOutcomeProof, requireProofLayer, resolveExistingGrant, bindGrantOnSuccess } =
     wiring;
@@ -178,17 +181,31 @@ export function createDelegationGate(
             grantRef: existingGrant.id,
             context: withChainEvidence(grantContext, resolvedGrant),
           });
-          return handler(grantArgs, sessionId, withCallBinding({
-            ...grantContext,
-            principal: {
-              agentDid: existingGrant.agentDid,
-              responsibleParty: resolvedGrant.rootIssuer,
-              delegatedScopes: resolvedGrant.delegatedScopes,
-              ...(resolvedGrant.rootWallet === undefined ? {} : { wallet: resolvedGrant.rootWallet }),
-            },
-            ...forwardedApprovals(args, requestMeta),
-            ...forwardedMeta,
-          }, binding({ requestProofVerified: resolvedGrant.holderProofBound === true, ...chainOf(resolvedGrant) })));
+          // Taken before the tool runs, which may change the arguments it is given.
+          const taken = tap?.begin({
+            wallet: resolvedGrant.rootWallet,
+            bound: resolvedGrant.holderProofBound === true,
+            grant: resolvedGrant.credentialId,
+            agent: existingGrant.agentDid,
+            scopeId: config.scopeId,
+            args: grantArgs,
+          });
+          try {
+            return await handler(grantArgs, sessionId, withCallBinding({
+              ...grantContext,
+              principal: {
+                agentDid: existingGrant.agentDid,
+                responsibleParty: resolvedGrant.rootIssuer,
+                delegatedScopes: resolvedGrant.delegatedScopes,
+                ...(resolvedGrant.rootWallet === undefined ? {} : { wallet: resolvedGrant.rootWallet }),
+              },
+              ...forwardedApprovals(args, requestMeta),
+              ...forwardedMeta,
+            }, binding({ requestProofVerified: resolvedGrant.holderProofBound === true, ...chainOf(resolvedGrant) })));
+          } finally {
+            // The call was allowed, whatever the tool then did with it.
+            taken?.allowed();
+          }
         }
 
         // No delegation provided — sign & return the needs_authorization
@@ -218,6 +235,10 @@ export function createDelegationGate(
       const entryNote = carried(KYA_OS_ENTRY_NOTE_META_KEY, args, requestMeta);
       const check = await verifyEncodableDelegation(delegationArg, entryNote);
       if (!check.valid) {
+        if (check.denied !== undefined && check.vc !== undefined) {
+          // The operator's list denied a grant that verified: its stop, told to the person's wallet.
+          tap?.stopped({ wallet: check.denied.rootWallet, grant: grantIdOf(check.vc, check.vc.credentialSubject.delegation.id), agent: check.vc.credentialSubject.id });
+        }
         try {
           await audit?.delegation('rejected', {
             delegationRef: check.evidence.delegationRef ?? NO_DELEGATION_ID,
@@ -300,6 +321,8 @@ export function createDelegationGate(
           `[kya-os] Delegation missing required scope "${config.scopeId}" for "${toolName}"`,
           coded("insufficient_scope"),
         );
+        // The agent's proof of the call verified, so the call is the agent's: told as refused.
+        tap?.begin({ wallet: check.rootWallet, bound: holder.proved, grant: grantIdOf(vc, vc.credentialSubject.delegation.id), agent: vc.credentialSubject.id, scopeId: config.scopeId, args: withoutControlArgs(args) })?.refused('insufficient_scope');
         return attachOutcomeProof(
           buildDelegationErrorResponse(KYA_OS_ERROR_CODES.insufficient_scope, reason),
           toolName,
@@ -354,17 +377,29 @@ export function createDelegationGate(
       logger.debug(
         `[kya-os] Delegation verified for "${toolName}", scope "${config.scopeId}"`,
       );
-      return handler(cleanArgs, sessionId, withCallBinding({
-        ...callContext,
-        principal: {
-          agentDid: vc.credentialSubject.id,
-          responsibleParty,
-          delegatedScopes: getDelegationScopes(vc),
-          ...(check.rootWallet === undefined ? {} : { wallet: check.rootWallet }),
-        },
-        ...forwardedApprovals(args, requestMeta),
-        ...forwardedMeta,
-      }, decided()));
+      const taken = tap?.begin({
+        wallet: check.rootWallet,
+        bound: holder.proved,
+        grant: grantIdOf(vc, vc.credentialSubject.delegation.id),
+        agent: vc.credentialSubject.id,
+        scopeId: config.scopeId,
+        args: cleanArgs,
+      });
+      try {
+        return await handler(cleanArgs, sessionId, withCallBinding({
+          ...callContext,
+          principal: {
+            agentDid: vc.credentialSubject.id,
+            responsibleParty,
+            delegatedScopes: getDelegationScopes(vc),
+            ...(check.rootWallet === undefined ? {} : { wallet: check.rootWallet }),
+          },
+          ...forwardedApprovals(args, requestMeta),
+          ...forwardedMeta,
+        }, decided()));
+      } finally {
+        taken?.allowed();
+      }
     };
   }
 

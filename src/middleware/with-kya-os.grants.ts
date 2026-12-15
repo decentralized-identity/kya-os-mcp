@@ -25,6 +25,7 @@ import {
   type ProofDelegationClaims,
 } from "../delegation/delegated-call-proof.js";
 import { delegationCredentialDigest, type ReceivedCredential } from "../delegation/chain-digest.js";
+import { grantIdOf } from "../delegation/operator-list.js";
 import { warnOfNoneAmongGrants, warnOfUnnamedProof } from "../delegation/unnamed-proof-warning.js";
 import { logger } from "../logging/index.js";
 import type { MiddlewareDeps } from "./with-kya-os.deps.js";
@@ -38,6 +39,8 @@ export interface ResolvedGrant extends DelegationRecords {
   grant: Grant;
   /** The scopes the re-verified credential grants (not the store's copy). */
   delegatedScopes: string[];
+  /** The credential's own id, as SPEC §7.8 reads it, which a call record names the grant by. */
+  credentialId: string;
   /** The root issuer the grant's delegation verified to just now: the call's Responsible Party. */
   rootIssuer: string;
   /** The listed wallet whose entry note admitted that root just now, where one did. */
@@ -178,6 +181,7 @@ export function createGrantResolution(
       return {
         grant,
         delegatedScopes: getDelegationScopes(check.vc),
+        credentialId: grantIdOf(check.vc, subject.delegation.id),
         rootIssuer: check.rootIssuer,
         ...(check.rootWallet === undefined ? {} : { rootWallet: check.rootWallet }),
         evidence: check.evidence,

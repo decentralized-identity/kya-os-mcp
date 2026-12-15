@@ -10,6 +10,7 @@
  * without a request is told to the operator once.
  */
 
+import { callRecordServerOnWeb } from "../delegation/call-record-service.js";
 import { resolveExplained } from "../delegation/did-resolution-failure.js";
 import { readGrantRequestService } from "../delegation/grant-request-service.js";
 import { offerGrantRequest } from "../delegation/grant-request-offer.js";
@@ -93,6 +94,8 @@ export function createChallengeBuilder(deps: MiddlewareDeps, { didResolver, depe
   // What a request says of the server in its `rules` is true of every server that lists wallets: a grant
   // a wallet admitted needs its agent's proof, taken once (./with-kya-os.holder.ts), whatever else is set.
   const signs = wallets.length > 0 && didHost(identity.did) !== undefined;
+  // A request states that the server sends call records only where it has a sink for them and a wallet can check them.
+  const records = delegationConfig?.callRecords !== undefined && callRecordServerOnWeb(identity.did);
   if (wallets.length > 0 && !signs) {
     logger.warn(
       "[kya-os] delegation.trustedRootWallets is set, but this server signs no grant request: its DID is not a did:web or a did:webvh, so a person could be shown no host to approve",
@@ -156,7 +159,7 @@ export function createChallengeBuilder(deps: MiddlewareDeps, { didResolver, depe
           expiresAt: Math.floor(Date.now() / 1000) + 300,
           scopes: [scopeId],
         });
-        const authError = await offerGrantRequest(unoffered, { ...terms, identity, wallets }, asksWallet ? provenAgent : undefined);
+        const authError = await offerGrantRequest(unoffered, { ...terms, records, identity, wallets }, asksWallet ? provenAgent : undefined);
 
         // formatChallenge lets a server render the challenge (e.g. a markdown
         // link for LLM clients, or an error result with structuredContent) BEFORE

@@ -232,7 +232,7 @@ export interface PresentedGrantCheck {
 
 /** The options of `delegation` that say whose roots are taken, or keep an answer, which no instance does. */
 const SAID_WITH_EACH_CALL = ["trustedRootIssuers", "trustedRootWallets", "operatorList"] as const;
-const NOT_TAKEN = ["allowAnyRootIssuer", "verificationCache", "refusalSuite"] as const;
+const NOT_TAKEN = ["allowAnyRootIssuer", "verificationCache", "refusalSuite", "callRecords"] as const;
 
 /** Refuse the options of `delegation` this check takes elsewhere or not at all, which a caller without types could still give. */
 function assertReadingOptions(delegation: KyaOsDelegationConfig | undefined): void {

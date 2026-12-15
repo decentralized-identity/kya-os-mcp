@@ -45,3 +45,15 @@ describe('an answer', () => {
     expect(await asked).toBe(taken);
   });
 });
+
+describe('questions closed at the end of the lines', () => {
+  it('answers a question that is waiting with no, and one that comes later with no at once, without showing it', async () => {
+    const { questions, said } = attached();
+    const waiting = questions.ask(CHANGE, new AbortController().signal);
+    questions.close();
+    expect(await waiting).toBe(false);
+    const shown = said.length;
+    expect(await questions.ask({ ...CHANGE, now: 'did:web:c.example' }, new AbortController().signal)).toBe(false);
+    expect(said.length).toBe(shown);
+  });
+});

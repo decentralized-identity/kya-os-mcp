@@ -409,6 +409,38 @@ describe('a call made while the host is deciding', () => {
   });
 });
 
+describe('a call already asking the wallet when the grant comes', () => {
+  it('is given the open approval and does not wait for the host\'s answer', async () => {
+    let yes: (answer: boolean) => void = () => undefined;
+    let asked = false;
+    let slow = false;
+    let reached = false;
+    const take = world.wallet.take.bind(world.wallet);
+    // The wallet's answer to an ask with no code is held back, so that the call is still asking when the grant comes.
+    world.wallet.take = async (url, body) => {
+      const answer = await take(url, body);
+      if (slow && url.endsWith('/grant') && body.code === undefined) {
+        reached = true;
+        await new Promise((resolve) => setTimeout(resolve, 150));
+      }
+      return answer;
+    };
+    const agent = agentWith({ onIssuerChange: (change) => (change.was === undefined ? true : new Promise<boolean>((resolve) => ((asked = true), (yes = resolve)))) });
+    await collected(agent, SAVE);
+    world.wallet.issuer = () => world.other;
+    const approval = approvalOf(await agent.request(READ));
+    const code = world.wallet.approve(approval.id);
+    slow = true;
+    const again = agent.request(READ);
+    await vi.waitFor(() => expect(reached).toBe(true));
+    const taking = approval.collect(code);
+    await vi.waitFor(() => expect(asked).toBe(true));
+    expect(await Promise.race([again, new Promise<string>((resolve) => setTimeout(() => resolve('waits'), 1000))])).toMatchObject({ state: 'approval-needed', approval: { id: approval.id } });
+    yes(true);
+    expect(await taking).toEqual({ state: 'held' });
+  });
+});
+
 describe('an answer that comes late', () => {
   it('proves the issuer of the grant it was made under, and not the first issuer of the day it comes', async () => {
     const maker = agentWith();

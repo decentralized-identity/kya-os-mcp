@@ -13,6 +13,7 @@ import {
   type Agent, type Grant, type Person, type Wallet,
 } from './helpers/entry-notes.js';
 import { canonicalArgumentsOf } from '../../delegation/call-record-arguments.js';
+import { callRecordSink } from '../../delegation/call-record-tap.js';
 import type { CallRecordSink } from '../../delegation/call-record-sink.js';
 import type { CallRecordCall, CallRecordSigner, CallRecordStop } from '../../delegation/call-record-signing.js';
 import type { DIDDocument, DIDResolver, StatusListResolver } from '../../delegation/vc-verifier.types.js';
@@ -60,13 +61,17 @@ function spySink(over: Partial<CallRecordSink> = {}) {
 }
 
 /** A call under the grant and its note, with the agent's proof of it unless `proved` is false. */
-async function callUnder(config: KyaOsDelegationConfig, options: { scopeId?: string; tool?: Parameters<typeof delegationGate>[0]['tool']; proved?: boolean; presented?: string } = {}) {
+/** What a case gives the gate: a sink, which `callRecordSink` makes what the gate calls, and the rest of `delegation`. */
+type Given = Omit<KyaOsDelegationConfig, 'callRecords'> & { callRecords?: CallRecordSink };
+const gateConfig = ({ callRecords, ...rest }: Given): KyaOsDelegationConfig => ({ ...rest, ...(callRecords === undefined ? {} : { callRecords: callRecordSink(callRecords) }) });
+
+async function callUnder(config: Given, options: { scopeId?: string; tool?: Parameters<typeof delegationGate>[0]['tool']; proved?: boolean; presented?: string } = {}) {
   const { scopeId, tool, proved = true, presented = grant.jwt } = options;
   const gate = await delegationGate({
     server,
     scopeId,
     ...(tool === undefined ? {} : { tool }),
-    config: { statusListResolver: clear, fetchProvider: nothingServed, didResolver: resolver, trustedRootWallets: [WALLET], ...config },
+    config: { statusListResolver: clear, fetchProvider: nothingServed, didResolver: resolver, trustedRootWallets: [WALLET], ...gateConfig(config) },
   });
   const requestMeta = {
     [KYA_OS_ENTRY_NOTE_META_KEY]: note,
@@ -137,7 +142,7 @@ describe('a call a listed wallet\'s grant allowed', () => {
 describe('a call that is not told', () => {
   it('is no call of a grant a listed wallet admitted', async () => {
     const { sink, told } = spySink();
-    const gate = await delegationGate({ server, trustedRootIssuers: [PERSON], config: { statusListResolver: clear, fetchProvider: nothingServed, didResolver: resolver, callRecords: sink } });
+    const gate = await delegationGate({ server, trustedRootIssuers: [PERSON], config: { statusListResolver: clear, fetchProvider: nothingServed, didResolver: resolver, ...gateConfig({ callRecords: sink }) } });
     await gate.logged(grant.jwt, { args: ARGS });
     expect(told).toEqual([]);
   });
@@ -181,5 +186,51 @@ describe('a grant the operator\'s list denies', () => {
     const { sink, told } = spySink();
     await callUnder({ callRecords: sink, operatorList: { isDenied: async () => { throw new Error('down'); } } });
     expect(told).toEqual([]);
+  });
+});
+
+describe('a grant the gate kept, which the agent calls under with no grant to present', () => {
+  const metaFor = async (named: string) => ({ requestMeta: { [KYA_OS_HOLDER_PROOF_META_KEY]: await proofBy(agent, { toolName: 'orders.place', args: ARGS, audience: server.did, grant: named }) } });
+
+  /** A gate whose list denies nothing until `deny.now` is set, and a session in which the agent presented the grant once. */
+  async function remembered(sink: CallRecordSink) {
+    const deny = { now: false };
+    const gate = await delegationGate({
+      server,
+      config: { statusListResolver: clear, fetchProvider: nothingServed, didResolver: resolver, trustedRootWallets: [WALLET], operatorList: { isDenied: async () => deny.now }, ...gateConfig({ callRecords: sink }) },
+    });
+    const session = await gate.session();
+    const first = await gate.callWith(grant.jwt, { args: ARGS, requestMeta: { [KYA_OS_ENTRY_NOTE_META_KEY]: note, ...(await metaFor(grant.jwt)).requestMeta } }, session);
+    const again = async () => gate.callWith(undefined, { args: ARGS, ...(await metaFor(grant.jwt)) }, session);
+    return { first, again, deny };
+  }
+
+  it('is told as an allowed call, by the credential\'s own id', async () => {
+    const { sink, told } = spySink();
+    const { first, again } = await remembered(sink);
+    expect(await again()).toBe('ran');
+    expect([first]).toEqual(['ran']);
+    expect(told.map(([kind, call]) => [kind, (call as CallRecordCall).grant, (call as CallRecordCall).outcome])).toEqual([
+      ['record', grant.payload.jti, 'allowed'],
+      ['record', grant.payload.jti, 'allowed'],
+    ]);
+  });
+
+  it('is told as a stop, once, when the operator\'s list denies it, though the agent presents nothing', async () => {
+    const { sink, told } = spySink();
+    const { again, deny } = await remembered(sink);
+    told.length = 0;
+    deny.now = true;
+    expect(await again()).toBe('needs_authorization');
+    expect(await again()).toBe('needs_authorization');
+    expect(told.map(([kind]) => kind)).toEqual(['stopped']);
+    expect(told[0]![1]).toMatchObject({ wallet: WALLET, grant: grant.payload.jti, agent: agent.did });
+  });
+});
+
+describe('a sink the gate is given', () => {
+  it('is refused as the middleware is made unless it is what createCallRecordSender or callRecordSink gives', async () => {
+    const { sink } = spySink();
+    await expect(delegationGate({ server, config: { callRecords: sink as never } })).rejects.toThrow(/callRecordSink/);
   });
 });

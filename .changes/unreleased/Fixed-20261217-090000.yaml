@@ -1,0 +1,10 @@
+kind: Fixed
+body: |-
+    **An adapter can state the workload roles it claims, and a stated role
+    whose method is missing fails.** Without a statement, the runner read a
+    missing `verifyAgentDeployment` or `verifyWorkloadIdentity` as no role,
+    so an adapter whose method did not land, under another name say, passed
+    with skips. `ConformanceAdapter.roles` states them; the reference adapter
+    states both. Each skipped vector now says why, once per category in
+    `formatReport`, and the report lists `declaredRoles`.
+time: 2026-12-17T09:00:00.000000+00:00

@@ -46,6 +46,7 @@ import type {
   StatusListInput,
   WorkloadExpectation,
   WorkloadIdentityInput,
+  WorkloadRole,
 } from './types.js';
 
 export interface VectorRunResult {
@@ -72,6 +73,8 @@ export interface ConformanceReport {
   /** Checks with an actual verdict or an adapter error. */
   executed: number;
   skippedCategories: ConformanceVector['category'][];
+  /** The roles of SPEC-WORKLOAD.md the adapter declared (`ConformanceAdapter.roles`), or none. */
+  declaredRoles: WorkloadRole[];
   status: 'pass' | 'pass_with_skips' | 'no_checks_run' | 'fail';
   /** Every selected vector ran and passed. A filtered selection can still be a subset of the suite. */
   allSelectedPassed: boolean;
@@ -120,6 +123,25 @@ function servedDeploymentInput(input: AgentDeploymentInput, resolutions: { count
 
 /** What the runner records for a vector of an optional category the adapter has no method for. */
 const SKIPPED = Symbol('skipped');
+
+/** The optional categories, each with the role it holds and the adapter method that role needs. */
+const OPTIONAL_CATEGORIES: Partial<Record<ConformanceVector['category'], { role: WorkloadRole; method: 'verifyAgentDeployment' | 'verifyWorkloadIdentity' }>> = {
+  'agent-deployment': { role: 'deployment-verifier', method: 'verifyAgentDeployment' },
+  'workload-identity': { role: 'workload-verifier', method: 'verifyWorkloadIdentity' },
+};
+
+/**
+ * For a vector of an optional category whose method the adapter lacks: whether the adapter declared
+ * the role, and the words that say why the vector did not run. `undefined` when the vector runs.
+ */
+function missingMethod(adapter: ConformanceAdapter, category: ConformanceVector['category']): { declared: boolean; why: string } | undefined {
+  const optional = OPTIONAL_CATEGORIES[category];
+  if (optional === undefined || adapter[optional.method] !== undefined) return undefined;
+  const declared = adapter.roles?.includes(optional.role) === true;
+  return declared
+    ? { declared, why: `the adapter declares the role ${optional.role} and has no ${optional.method}` }
+    : { declared, why: `no ${optional.method}, and the adapter declares no ${optional.role} role` };
+}
 
 /**
  * Dispatch a single vector to the adapter method for its category; for an `entity-card` or
@@ -350,6 +372,15 @@ export async function runConformance(
     let actual: ExpectedOutcome | 'error' | 'skipped';
     let detail: string | undefined;
     const resolutions = { count: 0 };
+    const missing = missingMethod(adapter, vector.category);
+    if (missing !== undefined) {
+      // A declared role whose method did not land fails; an undeclared one is skipped, with the reason.
+      results.push({
+        id: vector.id, category: vector.category, description: vector.description, expected: vector.expected,
+        actual: missing.declared ? 'error' : 'skipped', ok: false, detail: missing.why,
+      });
+      continue;
+    }
     try {
       const dispatched = await dispatch(adapter, vector, resolutions);
       if (dispatched === SKIPPED) {
@@ -396,6 +427,7 @@ export async function runConformance(
     results,
     executed,
     skippedCategories,
+    declaredRoles: [...(adapter.roles ?? [])],
     status: failed > 0 ? 'fail' : executed === 0 ? 'no_checks_run' : skipped > 0 ? 'pass_with_skips' : 'pass',
     allMatched,
     allSelectedPassed: allMatched && skipped === 0,
@@ -410,7 +442,8 @@ export function formatReport(report: ConformanceReport): string {
   for (const r of report.results) {
     const mark = r.ok ? 'PASS' : r.actual === 'skipped' ? 'SKIP' : 'FAIL';
     lines.push(`  [${mark}] ${r.id} (${r.category}) — expected ${r.expected}, got ${r.actual}`);
-    if (!r.ok && r.detail) {
+    // A skipped vector's reason is its category's, so it is said once below.
+    if (!r.ok && r.detail && r.actual !== 'skipped') {
       lines.push(`         ${r.detail}`);
     }
   }
@@ -418,6 +451,10 @@ export function formatReport(report: ConformanceReport): string {
   lines.push(
     `Total: ${report.total}  Passed: ${report.passed}  Failed: ${report.failed}${report.skipped > 0 ? `  Skipped: ${report.skipped}` : ''}`,
   );
+  for (const category of report.skippedCategories) {
+    const skipped = report.results.filter((r) => r.category === category && r.actual === 'skipped');
+    lines.push(`Skipped ${category} (${skipped.length}): ${skipped[0]?.detail ?? 'no method for the category'}`);
+  }
   const verdict = {
     pass: 'PASS (all selected vectors matched)',
     pass_with_skips: 'PASS WITH SKIPS (all executed checks matched)',

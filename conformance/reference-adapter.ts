@@ -87,6 +87,7 @@ import type {
   SignedProofKeyInput,
   StatusListInput,
   WorkloadIdentityInput,
+  WorkloadRole,
 } from './types.js';
 import { isRecord } from '../src/utils/guards.js';
 import { parseStatusListIndex } from '../src/utils/statuslist-bits.js';
@@ -341,6 +342,8 @@ function presentationOf(presented: unknown): unknown {
 
 export class ReferenceConformanceAdapter implements ConformanceAdapter {
   readonly name = '@kya-os/mcp (reference)';
+  /** The reference implementation verifies deployment credentials and workload identities. */
+  readonly roles: readonly WorkloadRole[] = ['deployment-verifier', 'workload-verifier'];
   private readonly crypto = new NodeCryptoProvider();
 
   async verifySignedProof(input: SignedProofInput | SignedProofKeyInput): Promise<AdapterResult> {

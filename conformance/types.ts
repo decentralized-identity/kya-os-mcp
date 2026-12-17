@@ -827,9 +827,25 @@ export interface NegotiationInput {
  * `{ outcome: 'fail' }` — they MUST NOT throw. The runner treats a thrown error
  * as a harness failure, not a rejection.
  */
+/**
+ * A role of SPEC-WORKLOAD.md 1.0.0 that suite 1.18.0 holds in a category of its own: `deployment-verifier`
+ * (`agent-deployment`, {@link ConformanceAdapter.verifyAgentDeployment}) and `workload-verifier`
+ * (`workload-identity`, {@link ConformanceAdapter.verifyWorkloadIdentity}).
+ */
+export type WorkloadRole = 'deployment-verifier' | 'workload-verifier';
+
 export interface ConformanceAdapter {
   /** Implementation name, surfaced in the runner report. */
   readonly name: string;
+
+  /**
+   * OPTIONAL (suite 1.18.0 or later): the roles of SPEC-WORKLOAD.md the implementation claims. The
+   * runner runs the category of a declared role, and reports each of its vectors as failed when the
+   * adapter has no method for it, so a role whose method did not land is not read as a role the
+   * implementation does not play. Without `roles`, the runner reads a missing method as no role, as
+   * suite 1.18.0 first did, and says so in each skipped vector's `detail`.
+   */
+  readonly roles?: readonly WorkloadRole[];
 
   /** Verify a signed detached proof (signature + nonce + timestamp skew). */
   verifySignedProof(input: SignedProofInput | SignedProofKeyInput): Promise<AdapterResult>;

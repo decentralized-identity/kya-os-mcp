@@ -1046,7 +1046,10 @@ Card, on either outcome (see the `entity-card` section). From suite 1.18.0,
 `verifyAgentDeployment` and `verifyWorkloadIdentity` return `code` and
 `transient` on `fail`, and `deployment` or `identity` on `pass`; an adapter
 leaves out a method its implementation has no role for, and the runner skips
-that method's vectors. Methods MUST be
+that method's vectors, each with the reason. An adapter that states `roles`,
+such as `["deployment-verifier"]`, has each category of a role it states run,
+and a vector of such a category whose method is missing fails rather than being
+skipped. Methods MUST be
 **fail-closed**: any error, malformed input, or unmet security property maps to
 `{ outcome: "fail" }` — never throw. The runner records a thrown error as a
 harness failure, not a rejection. The reference adapter
@@ -1345,6 +1348,7 @@ Suite 1.18.0 holds two of them, each in a category of its own with an optional a
 
 An implementation conforms as a deployment verifier or a workload verifier when it passes every vector of that role's category.
 An adapter for an implementation that has neither role leaves both methods out. The runner skips those vectors. A selection containing only skipped categories reports `no_checks_run` and cannot support a conformance claim.
+An adapter states the roles it claims in `roles` (`deployment-verifier`, `workload-verifier`). The runner cannot otherwise tell an implementation with no role from one whose method did not reach the adapter, such as a class method of another name or a bridge that did not set it: both have no method. A vector of a stated role whose method is missing is reported as `actual: "error"` and fails the run. Each skipped vector's `detail` says it had no method and no stated role, `formatReport` prints that once per category, and the report lists `declaredRoles`.
 No vector holds an issuer (§5.1) or an enforcement point (§8).
 
 ### What a vector of the profile states

@@ -1049,7 +1049,7 @@ leaves out a method its implementation has no role for, and the runner skips
 that method's vectors, each with the reason. An adapter that states `roles`,
 such as `["deployment-verifier"]`, has each category of a role it states run,
 and a vector of such a category whose method is missing fails rather than being
-skipped. Methods MUST be
+skipped; so does one under a `roles` that is not a list of role names. Methods MUST be
 **fail-closed**: any error, malformed input, or unmet security property maps to
 `{ outcome: "fail" }` — never throw. The runner records a thrown error as a
 harness failure, not a rejection. The reference adapter
@@ -1349,6 +1349,7 @@ Suite 1.18.0 holds two of them, each in a category of its own with an optional a
 An implementation conforms as a deployment verifier or a workload verifier when it passes every vector of that role's category.
 An adapter for an implementation that has neither role leaves both methods out. The runner skips those vectors. A selection containing only skipped categories reports `no_checks_run` and cannot support a conformance claim.
 An adapter states the roles it claims in `roles` (`deployment-verifier`, `workload-verifier`). The runner cannot otherwise tell an implementation with no role from one whose method did not reach the adapter, such as a class method of another name or a bridge that did not set it: both have no method. A vector of a stated role whose method is missing is reported as `actual: "error"` and fails the run. Each skipped vector's `detail` says it had no method and no stated role, `formatReport` prints that once per category, and the report lists `declaredRoles`.
+The runner checks `roles` when it runs. A `roles` that is not a list of those two names, such as one with a misspelled entry or a string, is reported in `rolesError`, and a vector of either category whose method is missing then fails: the runner cannot tell which roles such an adapter claims, so it skips nothing for it. The methods that are there still run. The runner reads `roles` and each optional method once, and one that throws when read is reported as an adapter error for its vectors and does not end the run.
 No vector holds an issuer (§5.1) or an enforcement point (§8).
 
 ### What a vector of the profile states

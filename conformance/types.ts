@@ -843,7 +843,10 @@ export interface ConformanceAdapter {
    * runner runs the category of a declared role, and reports each of its vectors as failed when the
    * adapter has no method for it, so a role whose method did not land is not read as a role the
    * implementation does not play. Without `roles`, the runner reads a missing method as no role, as
-   * suite 1.18.0 first did, and says so in each skipped vector's `detail`.
+   * suite 1.18.0 first did, and says so in each skipped vector's `detail`. The runner checks `roles`
+   * as it runs, since the type does not hold a JavaScript adapter or a bridge: where it is anything
+   * but a list of these roles (an entry of another name, a string), the report says how in
+   * `rolesError`, and a vector of either category whose method is missing fails, not skipped.
    */
   readonly roles?: readonly WorkloadRole[];
 

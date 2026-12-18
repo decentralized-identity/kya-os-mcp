@@ -75,6 +75,12 @@ export interface ConformanceReport {
   skippedCategories: ConformanceVector['category'][];
   /** The roles of SPEC-WORKLOAD.md the adapter declared (`ConformanceAdapter.roles`), or none. */
   declaredRoles: WorkloadRole[];
+  /**
+   * How the adapter's `roles` is not a list of roles, when it is not: an entry that is no role, a
+   * value that is no list, or a `roles` that threw when read. A vector of an optional category whose
+   * method is missing then fails rather than being skipped.
+   */
+  rolesError?: string;
   status: 'pass' | 'pass_with_skips' | 'no_checks_run' | 'fail';
   /** Every selected vector ran and passed. A filtered selection can still be a subset of the suite. */
   allSelectedPassed: boolean;
@@ -121,38 +127,73 @@ function servedDeploymentInput(input: AgentDeploymentInput, resolutions: { count
   };
 }
 
-/** What the runner records for a vector of an optional category the adapter has no method for. */
-const SKIPPED = Symbol('skipped');
+type OptionalMethod = 'verifyAgentDeployment' | 'verifyWorkloadIdentity';
 
 /** The optional categories, each with the role it holds and the adapter method that role needs. */
-const OPTIONAL_CATEGORIES: Partial<Record<ConformanceVector['category'], { role: WorkloadRole; method: 'verifyAgentDeployment' | 'verifyWorkloadIdentity' }>> = {
+const OPTIONAL_CATEGORIES: Partial<Record<ConformanceVector['category'], { role: WorkloadRole; method: OptionalMethod }>> = {
   'agent-deployment': { role: 'deployment-verifier', method: 'verifyAgentDeployment' },
   'workload-identity': { role: 'workload-verifier', method: 'verifyWorkloadIdentity' },
 };
 
+/** The roles `ConformanceAdapter.roles` may hold. */
+const WORKLOAD_ROLES: readonly WorkloadRole[] = ['deployment-verifier', 'workload-verifier'];
+
+/** `value` in words for a report, whatever it is. */
+function shown(value: unknown): string {
+  try {
+    return typeof value === 'string' ? JSON.stringify(value) : String(value);
+  } catch {
+    return `a ${typeof value}`;
+  }
+}
+
 /**
- * For a vector of an optional category whose method the adapter lacks: whether the adapter declared
- * the role, and the words that say why the vector did not run. `undefined` when the vector runs.
+ * What the adapter states in `roles`, read once and checked as it runs, since a JavaScript adapter
+ * or a bridge from another language is not held to the type: the roles it declares, and, where
+ * `roles` is anything but a list of {@link WORKLOAD_ROLES}, an `error` that says how. A `roles` left
+ * out, or given as `null`, declares none. Never throws: a `roles` that throws when read is an `error`.
  */
-function missingMethod(adapter: ConformanceAdapter, category: ConformanceVector['category']): { declared: boolean; why: string } | undefined {
-  const optional = OPTIONAL_CATEGORIES[category];
-  if (optional === undefined || adapter[optional.method] !== undefined) return undefined;
-  const declared = adapter.roles?.includes(optional.role) === true;
-  return declared
-    ? { declared, why: `the adapter declares the role ${optional.role} and has no ${optional.method}` }
-    : { declared, why: `no ${optional.method}, and the adapter declares no ${optional.role} role` };
+function readRoles(adapter: ConformanceAdapter): { declared: WorkloadRole[]; error?: string } {
+  const expected = `expected a list of ${WORKLOAD_ROLES.join(', ')}`;
+  try {
+    const stated: unknown = adapter.roles;
+    if (stated === undefined || stated === null) return { declared: [] };
+    if (!Array.isArray(stated)) return { declared: [], error: `roles is ${shown(stated)}, not a list (${expected})` };
+    const entries: unknown[] = Array.from(stated);
+    const declared = WORKLOAD_ROLES.filter((role) => entries.includes(role));
+    const unknown = entries.filter((entry) => !(WORKLOAD_ROLES as readonly unknown[]).includes(entry));
+    return unknown.length === 0 ? { declared } : { declared, error: `roles holds ${unknown.map(shown).join(', ')}, which is no role (${expected})` };
+  } catch (error) {
+    return { declared: [], error: `reading roles threw: ${error instanceof Error ? error.message : String(error)}` };
+  }
+}
+
+/**
+ * Why a vector of an optional category whose method the adapter lacks did not run, and whether that
+ * fails it. It fails for a declared role, and for a `roles` that is not valid, as the runner cannot
+ * then tell which roles the adapter claims; it is skipped where the adapter validly declares no such role.
+ */
+function missingMethod(optional: { role: WorkloadRole; method: OptionalMethod }, roles: { declared: WorkloadRole[]; error?: string }): { fails: boolean; why: string } {
+  if (roles.declared.includes(optional.role)) return { fails: true, why: `the adapter declares the role ${optional.role} and has no ${optional.method}` };
+  if (roles.error !== undefined) return { fails: true, why: `no ${optional.method}, and the adapter's roles do not say whether it claims ${optional.role}: ${roles.error}` };
+  return { fails: false, why: `no ${optional.method}, and the adapter declares no ${optional.role} role` };
 }
 
 /**
  * Dispatch a single vector to the adapter method for its category; for an `entity-card` or
- * `agent-deployment` vector, counting in `resolutions` each DID the adapter resolves. {@link SKIPPED}
- * for a vector of an optional category the adapter has no method for.
+ * `agent-deployment` vector, counting in `resolutions` each DID the adapter resolves. A vector of an
+ * optional category goes to `optional`, the method the runner read from the adapter for it.
  */
 async function dispatch(
   adapter: ConformanceAdapter,
   vector: ConformanceVector,
   resolutions: { count: number },
-): Promise<AdapterResult | typeof SKIPPED> {
+  optional: unknown,
+): Promise<AdapterResult> {
+  const callOptional = (name: OptionalMethod, input: unknown): Promise<AdapterResult> => {
+    if (typeof optional !== 'function') throw new TypeError(`${name} is not a function`);
+    return Reflect.apply(optional, adapter, [input]) as Promise<AdapterResult>;
+  };
   switch (vector.category) {
     case 'signed-proof':
       return adapter.verifySignedProof(vector.input as SignedProofInput | SignedProofKeyInput);
@@ -175,11 +216,9 @@ async function dispatch(
     case 'negotiation':
       return adapter.evaluateNegotiation(vector.input as NegotiationInput);
     case 'agent-deployment':
-      return adapter.verifyAgentDeployment === undefined
-        ? SKIPPED
-        : adapter.verifyAgentDeployment(servedDeploymentInput(vector.input as AgentDeploymentInput, resolutions));
+      return callOptional('verifyAgentDeployment', servedDeploymentInput(vector.input as AgentDeploymentInput, resolutions));
     case 'workload-identity':
-      return adapter.verifyWorkloadIdentity === undefined ? SKIPPED : adapter.verifyWorkloadIdentity(vector.input as WorkloadIdentityInput);
+      return callOptional('verifyWorkloadIdentity', vector.input as WorkloadIdentityInput);
     default: {
       const exhaustive: never = vector.category;
       throw new Error(`Unknown vector category: ${String(exhaustive)}`);
@@ -359,35 +398,51 @@ function reportMismatch(vector: ConformanceVector, result: AdapterResult, resolu
  * counts as a mismatch — adapters are required to be fail-closed and return
  * `{ outcome: 'fail' }` rather than throw. A vector of an optional category the
  * adapter has no method for is recorded as `actual: 'skipped'`, and counted in
- * `skipped`, neither passed nor failed.
+ * `skipped`, neither passed nor failed. The adapter's `roles` and its two optional methods are
+ * each read once: a `roles` that is not valid is reported in `rolesError`, and an optional method
+ * that throws when read is an `error` for each vector of its category, as a method that throws is.
  */
 export async function runConformance(
   adapter: ConformanceAdapter,
   vectors: ConformanceVector[],
 ): Promise<ConformanceReport> {
   const results: VectorRunResult[] = [];
+  const roles = readRoles(adapter);
+  // Each optional method is read from the adapter once, at the first vector that needs it, and what
+  // reading it gave or threw is kept, so every vector of the category is held to the same reading.
+  const read = new Map<OptionalMethod, { method: unknown } | { threw: unknown }>();
+  const optionalMethod = (name: OptionalMethod): unknown => {
+    let reading = read.get(name);
+    if (reading === undefined) {
+      try {
+        reading = { method: adapter[name] as unknown };
+      } catch (error) {
+        reading = { threw: error };
+      }
+      read.set(name, reading);
+    }
+    if ('threw' in reading) throw reading.threw;
+    return reading.method;
+  };
 
   for (const vector of vectors) {
     let result: AdapterResult | undefined;
     let actual: ExpectedOutcome | 'error' | 'skipped';
     let detail: string | undefined;
     const resolutions = { count: 0 };
-    const missing = missingMethod(adapter, vector.category);
-    if (missing !== undefined) {
-      // A declared role whose method did not land fails; an undeclared one is skipped, with the reason.
-      results.push({
-        id: vector.id, category: vector.category, description: vector.description, expected: vector.expected,
-        actual: missing.declared ? 'error' : 'skipped', ok: false, detail: missing.why,
-      });
-      continue;
-    }
     try {
-      const dispatched = await dispatch(adapter, vector, resolutions);
-      if (dispatched === SKIPPED) {
-        results.push({ id: vector.id, category: vector.category, description: vector.description, expected: vector.expected, actual: 'skipped', ok: false });
+      const optional = OPTIONAL_CATEGORIES[vector.category];
+      const method = optional === undefined ? undefined : optionalMethod(optional.method);
+      if (optional !== undefined && method === undefined) {
+        // A declared role whose method did not land fails; an undeclared one is skipped, with the reason.
+        const missing = missingMethod(optional, roles);
+        results.push({
+          id: vector.id, category: vector.category, description: vector.description, expected: vector.expected,
+          actual: missing.fails ? 'error' : 'skipped', ok: false, detail: missing.why,
+        });
         continue;
       }
-      result = dispatched;
+      result = await dispatch(adapter, vector, resolutions, method);
       actual = result.outcome;
       detail = result.detail;
     } catch (error) {
@@ -427,7 +482,8 @@ export async function runConformance(
     results,
     executed,
     skippedCategories,
-    declaredRoles: [...(adapter.roles ?? [])],
+    declaredRoles: roles.declared,
+    ...(roles.error === undefined ? {} : { rolesError: roles.error }),
     status: failed > 0 ? 'fail' : executed === 0 ? 'no_checks_run' : skipped > 0 ? 'pass_with_skips' : 'pass',
     allMatched,
     allSelectedPassed: allMatched && skipped === 0,
@@ -455,6 +511,7 @@ export function formatReport(report: ConformanceReport): string {
     const skipped = report.results.filter((r) => r.category === category && r.actual === 'skipped');
     lines.push(`Skipped ${category} (${skipped.length}): ${skipped[0]?.detail ?? 'no method for the category'}`);
   }
+  if (report.rolesError !== undefined) lines.push(`Invalid roles: ${report.rolesError}`);
   const verdict = {
     pass: 'PASS (all selected vectors matched)',
     pass_with_skips: 'PASS WITH SKIPS (all executed checks matched)',

@@ -85,6 +85,61 @@ describe('reporting the checks an adapter ran', () => {
     });
   });
 
+  it('fails a missing method under a roles that is not valid, rather than passing with skips', async () => {
+    const invalid: [unknown, string][] = [
+      [['deployment-verifer'], 'roles holds "deployment-verifer", which is no role'],
+      ['deployment-verifier', 'roles is "deployment-verifier", not a list'],
+      [[undefined], 'roles holds undefined, which is no role'],
+    ];
+    for (const [roles, said] of invalid) {
+      const typo = withoutWorkloadMethods(roles as readonly WorkloadRole[]);
+      const report = await runConformance(typo, [required, ...optional]);
+      expect(report).toMatchObject({
+        status: 'fail', allMatched: false, allSelectedPassed: false, passed: 1, failed: optional.length,
+        skipped: 0, skippedCategories: [], declaredRoles: [],
+      });
+      expect(report.rolesError).toContain(said);
+      expect(report.results.filter((r) => r.category !== 'negotiation').every((r) => r.actual === 'error' && r.detail!.includes(said))).toBe(true);
+      expect(formatReport(report)).toContain(`Invalid roles: ${said}`);
+    }
+    // The control: the same adapter with a valid `roles` that declares none is skipped, as one that leaves `roles` out is.
+    for (const roles of [[], null]) {
+      const none = await runConformance(withoutWorkloadMethods(roles as unknown as readonly WorkloadRole[]), [required, ...optional]);
+      expect(none).toMatchObject({ status: 'pass_with_skips', skipped: optional.length, declaredRoles: [] });
+      expect(none.rolesError).toBeUndefined();
+    }
+  });
+
+  it('runs every method that is there under a roles that is not valid, and says the roles are not', async () => {
+    const reference = new ReferenceConformanceAdapter();
+    const typo = new Proxy(reference, {
+      get: (target, name) => (name === 'roles' ? ['deployment-verifier', 'workload-verifer'] : Reflect.get(target, name, target) as unknown),
+    });
+    const report = await runConformance(typo, [required, ...optional]);
+    expect(report).toMatchObject({ status: 'pass', skipped: 0, failed: 0, declaredRoles: ['deployment-verifier'] });
+    expect(report.rolesError).toContain('roles holds "workload-verifer", which is no role');
+  });
+
+  it('reports an optional method or a roles that throws when read, reading each once', async () => {
+    const reads = { verifyAgentDeployment: 0, roles: 0 };
+    const throwing = withoutWorkloadMethods();
+    Object.defineProperty(throwing, 'verifyAgentDeployment', {
+      get: () => { reads.verifyAgentDeployment += 1; throw new Error('bridge is down'); },
+    });
+    Object.defineProperty(throwing, 'roles', {
+      get: () => { reads.roles += 1; throw new Error('no roles here'); },
+    });
+    const report = await runConformance(throwing, [required, ...optional]);
+    const deployment = report.results.filter((r) => r.category === 'agent-deployment');
+    const workload = report.results.filter((r) => r.category === 'workload-identity');
+    expect(deployment.every((r) => r.actual === 'error' && r.detail === 'adapter threw: bridge is down')).toBe(true);
+    expect(workload.every((r) => r.actual === 'error' && r.detail!.includes('reading roles threw: no roles here'))).toBe(true);
+    expect(report).toMatchObject({
+      status: 'fail', passed: 1, failed: optional.length, skipped: 0, declaredRoles: [], rolesError: 'reading roles threw: no roles here',
+    });
+    expect(reads).toEqual({ verifyAgentDeployment: 1, roles: 1 });
+  });
+
   it('delivers every selected result through a pipe before exiting', () => {
     const stdout = execFileSync(process.execPath, ['--import', 'tsx', 'conformance/bin.ts', '--json'], {
       cwd: fileURLToPath(new URL('../../', import.meta.url)), encoding: 'utf8', maxBuffer: 8 * 1024 * 1024,

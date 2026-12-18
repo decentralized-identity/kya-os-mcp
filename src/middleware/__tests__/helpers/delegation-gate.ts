@@ -79,7 +79,8 @@ export async function delegationGate({
     {
       identity: { did, kid: `${did}#${didKeyFragment(did)}`, ...server },
       session: { sessionTtlMinutes: 60 },
-      delegation: { ...config, ...resolution, ...(trustedRootIssuers === undefined ? {} : { trustedRootIssuers }) },
+      // These cases are about the gate's rules one at a time, with a stub where they need one: the refusal suite has cases of its own (person-grant-refusals.test.ts).
+      delegation: { refusalSuite: 'off', ...config, ...resolution, ...(trustedRootIssuers === undefined ? {} : { trustedRootIssuers }) },
       ...(development === undefined ? {} : { development }),
       ...(record === undefined ? {} : { audit: { record } }),
       ...(grantStore === undefined ? {} : { grantStore }),

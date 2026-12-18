@@ -15,6 +15,7 @@ import type { DelegationRecords } from "./with-kya-os.delegation-records.js";
 import type { MiddlewareDeps } from "./with-kya-os.deps.js";
 import { sanitizeForMessage } from "./with-kya-os.helpers.js";
 import { createPresentationCheck, type CallTrust } from "./with-kya-os.presentation.js";
+import { noteVerification } from "./person-grant-probe-kit.js";
 import type { KyaOsToolHandler } from "./with-kya-os.types.js";
 
 export type { DelegationCheck, DelegationRecords };
@@ -72,6 +73,8 @@ export function createDelegationVerification(
   // Every grant a wallet's note admits names a status list, so a server that lists wallets can always
   // read one: through the host's resolver, or here, anew for each call.
   const presentation = createPresentationCheck(deps, trustedRootWallets === undefined ? {} : { statusLists: { cacheTtlMs: 0 } });
+  // The refusal suite reaches this check, and this trust, by a private entry (./person-grant-probe-kit.ts).
+  noteVerification(deps, { trust, presentation });
 
   const buildDelegationErrorResponse = (
     error: string,

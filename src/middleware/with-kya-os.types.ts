@@ -9,6 +9,7 @@
  */
 
 import type { SessionManager } from "../session/manager.js";
+import type { PersonGrantRefusalReport } from "./person-grant-refusals.js";
 import type { ProofGenerator } from "../proof/generator.js";
 import type { NeedsAuthorizationError } from "../types/protocol.js";
 import type { PolicyEngine } from "../policy/engine.js";
@@ -333,6 +334,12 @@ export interface KyaOsMiddleware
   extends KyaOsProtocolHandler,
     KyaOsProofAttacher,
     KyaOsDelegationGate {
+  /**
+   * What the refusal suite of `kya-person-grant-1` found when this server started (`delegation.refusalSuite`), or `undefined` before it ran or
+   * where it does not run. See `runPersonGrantRefusals`.
+   */
+  refusalReport?(): PersonGrantRefusalReport | undefined;
+
   /** The identity config used by this middleware instance */
   identity: KyaOsIdentityConfig;
 

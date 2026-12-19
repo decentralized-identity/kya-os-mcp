@@ -1,0 +1,18 @@
+[package]
+name = "kya-crop"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+[dependencies]
+anyhow = "1"
+c2pa = { path = "../../../../c2pa-rs/sdk", default-features = false, features = ["openssl", "file_io"] }
+image = { version = "0.25", default-features = false, features = ["jpeg"] }
+openssl = "0.10"
+base64 = "0.22"
+serde_json = "1"
+sha2 = "0.10"
+hex = "0.4"
+
+[profile.dev]
+debug = 0

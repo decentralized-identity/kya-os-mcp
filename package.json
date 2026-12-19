@@ -167,6 +167,7 @@
     "demo": "bash scripts/demo.sh",
     "example:server": "npx tsx --tsconfig tsconfig.examples.json examples/node-server/server.ts",
     "example:inspector": "npx @modelcontextprotocol/inspector npx tsx --tsconfig tsconfig.examples.json examples/node-server/server.ts --stdio",
+    "example:c2pa": "cargo build --locked --manifest-path examples/c2pa-delegation/rust/Cargo.toml && tsx --tsconfig tsconfig.examples.json examples/c2pa-delegation/round-trip.ts",
     "example:verify-proof": "npx tsx --tsconfig tsconfig.examples.json examples/verify-proof/verify.ts",
     "example:anti-mitm": "npx tsx --tsconfig tsconfig.examples.json examples/verify-proof/anti-mitm-demo.ts",
     "example:entity-card": "npx tsx --tsconfig tsconfig.examples.json examples/entity-card/walkthrough.ts",

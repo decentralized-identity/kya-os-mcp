@@ -81,6 +81,10 @@
       "types": "./dist/audit/testing/index.d.ts",
       "default": "./dist/audit/testing/index.js"
     },
+    "./c2pa": {
+      "types": "./dist/integrations/c2pa/index.d.ts",
+      "default": "./dist/integrations/c2pa/index.js"
+    },
     "./cheqd": {
       "types": "./dist/integrations/cheqd/index.d.ts",
       "default": "./dist/integrations/cheqd/index.js"

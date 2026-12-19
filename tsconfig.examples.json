@@ -12,6 +12,7 @@
     "paths": {
       "@kya-os/mcp": ["./src/index.ts"],
       "@kya-os/mcp/types": ["./src/types/protocol.ts"],
+      "@kya-os/mcp/c2pa": ["./src/integrations/c2pa/index.ts"],
       "@kya-os/mcp/cheqd": ["./src/integrations/cheqd/index.ts"],
       "@kya-os/mcp/*": ["./src/*/index.ts"]
     }

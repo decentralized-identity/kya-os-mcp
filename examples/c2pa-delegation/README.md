@@ -14,7 +14,7 @@ pnpm run example:c2pa
 ```
 
 The command prints a temporary directory containing a signed `crop.jpg`, public
-verification settings in `pins.json` and two deliberately changed JPEGs. Verify
+verification settings in `pins.json` and negative test files. Verify
 the original again in a separate process by substituting that directory below.
 
 ```sh
@@ -23,30 +23,62 @@ pnpm run example:c2pa verify "$dir/crop.jpg" "$dir/pins.json"
 ```
 
 Keep the public settings under verifier control. They pin the agent and service
-keys, expected newsroom and scope, and the local time at which the fixture
+keys, agent certificate, expected newsroom and scope, and the local time at which the fixture
 observed the request. Accepting a replacement settings file from the presenter
 would let that presenter choose the trust policy.
 
 1. TypeScript creates ephemeral Ed25519 identities, issues a one-hour grant
-   and signs the crop request. Only the rectangle and public evidence go to Rust.
+   and signs the crop request. The agent keeps its private key in TypeScript.
 2. Rust crops the SDK's Apollo 17 fixture to 320 × 240, records the source as
    a parent and adds the crop to the opening action's assertion. The SDK's
    dynamic assertion callback supplies the salted actions digest. Rust sends
    that and the included JPEG digest back before signing the claim.
-3. TypeScript signs the envelope and returns the evidence. Rust embeds it
-   as `org.kya-os.delegation` and signs the JPEG using the SDK's ES256 test key.
-4. A fresh Rust reader checks the claim signature, pinned leaf certificate,
-   assertion references and hard binding. It recomputes the included-byte
-   digest and returns the stored evidence and action list to TypeScript.
-5. TypeScript checks the grant, request and service signatures and compares
-   the bindings with local policy. It rejects a changed JPEG byte, a modified
-   story inside the assertion and an independently changed story policy.
+3. The service signs the envelope. Rust embeds the evidence as
+   `org.kya-os.delegation`. The requesting agent then signs a separate
+   `cawg.identity` assertion with the same Ed25519 key it used for its
+   request. Finally the manifest creator signs the claim with the SDK's
+   ES256 test key.
+4. A fresh reader checks the claim signature, manifest signer certificate,
+   assertion references, included JPEG bytes and CAWG endorsement. TypeScript
+   verifies the grant, request and service signatures and checks local policy.
+5. The run must reject changed JPEG bytes, changed evidence, the wrong story,
+   an unrelated endorser and a substituted certificate pin.
 
-This is a fixture for [SPEC-C2PA](../../SPEC-C2PA.md). The SDK's publicly distributed
-test signing key is unsuitable for establishing real signer trust. Expect an
-untrusted certificate in general C2PA viewers. The request check uses the
-recorded local observation time and an isolated nonce cache. The demo has
-no trusted execution timestamp, live status service or CAWG endorsement.
+### Agent endorsement
+
+The [Rust CAWG adapter](./rust/src/cawg.rs) uses the SDK's
+`X509CredentialHolder` and `cawg.x509.cose`. The signer payload covers exactly
+three hashed references in the active claim.
+
+| Reference | Agent endorsement |
+|---|---|
+| `c2pa.hash.data` | The bound output JPEG |
+| `c2pa.actions.v2` | The ordered opening and crop actions |
+| `org.kya-os.delegation` | The grant, interaction proofs and signed selector for the crop |
+
+The SDK gives both dynamic callbacks the preliminary claim. The second callback
+would see a placeholder for the evidence. The adapter therefore computes the
+salted JSON assertion hash from its exact final bytes, including padding, and
+passes that reference to the identity callback. On read, each signed reference
+must match the SDK's final claim. This workaround depends on the SDK's JUMBF
+encoding for this fixture.
+
+The agent and Rust adapter run as one trusted local application. Rust provides
+the COSE signing input over a private process pipe. The agent checks that the
+leaf certificate contains its public key before signing. Do not expose this
+signing callback to untrusted callers.
+
+The example issues a one-day test certificate and pins that exact leaf in
+the SDK's CAWG trust settings. The verifier requires CAWG signature, credential
+trust and well-formedness success for the active identity. It then checks the
+leaf key against the independently pinned agent key and the verified request
+DID. A valid signature from an unrelated actor fails this last check.
+
+These local pins do not establish public trust or a real-world identity.
+General viewers may report untrusted credentials. The request check uses the
+recorded local observation time and an isolated nonce cache. There is no
+trusted timestamp or live status service. Historical authority remains
+undetermined. Regenerate the fixture after its certificate expires.
 
 The adapter handles the JPEG layout it produces, with one APP11 segment after
 the JFIF header and a 16 KiB JSON assertion reservation. It reads the SDK's
@@ -57,7 +89,7 @@ layouts and duplicate JSON key detection before SDK deserialization.
 For [TypeScript-only tests](../../src/integrations/c2pa/__tests__/crop.test.ts)
 with synthetic manifest values run `pnpm exec vitest run src/integrations/c2pa`.
 
-## Service
+## Service API without the optional endorsement
 
 After the live guard verifies the agent, delegation, resource policy and status,
 prepare the output and freeze the actions assertion. Supply the values described

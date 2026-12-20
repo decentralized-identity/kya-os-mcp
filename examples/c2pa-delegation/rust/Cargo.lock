@@ -1396,9 +1396,12 @@ dependencies = [
  "anyhow",
  "base64 0.22.1",
  "c2pa",
+ "c2pa_cbor",
  "hex",
  "image",
  "openssl",
+ "serde",
+ "serde_bytes",
  "serde_json",
  "sha2 0.10.9",
 ]

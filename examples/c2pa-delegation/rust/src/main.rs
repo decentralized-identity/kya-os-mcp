@@ -1,10 +1,10 @@
+mod cawg;
 use anyhow::{ensure, Context, Result};
 use base64::{engine::general_purpose::STANDARD, Engine};
 use c2pa::{
     create_signer,
     dynamic_assertion::{DynamicAssertion, DynamicAssertionContent, PartialClaim},
-    Builder, BuilderIntent, HashedUri, ManifestAssertionKind, Reader, Signer, SigningAlg,
-    ValidationState,
+    Builder, BuilderIntent, HashedUri, ManifestAssertionKind, Signer, SigningAlg, ValidationState,
 };
 use openssl::x509::X509;
 use serde_json::{json, Value};
@@ -42,7 +42,7 @@ fn digest(bytes: &[u8]) -> String {
 
 // The actions box is salted by the SDK. Ask the service to sign its real
 // hashed reference during claim construction, before the claim is signed.
-struct Evidence(String);
+struct Evidence(String, cawg::FinalReference);
 impl DynamicAssertion for Evidence {
     fn label(&self) -> String {
         LABEL.into()
@@ -72,10 +72,16 @@ impl DynamicAssertion for Evidence {
         }
         // JSON trailing whitespace keeps the reserved assertion size constant.
         body.push_str(&" ".repeat(SPACE - body.len()));
+        let reference = one(claim.assertions(), LABEL)
+            .and_then(|r| cawg::evidence_reference(r, &body))
+            .map_err(|e| c2pa::Error::BadParam(e.to_string()))?;
+        self.1
+            .set(reference)
+            .map_err(|_| c2pa::Error::BadParam("duplicate evidence".into()))?;
         Ok(DynamicAssertionContent::Json(body))
     }
 }
-struct CropSigner(Box<dyn Signer>, String);
+struct CropSigner(Box<dyn Signer>, String, Vec<u8>);
 impl Signer for CropSigner {
     fn sign(&self, data: &[u8]) -> c2pa::Result<Vec<u8>> {
         self.0.sign(data)
@@ -90,14 +96,19 @@ impl Signer for CropSigner {
         self.0.reserve_size()
     }
     fn dynamic_assertions(&self) -> Vec<Box<dyn DynamicAssertion>> {
-        vec![Box::new(Evidence(self.1.clone()))]
+        let reference = cawg::FinalReference::default();
+        vec![
+            Box::new(Evidence(self.1.clone(), reference.clone())),
+            Box::new(cawg::Endorsement(self.2.clone(), reference)),
+        ]
     }
 }
 fn sign(fixtures: &Path, dest: &Path) -> Result<()> {
     let src = fs::read(fixtures.join("earth_apollo17.jpg"))?;
     let mut request = String::new();
     io::stdin().read_line(&mut request)?;
-    let [x, y, w, h]: [u32; 4] = serde_json::from_str(&request)?;
+    let ([x, y, w, h], public): ([u32; 4], String) = serde_json::from_str(&request)?;
+    let cert = cawg::certificate(&STANDARD.decode(public)?)?;
     let original = image::load_from_memory(&src)?;
     ensure!(
         w > 0
@@ -132,7 +143,7 @@ fn sign(fixtures: &Path, dest: &Path) -> Result<()> {
         SigningAlg::Es256,
         None,
     )?;
-    let signer = CropSigner(key, digest(&Sha256::digest(jpeg.get_ref())));
+    let signer = CropSigner(key, digest(&Sha256::digest(jpeg.get_ref())), cert);
     let mut out = Cursor::new(Vec::new());
     b.sign(&signer, "image/jpeg", &mut jpeg, &mut out)?;
     fs::File::create_new(dest)?.write_all(out.get_ref())?;
@@ -172,7 +183,10 @@ fn check_data_hash(jpeg: &[u8], data: &Value) -> Result<String> {
 
 fn inspect(fixtures: &Path, path: &Path) -> Result<()> {
     let jpeg = fs::read(path)?;
-    let reader = Reader::default().with_stream("image/jpeg", Cursor::new(&jpeg))?;
+    let mut pin = String::new();
+    io::stdin().read_line(&mut pin)?;
+    let reader = cawg::reader(&STANDARD.decode(pin.trim())?)?
+        .with_stream("image/jpeg", Cursor::new(&jpeg))?;
     ensure!(
         reader.validation_state() != ValidationState::Invalid,
         "invalid C2PA {:?}",
@@ -188,6 +202,7 @@ fn inspect(fixtures: &Path, path: &Path) -> Result<()> {
             "missing {required}"
         );
     }
+    cawg::verify(&reader)?;
     let m = reader.active_manifest().context("missing manifest")?;
     let cert = X509::from_pem(
         m.signature_info()

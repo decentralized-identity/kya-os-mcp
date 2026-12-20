@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { execFileSync, spawn } from 'node:child_process';
 import { once } from 'node:events';
-import { randomBytes, randomUUID } from 'node:crypto';
+import { randomBytes, randomUUID, X509Certificate } from 'node:crypto';
 import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
@@ -45,6 +45,7 @@ async function party() {
 }
 
 interface Pins {
+  agentCertificate: string;
   policy: CropPolicy;
   agentKey: string;
   serviceKey: string;
@@ -53,7 +54,7 @@ interface Pins {
 
 const verifyGrant = createDelegationProofVerifier({ didResolver: createDidKeyResolver() });
 
-async function checkRequest(proof: unknown, pins: Pins) {
+async function checkRequest(proof: unknown, pins: Omit<Pins, 'agentCertificate'>) {
   const agent = key(pins.agentKey);
   // A private cache for this fixture only. A repeat inspection cannot consume a live nonce.
   const checked = await verifyCardProof(proof, request, {
@@ -66,8 +67,9 @@ async function checkRequest(proof: unknown, pins: Pins) {
   assert(checked.ok, checked.reasons.join(', '));
 }
 
-async function issue(file: string): Promise<Pins> {
+async function issue(file: string, otherEndorser?: Awaited<ReturnType<typeof party>>): Promise<Pins> {
   const [issuer, agent, server] = await Promise.all([party(), party(), party()]);
+  const endorser = otherEndorser ?? agent;
   const grant = await signDelegationCredential({
     '@context': [DELEGATION_CONTEXT_V2, ZCAP_CONTEXT, KYA_OS_DELEGATION_CONTEXT],
     id: 'urn:uuid:' + randomUUID(),
@@ -92,14 +94,15 @@ async function issue(file: string): Promise<Pins> {
   };
   await checkRequest(requestProof, pins);
 
-  // Rust emits one line when the SDK freezes the action bytes. Return only
-  // public evidence on stdin. Private keys never cross the process boundary.
+  // The local SDK supplies the frozen action hash, then the COSE Sig_structure.
+  // Both processes are part of this trusted fixture. No private key is exported.
   const child = spawn(binary, ['sign', fixtures, file], { stdio: ['pipe', 'pipe', 'inherit'] });
   const closed = once(child, 'close');
   const lines = createInterface({ input: child.stdout });
   try {
-    child.stdin.write(JSON.stringify([args.x, args.y, args.width, args.height]) + '\n');
-    const line = await lines[Symbol.asyncIterator]().next();
+    child.stdin.write(JSON.stringify([[args.x, args.y, args.width, args.height], endorser.publicKey]) + '\n');
+    const messages = lines[Symbol.asyncIterator]();
+    const line = await messages.next();
     assert(!line.done, 'No signing challenge from Rust');
     const hashes = JSON.parse(line.value);
     const result = createCropResult({ ...hashes, actions: [{ action: 'c2pa.opened' }, { action: 'c2pa.cropped' }] }, 1);
@@ -107,18 +110,36 @@ async function issue(file: string): Promise<Pins> {
       request, { data: result }, { audience: server.did }, options,
     );
     const evidence = parseCropEvidence({ profile: CROP_PROFILE, chain: [grant], request, requestProof, result, responseProof });
-    child.stdin.end(JSON.stringify(evidence) + '\n');
+    child.stdin.write(JSON.stringify(evidence) + '\n');
+    const next = await messages.next();
+    assert(!next.done, 'No CAWG signing challenge from Rust');
+    const { certificate, cose } = JSON.parse(next.value);
+    checkAgentCertificate(certificate, endorser.publicKey);
+    const toSign = Buffer.from(cose, 'base64');
+    const signature = await crypto.sign(toSign, endorser.privateKey);
+    child.stdin.end(Buffer.from(signature).toString('base64') + '\n');
     const [code] = await closed;
     assert.equal(code, 0, 'C2PA signing failed');
-    return pins;
+    return { ...pins, agentCertificate: certificate };
   } finally {
     lines.close();
     if (child.exitCode === null) child.kill();
   }
 }
 
+function checkAgentCertificate(der: string, publicKey: string) {
+  const bytes = Buffer.from(der, 'base64');
+  const cert = new X509Certificate(bytes);
+  assert.deepEqual(cert.raw, bytes, 'Expected one DER certificate');
+  const actual = cert.publicKey.export({ format: 'jwk' });
+  assert.equal(actual.crv, 'Ed25519');
+  assert.equal(actual.x, key(publicKey).jwk.x, 'CAWG leaf must identify the request signer');
+}
+
 async function inspect(file: string, pins: Pins) {
-  const bytes = execFileSync(binary, ['inspect', fixtures, file], { encoding: 'utf8', stdio: 'pipe' });
+  const bytes = execFileSync(binary, ['inspect', fixtures, file], {
+    encoding: 'utf8', stdio: 'pipe', input: pins.agentCertificate,
+  });
   const decoded: { evidence: unknown; manifest: CropManifest } = JSON.parse(bytes);
   const evidence = parseCropEvidence(decoded.evidence);
   assert.deepEqual(evidence.request, request);
@@ -135,8 +156,12 @@ async function inspect(file: string, pins: Pins) {
     request, requestProof: evidence.requestProof, response: { data: evidence.result }, delegationChain: evidence.chain,
   });
   assert(result.valid, 'Invalid service proof');
+  // The reader has validated the CAWG signature under this exact leaf.
+  // Independently require its public key to be the Card proof signer's.
+  checkAgentCertificate(pins.agentCertificate, pins.agentKey);
+  assert.equal(evidence.requestProof.did, key(pins.agentKey).did);
   console.log('Verified JPEG, pinned test certificate, crop action, grant, request and service signatures.');
-  console.log('Historical authority undetermined. No CAWG endorsement.');
+  console.log('Agent CAWG endorsement verified. Historical authority undetermined.');
 }
 
 const [mode, file, policy] = process.argv.slice(2);
@@ -162,7 +187,15 @@ if (mode === 'verify' && file && policy) {
   await assert.rejects(inspect(changedEvidence, pins), /assertion.hashedURI.mismatch/);
   await assert.rejects(inspect(jpeg, { ...pins, policy: { ...pins.policy, story: 'urn:example:story:43' } }),
     { actual: 'scope' });
-  console.log('Rejected altered pixels, altered evidence and wrong story. Files in', dir);
+  // A genuine COSE signature under a locally pinned leaf is insufficient
+  // if the signer is unrelated to the agent that requested the crop.
+  const unrelated = join(dir, 'other-endorser.jpg');
+  const other = await issue(unrelated, await party());
+  await assert.rejects(inspect(unrelated, other), /CAWG leaf must identify the request signer/);
+  await assert.rejects(inspect(jpeg, { ...pins, agentCertificate: other.agentCertificate }),
+    /cawg.x509.credential.untrusted|missing cawg.x509/);
+  console.log('Rejected altered pixels, altered evidence, wrong story, unrelated endorser and wrong CAWG pin.');
+  console.log('Files in', dir);
 } else {
   throw new Error('Expected no arguments or verify JPEG PINS');
 }

@@ -3,10 +3,9 @@ use crate::{one, ACTIONS, LABEL};
 use anyhow::{ensure, Context, Result};
 use base64::{engine::general_purpose::STANDARD, Engine};
 use c2pa::{
-    dynamic_assertion::{DynamicAssertion, DynamicAssertionContent, PartialClaim},
-    identity::{builder::CredentialHolder, x509::X509CredentialHolder, SignerPayload},
+    identity::{builder::IdentityAssertionBuilder, x509::X509CredentialHolder, SignerPayload},
     settings::{TrustAnchor, TrustListKind},
-    HashedUri, RawSigner, RawSignerError, Reader, Settings, SigningAlg,
+    RawSigner, RawSignerError, Reader, Settings, SigningAlg,
 };
 use openssl::{
     asn1::Asn1Time,
@@ -23,46 +22,12 @@ use openssl::{
         X509NameBuilder, X509,
     },
 };
-use serde::{Deserialize, Serialize};
+use serde::Deserialize;
 use serde_json::json;
-use sha2::{Digest, Sha256};
-use std::{
-    io::{self, Write},
-    sync::{Arc, OnceLock},
-};
+use std::io::{self, Write};
 
 const ID: &str = "cawg.identity";
 const HARD: &str = "c2pa.hash.data";
-const RESERVED: usize = 4096;
-pub type FinalReference = Arc<OnceLock<HashedUri>>;
-
-// Dynamic assertions all see the original placeholders. Recreate the exact
-// salted JSON box payload for this fixture so the agent signs the final hash.
-// The reader independently compares this reference to the signed claim.
-pub fn evidence_reference(placeholder: &HashedUri, body: &str) -> Result<HashedUri> {
-    let salt = placeholder
-        .salt()
-        .as_deref()
-        .context("missing evidence salt")?;
-    // JSON content UUID followed by the requestable, labelled, salted
-    // description flags. Hash the jumd and json boxes, excluding outer jumb.
-    let mut desc = b"json\0\x11\0\x10\x80\0\0\xaa\0\x38\x9b\x71\x13".to_vec();
-    desc.extend(LABEL.as_bytes());
-    desc.push(0);
-    desc.extend(((8 + salt.len()) as u32).to_be_bytes());
-    desc.extend(b"c2sh");
-    desc.extend(salt);
-    let hash = Sha256::new()
-        .chain_update(((8 + desc.len()) as u32).to_be_bytes())
-        .chain_update(b"jumd")
-        .chain_update(desc)
-        .chain_update(((8 + body.len()) as u32).to_be_bytes())
-        .chain_update(b"json")
-        .chain_update(body)
-        .finalize();
-    Ok(HashedUri::new(placeholder.url(), placeholder.alg(), &hash))
-}
-
 // Issue a short-lived document-signing leaf. Only this exact leaf is pinned
 // by the fixture, not the ephemeral issuer or the manifest signing chain.
 pub fn certificate(agent: &[u8]) -> Result<Vec<u8>> {
@@ -144,66 +109,12 @@ impl RawSigner for Agent {
     }
 }
 
-#[derive(Serialize)]
-struct Identity {
-    signer_payload: SignerPayload,
-    #[serde(with = "serde_bytes")]
-    signature: Vec<u8>,
-    #[serde(with = "serde_bytes")]
-    pad1: Vec<u8>,
-}
-
-pub struct Endorsement(pub Vec<u8>, pub FinalReference);
-impl Endorsement {
-    fn encode(&self, claim: &PartialClaim) -> Result<Vec<u8>> {
-        let holder = X509CredentialHolder::from_raw_signer(
-            Box::new(Agent(self.0.clone())),
-            vec![self.0.clone()],
-        );
-        let payload = SignerPayload {
-            sig_type: holder.sig_type().into(),
-            roles: vec![],
-            referenced_assertions: vec![
-                one(claim.assertions(), HARD)?.clone(),
-                one(claim.assertions(), ACTIONS)?.clone(),
-                self.1
-                    .get()
-                    .context("evidence must precede identity")?
-                    .clone(),
-            ],
-        };
-        let signature = holder.sign(&payload)?;
-        // Keep the CBOR byte-string header at the same width while sizing pad1.
-        let mut identity = Identity {
-            signer_payload: payload,
-            signature,
-            pad1: vec![0; 256],
-        };
-        let used = c2pa_cbor::to_vec(&identity)?.len();
-        ensure!(used <= RESERVED, "oversized CAWG assertion");
-        identity.pad1.resize(256 + RESERVED - used, 0);
-        let bytes = c2pa_cbor::to_vec(&identity)?;
-        ensure!(bytes.len() == RESERVED, "CAWG size mismatch");
-        Ok(bytes)
-    }
-}
-impl DynamicAssertion for Endorsement {
-    fn label(&self) -> String {
-        ID.into()
-    }
-    fn reserve_size(&self) -> c2pa::Result<usize> {
-        Ok(RESERVED)
-    }
-    fn content(
-        &self,
-        _: &str,
-        _: Option<usize>,
-        claim: &PartialClaim,
-    ) -> c2pa::Result<DynamicAssertionContent> {
-        self.encode(claim)
-            .map(DynamicAssertionContent::Cbor)
-            .map_err(|e| c2pa::Error::BadParam(e.to_string()))
-    }
+pub fn endorsement(cert: Vec<u8>) -> IdentityAssertionBuilder {
+    let holder = X509CredentialHolder::from_raw_signer(Box::new(Agent(cert.clone())), vec![cert]);
+    let mut identity = IdentityAssertionBuilder::for_credential_holder(holder);
+    // The SDK always includes the hard binding.
+    identity.add_referenced_assertions(&[ACTIONS, LABEL]);
+    identity
 }
 
 pub fn reader(der: &[u8]) -> Result<Reader> {

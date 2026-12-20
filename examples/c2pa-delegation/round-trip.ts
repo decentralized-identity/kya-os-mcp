@@ -22,7 +22,7 @@ import { createDidKeyResolver } from '../../src/delegation/did-key-resolver.js';
 import { didKeyFragment, generateDidKeyFromBase64 } from '../../src/utils/did-helpers.js';
 
 const crypto = new NodeCryptoProvider();
-const fixtures = resolve('../c2pa-rs/sdk/tests/fixtures');
+const fixtures = resolve('../c2pa-rs-dynamic-assertions/sdk/tests/fixtures');
 const binary = resolve('examples/c2pa-delegation/rust/target/debug/kya-crop');
 const source = 'urn:example:earth-apollo17';
 const story = 'urn:example:story:42';

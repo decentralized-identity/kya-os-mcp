@@ -4,10 +4,14 @@
 
 Run the [TypeScript example](./round-trip.ts) and [Rust adapter](./rust/src/main.rs)
 from the KYA-OS repository root. Install the repository dependencies with
-`pnpm install --frozen-lockfile` and have Rust, Cargo and a sibling
-[`../c2pa-rs` checkout](https://github.com/contentauth/c2pa-rs/tree/03ca45b80e53d6158162ad31908cf39c0ad438c2)
-available. The linked revision is the version tested. Cargo uses that local SDK
-and its test fixtures. The first build may need network access for dependencies.
+`pnpm install --frozen-lockfile` and have Rust and Cargo available.
+
+This example currently uses the sibling worktree
+`../c2pa-rs-dynamic-assertions` for the SDK and its test fixtures.
+It requires the local dynamic assertion ordering fix on top of
+[c2pa-rs 4851e617](https://github.com/contentauth/c2pa-rs/commit/4851e617).
+That upstream revision alone still passes placeholder hashes to later
+callbacks. The first build may need network access for dependencies.
 
 ```sh
 pnpm run example:c2pa
@@ -56,12 +60,17 @@ three hashed references in the active claim.
 | `c2pa.actions.v2` | The ordered opening and crop actions |
 | `org.kya-os.delegation` | The grant, interaction proofs and signed selector for the crop |
 
-The SDK gives both dynamic callbacks the preliminary claim. The second callback
-would see a placeholder for the evidence. The adapter therefore computes the
-salted JSON assertion hash from its exact final bytes, including padding, and
-passes that reference to the identity callback. On read, each signed reference
-must match the SDK's final claim. This workaround depends on the SDK's JUMBF
-encoding for this fixture.
+The asset digest inside `c2pa.hash.data` covers the included JPEG bytes.
+The identity assertion references the hash of that hard binding assertion,
+including its exclusion information. The action and delegation assertions
+have separate hashes because changing the manifest can leave the asset
+digest unchanged.
+
+Register the evidence callback before the SDK's `IdentityAssertionBuilder`.
+The SDK finalizes the evidence and passes its updated hashed reference to
+the identity builder. The builder includes the hard binding automatically.
+The adapter requests the actions and delegation references explicitly and
+compares all three to the signed claim on read.
 
 The agent and Rust adapter run as one trusted local application. Rust provides
 the COSE signing input over a private process pipe. The agent checks that the

@@ -42,7 +42,7 @@ fn digest(bytes: &[u8]) -> String {
 
 // The actions box is salted by the SDK. Ask the service to sign its real
 // hashed reference during claim construction, before the claim is signed.
-struct Evidence(String, cawg::FinalReference);
+struct Evidence(String);
 impl DynamicAssertion for Evidence {
     fn label(&self) -> String {
         LABEL.into()
@@ -72,12 +72,6 @@ impl DynamicAssertion for Evidence {
         }
         // JSON trailing whitespace keeps the reserved assertion size constant.
         body.push_str(&" ".repeat(SPACE - body.len()));
-        let reference = one(claim.assertions(), LABEL)
-            .and_then(|r| cawg::evidence_reference(r, &body))
-            .map_err(|e| c2pa::Error::BadParam(e.to_string()))?;
-        self.1
-            .set(reference)
-            .map_err(|_| c2pa::Error::BadParam("duplicate evidence".into()))?;
         Ok(DynamicAssertionContent::Json(body))
     }
 }
@@ -96,10 +90,10 @@ impl Signer for CropSigner {
         self.0.reserve_size()
     }
     fn dynamic_assertions(&self) -> Vec<Box<dyn DynamicAssertion>> {
-        let reference = cawg::FinalReference::default();
+        // Finalize the evidence before the agent signs its hashed reference.
         vec![
-            Box::new(Evidence(self.1.clone(), reference.clone())),
-            Box::new(cawg::Endorsement(self.2.clone(), reference)),
+            Box::new(Evidence(self.1.clone())),
+            Box::new(cawg::endorsement(self.2.clone())),
         ]
     }
 }

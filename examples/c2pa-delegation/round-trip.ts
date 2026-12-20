@@ -13,7 +13,7 @@ import {
   signDelegationCredential, verifyCardProof, ZCAP_CONTEXT,
 } from '@kya-os/mcp/card';
 import {
-  CROP_PROFILE, createCropResult, cropProofOptions, findCropBindingMismatch, parseCropEvidence,
+  CROP_PROFILE, createCropAssertion, parseCropAssertion, createCropResult, cropProofOptions, findCropBindingMismatch, parseCropEvidence,
   type CropManifest, type CropPolicy,
 } from '@kya-os/mcp/c2pa';
 import { ProofGenerator, ProofVerifier } from '@kya-os/mcp/proof';
@@ -110,7 +110,7 @@ async function issue(file: string, otherEndorser?: Awaited<ReturnType<typeof par
       request, { data: result }, { audience: server.did }, options,
     );
     const evidence = parseCropEvidence({ profile: CROP_PROFILE, chain: [grant], request, requestProof, result, responseProof });
-    child.stdin.write(JSON.stringify(evidence) + '\n');
+    child.stdin.write(JSON.stringify(createCropAssertion(evidence)) + '\n');
     const next = await messages.next();
     assert(!next.done, 'No CAWG signing challenge from Rust');
     const { certificate, cose } = JSON.parse(next.value);
@@ -141,7 +141,8 @@ async function inspect(file: string, pins: Pins) {
     encoding: 'utf8', stdio: 'pipe', input: pins.agentCertificate,
   });
   const decoded: { evidence: unknown; manifest: CropManifest } = JSON.parse(bytes);
-  const evidence = parseCropEvidence(decoded.evidence);
+  const assertion = parseCropAssertion(decoded.evidence);
+  const { evidence } = assertion;
   assert.deepEqual(evidence.request, request);
   assert.equal(await findCropBindingMismatch(evidence, decoded.manifest, pins.policy), undefined);
   assert(await verifyGrant(evidence.chain[0]), 'Invalid grant signature');
@@ -162,6 +163,7 @@ async function inspect(file: string, pins: Pins) {
   assert.equal(evidence.requestProof.did, key(pins.agentKey).did);
   console.log('Verified JPEG, pinned test certificate, crop action, grant, request and service signatures.');
   console.log('Agent CAWG endorsement verified. Historical authority undetermined.');
+  return assertion;
 }
 
 const [mode, file, policy] = process.argv.slice(2);
@@ -172,7 +174,8 @@ if (mode === 'verify' && file && policy) {
   const jpeg = join(dir, 'crop.jpg');
   const pins = await issue(jpeg);
   writeFileSync(join(dir, 'pins.json'), JSON.stringify(pins, null, 2));
-  await inspect(jpeg, pins);
+  const assertion = await inspect(jpeg, pins);
+  writeFileSync(join(dir, 'delegation.json'), JSON.stringify(assertion, null, 2) + '\n');
   const tampered = readFileSync(jpeg);
   tampered[tampered.length - 20]! ^= 1;
   const changed = join(dir, 'changed.jpg');

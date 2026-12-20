@@ -17,8 +17,8 @@ callbacks. The first build may need network access for dependencies.
 pnpm run example:c2pa
 ```
 
-The command prints a temporary directory containing a signed `crop.jpg`, public
-verification settings in `pins.json` and negative test files. Verify
+The command prints a temporary directory containing a signed `crop.jpg`, the extracted assertion in
+`delegation.json`, public verification settings in `pins.json` and negative test files. Verify
 the original again in a separate process by substituting that directory below.
 
 ```sh
@@ -37,8 +37,9 @@ would let that presenter choose the trust policy.
    a parent and adds the crop to the opening action's assertion. The SDK's
    dynamic assertion callback supplies the salted actions digest. Rust sends
    that and the included JPEG digest back before signing the claim.
-3. The service signs the envelope. Rust embeds the evidence as
-   `org.kya-os.delegation`. The requesting agent then signs a separate
+3. The service signs the result. TypeScript wraps the evidence in the shared
+   CAWG envelope with profile `kya-os-card-crop-v1`. Rust embeds it as
+   `org.example.delegation`. The requesting agent then signs a separate
    `cawg.identity` assertion with the same Ed25519 key it used for its
    request. Finally the manifest creator signs the claim with the SDK's
    ES256 test key.
@@ -58,7 +59,7 @@ three hashed references in the active claim.
 |---|---|
 | `c2pa.hash.data` | The bound output JPEG |
 | `c2pa.actions.v2` | The ordered opening and crop actions |
-| `org.kya-os.delegation` | The grant, interaction proofs and signed selector for the crop |
+| `org.example.delegation` | The grant, interaction proofs and signed selector for the crop |
 
 The asset digest inside `c2pa.hash.data` covers the included JPEG bytes.
 The identity assertion references the hash of that hard binding assertion,
@@ -107,7 +108,7 @@ in §4.2 as `manifest`. Use the same action order as the final JPEG.
 ```ts
 import {
   CROP_PROFILE, DELEGATION_ASSERTION_LABEL, createCropResult,
-  cropProofOptions, parseCropEvidence,
+  cropProofOptions, createCropAssertion, parseCropEvidence,
 } from '@kya-os/mcp/c2pa';
 
 const result = createCropResult(manifest, 1);
@@ -115,9 +116,9 @@ const options = await cropProofOptions(requestProof, grant);
 const responseProof = await generator.generateProof(
   request, { data: result }, { audience: serviceDid }, options,
 );
-const assertion = parseCropEvidence({
+const assertion = createCropAssertion(parseCropEvidence({
   profile: CROP_PROFILE, chain: [grant], request, requestProof, result, responseProof,
-});
+}));
 ```
 
 Here `generator` is the service's `ProofGenerator`. Pass the covered request
@@ -132,9 +133,9 @@ before parsing. Obtain the data hash, actions reference digest and actions array
 from that validated manifest independently of the service result.
 
 ```ts
-import { parseCropEvidence, findCropBindingMismatch } from '@kya-os/mcp/c2pa';
+import { parseCropAssertion, findCropBindingMismatch } from '@kya-os/mcp/c2pa';
 
-const evidence = parseCropEvidence(assertionJson);
+const { evidence } = parseCropAssertion(assertionJson);
 const mismatch = await findCropBindingMismatch(evidence, validatedManifest, policy);
 if (mismatch !== undefined) throw new Error(mismatch);
 

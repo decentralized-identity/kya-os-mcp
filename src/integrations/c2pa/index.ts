@@ -13,7 +13,8 @@ import { RESPONSE_PROOF_PROFILE_ENVELOPE, validateDetachedProof, type DetachedPr
 import { sha256Digest } from '../../utils/digest.js';
 
 export const CROP_PROFILE = 'org.kya-os.c2pa.crop.v0';
-export const DELEGATION_ASSERTION_LABEL = 'org.kya-os.delegation';
+export const DELEGATION_ASSERTION_LABEL = 'org.example.delegation';
+export const CAWG_CROP_PROFILE = 'kya-os-card-crop-v1';
 const TOOL = 'newsroom.crop';
 const ACTION = 'c2pa.cropped';
 const digest = z.string().refine(isDigest);
@@ -67,6 +68,37 @@ export type CropEvidence = z.infer<typeof evidenceSchema>;
 /** Parse bounded JSON after the adapter has rejected duplicate keys. This checks shape only. */
 export function parseCropEvidence(value: unknown): CropEvidence {
   return evidenceSchema.parse(value);
+}
+
+const assertionSchema = z.object({
+  version: z.literal(1),
+  profile: z.literal(CAWG_CROP_PROFILE),
+  delegate: z.string().min(1),
+  target: z.string().min(1),
+  operation: z.literal(TOOL),
+  action: z.object({ label: z.literal('c2pa.actions.v2'), index }).strict(),
+  evidence: evidenceSchema,
+}).strict().refine(({ delegate, target, action, evidence }) =>
+  delegate === evidence.requestProof.did && target === evidence.requestProof.audience
+  && action.index === evidence.result.structuredContent.edit.index,
+'Delegation selector disagrees with the native evidence');
+
+export type CropAssertion = z.infer<typeof assertionSchema>;
+
+/** Validate the shared carrier before checking native signatures and manifest bindings. */
+export function parseCropAssertion(value: unknown): CropAssertion {
+  return assertionSchema.parse(value);
+}
+
+/** Derive the selectors from the request and service result. */
+export function createCropAssertion(evidence: CropEvidence): CropAssertion {
+  return parseCropAssertion({
+    version: 1, profile: CAWG_CROP_PROFILE,
+    delegate: evidence.requestProof.did, target: evidence.requestProof.audience,
+    operation: evidence.request.params.name,
+    action: { label: 'c2pa.actions.v2', index: evidence.result.structuredContent.edit.index },
+    evidence,
+  });
 }
 
 /** Prepare the complete MCP result before the service signs the envelope. */

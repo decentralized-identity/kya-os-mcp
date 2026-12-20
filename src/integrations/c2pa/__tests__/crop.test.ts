@@ -9,7 +9,7 @@ import { createDidKeyResolver } from '../../../delegation/did-key-resolver.js';
 import { ProofGenerator } from '../../../proof/generator.js';
 import { jwkFor, makeIdentity, makeVerifier } from '../../../proof/__tests__/helpers/chain-bound-proofs.js';
 import {
-  CROP_PROFILE, createCropResult, cropProofOptions, findCropBindingMismatch, parseCropEvidence,
+  CROP_PROFILE, createCropAssertion, parseCropAssertion, createCropResult, cropProofOptions, findCropBindingMismatch, parseCropEvidence,
   type CropManifest,
 } from '@kya-os/mcp/c2pa';
 
@@ -136,4 +136,17 @@ describe('SPEC-C2PA crop evidence', () => {
     for (const i of [-1, 0, 1.1, 2]) expect(() => createCropResult(manifest, i)).toThrow();
     expect(() => createCropResult({ ...manifest, dataHash: 'sha256:123' }, 1)).toThrow();
   });
+});
+
+it('binds the shared CAWG selectors to the native crop and rejects profile substitution', async () => {
+  const { evidence } = await fixture();
+  const assertion = createCropAssertion(evidence);
+  expect(parseCropAssertion(JSON.parse(JSON.stringify(assertion))).evidence).toEqual(evidence);
+  expect(() => parseCropAssertion(evidence)).toThrow();
+  for (const patch of [
+    { version: 2 }, { profile: 'zcap-0.4.0-di-crop-v1' }, { delegate: 'did:example:other' },
+    { target: 'did:example:other' }, { operation: 'newsroom.publish' },
+    { action: { ...assertion.action, index: assertion.action.index + 1 } },
+    { action: { ...assertion.action, label: 'c2pa.actions' } }, { unexpected: true },
+  ]) expect(() => parseCropAssertion({ ...assertion, ...patch })).toThrow();
 });

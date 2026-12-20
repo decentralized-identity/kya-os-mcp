@@ -15,7 +15,7 @@ use std::{
     path::Path,
 };
 
-const LABEL: &str = "org.kya-os.delegation";
+const LABEL: &str = "org.example.delegation";
 const ACTIONS: &str = "c2pa.actions.v2";
 const SPACE: usize = 16384;
 

@@ -37,7 +37,21 @@ This draft uses the following definitions.
 
 ## 3. Evidence carried by the manifest
 
-For the first fixture, use one JSON assertion with the experimental label `org.kya-os.delegation` in the active standard manifest. The claim must reference it directly. Reject duplicate instances, duplicate JSON member names and ambiguous references. An unknown profile is unsupported. Never interpret it as this version.
+For the first fixture, use one JSON assertion with the experimental label `org.example.delegation` in the active standard manifest. The claim must reference it directly. Reject duplicate instances, duplicate JSON member names and ambiguous references. An unknown profile is unsupported. Never interpret it as this version.
+
+The fixture uses the proposed CAWG delegation envelope shared with the ZCAP example. The label is experimental. Require exactly these outer members and reject disagreements before accepting the native proofs.
+
+| Member | Required value |
+|---|---|
+| `version` | Integer 1 |
+| `profile` | `kya-os-card-crop-v1` |
+| `delegate` | Request proof signer DID |
+| `target` | Request audience and service DID |
+| `operation` | Requested tool `newsroom.crop` |
+| `action` | Object containing only `label` equal to `c2pa.actions.v2` and `index` equal to the signed result's zero-based edit index |
+| `evidence` | Native KYA-OS evidence defined below |
+
+The agent endorses the complete assertion. Preserve the original service and request proof inputs inside `evidence`. Reject bare evidence and other envelope profiles in this reader.
 
 | Required member | Value |
 |---|---|

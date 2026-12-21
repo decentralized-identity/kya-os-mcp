@@ -4,7 +4,7 @@
  * server may refuse the call itself, as a gateway does with HTTP 401 and a JSON-RPC error.
  */
 
-import { KYA_OS_ERROR_CODES } from '../errors.js';
+import type { KyaOsErrorCode } from '../errors.js';
 import { given, isRecord, isStringList } from '../utils/guards.js';
 
 /** What came of one request. */
@@ -23,14 +23,18 @@ export interface GrantRefusal {
   readonly reason?: string;
 }
 
+// Check the agent's subset at compile time without bundling the full error catalog.
+const NEEDS_AUTHORIZATION = 'needs_authorization' satisfies KyaOsErrorCode;
+export const INSUFFICIENT_SCOPE = 'insufficient_scope' satisfies KyaOsErrorCode;
+
 /** The refusals the delegation gate gives of a grant or of the proof beside it. Any other error is the tool's own. */
-const GRANT_REFUSALS: ReadonlySet<unknown> = new Set([
-  KYA_OS_ERROR_CODES.delegation_invalid,
-  KYA_OS_ERROR_CODES.delegation_expired,
-  KYA_OS_ERROR_CODES.delegation_not_yet_valid,
-  KYA_OS_ERROR_CODES.delegation_revoked,
-  KYA_OS_ERROR_CODES.holder_binding_failed,
-  KYA_OS_ERROR_CODES.insufficient_scope,
+const GRANT_REFUSALS: ReadonlySet<unknown> = new Set<KyaOsErrorCode>([
+  'delegation_invalid',
+  'delegation_expired',
+  'delegation_not_yet_valid',
+  'delegation_revoked',
+  'holder_binding_failed',
+  INSUFFICIENT_SCOPE,
 ]);
 
 /** The JSON object that is the one text of a tool's result, and all of it. */
@@ -50,7 +54,7 @@ function soleJson(result: unknown): Record<string, unknown> | undefined {
 function needsObjectIn(answer: Answer<unknown>): unknown {
   if ('thrown' in answer) return given(given(answer.thrown, 'data'), 'needs_authorization');
   const places = [given(answer.result, 'structuredContent'), soleJson(answer.result)];
-  return places.find((place) => given(place, 'error') === KYA_OS_ERROR_CODES.needs_authorization);
+  return places.find((place) => given(place, 'error') === NEEDS_AUTHORIZATION);
 }
 
 /**
@@ -73,7 +77,7 @@ export function needsGrantIn(answer: Answer<unknown>): NeedsGrant | undefined {
 export function grantRefusalIn(answer: Answer<unknown>): GrantRefusal | undefined {
   if (needsGrantIn(answer) !== undefined) {
     const reason = 'thrown' in answer ? given(given(answer.thrown, 'data'), 'reason') : undefined;
-    return { error: KYA_OS_ERROR_CODES.needs_authorization, ...(typeof reason === 'string' ? { reason } : {}) };
+    return { error: NEEDS_AUTHORIZATION, ...(typeof reason === 'string' ? { reason } : {}) };
   }
   if ('thrown' in answer || given(answer.result, 'isError') !== true) return undefined;
   const said = soleJson(answer.result);

@@ -10,7 +10,7 @@
  * - the Ed25519 signature of `header.payload` by the key of `kid`, which the server's DID document
  *   lists under `assertionMethod`.
  * A member the format does not name refuses the request, because a wallet shows the person everything
- * the server signed: a later version that adds one has a `typ` of its own.
+ * the server signed. The optional `records` member keeps this `typ`, so upgrade wallet readers first.
  *
  * The server signs with {@link signGrantRequest}. The agent and the wallet read one with
  * {@link readGrantRequest}, which fetches nothing. A wallet then holds it to its own clock and what it
@@ -215,15 +215,20 @@ function spelled(returnTo: string): string {
   return urlOf(returnTo)?.href ?? returnTo;
 }
 
+/** Omit an explicit opt-out. Leave other values for the same payload rule used by readers. */
+function recordsMember(records: boolean | undefined): Pick<GrantRequest, 'records'> {
+  return records === undefined || records === false ? {} : { records };
+}
+
 /**
  * Check the terms a server sets, as it starts, for the requests `server`, its DID, will sign.
  *
  * @throws {TypeError} naming the first the format does not take.
  */
 export function assertGrantRequestTerms(server: string, terms: GrantRequestTerms): void {
-  const returnTo = terms.returnTo === undefined ? undefined : spelled(terms.returnTo);
-  // `records: false` states nothing; any other value that is not `true` is refused as the others are.
-  for (const [term, value] of Object.entries({ ...terms, returnTo, records: terms.records === false ? undefined : terms.records })) {
+  const { records, returnTo, ...rest } = terms;
+  const payload = { ...rest, returnTo: returnTo === undefined ? undefined : spelled(returnTo), ...recordsMember(records) };
+  for (const [term, value] of Object.entries(payload)) {
     if (value !== undefined && !PAYLOAD_RULES[term as keyof GrantRequestTerms](value, { iss: server })) {
       throw new TypeError(`[kya-os] ${term} is ${describeValue(value)}, which a grant request by ${describeValue(server)} does not take`);
     }
@@ -259,7 +264,7 @@ export async function signGrantRequest(input: GrantRequestInput): Promise<string
     assurance: input.assurance ?? [],
     rules: PERSON_GRANT_RULES,
     ...(returnTo === undefined ? {} : { returnTo: spelled(returnTo) }),
-    ...(input.records === true ? { records: true as const } : {}),
+    ...recordsMember(input.records),
   };
   const refuse = (what: string): TypeError => new TypeError(`[kya-os] A grant request cannot be signed: ${what}`);
   if (!isMethodOf(identity.did, identity.kid)) throw refuse(`its kid, ${describeValue(identity.kid)}, is no method of ${describeValue(identity.did)}`);

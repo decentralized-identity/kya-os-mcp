@@ -24,7 +24,8 @@ import { NodeCryptoProvider } from '../../__tests__/utils/node-crypto-provider.j
 import { didKeyFragment, generateDidKeyFromBase64 } from '../../utils/did-helpers.js';
 import { logger } from '../../logging/index.js';
 import type { StatusListResolver } from '../../delegation/vc-verifier.types.js';
-import { runPersonGrantRefusals } from '../person-grant-refusals.js';
+import { RUN_BUDGET_MS, runPersonGrantRefusals } from '../person-grant-refusals.js';
+import { withTimersHeld } from './helpers/delegation-gate-server.js';
 import { createPresentedGrantCheck } from '../presented-grant-check.js';
 import { MemoryNonceCacheProvider } from '../../providers/memory.js';
 import { serveInProcess } from '../serve-in-process.js';
@@ -74,6 +75,28 @@ describe('a throw planted outside the run', () => {
 });
 
 describe('a run that ran out of time', () => {
+  it('still refuses startup if the deadline expires after a revoked grant got through', async () => {
+    const resolver: StatusListResolver = {
+      async checkStatus(status) {
+        // This list is checked immediately after the revoked entry.
+        if (status.statusListCredential.endsWith('/unserved')) vi.advanceTimersByTime(RUN_BUDGET_MS);
+        return false;
+      },
+    };
+    const gate = await make({ statusListResolver: resolver });
+    const error = vi.spyOn(logger, 'error').mockImplementation(() => undefined);
+    try {
+      await withTimersHeld(async () => {
+        await expect(serveInProcess(gate).tool('t', reply)({})).rejects.toThrow(/a revoked entry/);
+        expect(error).toHaveBeenCalledWith(expect.stringMatching(/did not finish.*a revoked entry/));
+        expect(gate.refusalReport?.()).toMatchObject({ status: 'failed', control: 'admitted' });
+        expect(gate.refusalReport?.()?.cases.at(-1)).toMatchObject({ name: 'a revoked entry', outcome: 'admitted' });
+      });
+    } finally {
+      error.mockRestore();
+    }
+  });
+
   it('stops: it asks no more of the server\'s hooks, and writes no line after it said it did not finish', async () => {
     let asked = 0;
     const slow: StatusListResolver = { checkStatus: async () => { asked += 1; await new Promise((resolve) => setTimeout(resolve, 150)); return false; } };

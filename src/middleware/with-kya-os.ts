@@ -309,7 +309,7 @@ export function createKyaOsMiddleware(
       holderRule: (serverDid, nonces) => ({ serverDid, holderBinding: holderBindingMode, requestBinding, proofVerifier: holderVerifierOver(nonces), hash: (bytes: Uint8Array) => cryptoProvider.hash(bytes) }),
       throwawayNonces: () => new MemoryNonceCacheProvider(),
       mode: suiteMode,
-      key: settingsKey(identity.did, delegationConfig, { development, requireAtomicNonce, suiteMode, holderBinding: holderBindingMode, requestBinding }),
+      key: settingsKey(identity.did, delegationConfig, { cryptoProvider, development, requireAtomicNonce, suiteMode, holderBinding: holderBindingMode, requestBinding }),
     };
   });
   return kyaos;

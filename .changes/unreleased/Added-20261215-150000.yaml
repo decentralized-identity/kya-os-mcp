@@ -7,8 +7,9 @@ body: |-
     can resolve. `withKyaOs` and `serveInProcess` run it when the transport
     starts, once for a server and its settings in a process, wherever
     `delegation.trustedRootWallets` is set: `connect()` rejects with a
-    `PersonGrantRefusalError` naming the case. A status list resolver that
-    clears every entry is caught. `delegation.refusalSuite` takes `"warn"`,
+    `PersonGrantRefusalError` naming the case, even if a later check times
+    out. Replacing a resolver triggers a new check. A status list resolver
+    that clears every entry is caught. `delegation.refusalSuite` takes `"warn"`,
     `"strict"` and `"off"`. A host with no start, such as a gateway, calls the
     function itself. See UPGRADING.md.
 time: 2026-12-15T15:00:00.000000-06:00

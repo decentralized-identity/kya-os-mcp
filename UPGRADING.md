@@ -30,7 +30,8 @@ Its own parties need no network, but it asks the hooks you gave (`operatorList`,
 
 Do I need to do anything?
 Not if your server refuses what the profile says: it starts as before.
-Where it would admit a bad grant, the error names the case.
+Where it would admit a bad grant, the error names the case, even if another check later times out.
+If you build a server per request, reuse the same crypto provider and resolver instances to share a run. Replace a hook when changing its policy.
 A status list resolver of your own that answers clear for every entry, which some wrote to get past an error, is the one setting known to do it; give it the lists' real answers.
 A status list resolver of your own that cannot answer the suite's list leaves the run `unexercised`, logged once, and the server serves.
 `delegation.refusalSuite` takes `"warn"` (log and serve), `"strict"` (refuse on anything but a pass) and `"off"`.

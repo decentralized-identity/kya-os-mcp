@@ -65,7 +65,7 @@ export interface ProbeHost {
   /** A store of used proofs of the probe's own, that nothing else reads. */
   readonly throwawayNonces: () => NonceCacheProvider;
   readonly mode: RefusalSuiteMode;
-  /** The server and the settings it reads a grant by: values, and which hooks are given. Two servers with one key run the suite once. */
+  /** The server, its settings and the identities of its hooks. Two servers with one key run the suite once. */
   readonly key: string;
 }
 
@@ -81,26 +81,36 @@ export function probeHostOf(handle: object, server?: unknown): ProbeHost | undef
   return hosts.get(handle)?.(server);
 }
 
-/** What a setting is as part of a key: a string, number or boolean as it is, a list of strings as it is, `"given"` for anything else, and `"unreadable"` where reading it threw. */
-type Plain = string | number | boolean | readonly string[] | null | undefined;
+/** A weak key keeps neither a hook nor the client it closes over alive. */
+const identities = new WeakMap<object, number>();
+let nextIdentity = 0;
+type KeyPart = string | number | boolean | readonly string[] | null | undefined | { ref: number };
 
-function plainOf(value: unknown): Plain {
+function keyPart(value: unknown): KeyPart {
   if (value === undefined || value === null || typeof value === "boolean" || typeof value === "string") return value;
   if (typeof value === "number") return Number.isFinite(value) ? value : "given";
   if (Array.isArray(value) && value.every((one): one is string => typeof one === "string")) return [...value];
+  if (typeof value === "object" || typeof value === "function") {
+    let ref = identities.get(value);
+    if (ref === undefined) {
+      ref = ++nextIdentity;
+      identities.set(value, ref);
+    }
+    return { ref };
+  }
   return "given";
 }
 
-/** The setting `name` of `config` as a plain value, read once and never walked: anything a host passes that is not plain is only "given". */
-function settingOf(config: unknown, name: string): Plain {
+/** Read only the named setting. Hooks can hold cycles, mutable counters or clients. */
+function settingOf(config: unknown, name: string): KeyPart {
   try {
-    return plainOf((config as Record<string, unknown> | null | undefined)?.[name]);
+    return keyPart((config as Record<string, unknown> | null | undefined)?.[name]);
   } catch {
     return "unreadable";
   }
 }
 
-/** The settings of `delegation` a server reads a grant by, by name: these, and which hooks are given, and nothing else of it. */
+/** Only these delegation settings affect how a server reads a grant. */
 const READING_SETTINGS = [
   "trustedRootIssuers", "trustedRootWallets", "holderBinding", "requestBinding", "dependencyTimeoutMs", "totalTimeoutMs", "maxChainLength",
   "allowAnyRootIssuer", "refusalSuite", "operatorList", "statusListResolver", "revocationChecker", "resolveDelegationChain", "didResolver",
@@ -108,14 +118,13 @@ const READING_SETTINGS = [
 ] as const;
 
 /**
- * The key of a server's settings: its server DID, the values of the named settings of `delegation` that are plain, and "given" for each that is not, a
- * hook or anything else. Two servers with one key run the suite once. Nothing a host passes is walked, so none can throw, loop, or change the key by
- * what it holds: a client, a counter or a BigInt in a hook is "given" and no more. The key therefore cannot tell two functions given as one hook apart.
+ * Compare scalar settings and lists of strings by value. Compare callbacks and other objects by reference
+ * so replacing a resolver requires a new run, while calls counted inside the same resolver leave its key intact.
  */
 export function settingsKey(serverDid: string, delegation: unknown, extra: Record<string, unknown> = {}): string {
-  const plain: Record<string, Plain> = { serverDid: plainOf(serverDid) };
+  const plain: Record<string, KeyPart> = { serverDid };
   for (const name of READING_SETTINGS) plain[name] = settingOf(delegation, name);
-  for (const name of Object.keys(extra).sort()) plain[`x.${name}`] = plainOf(extra[name]);
+  for (const name of Object.keys(extra).sort()) plain[`x.${name}`] = settingOf(extra, name);
   return JSON.stringify(plain);
 }
 

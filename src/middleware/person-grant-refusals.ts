@@ -66,13 +66,15 @@ export interface PersonGrantRefusalReport {
   readonly elapsedMs: number;
 }
 
+const admittedNames = (cases: readonly PersonGrantRefusalCase[]): string =>
+  cases.filter((one) => one.outcome === "admitted").map((one) => one.name).join("; ");
+
 /** Thrown, with the report, where a server that lists wallets would admit a bad grant, so that it does not serve. */
 export class PersonGrantRefusalError extends Error {
   constructor(readonly report: PersonGrantRefusalReport) {
-    const admitted = report.cases.filter((one) => one.outcome === "admitted").map((one) => one.name);
     super(
       report.status === "failed"
-        ? `[kya-os] This server would admit a bad grant, so it does not serve: ${admitted.join("; ")}. Its person-grant settings (delegation.trustedRootWallets and what reads the grant's status) do not refuse what kya-person-grant-1 requires.`
+        ? `[kya-os] This server would admit a bad grant, so it does not serve: ${admittedNames(report.cases)}. Its person-grant settings (delegation.trustedRootWallets and what reads the grant's status) do not refuse what kya-person-grant-1 requires.`
         : `[kya-os] The person-grant refusal suite was ${report.status}, so this server does not serve (delegation.refusalSuite is "strict").`,
     );
     this.name = "PersonGrantRefusalError";
@@ -306,28 +308,37 @@ async function presentUnmuted(host: ProbeHost, trust: ReturnType<typeof probeTru
   return { admitted: false, code: "holder_binding_failed" satisfies RefusalCode };
 }
 
-/** Set where a run ran out of time: what is still going on stops at its next step, and writes nothing. */
-interface Stop {
-  stopped: boolean;
+interface Run {
+  readonly started: number;
+  readonly cases: PersonGrantRefusalCase[];
+  control: "unfinished" | "admitted";
+  stopped?: PersonGrantRefusalReport;
 }
 
-async function evaluate(host: ProbeHost, stop: Stop): Promise<PersonGrantRefusalReport> {
-  const started = Date.now();
+/** An incomplete run still proves any admission already observed. Snapshot it before late work can return. */
+function reportOf(run: Run, interrupted = false): PersonGrantRefusalReport {
+  const cases = interrupted ? run.cases.slice() : run.cases;
+  const has = (outcome: PersonGrantRefusalOutcome): boolean => cases.some((one) => one.outcome === outcome);
+  const status = has("admitted") ? "failed" : interrupted || has("unfinished") ? "unfinished" : has("unexercised") ? "unexercised" : "passed";
+  return { status, control: run.control, cases, elapsedMs: Date.now() - run.started };
+}
+
+async function evaluate(host: ProbeHost, run: Run): Promise<PersonGrantRefusalReport> {
+  const { started, cases } = run;
   const say = (line: string): void => {
-    if (!stop.stopped) logger.error(line);
+    if (!run.stopped) logger.error(line);
   };
-  const stoppedReport = (): PersonGrantRefusalReport => ({ status: "unfinished", control: "unfinished", cases: [], elapsedMs: Date.now() - started });
   const crypto = host.cryptoProvider;
   const parties = await makeParties(crypto);
   const nonces = host.throwawayNonces();
   const serverDid = host.serverDid;
   const trustOf = (kit: ProbeKit): CallTrust => probeTrust(host.trust, kit, WALLET);
-  const cases: PersonGrantRefusalCase[] = [];
 
   // The good grant, compared with every case: it must be admitted, or no case says anything.
   const goodKit = await makeKit(parties, undefined);
   const good = await build(crypto, parties, serverDid);
   const goodProof = await good.proofFor(TOOL, serverDid);
+  if (run.stopped) return run.stopped;
   let control: Presented | "unfinished";
   try {
     control = await present(host, trustOf(goodKit), good, goodProof, nonces);
@@ -335,19 +346,20 @@ async function evaluate(host: ProbeHost, stop: Stop): Promise<PersonGrantRefusal
     say(`[kya-os] The person-grant refusal suite could not finish: ${loggedWords(error)}`);
     control = "unfinished";
   }
-  if (stop.stopped) return stoppedReport();
-  if (control === "unfinished") return { status: "unfinished", control: "unfinished", cases, elapsedMs: Date.now() - started };
+  if (run.stopped) return run.stopped;
+  if (control === "unfinished") return reportOf(run, true);
   if (!control.admitted && control.code === "deadline_exceeded") {
     say("[kya-os] The person-grant refusal suite could not finish: the server's own check did not answer its good control grant within its deadline, so no bad grant was tried.");
-    return { status: "unfinished", control: "unfinished", cases, elapsedMs: Date.now() - started };
+    return reportOf(run, true);
   }
   if (!control.admitted) {
     say(`[kya-os] The person-grant refusal suite could not exercise this server: it refused its good control grant with ${control.code}, so no bad grant was tried and nothing was learned. Fix what refuses it (a status list resolver of your own must be able to answer the probe's list, ${LIST}), or set delegation.refusalSuite to "off".`);
     return { status: "unexercised", control: "refused", controlCode: control.code, cases, elapsedMs: Date.now() - started };
   }
 
+  run.control = "admitted";
   for (const defect of DEFECTS) {
-    if (stop.stopped) return stoppedReport();
+    if (run.stopped) return run.stopped;
     const base = { name: defect.name, rule: defect.rule, expected: defect.expected };
     try {
       const kit = await makeKit(parties, defect);
@@ -358,8 +370,10 @@ async function evaluate(host: ProbeHost, stop: Stop): Promise<PersonGrantRefusal
       else if (defect.proof === "audience") proof = await built.proofFor(TOOL, "did:web:another-server.probe.invalid");
       else if (defect.proof === "agent") proof = await built.proofFor(TOOL, serverDid, parties.stranger);
       else proof = await built.proofFor(TOOL, serverDid);
+      if (run.stopped) return run.stopped;
       if (defect.proof === "twice") {
         const first = await present(host, trustOf(kit), built, proof, nonces);
+        if (run.stopped) return run.stopped;
         if (!first.admitted) {
           cases.push({ ...base, outcome: "unexercised", code: first.code });
           continue;
@@ -374,35 +388,32 @@ async function evaluate(host: ProbeHost, stop: Stop): Promise<PersonGrantRefusal
       cases.push({ ...base, outcome: "unfinished" });
     }
   }
-  if (stop.stopped) return stoppedReport();
-  const has = (outcome: PersonGrantRefusalOutcome): boolean => cases.some((one) => one.outcome === outcome);
-  const status = has("admitted") ? "failed" : has("unfinished") ? "unfinished" : has("unexercised") ? "unexercised" : "passed";
-  const elapsedMs = Date.now() - started;
-  if (status === "failed") say(`[kya-os] This server would admit a bad grant: ${cases.filter((one) => one.outcome === "admitted").map((one) => one.name).join("; ")}.`);
-  else if (status === "unexercised") say(`[kya-os] The person-grant refusal suite could not exercise: ${cases.filter((one) => one.outcome === "unexercised").map((one) => `${one.name} (refused as ${one.code})`).join("; ")}.`);
-  else if (status === "unfinished") say("[kya-os] The person-grant refusal suite could not finish every case: see the report.");
-  return { status, control: "admitted", cases, elapsedMs };
+  if (run.stopped) return run.stopped;
+  const report = reportOf(run);
+  if (report.status === "failed") say(`[kya-os] This server would admit a bad grant: ${admittedNames(cases)}.`);
+  else if (report.status === "unexercised") say(`[kya-os] The person-grant refusal suite could not exercise: ${cases.filter((one) => one.outcome === "unexercised").map((one) => `${one.name} (refused as ${one.code})`).join("; ")}.`);
+  else if (report.status === "unfinished") say("[kya-os] The person-grant refusal suite could not finish every case: see the report.");
+  return report;
 }
 
 /** `evaluate`, within the run's total time. When the time is spent, what is still going on is stopped, and writes nothing more. */
 async function runWithin(host: ProbeHost, options: PersonGrantRefusalOptions): Promise<PersonGrantRefusalReport> {
   const budget = options.totalTimeoutMs ?? RUN_BUDGET_MS;
-  const started = Date.now();
-  const stop: Stop = { stopped: false };
+  const run: Run = { started: Date.now(), control: "unfinished", cases: [] };
+  const stop = (reason: string): PersonGrantRefusalReport => {
+    run.stopped = reportOf(run, true);
+    const failure = run.stopped.status === "failed" ? ` This server would admit a bad grant: ${admittedNames(run.stopped.cases)}.` : "";
+    logger.error(`[kya-os] The person-grant refusal suite ${reason}.${failure}`);
+    return run.stopped;
+  };
   let timer: ReturnType<typeof setTimeout> | undefined;
   const late = new Promise<PersonGrantRefusalReport>((resolve) => {
-    timer = setTimeout(() => {
-      stop.stopped = true;
-      logger.error(`[kya-os] The person-grant refusal suite did not finish within ${budget} ms.`);
-      resolve({ status: "unfinished", control: "unfinished", cases: [], elapsedMs: Date.now() - started });
-    }, budget);
+    timer = setTimeout(() => resolve(stop(`did not finish within ${budget} ms`)), budget);
   });
   try {
-    return await Promise.race([evaluate(host, stop), late]);
+    return await Promise.race([evaluate(host, run), late]);
   } catch (error) {
-    stop.stopped = true;
-    logger.error(`[kya-os] The person-grant refusal suite could not finish: ${loggedWords(error)}`);
-    return { status: "unfinished", control: "unfinished", cases: [], elapsedMs: Date.now() - started };
+    return stop(`could not finish: ${loggedWords(error)}`);
   } finally {
     clearTimeout(timer);
   }

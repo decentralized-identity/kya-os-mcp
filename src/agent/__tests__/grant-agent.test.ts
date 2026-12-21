@@ -13,7 +13,7 @@ import { RuntimeFetchProvider } from '../../providers/runtime-fetch.js';
 import { ADDRESS_PINNING } from '../../utils/fetch-port.js';
 import { GrantAgentError } from '../grant-agent-error.js';
 import type { AgentRequest, GrantAgent, GrantAgentOptions, GrantAgentOutcome, GrantApproval } from '../grant-agent.js';
-import { agentKey, aWorld, callOf, carries, REQUESTS, SHEET, SHOP, WALLET, type ToolResult, type World } from './helpers/world.js';
+import { agentKey, aWorld, callOf, carries, PERSON, REQUESTS, SHEET, SHOP, WALLET, type ToolResult, type World } from './helpers/world.js';
 
 let world: World;
 beforeEach(async () => {
@@ -253,7 +253,7 @@ describe('an agent that holds a grant', () => {
     const agent = world.agentWith();
     await approved(agent);
     const [held] = agent.grants;
-    expect(held).toEqual({ grant: expect.any(String), entryNote: expect.any(String), server: SHOP, scopes: ['notes:write'], expires: expect.any(Number) });
+    expect(held).toEqual({ grant: expect.any(String), entryNote: expect.any(String), server: SHOP, scopes: ['notes:write'], issuer: PERSON, expires: expect.any(Number) });
     const again = world.agentWith({ grants: agent.grants });
     expect((await again.request(SAVE)).state).toBe('answered');
     expect(posts().filter((path) => path === '')).toHaveLength(1);

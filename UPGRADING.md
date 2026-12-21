@@ -1,6 +1,34 @@
 # Upgrading @kya-os/mcp
 
 This file holds the detail behind the Upgrading entries in CHANGELOG.md: the steps for each setup, the limits, and the tables of changed refusal reasons.
+
+## Upgrading grant agents from 1.30.0
+
+`createGrantAgent` remembers which issuer first granted the agent access at its server. A later grant from another issuer requires explicit approval. The server still checks the signature on each call.
+
+| Your setup | What to do |
+| --- | --- |
+| One agent per person | Keep the existing setup. A grant from a different issuer now raises `issuer_changed` by default. |
+| An agent shared by several people | Prefer a separate key and agent per person. If users must switch accounts, ask for confirmation in `onIssuerChange` before accepting a new issuer. |
+| An agent that keeps its key across restarts | Save `agent.issuer` with `agent.grants` and pass both back as `issuer` and `grants`, even after the last grant expires. |
+| [Wallet agent example](examples/wallet-agent/README.md) | The terminal asks for confirmation and accepts only `yes`. |
+
+### Restoring saved grants
+
+The agent reads the issuer from each saved credential, including grants saved before `HeldGrant.issuer` existed. The JWT issuer, credential issuer and delegation's `issuerDid` must agree. A missing or inconsistent issuer in the credential or a mismatch with the grant's saved `issuer` causes `createGrantAgent` to throw a `TypeError`. Restore a consistent copy or request a fresh grant.
+
+The agent's active `issuer` can differ from the issuer of an individual saved grant.
+Without an explicit active issuer, the first grant for the current server in the saved list determines it. Grants for other issuers stay in the list and are never sent until their issuer is approved. Expiry or refusal of the active grant does not automatically switch accounts.
+
+### Approving an issuer change
+
+The optional `onIssuerChange({ server, wallet, was, now }, signal)` hook also runs for the first grant, with `was` set to `undefined`. Only `true` accepts the grant and selects the new issuer. Returning false, throwing or timing out refuses the grant with `issuer_changed`. The one-time code has already been spent, so retry with a new request.
+
+The hook has five minutes by default. Set `issuerAnswerMs` to a positive integer up to 2,147,483,647 milliseconds. The signal aborts on timeout. The agent handles approvals one at a time and repeated calls to `collect` for the same request share a decision.
+If the server rejects the first grant before any call succeeds, the agent can forget that provisional issuer when its last grant is dropped.
+
+## Release history
+
 Each release has one section, newest first, and declares every change of behaviour against the release before it.
 CHANGELOG.md says what changed and names the section here that says what to do about it.
 

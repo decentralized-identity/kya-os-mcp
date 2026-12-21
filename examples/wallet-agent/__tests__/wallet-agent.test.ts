@@ -68,6 +68,17 @@ describe('a person approves', () => {
     await at.heard('add_note answered: Saved. Notes: 1');
   });
 
+  it('takes the first grant where the lines have ended, as with input that is piped in', async () => {
+    const here = await world();
+    const at = await terminal(here);
+    at.type('add_note {"text":"hello"}');
+    const id = requestIn(await at.heard(SHEET));
+    at.type(undefined);
+    await at.heard('Waiting for your answer to the link.');
+    await bring(here, id);
+    await at.heard('add_note answered: Saved. Notes: 1');
+  });
+
   it('runs other calls while it waits, and both calls that wait for one answer', async () => {
     const here = await world();
     const at = await terminal(here);
@@ -143,6 +154,114 @@ describe('nothing comes of it', () => {
     expect(await at.heard('The server refused the grant')).toMatch(/^The server refused the grant, so add_note did not run: .*revoked/);
     at.type('add_note {"text":"again"}');
     await at.heard(SHEET, 2);
+  });
+
+  describe('a grant of another issuer than the first', () => {
+    /** The person has the grant stopped, and the wallet then gives the next one as another person. Returns the terminal, with the question asked. */
+    async function askedAbout(here: World) {
+      const at = await terminal(here);
+      at.type('add_note {"text":"hello"}');
+      await bring(here, requestIn(await at.heard(SHEET)));
+      await at.heard('Saved. Notes: 1');
+      expect(await at.heard('The grant is issued as')).toContain('issued as did:web:person.example, by did:web:wallet.example');
+      here.now.stopped = [7];
+      at.type('add_note {"text":"again"}');
+      await at.heard('The server refused the grant');
+      at.type('add_note {"text":"again"}');
+      const link = await at.heard(SHEET, 2);
+      here.now.stopped = [];
+      here.wallet.issuer = () => here.other;
+      await bring(here, requestIn(link));
+      await at.heard('This agent first took a grant issued as did:web:person.example.');
+      return at;
+    }
+
+    it('names both DIDs, the wallet and the server, and takes the grant on a yes only', async () => {
+      const here = await world();
+      const at = await askedAbout(here);
+      const question = at.said.find((line) => line.startsWith('This agent first took'))!;
+      expect(question).toContain('A new grant is issued as did:web:other-person.example, by did:web:wallet.example, for did:web:localhost');
+      expect(at.said.at(-1)).toMatch(/Anything else is no\.$/);
+      at.type('yes');
+      await at.heard('add_note answered: Saved. Notes: 2');
+    });
+
+    it('is answered by a person who typed the code, and not made to wait for the time to run out', async () => {
+      const here = await world();
+      const at = await terminal(here);
+      at.type('add_note {"text":"hello"}');
+      here.wallet.approve(requestIn(await at.heard(SHEET)));
+      at.type('K7M2X9QD');
+      await at.heard('Saved. Notes: 1');
+      here.now.stopped = [7];
+      at.type('add_note {"text":"again"}');
+      await at.heard('The server refused the grant');
+      at.type('add_note {"text":"again"}');
+      const link = await at.heard(SHEET, 2);
+      here.now.stopped = [];
+      here.wallet.issuer = () => here.other;
+      here.wallet.approve(requestIn(link));
+      at.type('K7M2X9QD');
+      await at.heard('This agent first took a grant issued as did:web:person.example.');
+      at.type('yes');
+      await at.heard('add_note answered: Saved. Notes: 2');
+    });
+
+    it('reads the line that answers the question even where another call was typed at once after the code', async () => {
+      const here = await world();
+      const at = await terminal(here);
+      at.type('add_note {"text":"hello"}');
+      here.wallet.approve(requestIn(await at.heard(SHEET)));
+      at.type('K7M2X9QD');
+      await at.heard('Saved. Notes: 1');
+      here.now.stopped = [7];
+      at.type('add_note {"text":"again"}');
+      await at.heard('The server refused the grant');
+      at.type('add_note {"text":"again"}');
+      const link = await at.heard(SHEET, 2);
+      here.now.stopped = [];
+      here.wallet.issuer = () => here.other;
+      here.wallet.approve(requestIn(link));
+      at.type('K7M2X9QD');
+      at.type('add_note {"text":"three"}');
+      await at.heard('This agent first took a grant issued as did:web:person.example.');
+      at.type('yes');
+      await at.heard('add_note answered: Saved. Notes: 2');
+      await at.heard('add_note answered: Saved. Notes: 3');
+    });
+
+    it('says no at once where the lines end straight after the code, and does not show a question nobody can answer', async () => {
+      const here = await world();
+      const at = await terminal(here);
+      at.type('add_note {"text":"hello"}');
+      here.wallet.approve(requestIn(await at.heard(SHEET)));
+      at.type('K7M2X9QD');
+      await at.heard('Saved. Notes: 1');
+      here.now.stopped = [7];
+      at.type('add_note {"text":"again"}');
+      await at.heard('The server refused the grant');
+      at.type('add_note {"text":"again"}');
+      const link = await at.heard(SHEET, 2);
+      here.now.stopped = [];
+      here.wallet.issuer = () => here.other;
+      here.wallet.approve(requestIn(link));
+      at.type('K7M2X9QD');
+      at.type(undefined);
+      await at.heard('was not accepted');
+      expect(at.said.join('\n')).not.toContain('This agent first took a grant');
+      expect(at.said.join('\n')).not.toContain('Saved. Notes: 2');
+    });
+
+    it('does not take it on a no, or on any other word, and says what to do', async () => {
+      for (const answer of ['no', 'maybe', 'y', 'y e s']) {
+        const here = await world();
+        const at = await askedAbout(here);
+        at.type(answer);
+        expect(await at.heard('was not accepted')).toContain('add_note did not run. The grant is of the issuer did:web:other-person.example');
+        await at.heard('type the line again for a new link and answer yes when asked');
+        expect(at.said.join('\n')).not.toContain('Saved. Notes: 2');
+      }
+    });
   });
 
   it('goes to no wallet but its own, where the server lists another', async () => {

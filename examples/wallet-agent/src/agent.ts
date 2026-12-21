@@ -9,6 +9,7 @@ import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/
 import { ResultSchema } from '@modelcontextprotocol/sdk/types.js';
 import { NodeCryptoProvider, generateIdentity, type FetchProvider } from '@kya-os/mcp';
 import { GrantAgentError, createGrantAgent, openLoopback, refusalReadingFetch, type CollectOutcome, type GrantApproval } from '@kya-os/mcp/agent';
+import { createIssuerQuestions } from './issuer-question.js';
 
 export interface WalletAgentOptions {
   /** The address of the MCP server. */
@@ -36,6 +37,8 @@ export async function startWalletAgent({ serverUrl, wallet, fetchProvider, pollM
   // Where no address can be opened on this machine, the person types the code.
   const loopback = await openLoopback().catch(() => undefined);
 
+  // A grant of another issuer than the first is put to the person at the terminal, and is not taken on any answer but yes.
+  const questions = createIssuerQuestions();
   const agent = createGrantAgent({
     identity,
     crypto,
@@ -43,6 +46,7 @@ export async function startWalletAgent({ serverUrl, wallet, fetchProvider, pollM
     wallets: [wallet],
     name: 'Wallet agent example',
     loopback: loopback?.address,
+    onIssuerChange: questions.ask,
     fetchProvider,
     send: (request) => client.request(request, ResultSchema),
   });
@@ -81,6 +85,7 @@ export async function startWalletAgent({ serverUrl, wallet, fetchProvider, pollM
 
   return {
     did: identity.did,
+    questions,
     request: agent.request,
     answerTo,
     async close(): Promise<void> {

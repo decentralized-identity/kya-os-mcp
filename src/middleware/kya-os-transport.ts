@@ -35,7 +35,7 @@ import {
   withoutPrivateMembers,
 } from "./with-kya-os.session.js";
 import { logger } from "../logging/index.js";
-import { ensurePersonGrantRefusals } from "./person-grant-refusals.js";
+import { ensurePersonGrantRefusals } from "./person-grant-startup.js";
 import { isRecord } from "../utils/guards.js";
 
 /**

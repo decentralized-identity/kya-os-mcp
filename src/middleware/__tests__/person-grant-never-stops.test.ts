@@ -1,7 +1,4 @@
-/**
- * Nothing the refusal suite does, short of a bad grant admitted (and "strict"), may stop a server from starting: a throw planted in each step
- * outside the run, the key and the lookup of the check included, is logged and the server serves. And a run that ran out of time stops.
- */
+/** Default enforcement logs setup errors. Strict enforcement requires a complete pass. */
 import { describe, expect, it, vi } from 'vitest';
 
 const plant = vi.hoisted(() => ({ host: undefined as Error | undefined, key: undefined as Error | undefined }));
@@ -24,7 +21,7 @@ import { NodeCryptoProvider } from '../../__tests__/utils/node-crypto-provider.j
 import { didKeyFragment, generateDidKeyFromBase64 } from '../../utils/did-helpers.js';
 import { logger } from '../../logging/index.js';
 import type { StatusListResolver } from '../../delegation/vc-verifier.types.js';
-import { RUN_BUDGET_MS, runPersonGrantRefusals } from '../person-grant-refusals.js';
+import { PersonGrantRefusalError, RUN_BUDGET_MS, runPersonGrantRefusals } from '../person-grant-refusals.js';
 import { withTimersHeld } from './helpers/delegation-gate-server.js';
 import { createPresentedGrantCheck } from '../presented-grant-check.js';
 import { MemoryNonceCacheProvider } from '../../providers/memory.js';
@@ -40,30 +37,31 @@ async function make(delegation: Record<string, unknown> = {}) {
 }
 
 describe('a throw planted outside the run', () => {
-  it.each([
-    ['the lookup of the check', 'host'],
-    ['the key of the server\'s settings', 'key'],
-  ] as const)('in %s is logged, and the server serves', async (_, where) => {
+  it.each(['host', 'key', 'timer'] as const)('handles a %s setup failure according to the startup mode', async (where) => {
     const error = vi.spyOn(logger, 'error').mockImplementation(() => undefined);
-    const kyaos = await make();
-    plant[where] = new Error(`planted in ${where}`);
+    const failure = new Error(`planted in ${where}`);
     try {
-      expect(await serveInProcess(kyaos).tool('t', reply)({})).toBeDefined();
-      expect(error.mock.calls.map((call) => String(call[0])).join('\n')).toMatch(new RegExp(`planted in ${where}`));
-      expect(kyaos.refusalReport?.()).toBeUndefined();
+      for (const mode of ['enforce', 'strict'] as const) {
+        const middleware = await make({ refusalSuite: mode });
+        const timer = where === 'timer' ? vi.spyOn(globalThis, 'setTimeout').mockImplementationOnce(() => { throw failure; }) : undefined;
+        if (where !== 'timer') plant[where] = failure;
+        try {
+          const call = serveInProcess(middleware).tool('t', reply)({});
+          if (mode === 'strict') {
+            await expect(call).rejects.toBeInstanceOf(PersonGrantRefusalError);
+          } else {
+            await expect(call).resolves.toBeDefined();
+          }
+          expect(error).toHaveBeenCalledWith(expect.stringContaining(failure.message));
+          error.mockClear();
+        } finally {
+          timer?.mockRestore();
+          plant.host = plant.key = undefined;
+        }
+      }
     } finally {
-      plant.host = plant.key = undefined;
       error.mockRestore();
     }
-  });
-
-  it('in a timer the run sets is logged, and the server serves', async () => {
-    const error = vi.spyOn(logger, 'error').mockImplementation(() => undefined);
-    const kyaos = await make();
-    const timer = vi.spyOn(globalThis, 'setTimeout').mockImplementationOnce(() => { throw new Error('planted in a timer'); });
-    expect(await serveInProcess(kyaos).tool('t', reply)({})).toBeDefined();
-    timer.mockRestore();
-    error.mockRestore();
   });
 
   it('still refuses to serve for the one thing it should: a bad grant admitted', async () => {
@@ -97,18 +95,35 @@ describe('a run that ran out of time', () => {
     }
   });
 
-  it('stops: it asks no more of the server\'s hooks, and writes no line after it said it did not finish', async () => {
-    let asked = 0;
-    const slow: StatusListResolver = { checkStatus: async () => { asked += 1; await new Promise((resolve) => setTimeout(resolve, 150)); return false; } };
-    const check = createPresentedGrantCheck({ cryptoProvider: crypto, nonceCache: new MemoryNonceCacheProvider(), delegation: { statusListResolver: slow } as never, statusListCacheTtlMs: 0 });
+  it('stops checking when the deadline expires even if a pending resolver later answers', async () => {
+    let release!: () => void;
+    const pending = new Promise<void>((resolve) => { release = resolve; });
+    const checkStatus = vi.fn(async () => {
+      vi.advanceTimersByTime(100);
+      await pending;
+      return false;
+    });
+    const check = createPresentedGrantCheck({
+      cryptoProvider: crypto,
+      nonceCache: new MemoryNonceCacheProvider(),
+      delegation: { statusListResolver: { checkStatus } },
+      statusListCacheTtlMs: 0,
+    });
     const error = vi.spyOn(logger, 'error').mockImplementation(() => undefined);
-    const report = await runPersonGrantRefusals(check, { serverDid: 'did:web:shop.example', trustedRootWallets: ['did:web:real-wallet.example'] }, { totalTimeoutMs: 100 });
-    expect(report.status).toBe('unfinished');
-    const linesThen = error.mock.calls.length;
-    const askedThen = asked;
-    await new Promise((resolve) => setTimeout(resolve, 900));
-    expect(error.mock.calls.length).toBe(linesThen);
-    expect(asked).toBe(askedThen);
-    error.mockRestore();
+    try {
+      await withTimersHeld(async () => {
+        const server = { serverDid: 'did:web:shop.example', trustedRootWallets: ['did:web:real-wallet.example'] };
+        const report = await runPersonGrantRefusals(check, server, { totalTimeoutMs: 100 });
+        expect(report.status).toBe('unfinished');
+        const lines = error.mock.calls.length;
+        release();
+        await vi.advanceTimersByTimeAsync(0);
+        expect(error).toHaveBeenCalledTimes(lines);
+        expect(checkStatus).toHaveBeenCalledTimes(1);
+      });
+    } finally {
+      release();
+      error.mockRestore();
+    }
   });
 });

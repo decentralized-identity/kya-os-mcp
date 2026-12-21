@@ -12,6 +12,7 @@ import { generateDidKeyFromBase64, didKeyFragment } from '../../utils/did-helper
 import { createKyaOsMiddleware } from '../with-kya-os.js';
 import { withKyaOs } from '../with-kya-os-server.js';
 import { toMcpToolCallback } from '../mcp-tool-callback.js';
+import { withTimersHeld } from './helpers/delegation-gate-server.js';
 import { serveInProcess } from '../serve-in-process.js';
 import { createPresentedGrantCheck, type PresentedGrantServer } from '../presented-grant-check.js';
 import { PersonGrantRefusalError, runPersonGrantRefusals } from '../person-grant-refusals.js';
@@ -27,7 +28,7 @@ describe('a correct server', () => {
     const report = await runPersonGrantRefusals(checkOf(), SERVER);
     expect(report.status).toBe('passed');
     expect(report.control).toBe('admitted');
-    expect(report.cases.length).toBeGreaterThanOrEqual(18);
+    expect(report.cases).toHaveLength(22);
     expect(report.cases.filter((one) => one.outcome !== 'refused')).toEqual([]);
     for (const one of report.cases) expect(one.expected, one.name).toContain(one.code);
   });
@@ -92,8 +93,9 @@ describe('a probe cannot be switched on for a real call', () => {
   it('is no member a caller can set: a trust object carrying any probe-looking member changes nothing, and a real call that presents the probe\'s grant is refused', async () => {
     const check = checkOf();
     const captured: { grant?: string; note?: string } = {};
-    const { grantOfProbe } = await import('../person-grant-refusals.js');
-    const good = await grantOfProbe(crypto, SERVER.serverDid);
+    const { createGrantFixtures } = await import('../person-grant-fixtures.js');
+    const prepare = await createGrantFixtures(crypto, SERVER.serverDid);
+    const good = await prepare();
     captured.grant = good.grant;
     captured.note = good.note;
     const verdict = await check.check({ toolName: 'probe.run', args: {}, grant: good.grant, entryNote: good.note, holderProof: good.proof }, { ...SERVER, probe: true, kit: {}, trustedRootWallets: ['did:web:real-wallet.example', 'did:web:wallet.probe.invalid'] } as never);
@@ -111,14 +113,31 @@ describe('a probe cannot be switched on for a real call', () => {
 });
 
 describe('a run that cannot finish', () => {
+  it.each([0, -1, Number.NaN, Infinity, 2 ** 31])('rejects an invalid run budget of %s before invoking hooks', async totalTimeoutMs => {
+    const checkStatus = vi.fn(async () => false);
+    await expect(runPersonGrantRefusals(checkOf({ statusListResolver: { checkStatus } }), SERVER, { totalTimeoutMs }))
+      .rejects.toThrow(/totalTimeoutMs/);
+    expect(checkStatus).not.toHaveBeenCalled();
+  });
+
   it('is unfinished, not failed, where the server\'s own status resolver does not answer within its timeout, and is never silent', async () => {
     const error = vi.spyOn(logger, 'error').mockImplementation(() => undefined);
-    const hangs: StatusListResolver = { checkStatus: () => new Promise<boolean>(() => undefined) };
-    const report = await runPersonGrantRefusals(checkOf({ statusListResolver: hangs, dependencyTimeoutMs: 100 }), SERVER);
-    expect(report.status).toBe('unfinished');
-    expect(report.control).toBe('unfinished');
-    expect(error).toHaveBeenCalledTimes(1);
-    error.mockRestore();
+    const hangs: StatusListResolver = {
+      checkStatus: () => {
+        vi.advanceTimersByTime(100);
+        return new Promise<boolean>(() => undefined);
+      },
+    };
+    try {
+      await withTimersHeld(async () => {
+        const report = await runPersonGrantRefusals(checkOf({ statusListResolver: hangs, dependencyTimeoutMs: 100 }), SERVER);
+        expect(report.status).toBe('unfinished');
+        expect(report.control).toBe('unfinished');
+        expect(error).toHaveBeenCalledTimes(1);
+      });
+    } finally {
+      error.mockRestore();
+    }
   });
 });
 
@@ -148,6 +167,20 @@ describe('a server that lists wallets, at its start', () => {
     const resolver: StatusListResolver = { checkStatus: async () => { counter.asked += 1; return false; } };
     return { counter, resolver };
   };
+
+  it('does not repeat the revocation probes for tool calls or equivalent starts', async () => {
+    const isRevoked = vi.fn(async () => ({ revoked: false }));
+    const { make } = await gateOf({ revocationChecker: { isRevoked } });
+    const middleware = make();
+    const tool = serveInProcess(middleware).tool('t', reply);
+    await tool({});
+    expect(middleware.refusalReport?.()?.status).toBe('passed');
+    const calls = isRevoked.mock.calls.length;
+    expect(calls).toBeGreaterThan(0);
+    await tool({});
+    await serveInProcess(make()).tool('t', reply)({});
+    expect(isRevoked).toHaveBeenCalledTimes(calls);
+  });
 
   it('serves where its own check refuses every bad grant, and keeps the report', async () => {
     const { make } = await gateOf({});

@@ -8,6 +8,7 @@
 import type { DIDDocument, DIDResolver } from "../delegation/vc-verifier.types.js";
 import type { CryptoProvider, NonceCacheProvider } from "../providers/base.js";
 import type { PrivateNetworkTransport } from "../utils/private-network-rule.js";
+import type { PersonGrantRefusalReport } from "./person-grant-refusals.js";
 import type { HolderRule } from "./with-kya-os.holder.js";
 import type { CallTrust, PresentationCheck } from "./with-kya-os.presentation.js";
 
@@ -51,7 +52,15 @@ export function frontedBy(kit: ProbeKit, own: DIDResolver): DIDResolver {
 }
 
 /** How a server that lists wallets treats the suite at its start: not at all, log what it finds, refuse to serve on a failure, or on anything but a pass. */
-export type RefusalSuiteMode = "off" | "warn" | "enforce" | "strict";
+export const REFUSAL_SUITE_MODES = ["enforce", "strict", "warn", "off"] as const;
+export type RefusalSuiteMode = (typeof REFUSAL_SUITE_MODES)[number];
+
+/** Only a middleware that runs automatic checks needs a cache key and a startup result. */
+export interface ProbeStartup {
+  readonly mode: Exclude<RefusalSuiteMode, "off">;
+  readonly key: () => string;
+  report?: PersonGrantRefusalReport;
+}
 
 /** What the suite takes of a server's own check: the check itself and the settings it reads a call by. */
 export interface ProbeHost {
@@ -64,21 +73,22 @@ export interface ProbeHost {
   readonly holderRule: (serverDid: string, nonces: NonceCacheProvider) => HolderRule;
   /** A store of used proofs of the probe's own, that nothing else reads. */
   readonly throwawayNonces: () => NonceCacheProvider;
-  readonly mode: RefusalSuiteMode;
-  /** The server, its settings and the identities of its hooks. Two servers with one key run the suite once. */
-  readonly key: string;
 }
 
-const hosts = new WeakMap<object, (server?: unknown) => ProbeHost | undefined>();
+type MakeHost = (server?: unknown) => ProbeHost | undefined;
+const hosts = new WeakMap<object, { make: MakeHost; startup?: ProbeStartup }>();
 
-/** Remember how to reach the check behind `handle`, the object a host holds: private to the package, and never a member of `handle`. */
-export function registerProbeHost(handle: object, make: (server?: unknown) => ProbeHost | undefined): void {
-  hosts.set(handle, make);
+/** Keep the check and the startup policy private, off the handle callers can inspect or alter. */
+export function registerProbeHost(handle: object, make: MakeHost, startup?: ProbeStartup): void {
+  hosts.set(handle, { make, startup });
 }
 
-/** The check behind `handle`, for the server it answers for (`server`, where it answers for many), or `undefined` for anything else. */
 export function probeHostOf(handle: object, server?: unknown): ProbeHost | undefined {
-  return hosts.get(handle)?.(server);
+  return hosts.get(handle)?.make(server);
+}
+
+export function probeStartupOf(handle: object): ProbeStartup | undefined {
+  return hosts.get(handle)?.startup;
 }
 
 /** A weak key keeps neither a hook nor the client it closes over alive. */

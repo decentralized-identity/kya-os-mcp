@@ -9,7 +9,6 @@ import { didKeyFragment, generateDidKeyFromBase64 } from '../../utils/did-helper
 import { logger } from '../../logging/index.js';
 import type { StatusListResolver } from '../../delegation/vc-verifier.types.js';
 import { settingsKey } from '../person-grant-probe-kit.js';
-import { personGrantRefusalMemory } from '../person-grant-refusals.js';
 import { serveInProcess } from '../serve-in-process.js';
 import { createKyaOsMiddleware } from '../with-kya-os.js';
 
@@ -97,15 +96,20 @@ describe('once for a server and its settings, whatever state a hook has', () => 
 });
 
 describe('what a process remembers of runs', () => {
-  it('is bounded, however many servers with other identities start', async () => {
+  it('evicts the oldest of 65 settings and preserves the most recent result', async () => {
     const error = quietly();
-    for (let i = 0; i < 70; i += 1) {
-      const make = await serverOf();
-      await serveInProcess(make()).tool('t', reply)({});
+    const checkStatus = vi.fn(async () => true);
+    const make = await serverOf({ statusListResolver: { checkStatus } });
+    const start = (dependencyTimeoutMs: number) => serveInProcess(make({ dependencyTimeoutMs })).tool('t', reply)({});
+    try {
+      for (let n = 0; n < 65; n++) await start(1000 + n);
+      const before = checkStatus.mock.calls.length;
+      await start(1064);
+      expect(checkStatus).toHaveBeenCalledTimes(before);
+      await start(1000);
+      expect(checkStatus.mock.calls.length).toBeGreaterThan(before);
+    } finally {
+      error.mockRestore();
     }
-    const { runs, reports } = personGrantRefusalMemory();
-    expect(runs).toBeLessThanOrEqual(64);
-    expect(reports).toBeLessThanOrEqual(64);
-    error.mockRestore();
   }, 60_000);
 });

@@ -42,7 +42,7 @@ import type { DelegationCheck } from "./with-kya-os.delegation-check.js";
 import { sanitizeForMessage } from "./with-kya-os.helpers.js";
 import { assertAtomicNonces, checkHolder, proveBareCall } from "./with-kya-os.holder.js";
 import { createPresentationCheck, type CallTrust } from "./with-kya-os.presentation.js";
-import { registerProbeHost, settingsKey } from "./person-grant-probe-kit.js";
+import { registerProbeHost } from "./person-grant-probe-kit.js";
 import { MemoryNonceCacheProvider } from "../providers/memory.js";
 
 /** What {@link createPresentedGrantCheck} is built from: how grants are read, and nothing of whose roots are taken. */
@@ -383,8 +383,6 @@ export function createPresentedGrantCheck(options: PresentedGrantCheckOptions): 
       presentation,
       holderRule: (serverDid, nonces) => ({ serverDid, holderBinding, requestBinding, proofVerifier: proofVerifierFor(serverDid, nonces), hash }),
       throwawayNonces: () => new MemoryNonceCacheProvider(),
-      mode: "off",
-      key: settingsKey(trust.serverDid, options.delegation, { cryptoProvider, wallets: trust.trustedRootWallets, issuers: trust.trustedRootIssuers, operatorList: trust.operatorList, development, holderBinding, requestBinding, didCacheTtlMs, statusListCacheTtlMs }),
     };
   });
   return checker;

@@ -10,7 +10,7 @@ import { runPersonGrantRefusals } from '../person-grant-refusals.js';
 import { createPresentedGrantCheck } from '../presented-grant-check.js';
 import type { KyaOsMiddleware } from '../with-kya-os.types.js';
 
-const INTERNAL = /muteLinesWhile|probeKitOf|probeTrust|frontedBy|registerProbeHost|probeHostOf|noteVerification|verificationOf|settingsKey|ensurePersonGrantRefusals|refusalReportOf|grantOfProbe|personGrantRefusalMemory|isProbeDid|PROBE_TLD/;
+const INTERNAL = /buildRevocationChecker|createGrantFixtures|runWithin|probeStartupOf|probeKitOf|probeTrust|frontedBy|registerProbeHost|probeHostOf|noteVerification|verificationOf|settingsKey|ensurePersonGrantRefusals|refusalReportOf|grantOfProbe|personGrantRefusalMemory|isProbeDid|PROBE_TLD/;
 
 describe('every path of the package\'s exports', () => {
   const manifest = JSON.parse(readFileSync(new URL('../../../package.json', import.meta.url), 'utf8')) as { exports: Record<string, string | { default?: string }> };

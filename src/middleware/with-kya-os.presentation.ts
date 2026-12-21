@@ -115,7 +115,7 @@ export function createPresentationCheck(deps: PresentationDeps, reading: Present
       const statuses =
         delegationConfig?.statusListResolver !== undefined || statusListResolver === undefined
           ? statusListResolver
-          : createStatusListReader({ fetchProvider: kit.listFetch, didResolver: front, dependencyTimeoutMs, cacheTtlMs: 0, development });
+          : createStatusListReader({ fetchProvider: kit.listFetch, didResolver: front, dependencyTimeoutMs, cacheTtlMs: 0, development, reportFailures: false });
       parts = { verifier: verifierOver(front, statuses, false), didResolver: front, statusListConfigured: statuses !== undefined };
       probeParts.set(kit, parts);
     }

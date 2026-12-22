@@ -738,6 +738,9 @@ A server that keeps grants keeps the showing with its grant and checks it again 
 | `attestation_required`, where the grant came with no showing | At once |
 | `attestation_required`, where it came with one | As for [a grant the server refuses](#a-grant-the-server-refuses). The grant stays held for the tools that ask for nothing |
 
+It counts these refusals for each tool by itself, since what one tool takes another may not: two tools of one scope can ask for different levels or issuers.
+Before the person is asked, it tries another grant it holds whose showing that tool has not refused.
+
 A server with a gate of its own gives `offerGrantRequest` the check as `attestations`, with the wallets its `walletsTaking` answers.
 It gives `createPresentedGrantCheck` its `identity`, and each call the tool's `attestations` and the `showing` the call carried.
 A refusal of the showing has the stage `showing`.

@@ -215,7 +215,8 @@ function waited<Key>(since: { get(key: Key): number | undefined; set(key: Key, a
 type Aside = ReadonlyMap<IssuedGrant, GrantRefusal>;
 
 /** When the server first refused each grant it has checked and not taken since, and when it first said that it could not check one it has taken no call under since. */
-const refusals = (): Record<'refusedAt' | 'uncheckedAt', WeakMap<IssuedGrant, number>> => ({ refusedAt: new WeakMap(), uncheckedAt: new WeakMap() });
+type Refusals = Record<'refusedAt' | 'uncheckedAt', WeakMap<IssuedGrant, number>>;
+const refusals = (): Refusals => ({ refusedAt: new WeakMap(), uncheckedAt: new WeakMap() });
 
 /** The key of the scopes a call needs. */
 const keyOf = (scopes: readonly string[]): string => scopes.join(' ');
@@ -283,10 +284,14 @@ export function createGrantAgent<Result>(options: GrantAgentOptions<Result>): Gr
   let held = options.grants?.map(restoreGrant) ?? [];
   const keeper = createIssuerKeeper({ issuer: options.issuer, onIssuerChange, answerMs: issuerAnswerMs, held: () => held, server: () => server });
   const ofGrants = refusals();
-  /** The same of what was shown with each grant, of which only a tool that asks for it tells anything. */
-  const ofShowings = refusals();
-  /** The tools, or other methods, that were found to ask what a person shows. */
-  const showers = new Set<string>();
+  /** The tools, or other methods, that were found to ask what a person shows, each with the same of what was shown with each grant: what one tool takes, another may not. */
+  const showers = new Map<string, Refusals>();
+  /** The refusals of what was shown to the tool `named`, which asks for it. */
+  function ofShowings(named: string): Refusals {
+    const known = showers.get(named) ?? refusals();
+    showers.set(named, known);
+    return known;
+  }
   /**
    * By the scopes a call needs, when the server first said that it could not check a grant it keeps for them, with no other answer to a call that needs
    * them since.
@@ -311,9 +316,12 @@ export function createGrantAgent<Result>(options: GrantAgentOptions<Result>): Gr
     return held.filter((grant) => grant.server === server && keeper.sends(grant) && !aside.has(grant)).reverse();
   }
 
-  /** The newest grant that covers `scopes`, and that came with a showing where the tool `named` asks for one. */
-  const grantFor = (scopes: readonly string[], aside: Aside, named: string): IssuedGrant | undefined =>
-    usable(aside).find((grant) => scopes.every((scope) => grant.scopes.includes(scope)) && (grant.showing !== undefined || !showers.has(named)));
+  /** The newest grant that covers `scopes`. Where the tool `named` asks for a showing, it is one that came with one, and first of those one whose showing the tool has not refused. */
+  function grantFor(scopes: readonly string[], aside: Aside, named: string): IssuedGrant | undefined {
+    const refused = showers.get(named)?.refusedAt;
+    const covering = usable(aside).filter((grant) => scopes.every((scope) => grant.scopes.includes(scope)) && (refused === undefined || grant.showing !== undefined));
+    return covering.find((grant) => !refused?.has(grant)) ?? covering[0];
+  }
 
   /** Those of `scopes` the person did not allow, by the newest grant that was asked each. */
   function leftOut(scopes: readonly string[], aside: Aside): string[] {
@@ -371,7 +379,7 @@ export function createGrantAgent<Result>(options: GrantAgentOptions<Result>): Gr
     const refusal = grantRefusalIn(answer);
     const named = nameOf(request);
     if (refusal === undefined) {
-      const taken = showers.has(named) ? [ofGrants, ofShowings] : [ofGrants];
+      const taken = showers.has(named) ? [ofGrants, ofShowings(named)] : [ofGrants];
       for (const { refusedAt } of taken) refusedAt.delete(grant);
       // The server took a call under it, so the grant's issuer is the first for good. A call that never reached the server proves nothing.
       if ('result' in answer) {
@@ -383,17 +391,22 @@ export function createGrantAgent<Result>(options: GrantAgentOptions<Result>): Gr
     }
     // It holds for what it grants, and this request needs something else now.
     if (refusal.error === INSUFFICIENT_SCOPE) return undefined;
-    const ofShowing = refusal.error === ATTESTATION_REQUIRED;
-    if (ofShowing) showers.add(named);
+    const ofShowing = refusal.error === ATTESTATION_REQUIRED ? ofShowings(named) : undefined;
     // Nothing was shown with it, so the person has not been asked yet.
-    if (ofShowing && grant.showing === undefined) return undefined;
-    const { refusedAt, uncheckedAt } = ofShowing ? ofShowings : ofGrants;
+    if (ofShowing !== undefined && grant.showing === undefined) return undefined;
+    const { refusedAt, uncheckedAt } = ofShowing ?? ofGrants;
     const refused: GrantAgentOutcome<Result> = { state: 'refused', ...refusal };
     if (refusal.unchecked) {
       if (waited(uncheckedAt, grant) < UNCHECKED_FOR_MS && !again) return refused;
     } else {
       const first = !refusedAt.has(grant);
       const isNew = waited(refusedAt, grant) < NEW_GRANT_FOR_MS && !usedBefore.has(grant);
+      // Another grant may have come with what this tool takes.
+      const other = ofShowing && grantFor(needs.get(named) ?? [], new Map([...aside, [grant, refusal]]), named);
+      if (other !== undefined && !refusedAt.has(other)) {
+        aside.set(grant, refusal);
+        return underGrant(request, other, again, aside);
+      }
       if (first || (isNew && !again)) return refused;
     }
     aside.set(grant, refusal);
@@ -574,7 +587,7 @@ export function createGrantAgent<Result>(options: GrantAgentOptions<Result>): Gr
     const need = needed.scopes.length > 0 && needed.scopes.every((scope) => asked.scopes.includes(scope)) ? needed.scopes : asked.scopes;
     needs.set(named, need);
     if (asked.attestations === undefined) showers.delete(named);
-    else showers.add(named);
+    else ofShowings(named);
     const enough = grantFor(need, aside, named);
     const outcome = enough === undefined ? undefined : await underGrant(made, enough, askAgain, aside);
     if (outcome !== undefined) return ends(outcome, need);

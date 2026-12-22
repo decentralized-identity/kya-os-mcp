@@ -15,12 +15,15 @@ import type { GrantAgent, GrantAgentOutcome, GrantApproval } from '../index.js';
 import { aWorld, callOf, carries, PERSON, WALLET, WALLET_SERVICE, type ToolResult, type World } from './helpers/world.js';
 
 const CHECK_LIST = 'https://checks.example/status/1';
+/** Another issuer, whose check one tool takes and no other. */
+const ABROAD = 'did:web:abroad.example';
 const PURPOSE = 'We sell this medicine to checked people only.';
 const CHECK = checkedPerson({ issuers: [ISSUER], minLevel: 'IAL2', purpose: PURPOSE });
 const STRICTER = checkedPerson({ issuers: [ISSUER], minLevel: 'IAL3', purpose: PURPOSE });
 const TOOLS = {
   order_medicine: { scopeId: 'medicine:order', attestations: CHECK },
   order_opiates: { scopeId: 'medicine:order', attestations: STRICTER },
+  order_abroad: { scopeId: 'medicine:order', attestations: checkedPerson({ issuers: [ABROAD], purpose: PURPOSE }) },
   repeat_order: { scopeId: 'medicine:order' },
 };
 const ORDER = callOf('order_medicine');
@@ -30,6 +33,7 @@ let world: World;
 let agent: GrantAgent<ToolResult>;
 /** What the person's wallet keeps of them: the credential it shows next. */
 let credential: (changes?: CredentialChanges) => string;
+let presentationKey: string;
 let shows: (request: GrantRequest, grant: string, changes?: CredentialChanges) => Promise<string>;
 
 /** The wallet says that it shows `kinds`, or says nothing. */
@@ -45,6 +49,7 @@ beforeEach(async () => {
   world = await aWorld({}, TOOLS);
   const { presentation, document } = await checkedPersonAt(PERSON, world.person.key);
   const { issuer, document: issuerDocument } = issuerAt();
+  presentationKey = presentation.privateKey;
   world.documents.set(PERSON, { ...document, service: [listSignerService(WALLET)] } as DIDDocument);
   world.documents.set(ISSUER, issuerDocument);
   sayTheWalletShows(['KYCCredential']);
@@ -216,6 +221,46 @@ describe('what was shown, once the server takes it again', () => {
     world.lists[CHECK_LIST] = 'stopped';
     expect(await agent.request(ORDER)).toMatchObject({ state: 'refused' });
     expect(asked()).toBe(1);
+  });
+});
+
+describe('two tools of one scope that ask for different checks', () => {
+  /** What `rounds` rounds of a call to each tool came to, where the person approves whatever is asked and shows `showsFor` it. */
+  async function rounds(tools: readonly string[], showsFor: (asked: NonNullable<GrantRequest['attestations']>[number]) => string): Promise<string[][]> {
+    world.wallet.showing = async (request, grant) =>
+      makeShowing({ request, grant, person: { did: PERSON, privateKey: presentationKey }, credentials: { KYCCredential: showsFor(request.attestations![0]!) } });
+    const states: string[][] = [];
+    for (let round = 0; round < 4; round += 1) {
+      const came: string[] = [];
+      for (const tool of tools) {
+        const outcome = await agent.request(callOf(tool));
+        came.push(outcome.state);
+        if (outcome.state === 'approval-needed') await approves(outcome);
+      }
+      states.push(came);
+    }
+    return states;
+  }
+
+  it('has the person asked for the higher one, whatever calls the other tool takes meanwhile, and once', async () => {
+    expect(await rounds(['order_medicine', 'order_opiates'], ({ minLevel }) => credential({ level: minLevel }))).toEqual([
+      ['approval-needed', 'refused'], ['answered', 'approval-needed'], ['answered', 'answered'], ['answered', 'answered'],
+    ]);
+    expect(asked()).toBe(2);
+  });
+
+  it('uses for each the grant that came with what it takes, and has nobody asked in turns', async () => {
+    const { issuer: abroad, document } = issuerAt(ABROAD);
+    world.documents.set(ABROAD, document);
+    expect(await rounds(['order_medicine', 'order_abroad'], ({ issuers }) => (issuers.includes(ABROAD) ? checkedIdentity(abroad, PERSON) : credential()))).toEqual([
+      ['approval-needed', 'refused'], ['answered', 'approval-needed'], ['answered', 'answered'], ['answered', 'answered'],
+    ]);
+    expect(asked()).toBe(2);
+    // Each is found at the first try by now.
+    const before = world.sent.length;
+    await agent.request(ORDER);
+    await agent.request(callOf('order_abroad'));
+    expect(world.sent.length - before).toBe(2);
   });
 });
 

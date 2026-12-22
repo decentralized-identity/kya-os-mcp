@@ -12,8 +12,10 @@
  * must never be committed over an existing suiteVersion.
  */
 
+import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { readdirSync, readFileSync } from 'node:fs';
+import { mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, it, expect } from 'vitest';
 import { canonicalizeJSON } from '../../src/delegation/utils.js';
@@ -58,6 +60,18 @@ const committedFiles: [string, string][] = committedNames.map((name) => [
 ]);
 
 describe('conformance vector-set immutability (SUITE-MANIFEST.json)', () => {
+  it('checks both hashes when the CLI is run through a linked checkout', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'kya-suite-'));
+    try {
+      const linked = join(dir, 'conformance');
+      symlinkSync(join(VECTORS_DIR, '..'), linked, 'junction');
+      const output = execFileSync(process.execPath, [join(linked, 'suite-hash.mjs'), '--check'], { encoding: 'utf8' });
+      expect(output).toContain(`full=${manifest.fullVectorSetHash} core=${manifest.coreVectorSetHash}`);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
   it('names the release that ships it in pinnedAt', () => {
     const pkg = JSON.parse(readFileSync(join(VECTORS_DIR, '..', '..', 'package.json'), 'utf8')) as {
       name: string;

@@ -24,8 +24,8 @@
  *   node conformance/suite-hash.mjs --check   # exit non-zero if SUITE-MANIFEST.json does not match
  */
 import { createHash } from 'node:crypto';
-import { readdirSync, readFileSync } from 'node:fs';
-import { dirname, join, resolve } from 'node:path';
+import { existsSync, readdirSync, readFileSync, realpathSync } from 'node:fs';
+import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -94,8 +94,10 @@ export function computeSuite(vectorsDir = join(HERE, 'vectors'), coreTierPath = 
   };
 }
 
-// Importing the same digest calculation from the profile runner must not run the CLI.
-if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+// Node 20 lacks import.meta.main. Resolve checkout links before comparing the entry point.
+const entry = process.argv[1];
+const isMain = import.meta.main ?? (entry && existsSync(entry) && realpathSync(entry) === fileURLToPath(import.meta.url));
+if (isMain) {
   const mode = process.argv[2] ?? '';
   const computed = computeSuite();
   if (mode === '--json') {

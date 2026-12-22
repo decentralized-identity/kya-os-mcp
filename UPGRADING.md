@@ -1,6 +1,34 @@
 # Upgrading @kya-os/mcp
 
 This file holds the detail behind the Upgrading entries in CHANGELOG.md: the steps for each setup, the limits, and the tables of changed refusal reasons.
+
+## Upgrading grant agents from 1.30.0
+
+`createGrantAgent` remembers which issuer first granted the agent access at its server. A later grant from another issuer requires explicit approval. The server still checks the signature on each call.
+
+| Your setup | What to do |
+| --- | --- |
+| One agent per person | Keep the existing setup. A grant from a different issuer now raises `issuer_changed` by default. |
+| An agent shared by several people | Prefer a separate key and agent per person. If users must switch accounts, ask for confirmation in `onIssuerChange` before accepting a new issuer. |
+| An agent that keeps its key across restarts | Save `agent.issuer` with `agent.grants` and pass both back as `issuer` and `grants`, even after the last grant expires. |
+| [Wallet agent example](examples/wallet-agent/README.md) | The terminal asks for confirmation and accepts only `yes`. |
+
+### Restoring saved grants
+
+The agent reads the issuer from each saved credential, including grants saved before `HeldGrant.issuer` existed. The JWT issuer, credential issuer and delegation's `issuerDid` must agree. A missing or inconsistent issuer in the credential or a mismatch with the grant's saved `issuer` causes `createGrantAgent` to throw a `TypeError`. Restore a consistent copy or request a fresh grant.
+
+The agent's active `issuer` can differ from the issuer of an individual saved grant.
+Without an explicit active issuer, the first grant for the current server in the saved list determines it. Grants for other issuers stay in the list and are never sent until their issuer is approved. Expiry or refusal of the active grant does not automatically switch accounts.
+
+### Approving an issuer change
+
+The optional `onIssuerChange({ server, wallet, was, now }, signal)` hook also runs for the first grant, with `was` set to `undefined`. Only `true` accepts the grant and selects the new issuer. Returning false, throwing or timing out refuses the grant with `issuer_changed`. The one-time code has already been spent, so retry with a new request.
+
+The hook has five minutes by default. Set `issuerAnswerMs` to a positive integer up to 2,147,483,647 milliseconds. The signal aborts on timeout. The agent handles approvals one at a time and repeated calls to `collect` for the same request share a decision.
+If the server rejects the first grant before any call succeeds, the agent can forget that provisional issuer when its last grant is dropped.
+
+## Release history
+
 Each release has one section, newest first, and declares every change of behaviour against the release before it.
 CHANGELOG.md says what changed and names the section here that says what to do about it.
 
@@ -37,26 +65,6 @@ A status list resolver of your own that cannot answer the suite's list leaves th
 A host with no start, such as a gateway, calls `runPersonGrantRefusals(check, server)` in its deploy test or at its own start.
 A server built with `createKyaOsMiddleware` over the low-level `Server` (as `examples/consent-basic` and `examples/consent-full` are) never goes through the KYA-OS transport, so the suite does not run there by itself. Add to its start: `const report = await runPersonGrantRefusals(kyaos); if (report.status === 'failed') throw new PersonGrantRefusalError(report);`.
 A server whose DID is made anew for each request runs the suite at every start; give it `"off"` and run the suite in a deploy test.
-
-### An agent takes the grants of one issuer
-
-An agent made with `createGrantAgent` now takes the grants of one issuer.
-A host that serves one person with each agent changes nothing, except that a grant of another issuer is refused.
-A host that serves several people with one agent at one server is the one that notices.
-
-- The agent keeps the DID that issued its first grant, in the agent, for as long as it lives: `agent.issuer`, which is `undefined` until it holds a grant. The issuer is what the grant says. The server checks the signature on every call, and refuses a grant that names an issuer falsely. The issuer is kept for good once the server has taken a call under a grant of it, so a false grant leaves no first issuer behind.
-- A grant of another issuer is put to the new option `onIssuerChange({ server, wallet, was, now }, signal)`, awaited when the grant is collected. True holds the grant and makes `now` the first issuer, together. False, a throw, or no answer within `issuerAnswerMs` (default five minutes, at most 2147483647) refuses it, and `signal` fires when that time is up, so that a question put to a person can be taken back. Two grants collected at once are put to it one after the other. Once the wallet has given a grant, nothing about the request ends it while the hook decides: a second `collect` waits for the same decision.
-- Without `onIssuerChange`, a grant of another issuer is refused with a new fault, `issuer_changed`, whose message names both DIDs and says what to do. The grant is neither held nor sent, and its one-time code is spent. The next call that needs it asks the person for a new request.
-- The first grant is taken as before. Give `onIssuerChange` and it is asked about the first grant too, with `was` `undefined`, so that the person can see who it says it is from.
-- `HeldGrant` has a new field, `issuer`. A grant stored by an earlier release has none, and its issuer is read from the grant. Give `issuer` with `grants` when you build the agent again with the same key. Only the grants for the server the agent calls count, so a list of grants of several servers may be handed over whole. Where those hold more than one issuer, the first issuer is that of the oldest, by the order of the list. A grant of another issuer stays in `grants` and is set aside: it is never sent, not when the first grant has ended and not when the server has refused it and it was dropped, and a call that only it covers asks again. It stays aside until the host says yes to its issuer in `onIssuerChange`, or gives that issuer as `issuer`. Before the server is known, the agent has an issuer only where all the grants given are for one server. The agent logs one warning for this at construction, naming neither grant.
-- A person who changed wallet or recovered one has a new DID. Ask them, with the two DIDs and the server in the question, and no as the default. On yes, the hook returns true; or build the agent with `issuer` set to the new DID once you have checked it is theirs. The agent does not follow a moved DID itself, since it cannot tell the person's move from another's.
-- An agent with no one to ask refuses, and the message says what to do.
-
-| You | Do this |
-| --- | --- |
-| Serve one person with each agent | Nothing. Give `onIssuerChange` to have them confirm a new issuer, and keep `agent.issuer` with `agent.grants`. |
-| Serve several people with one agent at one server | Make one agent for each person, each with its own key. Or give a hook that says yes, which takes the grant of whoever answers, as before. |
-| Run the example in `examples/wallet-agent` | Nothing. It asks at the terminal, and takes only `yes`. |
 
 ## From 1.29.3 to 1.30.0
 

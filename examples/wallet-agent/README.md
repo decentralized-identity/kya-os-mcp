@@ -268,6 +268,9 @@ The server then refuses the next call, and the agent says so.
 The agent keeps the issuer of its first grant after the grant has ended, and asks the person about any other.
 Where it is given grants for several servers, only the grants for the server it calls count.
 It is kept for good once the server has taken a call under a grant of it, so a grant that names a false issuer, which the server refuses, leaves nothing behind.
+When you restore a grant, the agent reads its issuer from the VC-JWT, even for grants saved before the agent stored an `issuer` field.
+If the issuer claims are missing or disagree with each other or the saved `issuer`, `createGrantAgent` throws a `TypeError` before sending anything.
+Recover the original grant from trusted storage or ask the person for a fresh grant.
 Where you restore grants of more than one issuer, the agent takes those of the oldest grant's issuer, by the order of the list, and keeps the others without sending them.
 A call that only a newer grant of another issuer covers asks the person again, and that grant stays set aside, even when the first has ended or been refused, until the host says yes to its issuer or gives it.
 

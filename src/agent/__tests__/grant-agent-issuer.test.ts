@@ -189,15 +189,15 @@ describe('a grant that names a false issuer', () => {
   });
 });
 
-describe('what an agent is given to begin with', () => {
-  const heldBy = async (issuerWorld: () => unknown, scopes: AgentRequest, drop?: boolean): Promise<HeldGrant> => {
-    const maker = agentWith();
-    world.wallet.issuer = issuerWorld as never;
-    await collected(maker, scopes);
-    const [grant] = maker.grants;
-    return drop === true ? ({ ...grant!, issuer: undefined } as unknown as HeldGrant) : grant!;
-  };
+/** Collect a real grant from a fresh agent, as a host would before saving it. */
+async function grantOf(of: 'person' | 'other', request = SAVE): Promise<HeldGrant> {
+  const maker = agentWith();
+  world.wallet.issuer = () => world[of];
+  await collected(maker, request);
+  return maker.grants[0]!;
+}
 
+describe('what an agent is given to begin with', () => {
   it('takes its first issuer from the issuer option, and refuses a grant of another', async () => {
     const agent = agentWith({ issuer: PERSON });
     expect(agent.issuer).toBe(PERSON);
@@ -207,20 +207,52 @@ describe('what an agent is given to begin with', () => {
   });
 
   it('takes it from the oldest grant of the list it is given, by the list\'s order, from the grant when an older one has no issuer field', async () => {
-    const older = await heldBy(() => world.person, SAVE, true);
+    const older = { ...(await grantOf('person')) };
+    delete older.issuer;
     world = await aWorld();
-    const newer = await heldBy(() => world.other, READ);
+    const newer = await grantOf('other', READ);
     const agent = agentWith({ grants: [older, newer] });
     expect(agent.issuer).toBe(PERSON);
     const reversed = agentWith({ grants: [newer, older] });
     expect(reversed.issuer).toBe(OTHER_PERSON);
   });
 
+  it('refuses to restore a grant whose saved issuer hides the issuer in the JWT', async () => {
+    const other = await grantOf('other');
+    const mislabeled = { ...other, issuer: PERSON };
+    expect(() => agentWith({ grants: [mislabeled], issuer: PERSON })).toThrow(/issuer/);
+    expect(() => agentWith({ grants: [mislabeled] })).toThrow(/issuer/);
+  });
+
+  it('rejects missing or inconsistent JWT issuer claims even with saved metadata', async () => {
+    const saved = await grantOf('person');
+    const [header, payload, signature] = saved.grant.split('.');
+    const claims = JSON.parse(Buffer.from(payload!, 'base64url').toString());
+    const withClaims = (value: unknown) => [header, Buffer.from(JSON.stringify(value)).toString('base64url'), signature].join('.');
+    const missing = withClaims({ ...claims, iss: undefined });
+    const changed = withClaims({ ...claims, iss: OTHER_PERSON });
+    claims.vc.credentialSubject.delegation.issuerDid = OTHER_PERSON;
+    for (const grant of ['unreadable', missing, changed, withClaims(claims)]) {
+      expect(() => agentWith({ grants: [{ ...saved, grant }] })).toThrow(/issuer/);
+    }
+  });
+
+  it('takes a snapshot of restored credentials and reads a legacy issuer from the JWT', async () => {
+    const old = { ...(await grantOf('person')) };
+    delete old.issuer;
+    const agent = agentWith({ grants: [old] });
+    old.grant = 'changed after restore';
+    expect(Reflect.set(agent.grants[0]!, 'issuer', OTHER_PERSON)).toBe(false);
+    expect(Reflect.set(agent.grants[0]!, 'grant', old.grant)).toBe(false);
+    expect(agent.grants[0]!.issuer).toBe(PERSON);
+    expect((await agent.request(SAVE)).state).toBe('answered');
+  });
+
   it('keeps a newer grant of another issuer in grants and never sends it, and says so once without naming either grant', async () => {
-    const older = await heldBy(() => world.person, SAVE);
+    const older = await grantOf('person');
     world = await aWorld();
     warn = vi.spyOn(logger, 'warn').mockImplementation(() => undefined);
-    const newer = await heldBy(() => world.other, READ);
+    const newer = await grantOf('other', READ);
     warn.mockClear();
     const agent = agentWith({ grants: [older, newer] });
     expect(agent.grants).toEqual([older, newer]);
@@ -238,14 +270,6 @@ describe('what an agent is given to begin with', () => {
 });
 
 describe('a grant set aside', () => {
-  /** A grant of `issuer` for the shop, as a wallet gives one, from another agent of the world. */
-  async function grantOf(of: 'person' | 'other', request = SAVE): Promise<HeldGrant> {
-    const maker = agentWith();
-    world.wallet.issuer = () => world[of];
-    await collected(maker, request);
-    return maker.grants[0]!;
-  }
-
   it('is not sent once the first grant has ended, and a call that needs it asks the person', async () => {
     const first = await grantOf('person');
     const second = await grantOf('other');
@@ -285,27 +309,24 @@ describe('a grant set aside', () => {
 });
 
 describe('grants of more than one server in one list', () => {
-  const elsewhere = (grant: HeldGrant): HeldGrant => ({ ...grant, server: 'did:web:elsewhere.example', issuer: PERSON });
-  async function here(): Promise<HeldGrant> {
-    const maker = agentWith();
-    world.wallet.issuer = () => world.other;
-    await collected(maker, SAVE);
-    return maker.grants[0]!;
+  async function grantsAtTwoServers(): Promise<HeldGrant[]> {
+    const elsewhere = { ...(await grantOf('person')), server: 'did:web:elsewhere.example' };
+    return [elsewhere, await grantOf('other')];
   }
 
   it('takes the first issuer from the grants of this server alone, so this server\'s good grant is sent', async () => {
-    const grant = await here();
+    const grants = await grantsAtTwoServers();
     warn.mockClear();
-    const agent = agentWith({ grants: [elsewhere(grant), grant], serverDid: SHOP });
+    const agent = agentWith({ grants, serverDid: SHOP });
     expect(agent.issuer).toBe(OTHER_PERSON);
     expect(warn).not.toHaveBeenCalled();
     expect((await agent.request(SAVE)).state).toBe('answered');
   });
 
   it('does the same where the server is learned from its answer, and has no issuer before then', async () => {
-    const grant = await here();
+    const grants = await grantsAtTwoServers();
     warn.mockClear();
-    const agent = agentWith({ grants: [elsewhere(grant), grant] });
+    const agent = agentWith({ grants });
     expect(agent.issuer).toBeUndefined();
     expect((await agent.request(SAVE)).state).toBe('answered');
     expect(agent.issuer).toBe(OTHER_PERSON);

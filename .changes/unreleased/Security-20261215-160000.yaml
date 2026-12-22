@@ -8,7 +8,11 @@ body: |-
     collected. Without the hook it refuses, with the new fault
     `issuer_changed`. The hook is told when its time is up. The issuer is
     what the grant says: the server still checks the signature on every call,
-    and a false issuer is not kept as the first. `examples/wallet-agent` asks at the terminal and takes only `yes`.
+    and a false issuer is not kept as the first. On restore, the agent
+    reads the issuer from each VC-JWT and throws a `TypeError` if the issuer
+    claims are missing or conflict with each other or the saved issuer.
+    Older grants without a cached issuer still work.
+    `examples/wallet-agent` asks at the terminal and takes only `yes`.
     A host that serves several people with one agent should make one agent
     for each. See UPGRADING.md.
 time: 2026-12-15T16:00:00.000000-06:00

@@ -15,7 +15,6 @@
 
 import type { ReadGrantRequest } from '../delegation/grant-request.js';
 import { generateRequestProof } from '../delegation/holder-binding.js';
-import { KYA_OS_ERROR_CODES } from '../errors.js';
 import { KYA_OS_DELEGATION_META_KEY, KYA_OS_ENTRY_NOTE_META_KEY, KYA_OS_HOLDER_PROOF_META_KEY } from '../middleware/request-meta.js';
 import type { ProofAgentIdentity } from '../proof/generator.js';
 import type { CryptoProvider, FetchProvider } from '../providers/base.js';
@@ -28,9 +27,9 @@ import { isRecord } from '../utils/guards.js';
 import { asAgentName } from './agent-name.js';
 import { readGrantCode } from './grant-code.js';
 import { GrantAgentError } from './grant-agent-error.js';
-import { heldGrantOf, type HeldGrant } from './held-grant.js';
+import { heldGrantOf, restoreGrant, type HeldGrant, type IssuedGrant } from './held-grant.js';
 import { createIssuerKeeper, type IssuerChange } from './issuer-keeper.js';
-import { grantRefusalIn, needsGrantIn, type Answer, type NeedsGrant } from './server-answer.js';
+import { grantRefusalIn, INSUFFICIENT_SCOPE, needsGrantIn, type Answer, type NeedsGrant } from './server-answer.js';
 import { checkedRequest, dialledServer, serverNamed } from './server-word.js';
 import { collect, handIn, walletAddress, type WalletCaller } from './wallet-client.js';
 
@@ -67,7 +66,7 @@ export interface GrantAgentOptions<Result> {
   readonly loopback?: string;
   /** The wallets the agent may go to, as DIDs. Default any the server's request names. */
   readonly wallets?: readonly string[];
-  /** Grants the agent held before, as {@link GrantAgent.grants} gave them, for one that keeps its key. */
+  /** Grants returned by {@link GrantAgent.grants} for this key. A saved issuer that disagrees with the grant causes a TypeError. */
   readonly grants?: readonly HeldGrant[];
   /**
    * The DID of the person whose grants this agent takes, as {@link GrantAgent.issuer} gave it, for one that keeps its key. Give it where you have
@@ -199,21 +198,21 @@ export function createGrantAgent<Result>(options: GrantAgentOptions<Result>): Gr
 
   const { onIssuerChange } = options;
   if (options.issuer !== undefined && (typeof options.issuer !== 'string' || options.issuer === '' || options.issuer.length > 2048)) {
-    throw new TypeError(`[kya-os] GrantAgentOptions.issuer must be a DID, a string of 1 to 2048 characters (got ${describeValue(options.issuer)})`);
+    throw new TypeError(`[kya-os] GrantAgentOptions.issuer requires a 1-2048 character DID (got ${describeValue(options.issuer)})`);
   }
   if (onIssuerChange !== undefined && typeof onIssuerChange !== 'function') {
     throw new TypeError(`[kya-os] GrantAgentOptions.onIssuerChange must be a function (got ${describeValue(onIssuerChange)})`);
   }
   const issuerAnswerMs = wholeNumberOption(options.issuerAnswerMs, 'GrantAgentOptions.issuerAnswerMs') ?? ISSUER_ANSWER_MS;
   if (issuerAnswerMs > MAX_TIMER_MS) {
-    throw new TypeError(`[kya-os] GrantAgentOptions.issuerAnswerMs must be at most ${MAX_TIMER_MS}, the longest a timer runs (got ${issuerAnswerMs})`);
+    throw new TypeError(`[kya-os] GrantAgentOptions.issuerAnswerMs must be at most ${MAX_TIMER_MS} (got ${issuerAnswerMs})`);
   }
 
   let server = options.serverDid;
-  let held: readonly HeldGrant[] = [...(options.grants ?? [])];
+  let held = options.grants?.map(restoreGrant) ?? [];
   const keeper = createIssuerKeeper({ issuer: options.issuer, onIssuerChange, answerMs: issuerAnswerMs, held: () => held, server: () => server });
   /** The grants the server refused at their last use. */
-  const doubted = new Set<HeldGrant>();
+  const doubted = new Set<IssuedGrant>();
   /** What each tool, or other method, was found to need: scopes, or none for one that needs any grant. */
   const needs = new Map<string, readonly string[]>();
   /** How a call, which must never wait for the host, looks at an approval: what a collect would say, or that the host is deciding. */
@@ -222,7 +221,7 @@ export function createGrantAgent<Result>(options: GrantAgentOptions<Result>): Gr
   const approvals = new Map<string, Promise<GrantApproval>>();
 
   /** The newest grant held for this server that covers `scopes`. */
-  function grantFor(scopes: readonly string[]): HeldGrant | undefined {
+  function grantFor(scopes: readonly string[]): IssuedGrant | undefined {
     // Read before the expired ones are dropped, so that the first grant's issuer is known once it has ended.
     keeper.settle();
     const now = Math.floor(Date.now() / 1000);
@@ -256,7 +255,7 @@ export function createGrantAgent<Result>(options: GrantAgentOptions<Result>): Gr
   }
 
   /** What came of `request` made with `grant`, or `undefined` where the person has to be asked for another. */
-  async function underGrant(request: AgentRequest, grant: HeldGrant): Promise<GrantAgentOutcome<Result> | undefined> {
+  async function underGrant(request: AgentRequest, grant: IssuedGrant): Promise<GrantAgentOutcome<Result> | undefined> {
     const answer = await answerTo(await proven(request, grant.server, grant));
     const refusal = grantRefusalIn(answer);
     if (refusal === undefined) {
@@ -266,7 +265,7 @@ export function createGrantAgent<Result>(options: GrantAgentOptions<Result>): Gr
       return handBack(answer);
     }
     // It holds for what it grants, and this request needs something else now.
-    if (refusal.error === KYA_OS_ERROR_CODES.insufficient_scope) return undefined;
+    if (refusal.error === INSUFFICIENT_SCOPE) return undefined;
     // The server does not say whether a refusal may pass, as one for a list it could not read does.
     if (!doubted.delete(grant)) {
       doubted.add(grant);
@@ -410,7 +409,7 @@ export function createGrantAgent<Result>(options: GrantAgentOptions<Result>): Gr
 
   return {
     get grants() {
-      return held;
+      return [...held];
     },
     get issuer() {
       return keeper.first();

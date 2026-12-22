@@ -26,13 +26,13 @@ import { issuerOf } from "../utils/guards.js";
 import { parseXsdDateTimeStamp } from "../utils/rfc3339.js";
 import { carryingContext } from "../utils/status-check-carrier.js";
 import { readVerdict } from "../utils/verdict.js";
-import { coded, refusal, refusalCodeOf, type Checked, type Refusal } from "../utils/refusal.js";
+import { coded, refusal, uncheckedWhere, type Checked, type Refusal } from "../utils/refusal.js";
 import type { RefusalCode } from "../refusal-codes.js";
 import { credentialIssuerDid, credentialIssuerRefusal, isIssuerUrl } from "./credential-issuer.js";
 import { DID_RESOLUTION_TIMEOUT_MS } from "./did-resource-limits.js";
 import { resolveExplained, unresolvedIssuer, type ExplainedResolution } from "./did-resolution-failure.js";
 import { WRAPPED_REASON_LENGTH, readRevoked, unreadableStatusReason } from "../utils/revocation-answer.js";
-import { thrownReason, unreadStatusList } from "../utils/thrown-words.js";
+import { thrownRefusal, unreadStatusList } from "../utils/thrown-words.js";
 import type {
   DIDResolver,
   StatusListResolver,
@@ -223,6 +223,7 @@ export function combineVerificationResult(
     // A status that was never read, after a signature that verified, cannot happen; were it to,
     // the verification faulted and reached no verdict.
     ...(!allValid && coded(refused?.code ?? "runtime_error")),
+    ...(refused?.unchecked && { unchecked: refused.unchecked }),
     statusOutcome: statusResult?.valid === false ? statusResult.outcome : undefined,
     stage,
     metrics: {
@@ -304,10 +305,10 @@ export async function verifySignature(
       resolved = await resolveExplained(didResolver, issuerDid, keyId, timeoutMs);
     } catch (error) {
       // A resolver that throws, or does not answer in time, leaves the document unread.
-      return refused(refusalCodeOf(error, "did_unavailable"), signatureErrorReason(error, unresolvedIssuer(issuerDid)));
+      return timed(signatureErrorRefusal(error, "did_unavailable", unresolvedIssuer(issuerDid)));
     }
     if (resolved.document === null) {
-      return refused(resolved.code, `${unresolvedIssuer(issuerDid)}${resolved.why}`);
+      return { ...refused(resolved.code, `${unresolvedIssuer(issuerDid)}${resolved.why}`), ...uncheckedWhere(resolved.code, resolved.unchecked) };
     }
     const didDoc = resolved.document;
 
@@ -344,7 +345,7 @@ export async function verifySignature(
 
     return timed(readVerdict("the signature verifier", answer, "invalid_proof"));
   } catch (error) {
-    return refused(refusalCodeOf(error, "runtime_error"), signatureErrorReason(error, UNCHECKED_SIGNATURE));
+    return timed(signatureErrorRefusal(error, "runtime_error", UNCHECKED_SIGNATURE));
   }
 }
 
@@ -352,13 +353,13 @@ export async function verifySignature(
 const UNCHECKED_SIGNATURE = "Signature verification error: the signature could not be checked";
 
 /**
- * The reason a signature check that threw `error` is refused with: `Signature verification error:`
+ * The refusal of a signature check that threw `error`, of its code or `otherwise`: `Signature verification error:`
  * and its words, where they may reach whoever presented the credential (`utils/thrown-words.ts`),
  * as a `RefusalError`'s or a deadline's may; otherwise `withheld`, with the words logged, since a
  * DID resolver or a signature verifier the host gave may have thrown its transport's words.
  */
-function signatureErrorReason(error: unknown, withheld: string): string {
-  return thrownReason(error, { withheld, shown: (words) => `Signature verification error: ${words}`, tag: "[kya-os]" });
+function signatureErrorRefusal(error: unknown, otherwise: RefusalCode, withheld: string): Refusal {
+  return thrownRefusal(error, otherwise, { withheld, shown: (words) => `Signature verification error: ${words}`, tag: "[kya-os]" });
 }
 
 /**
@@ -439,9 +440,11 @@ export async function checkCredentialStatus(
       durationMs: Date.now() - startTime,
     };
   } catch (error) {
-    return refused(
-      refusalCodeOf(error, "status_unavailable"),
-      `Status check error: ${thrownReason(error, { withheld: unreadStatusList(status.statusListCredential), tag: "[kya-os]", maxLength: WRAPPED_REASON_LENGTH })}`,
-    );
+    const { reason, ...unread } = thrownRefusal(error, "status_unavailable", {
+      withheld: unreadStatusList(status.statusListCredential),
+      tag: "[kya-os]",
+      maxLength: WRAPPED_REASON_LENGTH,
+    });
+    return { ...unread, reason: `Status check error: ${reason}`, outcome: "status_unresolvable", durationMs: Date.now() - startTime };
   }
 }

@@ -155,8 +155,14 @@ interface PresentedGrantRefusal {
   reason: string;
   /** The refusal's code, for the operator's log. The gate does not tell the caller it. */
   code: RefusalCode;
-  /** Whether the same call may pass later, as when a DID document could not be read. */
+  /** Whether the same call may pass later, as when a DID document could not be read. For the operator's log, as `code` is. */
   transient: boolean;
+  /**
+   * Set where the `reason` says only that the grant could not be checked, as against checked and
+   * refused. Tell the caller it, as `data.unchecked` of the refusal beside `data.reason`: an agent then
+   * keeps the grant and tries again, where it would have the person asked for another.
+   */
+  unchecked?: true;
 }
 
 /**
@@ -286,11 +292,12 @@ function verifiedBy(check: Extract<DelegationCheck, { valid: true }>): VerifiedG
 }
 
 /** The refusal of a grant, its reason as long as an operator reads one. */
-const refusedGrant = (code: RefusalCode, reason: string, claimed: ClaimedGrant = {}): PresentedGrantVerdict => ({
+const refusedGrant = (code: RefusalCode, reason: string, claimed: ClaimedGrant = {}, unchecked?: true): PresentedGrantVerdict => ({
   valid: false,
   stage: "grant",
   reason: sanitizeForMessage(reason, OPERATOR_REASON_LENGTH),
   ...coded(code),
+  ...(unchecked && { unchecked }),
   claimed,
 });
 
@@ -356,7 +363,7 @@ export function createPresentedGrantCheck(options: PresentedGrantCheckOptions): 
       }
       try {
         const check = await presentation.verifyEncodableDelegation(call.grant, call.entryNote, trust);
-        if (!check.valid) return refusedGrant(check.code, check.reason, claimedBy(check.vc));
+        if (!check.valid) return refusedGrant(check.code, check.reason, claimedBy(check.vc), check.unchecked);
         const grant = verifiedBy(check);
         const { serverDid } = trust;
         const holder = await checkHolder(

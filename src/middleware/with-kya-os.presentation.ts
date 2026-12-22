@@ -281,6 +281,7 @@ export function createPresentationCheck(deps: PresentationDeps, reading: Present
           vc,
           // The chain walk codes every chain it refuses.
           ...coded(chain.code ?? "delegation_invalid"),
+          ...(chain.unchecked && { unchecked: chain.unchecked }),
         },
         ancestors,
         ...(unreadAncestor ? { unreadAncestor } : {}),

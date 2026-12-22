@@ -21,8 +21,8 @@ import type { Ask } from '../utils/deadline.js';
 import { describeValue } from '../utils/describe-value.js';
 import { isSmallOrderEd25519CryptoKey } from '../utils/ed25519-public-key.js';
 import { isRecord } from '../utils/guards.js';
-import { refusal, refusalCodeOf, type Refusal } from '../utils/refusal.js';
-import { thrownReason } from '../utils/thrown-words.js';
+import { refusal, uncheckedWhere, type Refusal } from '../utils/refusal.js';
+import { thrownRefusal } from '../utils/thrown-words.js';
 import { resolveExplained, type ExplainedResolution } from './did-resolution-failure.js';
 import { entryNoteMismatch, readEntryNote, type EntryNote, type EntryNoteMismatch } from './entry-note.js';
 import { parseVCJWT } from './utils.js';
@@ -96,10 +96,11 @@ export async function walletAdmission(
       resolved = await ask('the DID resolver', () => resolveExplained(check.didResolver, did, key, timeoutMs));
     } catch (error) {
       // A resolver the host gave may throw its transport's words, which only the operator's log is told.
-      const reason = thrownReason(error, { withheld: unread(did), shown: (words) => `${unread(did)}: ${words}`, tag: '[kya-os]' });
-      return { refused: refusal(refusalCodeOf(error, 'did_unavailable'), reason) };
+      return { refused: thrownRefusal(error, 'did_unavailable', { withheld: unread(did), shown: (words) => `${unread(did)}: ${words}`, tag: '[kya-os]' }) };
     }
-    return resolved.document === null ? { refused: refusal(resolved.code, `${unread(did)}${resolved.why}`) } : { document: resolved.document };
+    if (resolved.document !== null) return { document: resolved.document };
+    const { code, why, unchecked } = resolved;
+    return { refused: { ...refusal(code, `${unread(did)}${why}`), ...uncheckedWhere(code, unchecked) } };
   };
 
   const walletDocument = await documentOf(note.wallet, note.kid);

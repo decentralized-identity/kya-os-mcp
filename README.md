@@ -201,9 +201,13 @@ if (outcome.state === 'approval-needed') {
 if (outcome.state === 'not-allowed') {
   show(`You did not allow ${outcome.scopes.join(', ')}.`); // ask again only on the person's word: agent.request(save, { askAgain: true })
 }
+if (outcome.state === 'refused') {
+  show(outcome.unchecked ? 'The server could not check your grant just now. Try again in a moment.' : 'The server refused your grant. It may have been stopped.');
+}
 ```
 
 `request` never waits for the person, so a harness can show the link and go on.
+The agent keeps a grant the server could not check, and has the person asked for another only after five minutes of that.
 An agent on the person's own machine can take the code with `openLoopback`, and then nothing is typed.
 Nothing comes there when the person declines, so call `collect()` with no code now and then while you wait: it says what the request has come to.
 The format, the wallet's side and every check are in [REFERENCE-IMPLEMENTATION.md](./REFERENCE-IMPLEMENTATION.md#a-grant-request-a-server-signs), which is non-normative.
@@ -559,6 +563,7 @@ const covered =
 Run the tool only where `covered` is `true`.
 `scopeSatisfies` answers with an object, so read its `satisfied`: the object itself is never falsy.
 `verdict.stage` says whether the `grant` or its `holder-proof` was refused, and `verdict.reason` is fit to show the caller.
+Tell the caller `verdict.unchecked` too where it is set, as `data.unchecked` beside `data.reason`: you could not check the grant, and an agent then keeps it and tries again.
 
 For a call that carries no grant, `grants.provenAgent({ toolName, args, holderProof }, { serverDid })` gives the DID of the agent that proved it made the call, or `undefined`.
 Give it to `offerGrantRequest`, so your answer holds a request signed for that agent ([what the answer holds](./REFERENCE-IMPLEMENTATION.md#a-grant-request-a-server-signs)).

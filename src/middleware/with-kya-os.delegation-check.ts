@@ -23,7 +23,7 @@ import type {
 import { DELEGATION_ID_LEVELS } from "../delegation/delegation-id.js";
 import type { DelegationCredential } from "../types/protocol.js";
 import { copyPlainData } from "../utils/plain-data.js";
-import { coded, type Coded } from "../utils/refusal.js";
+import { coded, type Coded, type MaybeUnchecked } from "../utils/refusal.js";
 import { logger } from "../logging/index.js";
 import type { DelegationDescriber, DelegationRecords } from "./with-kya-os.delegation-records.js";
 import type { Digest } from "../audit/types.js";
@@ -37,7 +37,7 @@ import type { Digest } from "../audit/types.js";
  */
 export type Verdict =
   | { valid: true; vc: DelegationCredential; isJwt: boolean; rootIssuer: string; rootWallet?: string; expiresAt?: number }
-  | ({ valid: false; reason: string; vc?: DelegationCredential } & Coded);
+  | ({ valid: false; reason: string; vc?: DelegationCredential } & Coded & MaybeUnchecked);
 
 /** A verdict, with what it was reached on. */
 export interface Authenticated {
@@ -130,7 +130,7 @@ export async function verifyEnvelope(
   verifier: Pick<DelegationCredentialVerifier, "verifyDelegationJwt">,
   jwt: string,
   options: VerifyDelegationVCOptions,
-): Promise<Pick<DelegationVCVerificationResult, "valid" | "reason" | "stage" | "code" | "transient">> {
+): Promise<Pick<DelegationVCVerificationResult, "valid" | "reason" | "stage" | "code" | "transient" | "unchecked">> {
   let envelopeJwt: string | undefined;
   try {
     envelopeJwt = canonicalVcJwt(jwt);

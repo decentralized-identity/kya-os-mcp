@@ -1,0 +1,235 @@
+/**
+ * A refused grant is `unchecked` where the server could not check it, as against checked it and found
+ * it no good, so that an agent keeps it and tries again. The caller is told so by the gate, beside the
+ * reason, and a host by `createPresentedGrantCheck`, and the two always agree.
+ *
+ * It tells a caller nothing the reason does not. A caller chooses the DIDs and the URLs a server reads,
+ * so it may not learn what a host answered: the reason then ends by saying that the log has the detail,
+ * whether the host was down or answered nonsense, and each of those is `unchecked`. A deadline that
+ * passed is too, which the caller sees by its own clock.
+ */
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { AnsweringFetchProvider } from '../../__tests__/utils/adopter-providers.js';
+import { delegationRecord, signedCredential, signedJwt } from '../../__tests__/utils/delegation-credentials.js';
+import { NodeCryptoProvider } from '../../__tests__/utils/node-crypto-provider.js';
+import type { DIDDocument } from '../../delegation/vc-verifier.types.js';
+import { logger } from '../../logging/index.js';
+import type { FetchProvider } from '../../providers/base.js';
+import { MemoryNonceCacheProvider } from '../../providers/memory.js';
+import type { DelegationCredential } from '../../types/protocol.js';
+import { RefusalError } from '../../utils/refusal.js';
+import { WITHHELD_SUFFIX } from '../../utils/thrown-words.js';
+import { createPresentedGrantCheck, type PresentedGrantServer } from '../presented-grant-check.js';
+import { KYA_OS_ENTRY_NOTE_META_KEY, KYA_OS_HOLDER_PROOF_META_KEY } from '../request-meta.js';
+import type { KyaOsDelegationConfig } from '../with-kya-os.config-types.js';
+import { delegate, party } from './helpers/delegating-party.js';
+import { delegationGate, gateServer, type GateServer } from './helpers/delegation-gate.js';
+import {
+  anAgent, entryNoteOf, entryOn, grantBy, listSignerService, personAt, proofBy, walletAt,
+  type Agent, type Grant, type Person, type Wallet,
+} from './helpers/entry-notes.js';
+
+const WALLET = 'did:web:wallet.example';
+const PERSON = 'did:web:person.example';
+const PERSON_URL = 'https://person.example/.well-known/did.json';
+const LIST = 'https://lists.wallet.example/1';
+
+let wallet: Wallet;
+let person: Person;
+let agent: Agent;
+let server: GateServer;
+/** The grant of the person's wallet, with its note, that every case presents unless it says another. */
+let grant: Grant;
+let note: string;
+/** A re-delegation, whose parent only the server's chain resolver has. */
+let child: DelegationCredential;
+let parent: DelegationCredential;
+const documents = new Map<string, DIDDocument>();
+
+beforeAll(async () => {
+  [wallet, person, agent, server] = await Promise.all([walletAt(WALLET), personAt(PERSON), anAgent(), gateServer()]);
+  grant = await grantBy(person, agent.did, entryOn(LIST), server.did);
+  note = await entryNoteOf(wallet, grant);
+  const [user, orchestrator] = await Promise.all([party(), party()]);
+  parent = await delegate(user, orchestrator.did, { scopes: ['orders:place'], audience: server.did });
+  child = await delegate(orchestrator, agent.did, { parent, scopes: ['orders:place'], audience: server.did });
+});
+beforeEach(() => {
+  vi.spyOn(logger, 'warn').mockImplementation(() => undefined);
+  documents.clear();
+  for (const document of [wallet.document, person.document([listSignerService(WALLET)])]) documents.set(document.id, document);
+});
+afterEach(() => vi.restoreAllMocks());
+
+const nothingServed = { fetch: async () => new Response('not found', { status: 404 }) } as unknown as FetchProvider;
+const never = <T>(): Promise<T> => new Promise<T>(() => undefined);
+const down = async (): Promise<never> => {
+  throw new Error('connect ECONNREFUSED 10.1.2.3:443');
+};
+
+/** The settings every case starts from, under which the grant runs the tool. */
+const SETTINGS: KyaOsDelegationConfig = {
+  trustedRootWallets: [WALLET],
+  statusListResolver: { checkStatus: async () => false },
+  didResolver: { resolve: async (did) => documents.get(did) ?? null },
+  fetchProvider: nothingServed,
+  dependencyTimeoutMs: 100,
+};
+
+interface Case {
+  readonly delegation?: KyaOsDelegationConfig;
+  /** What is presented (default: the grant), by a function, since it is made before each case runs. */
+  readonly presents?: () => unknown;
+  /** Whether the grant's note goes beside it (default: yes). */
+  readonly noted?: boolean;
+}
+
+/** What the gate tells the caller, and what the exported check tells a host, of one call: each whether it is `unchecked`, and why. */
+async function told({ delegation = {}, presents = () => grant.jwt, noted = true }: Case) {
+  const settings = { ...SETTINGS, ...delegation };
+  const presented = presents();
+  const proof = () => proofBy(agent, { audience: server.did, grant: typeof presented === 'string' ? presented : 'none' });
+  const gate = await delegationGate({ server, config: settings });
+  const body = await gate.refusal(presented, {
+    requestMeta: { [KYA_OS_HOLDER_PROOF_META_KEY]: await proof(), ...(noted ? { [KYA_OS_ENTRY_NOTE_META_KEY]: note } : {}) },
+  });
+  const { trustedRootIssuers, trustedRootWallets, operatorList, ...reading } = settings;
+  const check = createPresentedGrantCheck({ cryptoProvider: new NodeCryptoProvider(), nonceCache: new MemoryNonceCacheProvider(), delegation: reading });
+  const to = {
+    serverDid: server.did, ...(trustedRootIssuers && { trustedRootIssuers }), ...(trustedRootWallets && { trustedRootWallets }), ...(operatorList && { operatorList }),
+  } as PresentedGrantServer;
+  const verdict = await check.check({ toolName: 'orders.place', args: {}, grant: presented, holderProof: await proof(), ...(noted ? { entryNote: note } : {}) }, to);
+  return { body, verdict };
+}
+
+/** That both refuse `presented` for one reason, `unchecked` in both or in neither, and what the reason says. */
+async function refusedAs(unchecked: true | undefined, presented: Case): Promise<string> {
+  const { body, verdict } = await told(presented);
+  if (typeof body === 'string' || verdict.valid) throw new Error('the call was let through');
+  const member = unchecked === undefined ? {} : { unchecked };
+  expect(body).toEqual({ error: 'delegation_invalid', reason: expect.any(String), ...member });
+  expect(verdict.unchecked).toBe(unchecked);
+  expect('unchecked' in verdict).toBe(unchecked === true);
+  // The caller's reason is cut at 256 code units, and the operator's is longer.
+  expect(verdict.reason.slice(0, 200)).toBe(String(body.reason).slice(0, 200));
+  return verdict.reason;
+}
+
+const byIssuer: KyaOsDelegationConfig = { trustedRootIssuers: [PERSON], trustedRootWallets: undefined };
+const redelegated = (more: KyaOsDelegationConfig = {}): Case => ({
+  delegation: { trustedRootWallets: undefined, trustedRootIssuers: [parent.credentialSubject.delegation.issuerDid], didResolver: undefined, resolveDelegationChain: async () => [parent], ...more },
+  presents: () => child,
+  noted: false,
+});
+
+it('runs the tool, and is valid, where nothing is wrong', async () => {
+  for (const presented of [{}, { delegation: byIssuer, noted: false }, redelegated()]) {
+    const { body, verdict } = await told(presented);
+    expect([body, verdict.valid]).toEqual(['ran', true]);
+  }
+});
+
+describe('a grant the server could not check', () => {
+  it.each<[string, () => Case]>([
+    ['its status list, by a resolver of the host that throws', () => ({ delegation: { statusListResolver: { checkStatus: down } } })],
+    ['its status list, by the resolver of the library', () => ({ delegation: { statusListResolver: undefined } })],
+    ["the wallet's DID, which has no document", () => (documents.delete(WALLET), {})],
+    ["the person's DID, which has no document", () => (documents.delete(PERSON), {})],
+    ["the wallet's DID, by a resolver that throws", () => ({ delegation: { didResolver: { resolve: down } } })],
+    ["the DID of an issuer the server lists, which has no document", () => (documents.delete(PERSON), { delegation: byIssuer, noted: false })],
+    ['the DID of an issuer the server lists, by a resolver that throws', () => ({ delegation: { ...byIssuer, didResolver: { resolve: down } }, noted: false })],
+    ["the operator's list", () => ({ delegation: { operatorList: { isDenied: down } } })],
+    ['the revocation checker', () => ({ delegation: { revocationChecker: { isRevoked: down } } })],
+    ['the chain resolver', () => redelegated({ resolveDelegationChain: down })],
+  ])('says so where it could not read %s, and that the log has why', async (_what, presented) => {
+    expect(await refusedAs(true, presented())).toMatch(new RegExp(`${WITHHELD_SUFFIX}$`));
+  });
+
+  it.each<[string, () => Case]>([
+    ['its status list', () => ({ delegation: { statusListResolver: { checkStatus: never } } })],
+    ["the wallet's DID", () => ({ delegation: { didResolver: { resolve: never } } })],
+    ['the DID of an issuer the server lists', () => ({ delegation: { ...byIssuer, didResolver: { resolve: never } }, noted: false })],
+    ["the operator's list", () => ({ delegation: { operatorList: { isDenied: never } } })],
+    ['the revocation checker', () => ({ delegation: { revocationChecker: { isRevoked: never } } })],
+    ['the chain resolver', () => redelegated({ resolveDelegationChain: never })],
+  ])('says so where %s did not come in time, in words of its own', async (_what, presented) => {
+    const reason = await refusedAs(true, presented());
+    expect(reason).toMatch(/did not answer within /);
+    expect(reason).not.toContain(WITHHELD_SUFFIX);
+  });
+
+  it('says so of a credential object as of a VC-JWT', async () => {
+    documents.delete(PERSON);
+    const constraints = { scopes: ['orders:place'], audience: server.did, notAfter: Math.floor(Date.now() / 1000) + 3600 };
+    const object = await signedCredential(person.key, { record: delegationRecord(PERSON, { subjectDid: agent.did, constraints }) });
+    expect(await refusedAs(true, { delegation: byIssuer, presents: () => object, noted: false })).toMatch(/Could not resolve issuer DID/);
+  });
+
+  it('says so to a host whose list of wallets could not be had', async () => {
+    const check = createPresentedGrantCheck({ cryptoProvider: new NodeCryptoProvider(), nonceCache: new MemoryNonceCacheProvider() });
+    const call = { toolName: 'orders.place', args: {}, grant: grant.jwt, entryNote: note };
+    for (const trustedRootWallets of [down, async () => 'did:web:wallet.example' as unknown as readonly string[]]) {
+      expect(await check.check(call, { serverDid: server.did, trustedRootWallets })).toMatchObject({
+        valid: false, reason: `The list of trusted wallets could not be read${WITHHELD_SUFFIX}`, unchecked: true,
+      });
+    }
+  });
+});
+
+describe('what a caller learns of a host it chose', () => {
+  /** The refusal of the grant where the person's DID host gives `answer`, and what the operator is told of it. */
+  async function hostAnswers(answer: () => Response | Promise<Response>) {
+    const fetchProvider = new AnsweringFetchProvider((url) => (url === PERSON_URL ? answer() : new Response('not found', { status: 404 })));
+    const { body, verdict } = await told({ delegation: { ...byIssuer, didResolver: undefined, fetchProvider }, noted: false });
+    if (verdict.valid) throw new Error('the grant was taken');
+    return { body, transient: verdict.transient };
+  }
+
+  it('is the same where the host was down and where it answered with something else, which the operator alone is told apart', async () => {
+    const wasDown = await hostAnswers(() => new Response('busy', { status: 503 }));
+    const answered = await hostAnswers(() => Response.json({ id: 'did:web:someone-else.example' }));
+    const refused = await hostAnswers(() => Promise.reject(new TypeError('connect ECONNREFUSED 10.1.2.3:443')));
+    expect([wasDown.transient, answered.transient]).toEqual([true, false]);
+    expect(wasDown.body).toMatchObject({ unchecked: true });
+    expect(answered.body).toEqual(wasDown.body);
+    expect(refused.body).toEqual(wasDown.body);
+  });
+});
+
+describe('a grant the server checked and refused', () => {
+  it.each<[string, () => Case | Promise<Case>, RegExp]>([
+    ['it was stopped', () => ({ delegation: { statusListResolver: { checkStatus: async () => true } } }), /revoked/],
+    ["the operator's list denies", () => ({ delegation: { operatorList: { isDenied: async () => true } } }), /denied/],
+    ['the revocation checker says is revoked', () => ({ delegation: { revocationChecker: { isRevoked: async () => ({ revoked: true }) } } }), /revoked/],
+    ['it comes with no note', () => ({ noted: false }), /not a trusted root issuer/],
+    ["it is of a person who names another wallet", () => (documents.set(PERSON, person.document([listSignerService('did:web:other.example')])), {}), /one list signer/],
+    ['it is signed by another key', async () => {
+      const other = await personAt(PERSON);
+      documents.set(PERSON, other.document([listSignerService(WALLET)]));
+      return {};
+    }, /signature/i],
+    ['it has ended', async () => {
+      const constraints = { scopes: ['orders:place'], audience: server.did, notAfter: Math.floor(Date.now() / 1000) - 60 };
+      const jwt = await signedJwt(person.key, { record: delegationRecord(PERSON, { subjectDid: agent.did, constraints }), kid: person.key.kid });
+      return { delegation: byIssuer, presents: () => jwt, noted: false };
+    }, /expired/],
+    ['a dependency refuses in words for the caller', () => ({
+      delegation: { statusListResolver: { checkStatus: async () => Promise.reject(new RefusalError('status_unavailable', 'the list has ended')) } },
+    }), /the list has ended$/],
+    ['a dependency answered nonsense about', () => ({ delegation: { statusListResolver: { checkStatus: async () => 'no' as unknown as boolean } } }), /neither true nor false/],
+  ])('is not unchecked where %s', async (_what, presented, why) => {
+    expect(await refusedAs(undefined, await presented())).toMatch(why);
+  });
+
+  /**
+   * The one kind of refusal that sends the caller to the log and is not `unchecked`: the chain was read, and does not hold. The
+   * reason says that itself, and withholds only which ancestor breaks it, which the server's own chain resolver answered.
+   */
+  it('is not unchecked where its chain was read and does not hold, though the log has which credential breaks it', async () => {
+    const elsewhere = await refusedAs(undefined, redelegated({ trustedRootIssuers: ['did:web:org.example'] }));
+    expect(elsewhere).toMatch(new RegExp(`descends from a root whose issuer is not a trusted root issuer${WITHHELD_SUFFIX}$`));
+    const [stranger, orchestrator] = await Promise.all([party(), party()]);
+    const unrelated = await delegate(stranger, orchestrator.did, { scopes: ['orders:place'], audience: server.did });
+    expect(await refusedAs(undefined, redelegated({ resolveDelegationChain: async () => [unrelated] }))).toMatch(new RegExp(`${WITHHELD_SUFFIX}$`));
+  });
+});

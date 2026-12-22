@@ -21,6 +21,12 @@ export interface RefusalCoding {
   code?: RefusalCode;
   /** Whether the verifier could not decide because a dependency failed, so the same request may succeed later. */
   transient?: boolean;
+  /**
+   * Set where the `reason` says only that the check could not be made: it ends by saying that the
+   * verifier's log has the detail, or a deadline passed. A presenter may be told it, since it says no
+   * more than the reason does; `transient` is for the operator.
+   */
+  unchecked?: true;
 }
 
 /**

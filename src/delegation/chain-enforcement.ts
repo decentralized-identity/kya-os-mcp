@@ -23,7 +23,7 @@ import {
 } from "../utils/deadline.js";
 import { describeValue } from "../utils/describe-value.js";
 import { OUTBOUND_READ_TIMEOUT_MS } from "../utils/outbound-read-limits.js";
-import { coded, refusal, refusalCodeOf, type Passed, type Refusal } from "../utils/refusal.js";
+import { coded, refusal, refusalCodeOf, uncheckedWhere, type Passed, type Refusal } from "../utils/refusal.js";
 import { OPERATOR_REASON_LENGTH } from "../utils/revocation-answer.js";
 import { readVerdict } from "../utils/verdict.js";
 import { attenuationWarnings, checkScopeAttenuation, statedExpiry } from "./chain-attenuation.js";
@@ -272,7 +272,7 @@ async function enforceChain(
       const resolve = deps.resolveDelegationChain;
       resolvedChain = await ask("the chain resolver", () => resolve(leafCredential));
     } catch (error) {
-      return refusal(refusalCodeOf(error, "runtime_error"), chainResolutionFailure(error));
+      return chainResolutionFailure(error);
     }
     if (!Array.isArray(resolvedChain)) return refusal("runtime_error", unreadableChainAnswer(resolvedChain));
 
@@ -407,7 +407,7 @@ async function walkChain(
         const checker = deps.revocationChecker;
         answer = await ask("the revocation checker", () => checker.isRevoked(delegationId));
       } catch (error) {
-        return refusal(refusalCodeOf(error, "status_unavailable"), revocationCheckFailure(delegationId, error));
+        return revocationCheckFailure(delegationId, error);
       }
       // Only an answer whose `revoked` is the literal `false` lets the chain go on.
       const revoked = revocationRefusal(leafDelegation.id, delegationId, answer);
@@ -460,7 +460,7 @@ async function credentialRefusal(
     const told = { ...(skipSignature ? { skipSignature: true } : {}), ...(statusContext === undefined ? {} : { statusContext }) };
     verdict = await ask("the credential verifier", () => verifier.verifyDelegationCredential(credential, told));
   } catch (error) {
-    return refusal(refusalCodeOf(error, "runtime_error"), credentialVerificationFailure(delegation.id, error));
+    return credentialVerificationFailure(delegation.id, error);
   }
   const credentialVerification = readVerdict("the credential verifier", verdict, "delegation_invalid", OPERATOR_REASON_LENGTH);
   if (!credentialVerification.valid) {
@@ -468,6 +468,7 @@ async function credentialRefusal(
       valid: false,
       reason: `Delegation ${delegation.id} invalid: ${credentialVerification.reason}`,
       ...coded(credentialVerification.code),
+      ...uncheckedWhere(credentialVerification.code, credentialVerification.unchecked),
     };
   }
 

@@ -252,7 +252,7 @@ export function createDelegationGate(
           { code: check.code, transient: check.transient },
         );
         return attachOutcomeProof(
-          buildDelegationErrorResponse(KYA_OS_ERROR_CODES.delegation_invalid, check.reason),
+          buildDelegationErrorResponse(KYA_OS_ERROR_CODES.delegation_invalid, check.reason, check.unchecked),
           toolName,
           args,
           proofSession,

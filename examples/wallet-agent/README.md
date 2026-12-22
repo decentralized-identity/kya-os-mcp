@@ -202,7 +202,8 @@ It comes back at once, with one of these:
 | `approval-needed` | A person has to approve first. | Shows the link, waits, and makes the same call again. |
 | `tool-needed` | The server names its tools only to an agent that holds a grant. | Calls the tool it wants by name. |
 | `not-allowed` | The person was asked for this and left it out of the grant. Nobody is asked again. | Tells the person which scopes, and asks again only on their word, with `agent.request(call, { askAgain: true })`. |
-| `refused` | The server did not take the grant the agent holds. | Tells the person, and tries once more. If the server refuses again, the answer is `approval-needed`. |
+| `refused` | The server did not take the grant the agent holds: it was stopped, has ended or does not hold. | Tells the person, and tries again. If the server refuses it again, the answer is `approval-needed`. A new grant, which the server never took, is first tried for half a minute. |
+| `refused`, with `unchecked: true` | The server could not check the grant just then. The grant may be good, and the agent keeps it. | Says so, and tries again in a moment. After five minutes of this the answer is `approval-needed`. To have the person asked sooner, on their word, make the call with `{ askAgain: true }`. |
 
 The agent checks that the server itself signed what it asks for before it goes to the wallet.
 It adds the grant and a new proof to each call in `params._meta`, so a model that writes the arguments sees neither.
@@ -296,4 +297,5 @@ A call that only a newer grant of another issuer covers asks the person again, a
 | `cannot be asked: it could not be reached` | The wallet did not answer. | Type the line again in a moment. |
 | `is not a JSON object` | The arguments were not JSON, so nothing was called. | Type them as in `add_note {"text":"hello"}`. |
 | `was not accepted, or not in time` | The grant is of another issuer than the first this agent took, and the person did not say yes, or there was no one to ask. | Check that the issuer is you. If it is, type the line again for a new link, answer yes, or build the agent anew with `issuer`. If it is not, someone else answered the request. |
-| `The server refused the grant` | The grant was stopped or has ended, or the server could not check it just then. | Type the line again. If the server refuses again, you get a new link. |
+| `The server refused the grant` | The grant was stopped or has ended. | Type the line again. If the server still refuses it, you get a new link. |
+| `The server could not check your grant just now` | The server could not read the wallet's list or a DID document. Its own log says why. | Type the line again in a moment. Your grant is kept. After five minutes of this you get a new link. |

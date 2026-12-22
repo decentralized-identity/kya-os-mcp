@@ -23,6 +23,8 @@ export interface NeedsGrant {
 export interface GrantRefusal {
   readonly error: string;
   readonly reason?: string;
+  /** The server says that it could not check the grant, and not that the grant is no good. */
+  readonly unchecked?: true;
 }
 
 // Check the agent's subset at compile time without bundling the full error catalog.
@@ -79,11 +81,16 @@ export function needsGrantIn(answer: Answer<unknown>): NeedsGrant | undefined {
 /** The server's refusal of the grant the call carried, or `undefined` where the answer is the call's. */
 export function grantRefusalIn(answer: Answer<unknown>): GrantRefusal | undefined {
   if (needsGrantIn(answer) !== undefined) {
-    const reason = 'thrown' in answer ? given(given(answer.thrown, 'data'), 'reason') : undefined;
-    return { error: NEEDS_AUTHORIZATION, ...(typeof reason === 'string' ? { reason } : {}) };
+    return { error: NEEDS_AUTHORIZATION, ...why('thrown' in answer ? given(answer.thrown, 'data') : undefined) };
   }
   if ('thrown' in answer || given(answer.result, 'isError') !== true) return undefined;
   const said = soleJson(answer.result);
   if (said === undefined || !GRANT_REFUSALS.has(said.error)) return undefined;
-  return { error: said.error as string, ...(typeof said.reason === 'string' ? { reason: said.reason } : {}) };
+  return { error: said.error as string, ...why(said) };
+}
+
+/** What `said`, a refusal, gives beside its error: its reason, and whether the server could not check the grant. */
+function why(said: unknown): Omit<GrantRefusal, 'error'> {
+  const reason = given(said, 'reason');
+  return { ...(typeof reason === 'string' ? { reason } : {}), ...(given(said, 'unchecked') === true ? { unchecked: true } : {}) };
 }

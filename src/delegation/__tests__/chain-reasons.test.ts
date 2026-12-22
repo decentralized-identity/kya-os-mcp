@@ -8,7 +8,7 @@
  * which of them failed.
  */
 import { afterEach, describe, it, expect, vi } from 'vitest';
-import { chainResolutionFailure, presentedReason, revocationCheckFailure, revokedReason } from '../chain-reasons.js';
+import { chainResolutionFailure, presentedReason, revocationCheckFailure, revocationRefusal, revokedReason } from '../chain-reasons.js';
 import { logger } from '../../logging/index.js';
 import { RefusalError } from '../../utils/refusal.js';
 import { WRAPPED_REASON_LENGTH } from '../../utils/revocation-answer.js';
@@ -38,18 +38,18 @@ describe('chain enforcement reasons', () => {
   });
 
   it('quotes the words of a RefusalError the chain resolver threw, sanitized', () => {
-    expect(chainResolutionFailure(refused(HOSTILE))).toBe(`Failed to resolve delegation chain: ${SANITIZED}`);
-    expect(chainResolutionFailure(refused('timeout'))).toBe('Failed to resolve delegation chain: timeout');
+    expect(chainResolutionFailure(refused(HOSTILE)).reason).toBe(`Failed to resolve delegation chain: ${SANITIZED}`);
+    expect(chainResolutionFailure(refused('timeout')).reason).toBe('Failed to resolve delegation chain: timeout');
   });
 
   it('quotes the words of a RefusalError the revocation checker threw, sanitized, for the delegation it checked', () => {
-    expect(revocationCheckFailure('del-1', refused(HOSTILE))).toBe(`Revocation check failed for delegation "del-1": ${SANITIZED}`);
+    expect(revocationCheckFailure('del-1', refused(HOSTILE)).reason).toBe(`Revocation check failed for delegation "del-1": ${SANITIZED}`);
   });
 
   it('says only which failed, for any other error either threw, and logs its words', () => {
     const warn = vi.spyOn(logger, 'warn').mockImplementation(() => undefined);
-    expect(chainResolutionFailure(new Error('connect ECONNREFUSED 10.1.2.3:5432'))).toBe(`Failed to resolve delegation chain: the chain resolver failed${WITHHELD_SUFFIX}`);
-    expect(revocationCheckFailure('del-1', new Error('connect ECONNREFUSED 10.1.2.3:6379'))).toBe(
+    expect(chainResolutionFailure(new Error('connect ECONNREFUSED 10.1.2.3:5432')).reason).toBe(`Failed to resolve delegation chain: the chain resolver failed${WITHHELD_SUFFIX}`);
+    expect(revocationCheckFailure('del-1', new Error('connect ECONNREFUSED 10.1.2.3:6379')).reason).toBe(
       `Revocation check failed for delegation "del-1": the revocation checker failed${WITHHELD_SUFFIX}`,
     );
     expect(warn.mock.calls.map(String)).toEqual([
@@ -64,14 +64,14 @@ describe('chain enforcement reasons', () => {
     const hidden = ['\u202e', '\u2066', '\u2028', '\u2029', '\u200b', '\u00ad', '\u0600', '\u{E0041}', '\u3164', '\ufe0f'];
     const message = `gone${hidden.join('x')}`;
     const read = `gone${hidden.map(() => '\ufffd').join('x')}`;
-    expect(chainResolutionFailure(refused(message))).toBe(`Failed to resolve delegation chain: ${read}`);
+    expect(chainResolutionFailure(refused(message)).reason).toBe(`Failed to resolve delegation chain: ${read}`);
     expect(revokedReason('leaf', undefined, message)).toBe(`Delegation "leaf" is revoked: ${read}`);
   });
 
   it('quotes each delegation id it names as describeValue does, cut after 64 characters and escaped', () => {
     const long = 'd'.repeat(100);
     const quotedLong = `"${'d'.repeat(64)}"...`;
-    expect(revocationCheckFailure('del"1\u202e', refused('x'))).toBe('Revocation check failed for delegation "del\\"1\\u202e": x');
+    expect(revocationCheckFailure('del"1\u202e', refused('x')).reason).toBe('Revocation check failed for delegation "del\\"1\\u202e": x');
     expect(revokedReason(long, 'root\u2028x', undefined)).toBe(`Delegation ${quotedLong} is revoked via ancestor "root\\u2028x"`);
     expect(revokedReason(long, undefined, 'by its issuer')).toBe(`Delegation ${quotedLong} is revoked: by its issuer`);
   });
@@ -80,10 +80,27 @@ describe('chain enforcement reasons', () => {
     const warn = vi.spyOn(logger, 'warn').mockImplementation(() => undefined);
     const thrown: unknown[] = [HOSTILE, undefined, null, 7, { message: HOSTILE }, { toString: () => HOSTILE }];
     for (const value of thrown) {
-      expect(chainResolutionFailure(value)).toBe(`Failed to resolve delegation chain: the chain resolver failed${WITHHELD_SUFFIX}`);
-      expect(revocationCheckFailure('del-1', value)).toBe(`Revocation check failed for delegation "del-1": the revocation checker failed${WITHHELD_SUFFIX}`);
+      expect(chainResolutionFailure(value).reason).toBe(`Failed to resolve delegation chain: the chain resolver failed${WITHHELD_SUFFIX}`);
+      expect(revocationCheckFailure('del-1', value).reason).toBe(`Revocation check failed for delegation "del-1": the revocation checker failed${WITHHELD_SUFFIX}`);
     }
     expect(warn.mock.calls.map(String).join('\n')).not.toContain('gone');
+  });
+
+  it('marks a refusal unchecked where its reason says the log has the detail, a refusal in the words of a library step among them', () => {
+    vi.spyOn(logger, 'warn').mockImplementation(() => undefined);
+    for (const failure of [chainResolutionFailure, (error: unknown) => revocationCheckFailure('del-1', error)]) {
+      expect(failure(new Error('store offline'))).toMatchObject({ transient: true, unchecked: true });
+      expect(failure(refused(`the status list could not be read or checked${WITHHELD_SUFFIX}`))).toMatchObject({ unchecked: true });
+      expect(failure(refused('timeout'))).not.toHaveProperty('unchecked');
+    }
+  });
+
+  it("marks a checker's answer that revokes unchecked where its reason says so, or its code is a deadline's, and no other", () => {
+    const unread = `the status list could not be read or checked${WITHHELD_SUFFIX}`;
+    expect(revocationRefusal('leaf', 'leaf', { revoked: true, code: 'status_unavailable', reason: unread })).toMatchObject({ unchecked: true });
+    expect(revocationRefusal('leaf', 'leaf', { revoked: true, code: 'deadline_exceeded' })).toMatchObject({ unchecked: true });
+    expect(revocationRefusal('leaf', 'leaf', { revoked: true, code: 'delegation_revoked', reason: 'by its issuer' })).not.toHaveProperty('unchecked');
+    expect(revocationRefusal('leaf', 'leaf', { revoked: 'yes' })).not.toHaveProperty('unchecked');
   });
 
   it('says a delegation is revoked, with the reason the revocation checker gave, sanitized', () => {

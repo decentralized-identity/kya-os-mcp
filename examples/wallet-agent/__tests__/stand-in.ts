@@ -26,8 +26,8 @@ export async function aWorld({ wallets = [WALLET], origin }: { wallets?: readonl
     ['https://person.example/.well-known/did.json', { ...person.document([listSignerService(WALLET)]) }],
     ['https://other-person.example/.well-known/did.json', { ...other.document([listSignerService(WALLET)]) }],
   ]);
-  /** What a case changes: the entries of the wallet's list that are stopped, and whether the wallet can be reached. */
-  const now = { stopped: [] as number[], walletDown: false };
+  /** What a case changes: the entries of the wallet's list that are stopped, and whether the list and the wallet can be reached. */
+  const now = { stopped: [] as number[], listDown: false, walletDown: false };
 
   class Network extends FetchProvider {
     async resolveDID(did: string) {
@@ -37,6 +37,7 @@ export async function aWorld({ wallets = [WALLET], origin }: { wallets?: readonl
     async fetchDelegationChain(): Promise<never[]> { return []; }
     async fetch(url: string, options: RequestInit = {}): Promise<Response> {
       if (url.startsWith('http://localhost:')) return fetch(url, options);
+      if (url === LIST && now.listDown) return new Response('busy', { status: 503 });
       if (url === LIST) return Response.json(await statusListOf(wallet, now.stopped));
       if (documents.has(url)) return Response.json(documents.get(url));
       if (now.walletDown) throw new TypeError('fetch failed');

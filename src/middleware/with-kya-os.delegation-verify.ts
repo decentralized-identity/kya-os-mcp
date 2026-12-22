@@ -40,10 +40,11 @@ export interface DelegationVerification {
    * (./with-kya-os.delegation-encoding.ts), with the records of what was presented.
    */
   verifyEncodableDelegation(delegationArg: unknown, entryNote?: unknown): Promise<DelegationCheck>;
-  /** A structured `{ error, reason }` tool response with a sanitized reason. */
+  /** A structured `{ error, reason }` tool response with a sanitized reason, and `unchecked: true` for a refusal that says the check could not be made. */
   buildDelegationErrorResponse(
     error: string,
     reason: string,
+    unchecked?: true,
   ): Awaited<ReturnType<KyaOsToolHandler>>;
   /** The resolver delegations are verified with, for the gate's other reads of a DID the operator names. */
   didResolver: DIDResolver;
@@ -79,11 +80,12 @@ export function createDelegationVerification(
   const buildDelegationErrorResponse = (
     error: string,
     reason: string,
+    unchecked?: true,
   ): Awaited<ReturnType<KyaOsToolHandler>> => ({
     content: [
       {
         type: "text" as const,
-        text: JSON.stringify({ error, reason: sanitizeForMessage(reason) }),
+        text: JSON.stringify({ error, reason: sanitizeForMessage(reason), ...(unchecked && { unchecked }) }),
       },
     ],
     isError: true,

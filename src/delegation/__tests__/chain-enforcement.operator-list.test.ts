@@ -174,14 +174,8 @@ describe("the operator's list", () => {
         },
       };
       const { result, evaluated } = await walk({ operatorList });
-      expect(result).toEqual(
-        refused(
-          "status_unavailable",
-          `Operator's list check failed for delegation "${id}": the operator's list failed${WITHHELD_SUFFIX}`,
-          true,
-          evaluated,
-        ),
-      );
+      const why = `Operator's list check failed for delegation "${id}": the operator's list failed${WITHHELD_SUFFIX}`;
+      expect(result).toEqual({ ...refused("status_unavailable", why, true, evaluated), unchecked: true });
     }
   });
 
@@ -227,12 +221,15 @@ describe.each(DEADLINES)("the operator's list, %s", (_label, option, ms, stated)
       const walked = typeof settled === "string" ? { result: settled, evaluated: [] } : settled;
       expect({ before, at: walked.result, timers }).toEqual({
         before: "pending",
-        at: refused(
-          "deadline_exceeded",
-          `Operator's list check failed for delegation "${id}": the operator's list did not answer within ${stated}`,
-          true,
-          walked.evaluated,
-        ),
+        at: {
+          ...refused(
+            "deadline_exceeded",
+            `Operator's list check failed for delegation "${id}": the operator's list did not answer within ${stated}`,
+            true,
+            walked.evaluated,
+          ),
+          unchecked: true,
+        },
         timers: 0,
       });
     }

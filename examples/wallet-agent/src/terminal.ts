@@ -44,9 +44,12 @@ export async function runTerminal(agent: WalletAgent, { serverUrl, lines, say }:
     const outcome = await agent.request({ method: 'tools/call', params: { name: tool, arguments: args } }, options);
     if (outcome.state === 'answered') {
       say(`${tool} answered${isError(outcome.result) ? ' with an error' : ''}: ${textOf(outcome.result)}`);
+    } else if (outcome.state === 'refused' && outcome.unchecked) {
+      say(`The server could not check your grant just now, so ${tool} did not run: ${outcome.reason ?? outcome.error}`);
+      say('Your grant is kept. Type the line again in a moment. If the server cannot check it for five minutes, you get a new link.');
     } else if (outcome.state === 'refused') {
       say(`The server refused the grant, so ${tool} did not run: ${outcome.reason ?? outcome.error}`);
-      say('The grant may have been stopped, or the server could not check it just now. Type the line again. If the server refuses again, you get a new link.');
+      say('The grant may have been stopped, or have ended. Type the line again. If the server still refuses it, you get a new link.');
     } else if (outcome.state === 'not-allowed') {
       leftOut = { tool, args };
       say(`You did not allow ${outcome.scopes.join(', ')}, so ${tool} did not run. Type "${ASK_AGAIN}" to be asked for it once more.`);

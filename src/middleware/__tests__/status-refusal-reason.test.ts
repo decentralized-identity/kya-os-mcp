@@ -83,7 +83,9 @@ async function gateAnswer(statusListResolver: StatusListResolver, entry: Credent
 /** That the gate refused the delegation with `reason` and signed it in a response proof that verifies. */
 async function expectSignedRefusal(refusal: Awaited<ReturnType<typeof gateAnswer>>, reason: string): Promise<void> {
   const { result, signer, sent } = refusal;
-  expect(JSON.parse((result.content as Array<{ text: string }>)[0]!.text)).toEqual({ error: 'delegation_invalid', reason });
+  expect(JSON.parse((result.content as Array<{ text: string }>)[0]!.text)).toEqual({
+    error: 'delegation_invalid', reason, ...(reason.endsWith(WITHHELD_SUFFIX) ? { unchecked: true } : {}),
+  });
   expect(proofOf(result)?.meta.reason).toBe(reason);
   const verified = await verifyReceived(result, { signer, toolName: 'vault', params: sent, binds: 'nothing' });
   expect(verified.valid, verified.reason).toBe(true);

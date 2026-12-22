@@ -208,6 +208,24 @@ describe('nothing comes of it', () => {
     await at.heard(SHEET, 2);
   });
 
+  it('says that the server could not check a grant, keeps it, and asks nobody', async () => {
+    const here = await world();
+    const at = await terminal(here);
+    at.type('add_note {"text":"hello"}');
+    await bring(here, requestIn(await at.heard(SHEET)));
+    await at.heard('Saved. Notes: 1');
+    here.now.listDown = true;
+    for (const times of [1, 2, 3]) {
+      at.type('add_note {"text":"again"}');
+      expect(await at.heard('The server could not check your grant just now', times)).toMatch(/so add_note did not run: .*could not be read or checked/);
+    }
+    here.now.listDown = false;
+    at.type('add_note {"text":"again"}');
+    await at.heard('Saved. Notes: 2');
+    expect(at.said.filter((line) => line.includes('may have been stopped'))).toEqual([]);
+    expect(here.wallet.kept.size).toBe(1);
+  });
+
   describe('a grant of another issuer than the first', () => {
     /** The person has the grant stopped, and the wallet then gives the next one as another person. Returns the terminal, with the question asked. */
     async function askedAbout(here: World) {

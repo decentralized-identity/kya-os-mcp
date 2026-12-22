@@ -172,7 +172,7 @@ describe("the delegation gate, when the host's own DID resolver throws", () => {
       };
       return { did: grantor.did, body: JSON.parse(result.content[0]!.text) as unknown };
     });
-    expect(answer.body).toEqual({ error: 'delegation_invalid', reason: `Delegation del-1 invalid: Could not resolve issuer DID: "${answer.did}"${WITHHELD_SUFFIX}` });
+    expect(answer.body).toEqual({ error: 'delegation_invalid', reason: `Delegation del-1 invalid: Could not resolve issuer DID: "${answer.did}"${WITHHELD_SUFFIX}`, unchecked: true });
     expect(log).toContain(TRANSPORT);
   });
 });

@@ -16,8 +16,8 @@ import { assertionMethodRefusal, selectAssertionMethod } from "./verification-re
 import { isSmallOrderEd25519CryptoKey } from "../utils/ed25519-public-key.js";
 import { describeValue } from "../utils/describe-value.js";
 import { sanitizeForMessage } from "../utils/message-text.js";
-import { refusal, refusalCodeOf } from "../utils/refusal.js";
-import { thrownReason } from "../utils/thrown-words.js";
+import { refusal, uncheckedWhere } from "../utils/refusal.js";
+import { thrownRefusal } from "../utils/thrown-words.js";
 import type { RefusalCode } from "../refusal-codes.js";
 
 /** The text of an error the verifier did not write, as a reason holds it: bounded and well-formed. */
@@ -69,15 +69,15 @@ export async function checkVcJwtSignature(
     resolved = await resolveExplained(didResolver, issuerDid, kid, timeoutMs);
   } catch (err) {
     // A resolver the host gave may throw its transport's words, which only the operator's log is told.
-    const reason = thrownReason(err, {
+    const thrown = thrownRefusal(err, "did_unavailable", {
       withheld: unresolvedIssuer(issuerDid),
       shown: (words) => `Could not resolve issuer DID ${issuer}: ${words}`,
       tag: "[kya-os]",
     });
-    return refused(refusalCodeOf(err, "did_unavailable"), reason);
+    return { ...thrown, durationMs: durationMs() };
   }
   if (resolved.document === null) {
-    return refused(resolved.code, `${unresolvedIssuer(issuerDid)}${resolved.why}`);
+    return { ...refused(resolved.code, `${unresolvedIssuer(issuerDid)}${resolved.why}`), ...uncheckedWhere(resolved.code, resolved.unchecked) };
   }
   const didDoc = resolved.document;
   const notOfIssuer = documentRefusal?.(didDoc, issuerDid);

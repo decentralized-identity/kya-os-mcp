@@ -54,6 +54,16 @@ A person may now allow a part of what a server asks. `createGrantAgent` holds a 
 
 An agent on an earlier release refuses a narrower grant whole. A wallet can tell which agents take one: see [the agent's two calls](REFERENCE-IMPLEMENTATION.md#the-agents-two-calls).
 
+### Grants the server could not check
+
+An outage no longer costs a person their grant. The agent keeps a grant the server could not check, and the outcome `refused` then holds `unchecked: true`.
+
+| Your setup | What to do |
+| --- | --- |
+| A host that shows `refused` | Where `outcome.unchecked` is set, say that the server could not check the grant, and to try again in a moment. Otherwise the grant may have been stopped. |
+| A host that counts on a new link at the second refusal | A stopped grant that the server had taken before still brings one. A new grant the server never took brings one after half a minute, and a grant the server could not check after five minutes. `agent.request(call, { askAgain: true })` brings it sooner. |
+| A server on an earlier release, or a gateway that does not send `unchecked` | Upgrade the server, or [send the member](#a-refusal-says-when-the-grant-could-not-be-checked). Until then the agent takes each refusal as one of a grant that was checked. |
+
 ## Release history
 
 Each release has one section, newest first, and declares every change of behaviour against the release before it.
@@ -76,6 +86,17 @@ A store of your own adds `admitStatusList`, which `createWebvhVersionStore` has 
 
 A list whose time goes backwards for one signer and URL, such as a test that serves lists of 2030 and then of today at one URL in one process, is refused.
 Give such a test a store of its own: `new WebvhVersionsSeen()`.
+
+### A refusal says when the grant could not be checked
+
+The delegation gate's `delegation_invalid` answer has a new member, `unchecked: true`, where the server could not check the grant: a list or a DID document could not be read, a dependency of yours threw, or a deadline passed.
+It is left out of every other refusal, and `error` and `reason` are as they were.
+It stands where the reason already said so, by the ending `; the verifier's log says why` or by naming a deadline, so it tells a caller nothing new.
+
+| Your setup | What to do |
+| --- | --- |
+| `withKyaOs` or `wrapWithDelegation` | Nothing. A client that compares the whole answer has to allow the new member. |
+| A gateway that calls `createPresentedGrantCheck` | Pass `verdict.unchecked` on as `data.unchecked`, beside `data.reason`. Keep `verdict.transient` in your own log: it can tell a caller whether a host it chose was down. |
 
 ### Check wallet grants before deployment
 

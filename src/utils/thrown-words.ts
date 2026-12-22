@@ -19,7 +19,7 @@ import { DeadlineExceededError } from './deadline.js';
 import { describeValue } from './describe-value.js';
 import { sanitizeForMessage } from './message-text.js';
 import { readFailureKind, refusedBeforeRequest } from './read-failure.js';
-import { RefusalError } from './refusal.js';
+import { refusal, refusalCodeOf, RefusalError, uncheckedWhere, type Refusal, type RefusalCode } from './refusal.js';
 
 /** The most UTF-16 code units of a withheld message the operator's log line keeps. */
 const LOGGED_LENGTH = 1024;
@@ -87,6 +87,18 @@ export function thrownReason(error: unknown, { withheld, shown = (words) => word
   if (words !== undefined) return shown(words);
   logger.warn(`${tag} ${withheld}: ${loggedWords(error)}`);
   return `${withheld}${WITHHELD_SUFFIX}`;
+}
+
+/**
+ * The refusal for the thrown `error`: its code, or `otherwise` ({@link refusalCodeOf}), the reason
+ * {@link thrownReason} words, and `unchecked` where that reason ends by saying that the log has the
+ * detail. A library step that withheld it says so in the `RefusalError` it throws, whose words come
+ * last in the reason, so one test reads both.
+ */
+export function thrownRefusal(error: unknown, otherwise: RefusalCode, words: ThrownReason): Refusal & { readonly reason: string } {
+  const code = refusalCodeOf(error, otherwise);
+  const reason = thrownReason(error, words);
+  return { ...refusal(code, reason), ...uncheckedWhere(code, reason.endsWith(WITHHELD_SUFFIX)) };
 }
 
 /**

@@ -141,15 +141,22 @@ export type GrantAgentOutcome<Result> =
    */
   | { readonly state: 'not-allowed'; readonly server: string; readonly scopes: readonly string[] }
   /**
-   * The server refused the grant the agent holds, in the server's own words: it was stopped or has
-   * ended, or a list could not be read just then. The agent tries it once more at the next request, and
-   * has the person asked anew if it is refused again.
+   * The server refused the grant the agent holds, in the server's own words. The agent keeps it, and tries it again at the next request.
+   *
+   * With `unchecked` the server could not check the grant just then, as when a list could not be read, which says nothing against the grant. The person
+   * is asked anew only once the server has said so for five minutes and taken no call under the grant since, or where the request is made with `askAgain`.
+   *
+   * Without it the grant was stopped or has ended, or does not hold. The person is asked anew if it is refused again: at the next request for a grant the
+   * server has taken a call under, and half a minute after the first refusal for a new one, since the server may not yet have read the key that signed it.
    */
-  | { readonly state: 'refused'; readonly error: string; readonly reason?: string };
+  | { readonly state: 'refused'; readonly error: string; readonly reason?: string; readonly unchecked?: true };
 
 /** How one request is made. */
 export interface GrantAgentRequestOptions {
-  /** Have the person asked again for what they did not allow. Default false. Set it on the word of the agent's user, never on a model's own. */
+  /**
+   * Have the person asked again for what they did not allow, or for a grant in place of one the server could not check. Default false. Set it on the word
+   * of the agent's user, never on a model's own.
+   */
   readonly askAgain?: boolean;
 }
 
@@ -174,6 +181,24 @@ export interface GrantAgent<Result> {
 
 /** How long the host has to answer a question of an issuer, in milliseconds, unless `issuerAnswerMs` says another. */
 const ISSUER_ANSWER_MS = 300_000;
+
+/** How long the agent keeps to a grant the server says it could not check, in milliseconds, before the person is asked for another. */
+const UNCHECKED_FOR_MS = 300_000;
+
+/**
+ * How long after its first refusal a grant the server never took a call under is tried again before the person is asked for another, in milliseconds. A
+ * server that read the DID document just before the key that signed the grant was added to it reads it anew within this time.
+ */
+const NEW_GRANT_FOR_MS = 30_000;
+
+/** How many milliseconds have passed since `since` first took `grant`: none the first time, and none where the clock was set back, which starts anew. */
+function waited(since: WeakMap<IssuedGrant, number>, grant: IssuedGrant): number {
+  const now = Date.now();
+  const first = since.get(grant);
+  if (first !== undefined && first <= now) return now - first;
+  since.set(grant, now);
+  return 0;
+}
 
 /** The longest time a timer takes: a longer one fires at once. */
 const MAX_TIMER_MS = 2 ** 31 - 1;
@@ -223,32 +248,49 @@ export function createGrantAgent<Result>(options: GrantAgentOptions<Result>): Gr
   let server = options.serverDid;
   let held = options.grants?.map(restoreGrant) ?? [];
   const keeper = createIssuerKeeper({ issuer: options.issuer, onIssuerChange, answerMs: issuerAnswerMs, held: () => held, server: () => server });
-  /** The grants the server refused at their last use. */
-  const doubted = new Set<IssuedGrant>();
+  /** When the server first refused each grant it has checked and not taken since. */
+  const refusedAt = new WeakMap<IssuedGrant, number>();
+  /** When the server first said that it could not check a grant it has taken no call under since. */
+  const uncheckedAt = new WeakMap<IssuedGrant, number>();
+  /** The grants the server has taken a call under, and those the agent was given, which it may have. */
+  const usedBefore = new WeakSet<IssuedGrant>(held);
   /** What each tool, or other method, was found to need: scopes, or none for one that needs any grant. */
   const needs = new Map<string, readonly string[]>();
   /** How a call, which must never wait for the host, looks at an approval: what a collect would say, or that the host is deciding. */
-  const lookAt = new WeakMap<GrantApproval, () => Promise<CollectOutcome | 'deciding'>>();
+  const lookAt = new WeakMap<GrantApproval, (standing: () => void) => Promise<CollectOutcome | 'deciding'>>();
   /** One open approval per wallet and set of signed terms, including a hand-in still in flight. */
   const approvals = new Map<string, Promise<GrantApproval>>();
 
-  /** The grants held for this server that the agent may send, the newest first. */
-  function usable(): IssuedGrant[] {
+  /** The grants held for this server that the agent may send, the newest first, less those a request has set `aside`. */
+  function usable(aside: ReadonlySet<IssuedGrant>): IssuedGrant[] {
     // Read before the expired ones are dropped, so that the first grant's issuer is known once it has ended.
     keeper.settle();
     const now = Math.floor(Date.now() / 1000);
     held = held.filter(({ expires }) => expires === undefined || expires > now);
     // A grant of an issuer other than the first is kept and never sent: the next call that needs what it grants asks the person again.
-    return held.filter((grant) => grant.server === server && keeper.sends(grant)).reverse();
+    return held.filter((grant) => grant.server === server && keeper.sends(grant) && !aside.has(grant)).reverse();
   }
 
   /** The newest grant that covers `scopes`. */
-  const grantFor = (scopes: readonly string[]): IssuedGrant | undefined => usable().find((grant) => scopes.every((scope) => grant.scopes.includes(scope)));
+  const grantFor = (scopes: readonly string[], aside: ReadonlySet<IssuedGrant>): IssuedGrant | undefined =>
+    usable(aside).find((grant) => scopes.every((scope) => grant.scopes.includes(scope)));
 
   /** Those of `scopes` the person did not allow, by the newest grant that was asked each. */
-  function leftOut(scopes: readonly string[]): string[] {
-    const grants = usable();
+  function leftOut(scopes: readonly string[], aside: ReadonlySet<IssuedGrant>): string[] {
+    const grants = usable(aside);
     return scopes.filter((scope) => grants.find((grant) => [...grant.scopes, ...(grant.notAllowed ?? [])].includes(scope))?.notAllowed?.includes(scope));
+  }
+
+  /**
+   * Lets go of the grants a request set `aside`. Called once the wallet has taken the request for the next one: before that nobody may be there to give one,
+   * and after it a first grant that named a false issuer would have the right person's grant refused as another issuer's.
+   */
+  function letGo(aside: ReadonlySet<IssuedGrant>): void {
+    for (const grant of aside) {
+      if (!held.includes(grant)) continue;
+      held = held.filter((one) => one !== grant);
+      keeper.dropped(grant);
+    }
   }
 
   /** What is being decided now, so that decisions are made one after the other. */
@@ -275,25 +317,34 @@ export function createGrantAgent<Result>(options: GrantAgentOptions<Result>): Gr
     return { ...request, params: { ...request.params, _meta: { ...(isRecord(_meta) ? _meta : {}), ...carried, [KYA_OS_HOLDER_PROOF_META_KEY]: proof } } };
   }
 
-  /** What came of `request` made with `grant`, or `undefined` where the person has to be asked for another. */
-  async function underGrant(request: AgentRequest, grant: IssuedGrant): Promise<GrantAgentOutcome<Result> | undefined> {
+  /**
+   * What came of `request` made with `grant`, or `undefined` where the person has to be asked for another. A grant the server refused for good, as far as the
+   * agent can tell, is then set `aside`; `again` says that the person may be asked now.
+   */
+  async function underGrant(request: AgentRequest, grant: IssuedGrant, again: boolean, aside: Set<IssuedGrant>): Promise<GrantAgentOutcome<Result> | undefined> {
     const answer = await answerTo(await proven(request, grant.server, grant));
     const refusal = grantRefusalIn(answer);
     if (refusal === undefined) {
-      doubted.delete(grant);
+      refusedAt.delete(grant);
       // The server took a call under it, so the grant's issuer is the first for good. A call that never reached the server proves nothing.
-      if ('result' in answer) keeper.proves(grant);
+      if ('result' in answer) {
+        uncheckedAt.delete(grant);
+        usedBefore.add(grant);
+        keeper.proves(grant);
+      }
       return handBack(answer);
     }
     // It holds for what it grants, and this request needs something else now.
     if (refusal.error === INSUFFICIENT_SCOPE) return undefined;
-    // The server does not say whether a refusal may pass, as one for a list it could not read does.
-    if (!doubted.delete(grant)) {
-      doubted.add(grant);
-      return { state: 'refused', ...refusal };
+    const refused: GrantAgentOutcome<Result> = { state: 'refused', ...refusal };
+    if (refusal.unchecked) {
+      if (waited(uncheckedAt, grant) < UNCHECKED_FOR_MS && !again) return refused;
+    } else {
+      const first = !refusedAt.has(grant);
+      const isNew = waited(refusedAt, grant) < NEW_GRANT_FOR_MS && !usedBefore.has(grant);
+      if (first || (isNew && !again)) return refused;
     }
-    held = held.filter((one) => one !== grant);
-    keeper.dropped(grant);
+    aside.add(grant);
     return undefined;
   }
 
@@ -302,15 +353,15 @@ export function createGrantAgent<Result>(options: GrantAgentOptions<Result>): Gr
    * At the first meeting a call says the agent takes less, so that a server may ask for all its tools at once: not where it
    * holds a grant there, or asks a person `again`, since they have answered that already and one thing is wanted now.
    */
-  async function withoutGrant(request: AgentRequest, again: boolean): Promise<{ answer: Answer<Result>; needed?: NeedsGrant }> {
+  async function withoutGrant(request: AgentRequest, again: boolean, aside: ReadonlySet<IssuedGrant>): Promise<{ answer: Answer<Result>; needed?: NeedsGrant }> {
     const known = server;
-    const says = again || request.method !== 'tools/call' || usable().length > 0 ? {} : { [KYA_OS_AGENT_ACCEPTS_META_KEY]: NARROWER_GRANT };
+    const says = again || request.method !== 'tools/call' || usable(aside).length > 0 ? {} : { [KYA_OS_AGENT_ACCEPTS_META_KEY]: NARROWER_GRANT };
     const answer = await answerTo(known === undefined ? request : await proven(request, known, undefined, says));
     const needed = needsGrantIn(answer);
     if (needed === undefined) return { answer };
     server = serverNamed(needed.audience, dialled, known);
     // A server signs its request for a proven agent alone, and for a call alone.
-    if (known === undefined && request.method === 'tools/call') return withoutGrant(request, again);
+    if (known === undefined && request.method === 'tools/call') return withoutGrant(request, again, aside);
     return { answer, needed };
   }
 
@@ -335,9 +386,10 @@ export function createGrantAgent<Result>(options: GrantAgentOptions<Result>): Gr
 
     /**
      * Asks the wallet, and takes what it gives. Where the host is deciding on a grant, a collect that `waits` has the host's outcome and one that does not
-     * says `deciding`, so that a call never waits for the host's answer.
+     * says `deciding`, so that a call never waits for the host's answer. `standing` is called once the wallet has said that the request stands, before
+     * what it gives is taken.
      */
-    async function step(typed: string | undefined, waits: boolean): Promise<CollectOutcome | 'deciding'> {
+    async function step(typed: string | undefined, waits: boolean, standing: () => void = () => undefined): Promise<CollectOutcome | 'deciding'> {
       if (over !== undefined) return ended();
       // The wallet has given the grant, and the host is deciding.
       if (taking !== undefined) return waits ? taking : 'deciding';
@@ -347,6 +399,7 @@ export function createGrantAgent<Result>(options: GrantAgentOptions<Result>): Gr
       if (over !== undefined) return ended();
       if (taking !== undefined) return waits ? taking : 'deciding';
       if (collected.state === 'ended') return end(collected);
+      standing();
       if (collected.state !== 'granted') return collected;
       const grant = await heldGrantOf(collected.body, request, wallet).catch((error: unknown) => {
         // The wallet has given what it had, so nothing more comes of this request.
@@ -377,16 +430,19 @@ export function createGrantAgent<Result>(options: GrantAgentOptions<Result>): Gr
       scopes: request.scopes,
       collect: async (typed) => (await step(typed, true)) as CollectOutcome,
     };
-    lookAt.set(approval, () => step(undefined, false));
+    lookAt.set(approval, (standing) => step(undefined, false, standing));
     return approval;
   }
 
   /**
    * The approval for a request the server signed: the one that is open for the same terms, by the
    * wallet's word, or a new one where the agent `may` ask for one; or `held` where the open one's grant
-   * came meanwhile, and `undefined` where none is open and it may not.
+   * came meanwhile, and `undefined` where none is open and it may not. `taken` is called once the wallet
+   * has said that it has the request, before a grant it gives for it is taken.
    */
-  async function approvalFor(request: ReadGrantRequest, signed: string, wallet: string, may: () => boolean): Promise<GrantApproval | 'held' | undefined> {
+  async function approvalFor(
+    request: ReadGrantRequest, signed: string, wallet: string, may: () => boolean, taken: () => void,
+  ): Promise<GrantApproval | 'held' | undefined> {
     // Scopes arrive sorted. Assurance order is immaterial, but audience order expresses preference.
     // A fresh request id, clock or signing key does not change what the person is asked to approve.
     const { iss, sub, aud, scopes, maxGrantSeconds, assurance, rules, returnTo } = request;
@@ -395,7 +451,7 @@ export function createGrantAgent<Result>(options: GrantAgentOptions<Result>): Gr
     if (pending) {
       const open = await pending;
       // A call does not wait for the host's answer: where the host is deciding on the grant, it is given the approval, and made again once it is held.
-      const looked = await lookAt.get(open)!();
+      const looked = await lookAt.get(open)!(taken);
       if (looked === 'deciding') return open;
       const { state } = looked;
       if (state === 'held') return 'held';
@@ -404,32 +460,37 @@ export function createGrantAgent<Result>(options: GrantAgentOptions<Result>): Gr
     if (!may()) return undefined;
     // Another call may have replaced the ended approval during the wallet check.
     const replacement = approvals.get(key);
-    if (replacement) return replacement;
     function retire(): void {
       if (approvals.get(key) === asked) approvals.delete(key);
     }
-    const asked = askPerson(request, signed, wallet, retire);
-    approvals.set(key, asked);
-    asked.catch(retire);
-    return asked;
+    const asked: Promise<GrantApproval> = replacement ?? askPerson(request, signed, wallet, retire);
+    if (!replacement) {
+      approvals.set(key, asked);
+      asked.catch(retire);
+    }
+    const approval = await asked;
+    taken();
+    return approval;
   }
 
   async function request(made: AgentRequest, { askAgain = false }: GrantAgentRequestOptions = {}): Promise<GrantAgentOutcome<Result>> {
     const named = `${made.method} ${provenAs(made).toolName}`;
+    /** The grants the server refused for good as this request was made with them. */
+    const aside = new Set<IssuedGrant>();
     const known = needs.get(named);
-    const covering = known === undefined ? undefined : grantFor(known);
+    const covering = known === undefined ? undefined : grantFor(known, aside);
     if (covering !== undefined) {
-      const outcome = await underGrant(made, covering);
+      const outcome = await underGrant(made, covering, askAgain, aside);
       if (outcome !== undefined) return outcome;
     }
 
-    const { answer, needed } = await withoutGrant(made, askAgain);
+    const { answer, needed } = await withoutGrant(made, askAgain, aside);
     if (needed === undefined) return handBack(answer);
     const asking = server!;
     if (made.method !== 'tools/call') {
       needs.set(named, []);
-      const any = grantFor([]);
-      return (any === undefined ? undefined : await underGrant(made, any)) ?? { state: 'tool-needed', server: asking, wallets: needed.wallets };
+      const any = grantFor([], aside);
+      return (any === undefined ? undefined : await underGrant(made, any, askAgain, aside)) ?? { state: 'tool-needed', server: asking, wallets: needed.wallets };
     }
     if (needed.signedRequest === undefined) {
       throw new GrantAgentError('request_missing', `The server at ${dialled.host} needs a grant, and signed no request for this agent. Its own log says why`);
@@ -438,20 +499,21 @@ export function createGrantAgent<Result>(options: GrantAgentOptions<Result>): Gr
     // What the call needs is the server's unsigned word, taken only as a part of what it signed that it asks.
     const need = needed.scopes.length > 0 && needed.scopes.every((scope) => asked.scopes.includes(scope)) ? needed.scopes : asked.scopes;
     needs.set(named, need);
-    const enough = grantFor(need);
-    const outcome = enough === undefined ? undefined : await underGrant(made, enough);
+    const enough = grantFor(need, aside);
+    const outcome = enough === undefined ? undefined : await underGrant(made, enough, askAgain, aside);
     if (outcome !== undefined) return outcome;
     // A server may ask for more than this one tool needs, so where the person allowed a part, the call is first made with that part.
-    const part = askAgain || leftOut(need).length === 0 ? undefined : usable().find(({ scopes }) => need.some((scope) => scopes.includes(scope)));
-    const partly = part === undefined ? undefined : await underGrant(made, part);
+    const part = askAgain || leftOut(need, aside).length === 0 ? undefined : usable(aside).find(({ scopes }) => need.some((scope) => scopes.includes(scope)));
+    const partly = part === undefined ? undefined : await underGrant(made, part, askAgain, aside);
     if (partly !== undefined) {
       if (partly.state === 'answered') needs.set(named, part!.scopes);
       return partly;
     }
     const wallet = asked.aud.find((did) => wallets === undefined || wallets.includes(did));
     if (wallet === undefined) throw new GrantAgentError('wallet_not_allowed', `The server at ${dialled.host} takes grants of no wallet this agent may go to`);
-    const approval = await approvalFor(asked, needed.signedRequest as string, wallet, () => askAgain || leftOut(need).length === 0);
-    if (approval === undefined) return { state: 'not-allowed', server: asking, scopes: leftOut(need) };
+    const may = (): boolean => askAgain || leftOut(need, aside).length === 0;
+    const approval = await approvalFor(asked, needed.signedRequest as string, wallet, may, () => letGo(aside));
+    if (approval === undefined) return { state: 'not-allowed', server: asking, scopes: leftOut(need, aside) };
     // The grant that came is the answer to what was asked, so the call is made again as any other.
     return approval === 'held' ? request(made) : { state: 'approval-needed', approval };
   }

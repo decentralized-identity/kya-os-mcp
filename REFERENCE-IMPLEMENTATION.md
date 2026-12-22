@@ -470,6 +470,30 @@ A server whose transport refuses the call itself, such as a gateway that answers
 Its answer to a request that names no tool, such as `tools/list`, has no `signedRequest`, since it knows no scope yet.
 The agent reads that as an answer and not as a failure: it calls the tool it wants, and is asked then.
 
+#### A grant the server refuses
+
+A server that refuses a grant answers `delegation_invalid` with a `reason`.
+Where it could not check the grant, as when a status list or a DID document could not be read or did not come in time, the answer also holds `unchecked: true`.
+A gateway that answers HTTP 401 says it as `data.unchecked`, beside `data.reason`.
+
+The member says no more than the reason does.
+A caller chooses the DIDs and URLs a server reads, so a reason does not say what a host answered: it ends with `; the verifier's log says why`, whether the host was down or answered nonsense.
+`unchecked` goes with that ending and with a deadline that passed.
+One refusal has the ending and no `unchecked`: a chain that was read and does not hold, whose reason withholds only which credential breaks it.
+The response proof of a refusal signs its `reason` and not `unchecked`, so take the member as a hint of when to try again and as nothing more.
+
+`createGrantAgent` keeps a refused grant and answers its host `refused`, until one of these has the person asked for another:
+
+| The server says | The person is asked |
+| --- | --- |
+| `unchecked` | Five minutes after the first such answer, where the server took no call under the grant since |
+| A refusal of a grant it took a call under before | At the next refusal |
+| A refusal of a grant it never took | At a refusal half a minute after the first, since the server may have read the DID document just before the key that signed the grant was added |
+
+`askAgain` has the person asked without that wait.
+For a refusal without `unchecked`, it does so from the second on.
+The agent lets go of the grant once the wallet has taken the request for the next one, so a wallet that cannot be reached leaves it held.
+
 #### What the wallet checks
 
 A wallet makes its checks in this order, so that it reads a DID document a stranger chose only for a request that has passed every other check:

@@ -650,7 +650,13 @@ kyaos.wrapWithDelegation('order_medicine', {
 | --- | --- |
 | `issuers` | 1 to 8 DIDs, each once: whose check the server takes |
 | `minLevel` | `IAL1`, `IAL2` or `IAL3`: the lowest `verificationLevel` it takes. Left out, it takes a credential of any level or none |
+| `maxAgeSeconds` | The oldest check it takes, as a whole number of seconds. Left out, it takes a check of any age |
 | `purpose` | Why the server asks: one line of 1 to 140 characters, with no space at either end, no control character and none that turns the direction of text |
+
+The age is counted from the credential's own issue date, its `issuanceDate` or `validFrom`, or the `nbf` of its JWT where it states neither.
+It is the age of the check only where the issuer writes there when the check was made, and not when the credential was collected or renewed.
+Ask the issuer before you rely on it.
+The server allows two minutes for the difference of two clocks, and refuses a credential that states no date.
 
 The tool learns the kind of credential, its issuer, its level and its own issue date (`issued`), and nothing else of the person.
 The audit record of the call has the same four, as `authorization.attestations`.
@@ -677,7 +683,7 @@ Its payload has the members of [version one](#the-format), unchanged, and these 
 
 | Member | Value |
 | --- | --- |
-| `attestations` | 1 to 4 entries, each of another `type`. An entry has exactly `type`, `issuers`, `purpose` and, for a `KYCCredential` alone, an optional `minLevel`, as in the table above |
+| `attestations` | 1 to 4 entries, each of another `type`. An entry has exactly `type`, `issuers`, `purpose` and, for a `KYCCredential` alone, an optional `minLevel` and `maxAgeSeconds`, as in the table above |
 | `encryptTo` | The key the wallet encrypts its answer to, made for this request: exactly `{ "kty": "EC", "crv": "P-256", "x", "y" }` |
 
 Both are always there in version two and never in version one.
@@ -721,7 +727,7 @@ The server checks the showing at each call, after the grant, the agent's proof a
 2. It is by the person at the root of the grant's chain, signed with their `#presentation` key.
 3. It names this server and this grant, and is inside its window.
 4. It has one credential of the kind the called tool asks for. Any other in it is not read, and no status of it is asked for.
-5. That credential is about the person, from an issuer the tool names, signed by that issuer, inside its window, not withdrawn, and of the level the tool asks.
+5. That credential is about the person, from an issuer the tool names, signed by that issuer, inside its window, not withdrawn, of the level the tool asks, and no older than it asks.
 
 The gate reads the credential's status with the reader it reads a grant's with, which takes the purpose `revocation`.
 A credential that states a status of another purpose, such as `suspension`, is refused.
@@ -738,7 +744,7 @@ A server that keeps grants keeps the showing with its grant and checks it again 
 | `attestation_required`, where the grant came with no showing | At once |
 | `attestation_required`, where it came with one | As for [a grant the server refuses](#a-grant-the-server-refuses). The grant stays held for the tools that ask for nothing |
 
-It counts these refusals for each tool by itself, since what one tool takes another may not: two tools of one scope can ask for different levels or issuers.
+It counts these refusals for each tool by itself, since what one tool takes another may not: two tools of one scope can ask for different levels, ages or issuers.
 Before the person is asked, it tries another grant it holds whose showing that tool has not refused.
 
 A server with a gate of its own gives `offerGrantRequest` the check as `attestations`, with the wallets its `walletsTaking` answers.

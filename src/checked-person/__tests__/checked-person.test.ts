@@ -68,12 +68,16 @@ describe('checkedPerson', () => {
   it('says what a request asks', () => {
     expect(checkedPerson(OPTIONS).asks).toEqual([{ type: 'KYCCredential', ...OPTIONS }]);
     expect(checkedPerson({ issuers: [ISSUER], purpose: 'Why' }).asks).toEqual([{ type: 'KYCCredential', issuers: [ISSUER], purpose: 'Why' }]);
+    expect(checkedPerson({ ...OPTIONS, maxAgeSeconds: 86_400 }).asks).toEqual([{ type: 'KYCCredential', ...OPTIONS, maxAgeSeconds: 86_400 }]);
   });
 
   it.each<[string, Record<string, unknown>, RegExp]>([
     ['no issuer', { issuers: [] }, /issuers/],
     ['an issuer that is no DID', { issuers: ['checks.example'] }, /issuers/],
     ['a level that is none', { minLevel: 'IAL9' }, /minLevel/],
+    ['an age of nothing', { maxAgeSeconds: 0 }, /maxAgeSeconds/],
+    ['an age that is no whole number', { maxAgeSeconds: 1.5 }, /maxAgeSeconds/],
+    ['an age in words', { maxAgeSeconds: '86400' }, /maxAgeSeconds/],
     ['no purpose', { purpose: undefined }, /purpose/],
     ['a purpose of two lines', { purpose: 'a\nb' }, /purpose/],
     ['an option it does not know', { minimumLevel: 'IAL2' }, /minimumLevel/],
@@ -232,6 +236,38 @@ describe('what a showing does not prove', () => {
     refused(await check({ credentials: [] }), 'attestation_required');
     refused(await check({ credentials: [checkedIdentity(issuer, person.did, { type: 'OverEighteenCredential' })] }), 'attestation_required');
     refused(await check({ credentials: [credentialOf({ level: 'IAL1' })] }), 'attestation_required');
+  });
+
+  it('is not enough with a check older than the server takes, give or take the two minutes two clocks may differ', async () => {
+    const aged = (seconds: number, options: Partial<CheckedPersonOptions> = { maxAgeSeconds: 600 }) =>
+      check({ credentials: [credentialOf({ members: { validFrom: iso(-seconds * 1000) } })] }, {}, {}, options);
+    expect(await aged(600 + 110)).toMatchObject({ valid: true });
+    const old = await aged(600 + 130);
+    refused(old, 'attestation_required');
+    expect(old).toMatchObject({ reason: expect.stringContaining('KYCCredential of level IAL2 or above, issued in the last 600 seconds, from did:web:checks.example') });
+    expect(old).not.toHaveProperty('unchecked');
+    expect(await aged(600 + 130, {})).toMatchObject({ valid: true });
+  });
+
+  it('counts the age from the date of the check, also where the person collected the credential later', async () => {
+    const collected = Math.floor(Date.now() / 1000) - 60;
+    const credential = credentialOf({ members: { validFrom: iso(-9 * DAY_MS) }, claims: { nbf: collected, iat: collected } });
+    refused(await check({ credentials: [credential] }, {}, {}, { maxAgeSeconds: 86_400 }), 'attestation_required');
+  });
+
+  it('is not enough with a check of no date, where the server asks for an age', async () => {
+    const undated = { credentials: [credentialOf({ form: 'payload', members: { validFrom: undefined } })] };
+    expect(await check(undated)).toMatchObject({ valid: true });
+    refused(await check(undated, {}, {}, { maxAgeSeconds: 86_400 }), 'attestation_required');
+  });
+
+  it('holds the check to its age each time, so one that was enough stops being so', async () => {
+    const asks = checkedPerson({ ...OPTIONS, maxAgeSeconds: 600 });
+    const showing = await showingOf(shown({ credentials: [credentialOf({ members: { validFrom: iso(-300_000) } })] }));
+    expect(await asks.check(showing, by())).toMatchObject({ valid: true });
+    const later = Date.now() + 480_000;
+    vi.spyOn(Date, 'now').mockReturnValue(later);
+    refused(await asks.check(showing, by()), 'attestation_required');
   });
 
   it('is malformed with two of the kind, so their order never decides', async () => {

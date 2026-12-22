@@ -10,7 +10,7 @@ import { createAttestationVerifier } from '../card/credential-verifier.js';
 import { IDENTITY_ASSURANCE_LEVELS, type IdentityAssuranceLevel } from '../card/schema.js';
 import type { BitstringRevocationChecker } from '../card/revocation.js';
 import {
-  isDidList, isPurpose, isShowing, MAX_ATTESTATION_ISSUERS, MAX_PURPOSE_LENGTH,
+  isAge, isDidList, isPurpose, isShowing, MAX_ATTESTATION_ISSUERS, MAX_PURPOSE_LENGTH,
   type AttestationAsked, type AttestationCheck, type PersonAttestation, type ShowingReads, type ShowingVerdict, type ShownWith,
 } from '../delegation/attestations-asked.js';
 import { readGrantRequestService } from '../delegation/grant-request-service.js';
@@ -39,6 +39,12 @@ export interface CheckedPersonOptions {
   /** The lowest level the server takes, `IAL1`, `IAL2` or `IAL3`. Default any the issuer states. */
   readonly minLevel?: IdentityAssuranceLevel;
   /**
+   * The oldest check the server takes, in whole seconds. Default any. The age is counted from the
+   * credential's own issue date, its `issuanceDate` or `validFrom`, so it says how old the check is only
+   * where the issuer writes there when the check was made. It is held at every call.
+   */
+  readonly maxAgeSeconds?: number;
+  /**
    * Why the server asks, for the person to read: one line of 1 to 140 characters, with no control
    * character and none that turns the direction of text. Their wallet shows it as the server's own
    * words, which nobody checked.
@@ -52,6 +58,7 @@ const OPTIONS: { readonly [Option in keyof Required<CheckedPersonOptions>]: read
     (value) => value === undefined || (IDENTITY_ASSURANCE_LEVELS as readonly unknown[]).includes(value),
     `one of ${IDENTITY_ASSURANCE_LEVELS.join(', ')}`,
   ],
+  maxAgeSeconds: [(value) => value === undefined || isAge(value), 'a whole number of seconds, 1 or more'],
   purpose: [
     isPurpose,
     `one line of 1 to ${MAX_PURPOSE_LENGTH} characters, with no space at either end, no control character and none that turns the direction of text`,
@@ -88,8 +95,10 @@ export function checkedPerson(options: CheckedPersonOptions): AttestationCheck {
     const value: unknown = options[name as keyof CheckedPersonOptions];
     if (!holds(value)) throw new TypeError(`[kya-os] checkedPerson: ${name} (${describeOptionValue(value)}) is not ${form}`);
   }
-  const { issuers, minLevel, purpose } = options;
-  const asked: AttestationAsked = { type: KYC, issuers: [...issuers], ...(minLevel === undefined ? {} : { minLevel }), purpose };
+  const { issuers, minLevel, maxAgeSeconds, purpose } = options;
+  const asked: AttestationAsked = {
+    type: KYC, issuers: [...issuers], ...(minLevel === undefined ? {} : { minLevel }), ...(maxAgeSeconds === undefined ? {} : { maxAgeSeconds }), purpose,
+  };
   return {
     asks: [asked],
     walletsTaking: (wallets, reads) => walletsTaking(asked.type, wallets, reads),
@@ -109,8 +118,10 @@ export function checkedPerson(options: CheckedPersonOptions): AttestationCheck {
 type Refused = Extract<ShowingVerdict, { valid: false }>;
 
 /** What `asked` asks, in words for whoever called. */
-function wanted({ type, issuers, minLevel }: AttestationAsked): string {
-  return `This tool asks the person to show a ${type}${minLevel === undefined ? '' : ` of level ${minLevel} or above`} from ${issuers.join(' or ')}`;
+function wanted({ type, issuers, minLevel, maxAgeSeconds }: AttestationAsked): string {
+  const level = minLevel === undefined ? '' : ` of level ${minLevel} or above`;
+  const age = maxAgeSeconds === undefined ? '' : `, issued in the last ${maxAgeSeconds} seconds,`;
+  return `This tool asks the person to show a ${type}${level}${age} from ${issuers.join(' or ')}`;
 }
 
 /**
@@ -192,10 +203,10 @@ async function opened(asked: AttestationAsked, showing: unknown, shownWith: Show
   return { credentials };
 }
 
-/** The one credential of the kind `asked` among those shown, held to the person, its issuer, its status now and its level. */
+/** The one credential of the kind `asked` among those shown, held to the person, its issuer, its status now, its level and its age. */
 async function checkedCredential(asked: AttestationAsked, { credentials }: Opened, shownWith: ShownWith): Promise<ShowingVerdict> {
   const { person, didResolver, dependencyTimeoutMs, statusListResolver } = shownWith;
-  const { type, issuers, minLevel } = asked;
+  const { type, issuers, minLevel, maxAgeSeconds } = asked;
   const ofKind = credentials.flatMap((vc) => {
     const reading = readCredential(vc);
     return 'stated' in reading && reading.stated.types.includes(type) ? [{ vc, stated: reading.stated }] : [];
@@ -216,9 +227,11 @@ async function checkedCredential(asked: AttestationAsked, { credentials }: Opene
   if (minLevel !== undefined && rankOf(level) < rankOf(minLevel)) {
     return refused(asked, 'attestation_required', `the ${type} is of level ${describeValue(level)}, below ${minLevel}`);
   }
-  const attestation: PersonAttestation = {
-    type, issuer, ...(level === undefined ? {} : { level }), ...(issued === undefined ? {} : { issued: new Date(issued.ms).toISOString() }),
-  };
+  const date = issued && new Date(issued.ms).toISOString();
+  if (maxAgeSeconds !== undefined && (issued === undefined || windowBreach(undefined, issued.ms + maxAgeSeconds * 1000, Date.now(), DEFAULT_MAX_CLOCK_SKEW_MS))) {
+    return refused(asked, 'attestation_required', `the ${type} is of ${date ?? 'no stated date'}, and the tool asks for one of the last ${maxAgeSeconds} seconds`);
+  }
+  const attestation: PersonAttestation = { type, issuer, ...(level === undefined ? {} : { level }), ...(date === undefined ? {} : { issued: date }) };
   return { valid: true, attestations: [attestation] };
 }
 

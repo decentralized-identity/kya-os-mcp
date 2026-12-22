@@ -77,6 +77,8 @@ describe('signGrantRequest', () => {
 describe('readGrantRequest', () => {
   it('reads version two', async () => {
     expect(readGrantRequest(await request())).toEqual({ kid: key.kid, ...payloadFor(agent), attestations: [ASKED], encryptTo });
+    const recent = [{ ...ASKED, maxAgeSeconds: 2_592_000 }];
+    expect(readGrantRequest(await request({ attestations: recent }))?.attestations).toEqual(recent);
   });
 
   it('refuses the two members in version one, and version two without either', async () => {
@@ -108,6 +110,11 @@ describe('readGrantRequest', () => {
     ['an issuer with a fragment', [{ ...ASKED, issuers: [`${ISSUER}#key-1`] }]],
     ['a level that is none', [{ ...ASKED, minLevel: 'IAL4' }]],
     ['a level for a kind that has none', [{ type: 'OverEighteen', issuers: [ISSUER], minLevel: 'IAL2', purpose: 'Why' }]],
+    ['an age of nothing', [{ ...ASKED, maxAgeSeconds: 0 }]],
+    ['an age below nothing', [{ ...ASKED, maxAgeSeconds: -60 }]],
+    ['an age that is no whole number', [{ ...ASKED, maxAgeSeconds: 1.5 }]],
+    ['an age in words', [{ ...ASKED, maxAgeSeconds: '86400' }]],
+    ['an age for a kind that has none', [{ type: 'OverEighteen', issuers: [ISSUER], maxAgeSeconds: 86_400, purpose: 'Why' }]],
     ['no purpose', [{ type: 'KYCCredential', issuers: [ISSUER] }]],
     ['an empty purpose', [{ ...ASKED, purpose: '' }]],
     ['a purpose of 141 characters', [{ ...ASKED, purpose: 'a'.repeat(141) }]],

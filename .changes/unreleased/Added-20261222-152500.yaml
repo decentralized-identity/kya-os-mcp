@@ -2,9 +2,10 @@ kind: Added
 body: |-
     **A tool can ask that a person's identity was checked.** Give
     `wrapWithDelegation` the option `attestations`, with
-    `checkedPerson({ issuers, minLevel, purpose })` of the new entry point
-    `@kya-os/mcp/checked-person`. The person's wallet then shows the server a
-    credential from an issuer you name. The agent carries it and cannot read
+    `checkedPerson({ issuers, minLevel, maxAgeSeconds, purpose })` of the new
+    entry point `@kya-os/mcp/checked-person`. The person's wallet then shows the
+    server a credential from an issuer you name, of the level and no older than
+    the age you ask. The agent carries it and cannot read
     it, and the server checks it again at each call, so one that was withdrawn
     is refused with the new error `attestation_required`. The tool is told the
     kind, the issuer, the level and the date, as

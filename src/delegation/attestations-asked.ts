@@ -29,6 +29,8 @@ export interface AttestationAsked {
   readonly issuers: readonly string[];
   /** The lowest `verificationLevel` the server takes, for a `KYCCredential` alone. */
   readonly minLevel?: IdentityAssuranceLevel;
+  /** The oldest check the server takes, in whole seconds since the credential's own issue date, for a `KYCCredential` alone. */
+  readonly maxAgeSeconds?: number;
   /**
    * Why the server asks: one line of 1 to 140 code points, with no white space at either end, no
    * control character and none that turns the direction of text ({@link isPurpose}). IT IS THE
@@ -123,6 +125,8 @@ const PLAIN_DID = /^did:[a-z0-9]+:[^/?#\s]+$/;
 const KIND = /^[A-Z][A-Za-z0-9]{0,63}$/;
 /** A level a `KYCCredential` states: `IDENTITY_ASSURANCE_LEVELS` of the Card, written out so that a reader of requests needs no schema. */
 const LEVEL = /^IAL[1-3]$/;
+/** Whether `value` is an age a server can ask a check to be under: a whole number of seconds, 1 or more. */
+export const isAge = (value: unknown): value is number => Number.isSafeInteger(value) && (value as number) > 0;
 /** 32 bytes in base64url. */
 const COORDINATE_LENGTH = 43;
 
@@ -162,11 +166,12 @@ export function isPurpose(value: unknown): value is string {
 const hasOnly = (object: Record<string, unknown>, names: readonly string[]): boolean => Object.keys(object).every((name) => names.includes(name));
 
 function isAsked(value: unknown): value is AttestationAsked {
-  if (!isRecord(value) || !hasOnly(value, ['type', 'issuers', 'minLevel', 'purpose'])) return false;
-  const { type, issuers, minLevel, purpose } = value;
+  if (!isRecord(value) || !hasOnly(value, ['type', 'issuers', 'minLevel', 'maxAgeSeconds', 'purpose'])) return false;
+  const { type, issuers, minLevel, maxAgeSeconds, purpose } = value;
   return (
     typeof type === 'string' && KIND.test(type) && isDidList(issuers, MAX_ATTESTATION_ISSUERS) && isPurpose(purpose) &&
-    (minLevel === undefined || (type === 'KYCCredential' && typeof minLevel === 'string' && LEVEL.test(minLevel)))
+    (minLevel === undefined || (type === 'KYCCredential' && typeof minLevel === 'string' && LEVEL.test(minLevel))) &&
+    (maxAgeSeconds === undefined || (type === 'KYCCredential' && isAge(maxAgeSeconds)))
   );
 }
 

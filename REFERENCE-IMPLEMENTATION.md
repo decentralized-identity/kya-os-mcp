@@ -314,35 +314,53 @@ A server states `kya-person-grant-1` while its own configuration makes all of th
 
 #### The refusal suite
 
-With `delegation.trustedRootWallets` configured, `withKyaOs` and `serveInProcess` check one valid person grant and 22 invalid cases when the transport starts. Ordinary tool calls do not rerun the suite. These diagnostics are separate from the published conformance vectors.
+**Run this check before deployment.** If your server accepts wallet grants, test the release you plan to deploy with its server identity, resolved policy, providers and hooks. Run the check before routing traffic, once per distinct configuration. Repeat it when those settings change. Startup checks are off by default, even with `delegation.trustedRootWallets`. Verification of real requests stays in place.
 
-The control must pass before any negative case runs. Each case tests one defect in the wallet note, audience or expiry, holder proof, or revocation status. A rejection for the wrong reason is `unexercised`. Admitting any invalid grant is a failure, even if a later check times out.
-
-| `delegation.refusalSuite` | Startup policy |
-| --- | --- |
-| `"enforce"` (default with wallets) | Refuse startup if the check admits a bad grant. Log inconclusive results. |
-| `"strict"` | Require a complete pass, including successful setup. |
-| `"warn"` | Run and report, then serve. This still pays the startup cost. |
-| `"off"` | Skip automatic checks. Manual checks remain available. |
-
-Read `middleware.refusalReport()` after startup. On refusal, `connect()` rejects with a `PersonGrantRefusalError` carrying the report.
-
-**Isolation.** Each run creates temporary keys, documents, two signed status lists and a disposable nonce store. The control, altered bounds and status cases have distinct credentials. Note and proof variations reuse the unchanged parts of their grant. Only the replay case submits the same proof twice. The verifier uses its normal rules with a private wallet list and local documents under `probe.invalid`. The diagnostics never call a tool or write an audit event. They do not test the application's replay store.
-
-**Host callbacks.** The probe calls the configured revocation, operator, chain and status hooks. These may use the network. A custom status reader must handle `https://lists.wallet.probe.invalid/status/1`, where entry 7 is revoked and entry 3 is clear. An unreadable control list makes the check inconclusive. A resolver that always returns clear admits invalid cases.
-
-**Deadlines.** The automatic run has a 15-second limit. It finishes as soon as the work settles. A dependency defaults to 5 seconds and the delegation check to 30 seconds. These limits overlap. The suite keeps completed findings, stops scheduling further cases and ignores late results. A callback already in progress may continue until it settles. Manual runs accept `totalTimeoutMs` in the options argument.
-
-**Startup cost.** Matching starts in the same process share a pending or completed check. The cache holds up to 64 configurations. A later start retries an unfinished check after one minute. Use the same server DID, settings, provider and hook instances for the same server. Replace a hook when its policy changes. A new process, new DID or replacement provider can require another run.
-
-For a low-level server or a gateway, exercise the actual deployment configuration before serving traffic. A manual check always runs, even when automatic checks are off.
+Import the suite in your deployment script. Pass the middleware your application builds with `createKyaOsMiddleware` or `withKyaOs`.
 
 ```ts
-const report = await runPersonGrantRefusals(middleware, { totalTimeoutMs: 15000 });
+import { PersonGrantRefusalError, runPersonGrantRefusals } from '@kya-os/mcp/middleware/testing';
+
+const report = await runPersonGrantRefusals(middleware);
 if (report.status !== 'passed') throw new PersonGrantRefusalError(report);
 ```
 
-For a standalone verifier use `runPersonGrantRefusals(check, server, options)`. For short-lived workers, run the same check in the deployment gate before opting out of automatic startup checks. Recheck after a policy change. To measure locally, build the SDK and run `node scripts/benchmark-person-grant-startup.mjs --slow-hook`. It measures transport startup on an already running process and includes an optional simulated network delay.
+For a standalone verifier, call `runPersonGrantRefusals(check, server)` with your `createPresentedGrantCheck` result and its server settings. Each explicit call runs a fresh check. Block deployment on any exception or any result other than `passed`.
+
+| Result | What happened |
+| --- | --- |
+| `passed` | The verifier accepted the valid control grant and refused all 22 invalid cases for the expected reasons. |
+| `failed` | The verifier accepted an invalid grant. This finding stands even if a later case times out. |
+| `unexercised` | The verifier refused the control or a case failed to exercise the intended rule. Check `controlCode` and `cases`. |
+| `unfinished` | The check could not finish. Inspect the logs and the deadlines on your hooks. |
+
+**Optional startup checks.** If policy can change between deployment and startup, check it again before the transport starts. With `trustedRootWallets` configured, `withKyaOs` and `serveInProcess` honor this setting. Call `withKyaOs` before `server.connect()`. The check also runs when `proofAllTools` is false.
+
+```ts
+import { personGrantRefusals } from '@kya-os/mcp/middleware/testing';
+
+const delegation = {
+  trustedRootWallets: [walletDid],
+  refusalSuite: personGrantRefusals('strict'),
+};
+```
+
+| `delegation.refusalSuite` | Startup policy |
+| --- | --- |
+| Omitted (default) or `'off'` | Skip the suite. |
+| `personGrantRefusals('strict')` | Require a complete pass, including successful setup. |
+| `personGrantRefusals('enforce')` | Block startup if the verifier accepts an invalid grant. Log inconclusive results. |
+| `personGrantRefusals('warn')` | Wait for the check, log problems and serve. |
+
+Read the startup report with `middleware.refusalReport?.()`. On refusal, `connect()` rejects with a `PersonGrantRefusalError` carrying the report. Low-level hosts that bypass the KYA-OS transport must invoke the suite themselves.
+
+**Coverage.** Each run tests the wallet note, audience, expiry, holder proof, replay and revocation with temporary keys, a private wallet list, local documents under `probe.invalid` and a disposable nonce store. The suite skips the production wallet list and replay store. It calls no application tools and writes no audit events. These checks are separate from the published conformance vectors.
+
+**Host callbacks.** Configured revocation, operator, chain and status hooks may use the network. A custom status reader must handle `https://lists.wallet.probe.invalid/status/1`, where entry 7 is revoked and entry 3 is clear. An unreadable control list makes the result inconclusive. A resolver that always returns clear admits invalid cases.
+
+**Deadlines.** Each run has a 15-second limit. Explicit calls accept `{ totalTimeoutMs }` as the last argument. Dependency and delegation deadlines still apply. On timeout the suite keeps completed findings and stops scheduling cases. A callback already in progress may continue.
+
+**Startup cost.** Matching starts in one process share a pending or completed check across up to 64 configurations. Reuse the same server DID, settings, provider and hooks. A replacement hook triggers a new check. A later start can retry an unfinished check after one minute. To measure locally, build the SDK and run `node scripts/benchmark-person-grant-startup.mjs --slow-hook`.
 
 #### The wallet's service
 

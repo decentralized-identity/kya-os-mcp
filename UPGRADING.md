@@ -50,16 +50,15 @@ A store of your own adds `admitStatusList`, which `createWebvhVersionStore` has 
 A list whose time goes backwards for one signer and URL, such as a test that serves lists of 2030 and then of today at one URL in one process, is refused.
 Give such a test a store of its own: `new WebvhVersionsSeen()`.
 
-### Check wallet grants before accepting requests
+### Check wallet grants before deployment
 
-If you configure `delegation.trustedRootWallets`, the KYA-OS transport now checks your verifier at startup. Servers without this option skip the check. If your verifier admits a bad grant, `connect()` rejects with a `PersonGrantRefusalError` naming the case. Fix the policy or resolver that accepted it.
+Existing servers need no migration. Setting `delegation.trustedRootWallets` alone adds no startup check. Verification of real requests stays in place.
 
-- **Long-running servers** can keep the default `"enforce"`. Choose `"strict"` to block startup on incomplete checks and setup errors too. `"warn"` still waits for the check.
-- **Servers created per request** should reuse a stable server identity, provider and hook instances where appropriate. Generating a new DID or reconstructing providers repeats the check. Host callbacks can use the network. The whole run waits up to 15 seconds.
-- **Short-lived workers** can run a manual check in their deployment gate using the same server policy. Set `delegation.refusalSuite` to `"off"` only if that deployment check provides the coverage you need.
-- **Low-level servers and gateways** call `runPersonGrantRefusals` explicitly. They have no automatic KYA-OS transport check.
+1. In your deployment script, import `runPersonGrantRefusals` from `@kya-os/mcp/middleware/testing`. Run it on the release with the configuration that will serve traffic.
+2. Promote only if the report's `status` is `'passed'`. Block on exceptions, incomplete runs and inconclusive results. Repeat the check after policy or provider changes.
+3. If the configuration can change at startup, optionally import `personGrantRefusals` from the same path and set `delegation.refusalSuite` to `personGrantRefusals('strict')`. This requires a complete pass before the KYA-OS transport starts and can add up to 15 seconds to startup.
 
-See [the refusal suite](./REFERENCE-IMPLEMENTATION.md#the-refusal-suite) for the manual check, resolver requirements, retry behavior and local benchmark.
+See [the refusal suite](./REFERENCE-IMPLEMENTATION.md#the-refusal-suite) for both examples, standalone verifiers and custom resolver requirements.
 
 ## From 1.29.3 to 1.30.0
 

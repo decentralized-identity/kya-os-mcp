@@ -73,7 +73,7 @@ function shopOfSessions(options: Partial<WithKyaOsOptions> = {}) {
     async session(): Promise<(meta: Record<string, unknown>) => Promise<string>> {
       const server = new McpServer({ name: 'shop', version: '1.0.0' });
       const kyaos = await withKyaOs(server, {
-        crypto, identity: identityOf(shop), delegation: { trustedRootWallets: [WALLET], refusalSuite: 'off', ...reading() }, ...options,
+        crypto, identity: identityOf(shop), delegation: { trustedRootWallets: [WALLET], ...reading() }, ...options,
       });
       server.registerTool('orders.place', { inputSchema: {} }, toMcpToolCallback(kyaos.wrapWithDelegation(
         'orders.place',
@@ -152,7 +152,7 @@ describe('withKyaOs called for each session, with no nonceCache', () => {
 
 describe('the default store of every middleware and session manager', () => {
   it('holds a proof spent at one middleware of a server for the next one', async () => {
-    const gateOf = (server: GateServer) => delegationGate({ server, config: { trustedRootWallets: [WALLET], refusalSuite: 'off', statusListResolver: reading().statusListResolver }, resolution: { didResolver: reading().didResolver } });
+    const gateOf = (server: GateServer) => delegationGate({ server, config: { trustedRootWallets: [WALLET], statusListResolver: reading().statusListResolver }, resolution: { didResolver: reading().didResolver } });
     const requestMeta = await grantedCall(shop);
     const [first, next] = [await gateOf(shop), await gateOf(shop)];
     expect([await first.callWith(undefined, { requestMeta }), await next.callWith(undefined, { requestMeta })]).toEqual(['ran', 'holder_binding_failed']);

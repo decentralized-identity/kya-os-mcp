@@ -1,15 +1,9 @@
 kind: Added
 body: |-
-    **A server that lists wallets refuses to start if its own check would
-    admit a bad grant.** `runPersonGrantRefusals` runs a fixed set of bad
-    grants, each a good one with one defect, through the server's own check
-    with its own settings, with every key made at run time on a domain no one
-    can resolve. `withKyaOs` and `serveInProcess` run it when the transport
-    starts, once for a server and its settings in a process, wherever
-    `delegation.trustedRootWallets` is set: `connect()` rejects with a
-    `PersonGrantRefusalError` naming the case, even if a later check times
-    out. Replacing a resolver triggers a new check. A status list resolver
-    that clears every entry is caught. `delegation.refusalSuite` takes `"warn"`,
-    `"strict"` and `"off"`. A host with no start, such as a gateway, calls the
-    function itself. See UPGRADING.md.
+    **Check wallet grants before deployment.** Import `runPersonGrantRefusals`
+    from `@kya-os/mcp/middleware/testing` to test a verifier against one valid
+    grant and 22 invalid cases. Require a `passed` report before routing traffic.
+    Startup checks are off by default. To require a complete pass at transport
+    startup too, set `delegation.refusalSuite` to `personGrantRefusals('strict')`
+    from the same export. See UPGRADING.md.
 time: 2026-12-15T15:00:00.000000-06:00

@@ -48,8 +48,7 @@ import { createDelegationGate } from "./with-kya-os.delegation-gate.js";
 import { requiringRootIssuers, rootIssuerRequirement } from "./with-kya-os.root-issuers.js";
 import { createOutcomeProver } from "./with-kya-os.outcome.js";
 import { createSessionProof } from "./with-kya-os.session.js";
-import { REFUSAL_SUITE_MODES, registerProbeHost, settingsKey, verificationOf, type ProbeStartup, type RefusalSuiteMode } from "./person-grant-probe-kit.js";
-import { MemoryNonceCacheProvider } from "../providers/memory.js";
+import { registerProbeHost, setupRefusals, verificationOf } from "./person-grant-probe-kit.js";
 import { createProtocol } from "./with-kya-os.protocol.js";
 
 /** The longest timer a JavaScript runtime keeps (2^31 - 1 ms, about 24.8 days). */
@@ -279,13 +278,15 @@ export function createKyaOsMiddleware(
     requireProofLayer: session.requireProofLayer,
   });
 
-  const suiteMode = refusalSuiteMode(delegationConfig?.refusalSuite, walletsListed);
-  const startup: ProbeStartup | undefined = suiteMode === "off" ? undefined : {
-    mode: suiteMode,
-    key: () => settingsKey(identity.did, delegationConfig, {
-      cryptoProvider, development, requireAtomicNonce, suiteMode, holderBinding: holderBindingMode, requestBinding,
-    }),
-  };
+  const suite = delegationConfig?.refusalSuite;
+  if (suite !== undefined && suite !== "off" && typeof suite?.[setupRefusals] !== "function") {
+    throw new TypeError('[kya-os] delegation.refusalSuite must be "off" or personGrantRefusals(mode) from @kya-os/mcp/middleware/testing');
+  }
+  const startup = walletsListed && suite && suite !== "off"
+    ? suite[setupRefusals](identity.did, delegationConfig, {
+        cryptoProvider, development, requireAtomicNonce, holderBinding: holderBindingMode, requestBinding,
+      })
+    : undefined;
   const kyaos: KyaOsMiddleware = {
     identity: config.identity,
     sessionManager,
@@ -312,14 +313,7 @@ export function createKyaOsMiddleware(
       trust,
       presentation,
       holderRule: (serverDid, nonces) => ({ serverDid, holderBinding: holderBindingMode, requestBinding, proofVerifier: holderVerifierOver(nonces), hash: (bytes: Uint8Array) => cryptoProvider.hash(bytes) }),
-      throwawayNonces: () => new MemoryNonceCacheProvider(),
     };
   }, startup);
   return kyaos;
-}
-
-function refusalSuiteMode(value: unknown, walletsListed: boolean): RefusalSuiteMode {
-  const mode = value === undefined ? "enforce" : REFUSAL_SUITE_MODES.find(choice => choice === value);
-  if (!mode) throw new TypeError(`[kya-os] delegation.refusalSuite must be one of ${REFUSAL_SUITE_MODES.join(", ")} (got ${describeValue(value)})`);
-  return walletsListed ? mode : "off";
 }

@@ -20,6 +20,7 @@ import type { DIDDocument, DIDResolver, StatusListResolver } from '../../delegat
 import { logger } from '../../logging/index.js';
 import type { FetchProvider } from '../../providers/base.js';
 import { KYA_OS_ENTRY_NOTE_META_KEY, KYA_OS_HOLDER_PROOF_META_KEY } from '../request-meta.js';
+import { personGrantRefusals } from '../testing/index.js';
 import type { KyaOsDelegationConfig } from '../with-kya-os.config-types.js';
 import type { OperatorList } from '../../delegation/operator-list.js';
 
@@ -276,7 +277,7 @@ describe('two grants the gate kept for one agent', () => {
   });
 });
 
-describe('the refusal suite the server runs as it starts', () => {
+describe('the refusal suite a server runs as it starts', () => {
   it.each([['denies them', true], ['lets them through', false]])('tells the sink of none of its own grants, where the operator\'s list %s', async (_what, denied) => {
     const { sink, told } = spySink();
     const isDenied = vi.fn(async () => denied);
@@ -284,7 +285,7 @@ describe('the refusal suite the server runs as it starts', () => {
     vi.spyOn(logger, 'error').mockImplementation(() => undefined);
     await delegationGate({
       server,
-      config: { refusalSuite: 'warn', fetchProvider: nothingServed, didResolver: resolver, trustedRootWallets: [WALLET], operatorList: { isDenied }, ...gateConfig({ callRecords: sink }) },
+      config: { refusalSuite: personGrantRefusals('warn'), fetchProvider: nothingServed, didResolver: resolver, trustedRootWallets: [WALLET], operatorList: { isDenied }, ...gateConfig({ callRecords: sink }) },
     });
     expect(isDenied).toHaveBeenCalled();
     expect(told).toEqual([]);

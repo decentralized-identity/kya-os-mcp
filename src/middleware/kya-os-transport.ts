@@ -35,7 +35,7 @@ import {
   withoutPrivateMembers,
 } from "./with-kya-os.session.js";
 import { logger } from "../logging/index.js";
-import { ensurePersonGrantRefusals } from "./person-grant-startup.js";
+import { probeStartupOf } from "./person-grant-probe-kit.js";
 import { isRecord } from "../utils/guards.js";
 
 /**
@@ -294,8 +294,8 @@ export function createKyaOsTransport(
   const originalStart = inner.start.bind(inner);
   let interceptor: ((message: JSONRPCMessage) => void) | undefined;
   wrapper.start = async () => {
-    // A server that lists wallets does not start serving if its own check would admit a bad grant (./person-grant-refusals.ts).
-    await ensurePersonGrantRefusals(kyaos);
+    const startup = probeStartupOf(kyaos);
+    if (startup) await startup.start(kyaos);
     await originalStart();
     // Counted once however often start() is called, until the transport closes.
     release ??= layer?.open();

@@ -65,6 +65,10 @@
       "types": "./dist/middleware/index.d.ts",
       "default": "./dist/middleware/index.js"
     },
+    "./middleware/testing": {
+      "types": "./dist/middleware/testing/index.d.ts",
+      "default": "./dist/middleware/testing/index.js"
+    },
     "./policy": {
       "types": "./dist/policy/index.d.ts",
       "default": "./dist/policy/index.js"

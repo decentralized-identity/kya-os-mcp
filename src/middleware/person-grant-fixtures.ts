@@ -8,8 +8,16 @@ import type { CryptoProvider } from "../providers/base.js";
 import { wrapDelegationAsVC, type CredentialStatus, type DelegationRecord, type DetachedProof } from "../types/protocol.js";
 import { generateDidKeyFromBase64, didKeyFragment } from "../utils/did-helpers.js";
 import { ADDRESS_PINNING } from "../utils/fetch-port.js";
-import { PROBE_TLD, type ProbeKit } from "./person-grant-probe-kit.js";
-import type { DIDDocument, VerificationMethod } from "../delegation/vc-verifier.types.js";
+import type { DIDDocument, DIDResolver, StatusListResolver, VerificationMethod } from "../delegation/vc-verifier.types.js";
+import type { DelegationCredentialVerifier } from "../delegation/vc-verifier.js";
+import type { PrivateNetworkTransport } from "../utils/private-network-rule.js";
+import { createStatusListReader } from "../delegation/status-list-reader.js";
+
+/** The top-level domain no one can register or resolve (RFC 6761), on which every DID of a probe is. */
+const PROBE_TLD = "probe.invalid";
+
+/** Whether `did` is one a probe made, or one that could be mistaken for it: a did:web on the reserved domain. */
+const isProbeDid = (did: string): boolean => did.startsWith("did:web:") && did.endsWith(`.${PROBE_TLD}`) || did.endsWith(`:${PROBE_TLD}`);
 
 export const WALLET = `did:web:wallet.${PROBE_TLD}`;
 const OTHER_WALLET = `did:web:other-wallet.${PROBE_TLD}`;
@@ -173,6 +181,23 @@ async function makeParties(crypto: CryptoProvider): Promise<Parties> {
   return { agent, person, wallet, otherWallet, stranger };
 }
 
+interface ProbeReaders {
+  readonly verifier: DelegationCredentialVerifier;
+  readonly didResolver: DIDResolver;
+}
+
+export interface ProbeKit {
+  readonly listFetch: PrivateNetworkTransport;
+  readers(options: {
+    didResolver: DIDResolver;
+    statusListResolver?: StatusListResolver;
+    useFixtureList: boolean;
+    development: boolean;
+    dependencyTimeoutMs: number;
+    verifierOver: (resolver: DIDResolver, statuses: StatusListResolver | undefined, kept: boolean) => DelegationCredentialVerifier;
+  }): ProbeReaders;
+}
+
 function makeKit(parties: Parties, listFetch: ProbeKit["listFetch"], listSigner = parties.wallet.did): ProbeKit {
   const { person, wallet, otherWallet } = parties;
   const documents = new Map<string, DIDDocument>();
@@ -184,7 +209,24 @@ function makeKit(parties: Parties, listFetch: ProbeKit["listFetch"], listSigner 
     service: [{ id: "#list-signer", type: "KyaOsStatusListSigner", serviceEndpoint: listSigner }],
   };
   documents.set(person.did, personDocument);
-  return { documents, listFetch };
+  // Each kit belongs to one run on one host. Only the built-in reader gets local lists.
+  // Keep the host's custom resolver so a resolver that clears every entry fails the check.
+  let readers: ProbeReaders | undefined;
+  return {
+    listFetch,
+    readers({ didResolver: own, statusListResolver, useFixtureList, dependencyTimeoutMs, development, verifierOver }) {
+      if (readers) return readers;
+      const didResolver: DIDResolver = {
+        resolve: async did => documents.get(did) ?? (isProbeDid(did) ? null : await own.resolve(did)),
+        ...(own.methods === undefined ? {} : { methods: own.methods }),
+      };
+      const statuses = useFixtureList
+        ? createStatusListReader({ fetchProvider: listFetch, didResolver, dependencyTimeoutMs, cacheTtlMs: 0, development, reportFailures: false })
+        : statusListResolver;
+      readers = { verifier: verifierOver(didResolver, statuses, false), didResolver };
+      return readers;
+    },
+  };
 }
 
 async function signedList(signedBy: Party): Promise<ProbeKit["listFetch"]> {

@@ -24,9 +24,9 @@ const walletPage = `
 
 // Keep a separate ceiling for each use case. A smaller client cannot offset a larger server.
 const budgets = [
-  { name: 'README server', source: server, platform: 'node', bytes: 503_500, gzip: 163_500 },
-  { name: 'withKyaOs', entry: '/middleware', platform: 'node', bytes: 502_500, gzip: 163_000 },
-  { name: 'createKyaOsMiddleware', entry: '/middleware', platform: 'node', bytes: 481_500, gzip: 156_500 },
+  { name: 'README server', source: server, platform: 'node', bytes: 485_000, gzip: 156_500 },
+  { name: 'withKyaOs', entry: '/middleware', platform: 'node', bytes: 484_000, gzip: 156_000 },
+  { name: 'createKyaOsMiddleware', entry: '/middleware', platform: 'node', bytes: 479_000, gzip: 154_500 },
   { name: 'toMcpToolCallback', entry: '/middleware', platform: 'node', bytes: 750, gzip: 460 },
   { name: 'createGrantAgent', entry: '/agent', platform: 'node', bytes: 232_500, gzip: 80_500 },
   { name: 'generateRequestProof', entry: '/delegation', bytes: 29_100, gzip: 10_750 },
@@ -78,7 +78,11 @@ for (const budget of budgets) {
   // Native ESM can load a module even if a bundler later drops its code.
   if (platform === 'node' && entry !== '/agent') {
     for (const file of Object.keys(result.metafile.inputs)) {
-      if (file.replaceAll('\\', '/').startsWith('dist/agent/')) issues.push(`imports ${file}`);
+      const path = file.replaceAll('\\', '/');
+      if (path.startsWith('dist/agent/')) issues.push(`imports ${file}`);
+      if (/^dist\/middleware\/(testing\/|person-grant-(fixtures|refusals|settings|startup)\.js$)/.test(path)) {
+        issues.push(`imports opt-in diagnostics ${file}`);
+      }
     }
   }
   report.push(`| ${name} | ${platform} | ${bytes} / ${budget.bytes} | ${gzip} / ${budget.gzip} | ${issues.length ? 'FAIL' : 'Pass'} |`);

@@ -1,8 +1,9 @@
 /** Automatic refusal checks share one in-flight or completed run per server and configuration. */
 import { logger } from "../logging/index.js";
 import { loggedWords } from "../utils/thrown-words.js";
-import { probeHostOf, probeStartupOf } from "./person-grant-probe-kit.js";
+import { probeHostOf, setupRefusals, type ProbeStartup, type RefusalSuite } from "./person-grant-probe-kit.js";
 import { PersonGrantRefusalError, runWithin, type PersonGrantRefusalReport } from "./person-grant-refusals.js";
+import { settingsKey } from "./person-grant-settings.js";
 
 const MAX_RUNS = 64;
 const RETRY_UNFINISHED_MS = 60_000;
@@ -32,19 +33,38 @@ async function sharedRun(target: object, key: string, now: number): Promise<Pers
   }
 }
 
-/** Read the policy before any setup step that may fail. Strict startup requires a completed pass. */
-export async function ensurePersonGrantRefusals(target: object): Promise<void> {
-  const startup = probeStartupOf(target);
-  if (!startup) return;
+type Mode = "strict" | "enforce" | "warn";
+
+/**
+ * Opt in to a check before transport startup. Strict requires a complete pass,
+ * enforce blocks known bad admissions and warn only logs the results.
+ */
+export function personGrantRefusals(mode: Mode): RefusalSuite {
+  if (mode !== "strict" && mode !== "enforce" && mode !== "warn") {
+    throw new TypeError('[kya-os] personGrantRefusals expects "strict", "enforce" or "warn"');
+  }
+  return Object.freeze({
+    [setupRefusals](serverDid: string, delegation: unknown, settings: Record<string, unknown>): ProbeStartup {
+      const key = (): string => settingsKey(serverDid, delegation, { ...settings, mode });
+      return {
+        start(target): Promise<void> {
+          return ensurePersonGrantRefusals(target, this, mode, key);
+        },
+      };
+    },
+  });
+}
+
+async function ensurePersonGrantRefusals(target: object, startup: ProbeStartup, mode: Mode, key: () => string): Promise<void> {
   const started = Date.now();
   try {
-    startup.report = await sharedRun(target, startup.key(), started);
+    startup.report = await sharedRun(target, key(), started);
   } catch (error) {
     logger.error(`[kya-os] The person-grant refusal suite did not run: ${loggedWords(error)}`);
     startup.report = { status: "unfinished", control: "unfinished", cases: [], elapsedMs: Date.now() - started };
   }
 
-  const { mode, report } = startup;
+  const { report } = startup;
   if (mode === "strict" ? report.status !== "passed" : mode === "enforce" && report.status === "failed") {
     throw new PersonGrantRefusalError(report);
   }

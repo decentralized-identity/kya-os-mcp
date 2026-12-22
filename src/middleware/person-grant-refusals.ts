@@ -3,6 +3,7 @@
  * The probe kit supplies temporary identities and one disposable replay store.
  * The host's own callbacks still run, but no application tool or audit sink runs.
  */
+import { MemoryNonceCacheProvider } from "../providers/memory.js";
 import { logger } from "../logging/index.js";
 import { answerWithinDeadline, DeadlineExceededError, totalTimeout } from "../utils/deadline.js";
 import { loggedWords } from "../utils/thrown-words.js";
@@ -44,13 +45,13 @@ export interface PersonGrantRefusalReport {
 const admittedNames = (cases: readonly PersonGrantRefusalCase[]): string =>
   cases.filter((one) => one.outcome === "admitted").map((one) => one.name).join("; ");
 
-/** Thrown, with the report, where a server that lists wallets would admit a bad grant, so that it does not serve. */
+/** Carries a report that did not meet the deployment or startup policy. */
 export class PersonGrantRefusalError extends Error {
   constructor(readonly report: PersonGrantRefusalReport) {
     super(
       report.status === "failed"
-        ? `[kya-os] This server would admit a bad grant, so it does not serve: ${admittedNames(report.cases)}. Its person-grant settings (delegation.trustedRootWallets and what reads the grant's status) do not refuse what kya-person-grant-1 requires.`
-        : `[kya-os] The person-grant refusal suite was ${report.status}, so this server does not serve (delegation.refusalSuite is "strict").`,
+        ? `[kya-os] This server would admit a bad grant: ${admittedNames(report.cases)}.`
+        : `[kya-os] The person-grant refusal suite was ${report.status}. A complete pass is required.`,
     );
     this.name = "PersonGrantRefusalError";
   }
@@ -95,7 +96,7 @@ async function evaluate(host: ProbeHost, run: Run): Promise<PersonGrantRefusalRe
   };
   const prepare = await createGrantFixtures(host.cryptoProvider, host.serverDid);
   if (run.stopped) return run.stopped;
-  const rule = host.holderRule(host.serverDid, host.throwawayNonces());
+  const rule = host.holderRule(host.serverDid, new MemoryNonceCacheProvider());
   const good = await prepare();
   if (run.stopped) return run.stopped;
   let control: Presented | "unfinished";
@@ -112,7 +113,7 @@ async function evaluate(host: ProbeHost, run: Run): Promise<PersonGrantRefusalRe
     return reportOf(run, true);
   }
   if (!control.admitted) {
-    say(`[kya-os] The person-grant refusal suite could not exercise this server: it refused its good control grant with ${control.code}, so no bad grant was tried and nothing was learned. Fix what refuses it (a status list resolver of your own must be able to answer the probe's list, ${LIST}), or set delegation.refusalSuite to "off".`);
+    say(`[kya-os] The person-grant refusal suite could not exercise this server: it refused its good control grant with ${control.code}, so no bad grant was tried and nothing was learned. Fix what refuses it (a status list resolver of your own must be able to answer the probe's list, ${LIST}).`);
     return { status: "unexercised", control: "refused", controlCode: control.code, cases, elapsedMs: Date.now() - started };
   }
 
@@ -163,16 +164,18 @@ export async function runWithin(host: ProbeHost, options: PersonGrantRefusalOpti
   }
 }
 
-/** The most a run may take, in milliseconds, unless it is told otherwise: what a server can wait at its start for hooks of its own that do not answer. */
+/** Default deadline for a complete run, including host callbacks. */
 export const RUN_BUDGET_MS = 15_000;
 
 /**
- * Run the suite through a server's own check, as the middleware `withKyaOs` or `createKyaOsMiddleware` made it, or through a
- * `createPresentedGrantCheck` result and the server it answers for. It never serves a call and writes nothing a call would: see the notes at the
- * head of this module. A host with no start, such as a gateway or a Workers runtime, calls it in its deploy test or at its own start; so does
- * a server built over the low-level `Server` with `createKyaOsMiddleware`, which never goes through the KYA-OS transport that runs it at a start.
+ * Test the deployed verifier and its hooks before sending traffic. Each call
+ * runs independently of startup checks. Require `report.status === "passed"`
+ * and block deployment on exceptions.
  *
- * @throws TypeError when `target` is neither
+ * Pass the middleware from `withKyaOs` or `createKyaOsMiddleware`, or pass
+ * a standalone `createPresentedGrantCheck` result and its server settings.
+ *
+ * @throws TypeError for an unsupported target or invalid deadline.
  */
 export function runPersonGrantRefusals(middleware: KyaOsMiddleware, options?: PersonGrantRefusalOptions): Promise<PersonGrantRefusalReport>;
 export function runPersonGrantRefusals(check: PresentedGrantCheck, server: PresentedGrantServer, options?: PersonGrantRefusalOptions): Promise<PersonGrantRefusalReport>;

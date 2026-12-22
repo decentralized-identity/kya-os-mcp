@@ -8,14 +8,14 @@ import { aTerminal, aWorld, requestIn } from './stand-in.js';
 const read = (path: string): string => readFileSync(new URL(path, import.meta.url), 'utf8').replace(/\r\n/g, '\n');
 const readme = read('../README.md');
 const blocksOf = (language: string): string[] => [...readme.matchAll(new RegExp(`\`\`\`${language}\\n([^]*?)\`\`\``, 'g'))].map(([, block]) => block!);
-const sources = ['agent.ts', 'server.ts', 'terminal.ts', 'wallet.ts'].map((name) => read(`../src/${name}`));
+const sources = ['agent.ts', 'keystore.ts', 'server.ts', 'terminal.ts', 'wallet.ts'].map((name) => read(`../src/${name}`));
 
 /** The regions the source marks with `// <name>` and `// </name>`, less the indentation they share. */
 const regions = sources.flatMap((source) => [...source.matchAll(/^( *)\/\/ <(\w+)>\n([^]*?)^ *\/\/ <\/\2>/gm)]
   .map(([, indent, , region]) => region!.split('\n').map((line) => line.replace(indent!, '')).join('\n')));
 
 it('shows each marked region of the source, whole, and no other code', () => {
-  expect(regions).toHaveLength(6);
+  expect(regions).toHaveLength(7);
   expect(blocksOf('ts').sort()).toEqual(regions.sort());
 });
 

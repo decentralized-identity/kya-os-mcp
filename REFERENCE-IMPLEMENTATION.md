@@ -270,6 +270,21 @@ For a payment, check economic authority separately. If policy requires approval 
 A request has no member for a budget or an amount limit, so a person asked for a scope that has one would not be told of it.
 The library does not see a limit that a server's own policy sets: a server that sets one on a scope answers for that scope from a gate of its own, and signs no request for it.
 
+#### Asking for several scopes at once
+
+A tool needs one scope, so a person who uses four tools of a server meets their wallet four times.
+`delegation.askTogether` lists 2 to 16 scopes a server asks for together: a call that needs one of them has the person asked for them all, once, and they may leave any out.
+
+- **Only an agent that takes less is asked so.** Its call says so in `params._meta["org.kya-os/agent-accepts"]`, with the word `narrower-grant` of the header below. Any other agent, one on an earlier release among them, refuses a grant with a scope left out, so it is asked for the one scope its call needs, as by a server that sets no list.
+- **Only at the first meeting.** The agent of this library says it while it holds no grant of the server's and is not asking again. After that a call has the person asked for one scope, so what they left out does not bring the whole list back.
+- **The strictest terms hold for all of it.** The request has the shortest `maxGrantSeconds` of any tool that needs one of the scopes, and every word of `assurance` any of them asks, so one strict tool shortens the whole grant and its passkey touch is asked for all of it. Leave such a tool's scope off the list, and it goes on asking for its own.
+- **The answer's `scopes` are still what the call needs.** The signed request alone says what is asked. The agent takes `scopes` only as a part of that.
+- A scope no wrapped tool needs is not asked, and the server's log says so once.
+- Leave off a scope your own policy sets a limit on, for the reason above.
+
+Neither the agent's proof nor a signature covers the word in `_meta`. A false one has a person see more boxes, each of which they may leave empty.
+A server with a gate of its own gives `offerGrantRequest` the scopes as `askTogether`, each with its tools' terms, and what the call says as `accepts`; it applies the same rules.
+
 #### The format
 
 A grant request is a compact JWS of at most 8,192 characters, each of its three segments base64url as RFC 7515 writes it, with a signature of 64 bytes.

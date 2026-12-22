@@ -8,8 +8,9 @@
 import { logger } from '../logging/index.js';
 import type { NeedsAuthorizationError } from '../types/protocol.js';
 import { loggedWords } from '../utils/thrown-words.js';
+import { agentAccepts, NARROWER_GRANT } from './agent-accepts.js';
 import { grantRequestLink } from './grant-request-service.js';
-import { didHost, GRANT_REQUEST_MAX_WALLETS, signGrantRequest, type GrantRequestInput, type GrantRequestTerms } from './grant-request.js';
+import { DEFAULT_MAX_GRANT_SECONDS, didHost, GRANT_REQUEST_MAX_SCOPES, GRANT_REQUEST_MAX_WALLETS, signGrantRequest, type GrantRequestInput, type GrantRequestTerms } from './grant-request.js';
 
 /** The server that asks, the wallets it lists, and what it asks beside the scopes. */
 export interface GrantRequestOffer extends GrantRequestTerms {
@@ -17,6 +18,31 @@ export interface GrantRequestOffer extends GrantRequestTerms {
   readonly identity: GrantRequestInput['identity'];
   /** The wallets whose entry note the server takes: its `trustedRootWallets`. A request names the first eight. */
   readonly wallets: readonly string[];
+  /**
+   * Scopes a person is asked for together, each with what its tools ask of a grant for it. An answer that needs one of
+   * them asks for them all, for an agent that `accepts` a grant of less, under the strictest terms among them and the
+   * offer's own: the shortest `maxGrantSeconds`, and every word of `assurance`. More than a request holds
+   * ({@link GRANT_REQUEST_MAX_SCOPES}) are not asked together.
+   */
+  readonly askTogether?: Readonly<Record<string, GrantTerms>>;
+}
+
+/** What a tool asks of a grant for its scope. */
+export type GrantTerms = Pick<GrantRequestTerms, 'maxGrantSeconds' | 'assurance'>;
+
+/** The terms that hold for all of `terms`: the shortest length, where one that sets none asks for the default, and every word of assurance. */
+export function strictestTerms(terms: readonly GrantTerms[]): Required<GrantTerms> {
+  return {
+    maxGrantSeconds: Math.min(...terms.map(({ maxGrantSeconds = DEFAULT_MAX_GRANT_SECONDS }) => maxGrantSeconds)),
+    assurance: [...new Set(terms.flatMap(({ assurance = [] }) => assurance))],
+  };
+}
+
+/** The scopes `offer` asks together with `needed`, which one call needs: none where they are no scope of the list, or too many for one request. */
+function askedWith(needed: readonly string[], { askTogether = {} }: GrantRequestOffer): string[] {
+  const together = Object.keys(askTogether);
+  const all = new Set([...needed, ...together]);
+  return needed.some((scope) => together.includes(scope)) && all.size <= GRANT_REQUEST_MAX_SCOPES ? together : [];
 }
 
 /**
@@ -25,6 +51,10 @@ export interface GrantRequestOffer extends GrantRequestTerms {
  *   the server lists;
  * - for `agentDid`, `signedRequest`, the request for the answer's scopes, and the answer's link with
  *   the request in its fragment. A `display.qrUrl` that is the answer's link stays its link.
+ *
+ * Give what the call says the agent `accepts` (its `_meta["org.kya-os/agent-accepts"]`) as it came: an agent
+ * that takes a grant of less is asked for the offer's `askTogether` where the answer needs one of them. The
+ * answer's own `scopes` stay what the call needs.
  *
  * Give `agentDid` only for an agent whose own proof over the call verified: the request tells the
  * wallet which agent the server met. With none, or with a request the format does not take, such as
@@ -36,15 +66,18 @@ export async function offerGrantRequest(
   error: NeedsAuthorizationError,
   offer: GrantRequestOffer,
   agentDid?: string,
+  accepts?: unknown,
 ): Promise<NeedsAuthorizationError> {
-  const { identity, ...terms } = offer;
+  const { identity, askTogether = {}, ...own } = offer;
   const wallets = [...new Set(offer.wallets)].slice(0, GRANT_REQUEST_MAX_WALLETS);
   if (wallets.length === 0 || didHost(identity.did) === undefined) return error;
   const answer = { ...error, audience: identity.did, wallets };
   if (agentDid === undefined) return answer;
+  const together = agentAccepts(accepts, NARROWER_GRANT) ? askedWith(error.scopes, offer) : [];
+  const terms = together.length === 0 ? own : { ...own, ...strictestTerms([own, ...together.map((scope) => askTogether[scope]!)]) };
   let signedRequest: string;
   try {
-    signedRequest = await signGrantRequest({ ...terms, identity, wallets, agentDid, scopes: error.scopes });
+    signedRequest = await signGrantRequest({ ...terms, identity, wallets, agentDid, scopes: [...error.scopes, ...together] });
   } catch (refused) {
     logger.warn(`[kya-os] A needs_authorization answer carries no signed request: ${loggedWords(refused)}`);
     return answer;

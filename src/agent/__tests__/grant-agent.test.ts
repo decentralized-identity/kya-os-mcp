@@ -63,13 +63,13 @@ describe('an agent with no grant', () => {
       wallet: WALLET, server: SHOP, scopes: ['notes:write'], expires: request.iat + 300,
     });
     // Called bare, to learn the server's DID, then with a proof, which the server signs the request for.
-    expect(world.sent.map(carries)).toEqual([[], ['holder-proof']]);
+    expect(world.sent.map(carries)).toEqual([[], ['agent-accepts', 'holder-proof']]);
     expect(world.ran).toEqual([]);
   });
 
   it('proves itself from the first call to a server whose DID it was told', async () => {
     approvalOf(await world.agentWith({ serverDid: SHOP }).request(SAVE));
-    expect(world.sent.map(carries)).toEqual([['holder-proof']]);
+    expect(world.sent.map(carries)).toEqual([['agent-accepts', 'holder-proof']]);
   });
 
   it('states its name and its loopback address, as its proof covers them', async () => {
@@ -550,7 +550,7 @@ describe('a server that keeps its list of tools closed', () => {
     // The agent has learnt the server's DID, and proves itself at once.
     const before = world.sent.length;
     approvalOf(await agent.request(SAVE));
-    expect(world.sent.slice(before).map(carries)).toEqual([['holder-proof']]);
+    expect(world.sent.slice(before).map(carries)).toEqual([['agent-accepts', 'holder-proof']]);
   });
 
   it('is sent a grant the agent holds, with a proof of that very request and of nothing in its _meta', async () => {

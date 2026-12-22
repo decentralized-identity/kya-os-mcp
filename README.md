@@ -171,6 +171,7 @@ No `consentUrl` is needed: the link is the wallet's own page.
 For each call under a grant the server reads the wallet's status list, so a grant the person stops is refused from then on; to keep lists for a while, give a `delegation.statusListResolver` of your own.
 A person can be asked for a scope written `resource:action`, where each half may be any tool's name, such as `save_note:execute`.
 Beside `scopeId` you may set `maxGrantSeconds`, the longest grant you ask for (30 days by default), `assurance: ['passkey:webauthn']` to ask for a passkey touch, and `returnTo`, a page of yours the person goes back to.
+To have a person asked once for several tools, list their scopes in `delegation.askTogether`: they may leave any out. The strictest terms of those tools hold for the whole grant.
 
 An agent answers such a server with `createGrantAgent`, over whatever MCP client it has.
 Name the wallets it may go to with the `wallets` option where you know them, since a server chooses which wallet a person is sent to:

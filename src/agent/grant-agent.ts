@@ -15,7 +15,8 @@
 
 import type { ReadGrantRequest } from '../delegation/grant-request.js';
 import { generateRequestProof } from '../delegation/holder-binding.js';
-import { KYA_OS_DELEGATION_META_KEY, KYA_OS_ENTRY_NOTE_META_KEY, KYA_OS_HOLDER_PROOF_META_KEY } from '../middleware/request-meta.js';
+import { NARROWER_GRANT } from '../delegation/agent-accepts.js';
+import { KYA_OS_AGENT_ACCEPTS_META_KEY, KYA_OS_DELEGATION_META_KEY, KYA_OS_ENTRY_NOTE_META_KEY, KYA_OS_HOLDER_PROOF_META_KEY } from '../middleware/request-meta.js';
 import type { ProofAgentIdentity } from '../proof/generator.js';
 import type { CryptoProvider, FetchProvider } from '../providers/base.js';
 import { RuntimeFetchProvider } from '../providers/runtime-fetch.js';
@@ -266,10 +267,10 @@ export function createGrantAgent<Result>(options: GrantAgentOptions<Result>): Gr
     }
   }
 
-  /** `request` with the agent's proof of it for `audience`, and with `grant` and its note where one goes with it. */
-  async function proven(request: AgentRequest, audience: string, grant?: HeldGrant): Promise<AgentRequest> {
+  /** `request` with the agent's proof of it for `audience`, and with what goes beside it: `grant` and its note, or what the agent says it accepts. */
+  async function proven(request: AgentRequest, audience: string, grant?: HeldGrant, said: Record<string, unknown> = {}): Promise<AgentRequest> {
     const proof = await generateRequestProof({ identity, crypto, ...provenAs(request), audience, delegation: grant?.grant ?? 'none' });
-    const carried = grant === undefined ? {} : { [KYA_OS_DELEGATION_META_KEY]: grant.grant, [KYA_OS_ENTRY_NOTE_META_KEY]: grant.entryNote };
+    const carried = grant === undefined ? said : { [KYA_OS_DELEGATION_META_KEY]: grant.grant, [KYA_OS_ENTRY_NOTE_META_KEY]: grant.entryNote };
     const { _meta } = request.params;
     return { ...request, params: { ...request.params, _meta: { ...(isRecord(_meta) ? _meta : {}), ...carried, [KYA_OS_HOLDER_PROOF_META_KEY]: proof } } };
   }
@@ -296,15 +297,20 @@ export function createGrantAgent<Result>(options: GrantAgentOptions<Result>): Gr
     return undefined;
   }
 
-  /** `request` made with no grant: the server's answer, and what it needs where it needs one. Learns the server's DID. */
-  async function withoutGrant(request: AgentRequest): Promise<{ answer: Answer<Result>; needed?: NeedsGrant }> {
+  /**
+   * `request` made with no grant: the server's answer, and what it needs where it needs one. Learns the server's DID.
+   * At the first meeting a call says the agent takes less, so that a server may ask for all its tools at once: not where it
+   * holds a grant there, or asks a person `again`, since they have answered that already and one thing is wanted now.
+   */
+  async function withoutGrant(request: AgentRequest, again: boolean): Promise<{ answer: Answer<Result>; needed?: NeedsGrant }> {
     const known = server;
-    const answer = await answerTo(known === undefined ? request : await proven(request, known));
+    const says = again || request.method !== 'tools/call' || usable().length > 0 ? {} : { [KYA_OS_AGENT_ACCEPTS_META_KEY]: NARROWER_GRANT };
+    const answer = await answerTo(known === undefined ? request : await proven(request, known, undefined, says));
     const needed = needsGrantIn(answer);
     if (needed === undefined) return { answer };
     server = serverNamed(needed.audience, dialled, known);
     // A server signs its request for a proven agent alone, and for a call alone.
-    if (known === undefined && request.method === 'tools/call') return withoutGrant(request);
+    if (known === undefined && request.method === 'tools/call') return withoutGrant(request, again);
     return { answer, needed };
   }
 
@@ -407,7 +413,7 @@ export function createGrantAgent<Result>(options: GrantAgentOptions<Result>): Gr
       if (outcome !== undefined) return outcome;
     }
 
-    const { answer, needed } = await withoutGrant(made);
+    const { answer, needed } = await withoutGrant(made, askAgain);
     if (needed === undefined) return handBack(answer);
     const asking = server!;
     if (made.method !== 'tools/call') {
@@ -419,12 +425,14 @@ export function createGrantAgent<Result>(options: GrantAgentOptions<Result>): Gr
       throw new GrantAgentError('request_missing', `The server at ${dialled.host} needs a grant, and signed no request for this agent. Its own log says why`);
     }
     const asked = await checkedRequest(needed.signedRequest, { server: asking, agentDid: identity.did, dialled, fetchProvider, timeoutMs });
-    needs.set(named, asked.scopes);
-    const enough = grantFor(asked.scopes);
+    // What the call needs is the server's unsigned word, taken only as a part of what it signed that it asks.
+    const need = needed.scopes.length > 0 && needed.scopes.every((scope) => asked.scopes.includes(scope)) ? needed.scopes : asked.scopes;
+    needs.set(named, need);
+    const enough = grantFor(need);
     const outcome = enough === undefined ? undefined : await underGrant(made, enough);
     if (outcome !== undefined) return outcome;
     // A server may ask for more than this one tool needs, so where the person allowed a part, the call is first made with that part.
-    const part = askAgain || leftOut(asked.scopes).length === 0 ? undefined : usable().find(({ scopes }) => asked.scopes.some((scope) => scopes.includes(scope)));
+    const part = askAgain || leftOut(need).length === 0 ? undefined : usable().find(({ scopes }) => need.some((scope) => scopes.includes(scope)));
     const partly = part === undefined ? undefined : await underGrant(made, part);
     if (partly !== undefined) {
       if (partly.state === 'answered') needs.set(named, part!.scopes);
@@ -432,8 +440,8 @@ export function createGrantAgent<Result>(options: GrantAgentOptions<Result>): Gr
     }
     const wallet = asked.aud.find((did) => wallets === undefined || wallets.includes(did));
     if (wallet === undefined) throw new GrantAgentError('wallet_not_allowed', `The server at ${dialled.host} takes grants of no wallet this agent may go to`);
-    const approval = await approvalFor(asked, needed.signedRequest as string, wallet, () => askAgain || leftOut(asked.scopes).length === 0);
-    if (approval === undefined) return { state: 'not-allowed', server: asking, scopes: leftOut(asked.scopes) };
+    const approval = await approvalFor(asked, needed.signedRequest as string, wallet, () => askAgain || leftOut(need).length === 0);
+    if (approval === undefined) return { state: 'not-allowed', server: asking, scopes: leftOut(need) };
     // The grant that came is the answer to what was asked, so the call is made again as any other.
     return approval === 'held' ? request(made) : { state: 'approval-needed', approval };
   }

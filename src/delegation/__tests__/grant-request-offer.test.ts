@@ -27,6 +27,40 @@ const answer = (changed: Record<string, unknown> = {}) => ({
 });
 const offer = (changed: Partial<GrantRequestOffer> = {}): GrantRequestOffer => ({ identity: key, wallets: [WALLET], ...changed });
 
+describe('scopes asked together', () => {
+  const askTogether = { 'notes:read': { maxGrantSeconds: 86_400 }, 'notes:write': { assurance: ['passkey:webauthn'] }, 'notes:share': {} };
+  const asked = async (changed: Partial<GrantRequestOffer>, accepts: unknown = 'narrower-grant', scopes = ['notes:write']) =>
+    readGrantRequest((await offerGrantRequest(answer({ scopes }), offer({ askTogether, ...changed }), agent, accepts)).signedRequest);
+
+  it('are asked with the one the answer needs, under the strictest terms among them and the offer', async () => {
+    expect(await asked({ maxGrantSeconds: 172_800, assurance: ['check:human'] })).toMatchObject({
+      scopes: ['notes:read', 'notes:share', 'notes:write'], maxGrantSeconds: 86_400, assurance: ['check:human', 'passkey:webauthn'],
+    });
+    expect(await asked({ maxGrantSeconds: 60 })).toMatchObject({ maxGrantSeconds: 60 });
+  });
+
+  it('leave the answer saying what the call needs', async () => {
+    expect((await offerGrantRequest(answer(), offer({ askTogether }), agent, 'narrower-grant')).scopes).toEqual(['notes:write']);
+  });
+
+  it.each<[string, unknown]>([['nothing', undefined], ['another word', 'later-word'], ['no text', 7]])('are not asked of an agent that says %s', async (_what, accepts) => {
+    expect(await asked({ maxGrantSeconds: 172_800 }, accepts ?? null)).toMatchObject({ scopes: ['notes:write'], maxGrantSeconds: 172_800, assurance: [] });
+  });
+
+  it('are not asked where the answer needs none of them', async () => {
+    expect(await asked({}, 'narrower-grant', ['files:read'])).toMatchObject({ scopes: ['files:read'], assurance: [] });
+  });
+
+  it('are asked with every scope of an answer that needs several, one of theirs among them', async () => {
+    expect((await asked({}, 'narrower-grant', ['files:read', 'notes:read']))?.scopes).toEqual(['files:read', 'notes:read', 'notes:share', 'notes:write']);
+  });
+
+  it('are not asked where they are more than a request holds, and the answer keeps its request', async () => {
+    const many = Object.fromEntries(Array.from({ length: 16 }, (_, n) => [`notes:s${n}`, { maxGrantSeconds: 60 }]));
+    expect(await asked({ askTogether: many }, 'narrower-grant', ['files:read', 'notes:s0'])).toMatchObject({ scopes: ['files:read', 'notes:s0'], maxGrantSeconds: 2_592_000 });
+  });
+});
+
 describe('offerGrantRequest', () => {
   it("adds the server's DID, its wallets, and the request it signed for the agent, which the link carries too", async () => {
     const made = await offerGrantRequest(answer(), offer(), agent);

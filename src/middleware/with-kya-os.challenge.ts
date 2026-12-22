@@ -19,6 +19,7 @@ import { describeValue } from "../utils/describe-value.js";
 import { isRecord } from "../utils/guards.js";
 import type { ApprovalPage } from "./with-kya-os.approval-page.js";
 import type { MiddlewareDeps } from "./with-kya-os.deps.js";
+import type { GrantLookup } from "./with-kya-os.grants.js";
 import { withoutOutcomeMeta } from "./with-kya-os.session.js";
 import type { KyaOsChallengeFormatter, KyaOsToolResult } from "./with-kya-os.types.js";
 import { readSheet, type WalletReads } from "./with-kya-os.wallet-sheet.js";
@@ -44,11 +45,13 @@ export interface ChallengeBuilder {
    * to the default JSON challenge if it throws or returns neither content nor a challenge result).
    * Give it the DID of the agent whose holder proof over the call verified, if one did, and what the
    * call says that agent accepts, which decides whether it is asked for `delegation.askTogether`.
+   * With `keptUnchecked`, what is said where a grant kept for the call could not be checked just now,
+   * the challenge says it too, so that a client can try again before it has the person asked.
    *
    * @throws {TypeError} for a term of a grant request that no wallet would take, for one on a server
    *   that lists no wallet, and for a tool with no `consentUrl` where no wallet's address can stand in.
    */
-  forTool(toolName: string, config: DelegationGateConfig): (provenAgent?: string, accepts?: unknown) => Promise<Challenge>;
+  forTool(toolName: string, config: DelegationGateConfig): (provenAgent?: string, accepts?: unknown, keptUnchecked?: GrantLookup["keptUnchecked"]) => Promise<Challenge>;
 }
 
 /** The terms a tool sets, of those a grant request has. */
@@ -156,7 +159,7 @@ export function createChallengeBuilder(deps: MiddlewareDeps, reads: WalletReads,
         together.set(scopeId, strictestTerms([terms, ...(together.has(scopeId) ? [together.get(scopeId)!] : [])]));
       }
 
-      return async (provenAgent, accepts) => {
+      return async (provenAgent, accepts, keptUnchecked) => {
         const unused = askTogether.filter((scope) => !together.has(scope));
         if (unused.length > 0 && !toldUnused) {
           toldUnused = true;
@@ -169,6 +172,7 @@ export function createChallengeBuilder(deps: MiddlewareDeps, reads: WalletReads,
           resumeToken: await resumeToken(),
           expiresAt: Math.floor(Date.now() / 1000) + 300,
           scopes: [scopeId],
+          ...keptUnchecked,
         });
         let authError = await offerGrantRequest(
           unoffered,

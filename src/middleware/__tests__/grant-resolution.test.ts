@@ -152,11 +152,11 @@ const handlerThatRuns = async () => REACHED;
 const reached = (r: { content: Array<{ text: string }> }) => r.content[0]!.text === 'reached-handler';
 const challenged = (r: { content: Array<{ text: string }> }) =>
   JSON.parse(r.content[0]!.text).error === 'needs_authorization';
-/** The body of a refusal that says the grant could not be checked. */
-const refusedUnchecked = (r: { content: Array<{ text: string }> }) => {
-  const body = JSON.parse(r.content[0]!.text) as Record<string, unknown>;
-  expect(body.unchecked).toBe(true);
-  return body;
+/** What an answer that says a grant could not be checked gives as its error and its reason. */
+const saidUnchecked = (r: { content: Array<{ text: string }> }) => {
+  const { error, reason, unchecked } = JSON.parse(r.content[0]!.text) as Record<string, unknown>;
+  expect(unchecked).toBe(true);
+  return { error, reason };
 };
 
 function delegationHandler(middleware: Awaited<ReturnType<typeof makeServer>>['middleware']) {
@@ -560,12 +560,13 @@ describe('durable delegation grant validation', () => {
     expect(reached(await handler({ _kyaos_delegation: vc }, 'session'))).toBe(true);
     expect(reached(await handler({}, 'session'))).toBe(true);
     allowed = false;
-    // A revoked grant has the person asked. One whose status cannot be read is refused as it is when the call brings it.
+    // The person is asked either way. For a grant whose status cannot be read, the answer says so, with the reason a call that brings it gets.
     const again = await handler({}, 'session');
     const brought = await handler({ _kyaos_delegation: vc }, 'session');
     expect(JSON.parse(brought.content[0]!.text).error).toBe('delegation_invalid');
-    if (state === 'revoked') expect(challenged(again)).toBe(true);
-    else expect(refusedUnchecked(again)).toEqual(refusedUnchecked(brought));
+    expect(challenged(again)).toBe(true);
+    if (state === 'revoked') expect(JSON.parse(again.content[0]!.text)).not.toHaveProperty('unchecked');
+    else expect(saidUnchecked(again)).toEqual({ ...saidUnchecked(brought), error: 'needs_authorization' });
     expect(checkStatus).toHaveBeenCalledTimes(4);
   });
 
@@ -623,7 +624,7 @@ describe('durable delegation grant validation', () => {
     expect(reached(await call())).toBe(true);
   });
 
-  it('refuses the call as unchecked, and asks nobody, while the stored credential cannot be verified again', async () => {
+  it('says that the stored credential could not be checked while it cannot be verified again', async () => {
     let resolverDown = false;
     const store = new MemoryGrantStore();
     const agent = await makeIdentity();
@@ -638,7 +639,7 @@ describe('durable delegation grant validation', () => {
     const handler = delegationHandler(middleware);
     expect(reached(await handler({ _kyaos_delegation: await issueVCJWT(agent.did) }, 'session'))).toBe(true);
     resolverDown = true;
-    expect(refusedUnchecked(await handler({}, 'session'))).toMatchObject({ error: 'delegation_invalid' });
+    expect(saidUnchecked(await handler({}, 'session'))).toMatchObject({ error: 'needs_authorization' });
     resolverDown = false;
     expect(reached(await handler({}, 'session'))).toBe(true);
   });
@@ -780,7 +781,7 @@ describe('durable delegation grant validation', () => {
     expect(JSON.parse((await handler({ _kyaos_delegation: leaf }, 'session')).content[0]!.text).error).toBe('delegation_invalid');
     revoked = false;
     unavailable = true;
-    expect(refusedUnchecked(await handler({}, 'session'))).toMatchObject({ error: 'delegation_invalid' });
+    expect(saidUnchecked(await handler({}, 'session'))).toMatchObject({ error: 'needs_authorization' });
     expect(resolveDelegationChain).toHaveBeenCalledTimes(5);
   });
 });

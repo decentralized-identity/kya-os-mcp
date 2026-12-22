@@ -431,9 +431,9 @@ export interface KyaOsConfig {
    * by re-presenting the delegation instead.
    *
    * While the store cannot be read, a call that carries no grant is refused as `unchecked`, and nobody
-   * is asked for one. The same goes for a kept grant that cannot be verified again just now, where no
-   * other authorizes the call. A call that brings a grant needs no store, and runs where the grant
-   * cannot be kept.
+   * is asked for one. Where a kept grant cannot be verified again just now, and no other authorizes the
+   * call, the `needs_authorization` answer says so with `unchecked: true` and a `reason`. A call that
+   * brings a grant needs no store, and runs where the grant cannot be kept.
    */
   grantStore?: GrantStore;
   /**

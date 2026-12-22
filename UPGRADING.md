@@ -90,7 +90,7 @@ An outage no longer costs a person their grant. The agent keeps a grant the serv
 
 | Your setup | What to do |
 | --- | --- |
-| A host that shows `refused` | Where `outcome.unchecked` is set, say that the server could not check the call, and to try again in a moment. It also comes for a call without a grant, where [the server's store of used proofs](#a-store-of-used-proofs-that-fails) or [its grant store](#a-grant-store-that-fails) is down. Otherwise the grant may have been stopped. |
+| A host that shows `refused` | Where `outcome.unchecked` is set, say that the server could not check the call, and to try again in a moment. It also comes for a call without a grant, where [the server's store of used proofs](#a-store-of-used-proofs-that-fails) or [its grant store](#a-grant-store-that-fails) is down, or where the server [could not check a grant it keeps](#a-kept-grant-that-cannot-be-checked-just-now). Otherwise the grant may have been stopped. |
 | A host that counts on a new link at the second refusal | A stopped grant that the server had taken before still brings one. A new grant the server never took brings one after half a minute, and a grant the server could not check after five minutes. `agent.request(call, { askAgain: true })` brings it sooner. |
 | A server on an earlier release, or a gateway that does not send `unchecked` | Upgrade the server, or [send the member](#a-refusal-says-when-the-grant-could-not-be-checked). Until then the agent takes each refusal as one of a grant that was checked. |
 
@@ -189,16 +189,23 @@ It now waits `dependencyTimeoutMs`, and the log line `[kya-os] Grant bind failed
 
 The server verifies a grant it kept again for each call that uses it.
 Where a status list or a DID document could not be read then, the call was answered `needs_authorization`, and the person was asked for a grant they had already given.
-The call is now refused as it is when the agent brings that grant itself: `delegation_invalid`, with `unchecked: true` and the same reason.
+The request still comes, since a list may never come back and the person must be able to approve again.
+The answer now says why: `unchecked: true`, and the `reason` a call that brings that grant is refused with.
 The kept grant stays, and is used again once it can be checked.
 
-A kept grant that has ended, was revoked or is for another server has the person asked, as before.
+`createGrantAgent` waits five minutes before it has the person asked, and answers its host `refused` with `unchecked: true` until then.
+It asks at once with `askAgain`, and where a grant it held itself has just had its five minutes.
+An approval that is already open is given to the host as before.
+
+A kept grant that has ended, was revoked or is for another server adds neither member.
 Where the server keeps several grants for the call and one of them is good, the call runs.
 
 | Your setup | What to do |
 | --- | --- |
 | `withKyaOs` or `wrapWithDelegation` | Nothing. |
-| A client that takes `needs_authorization` as the only answer to a call without a grant | Try again in a moment where the refusal has `unchecked: true`. |
+| A host that shows `refused` of `createGrantAgent` | Where `outcome.unchecked` is set, say that the server could not check the call, and to try again in a moment. |
+| A client of your own that reads `needs_authorization` | Nothing has to change. To spare the person, try the call again for a while where the answer has `unchecked: true`, and ask them after that. |
+| A `formatChallenge` that builds an answer of its own | Pass `unchecked` and `reason` on. |
 | Alerts on lists and DID documents that cannot be read | Watch for the log line that begins `[kya-os] The grant kept for`, whose code says what failed. |
 
 ### Check wallet grants before deployment

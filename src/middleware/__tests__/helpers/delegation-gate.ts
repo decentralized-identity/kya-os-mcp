@@ -196,6 +196,12 @@ export async function delegationGate({
         (await verifyReceived(received, { signer: did, toolName: 'orders.place', params: {}, binds: 'nothing' })).valid;
       return { outcome, reason, proved: proof !== undefined, verified };
     },
+    /** The whole JSON answer in a fresh session to a call without a delegation, and whether the gate's response proof verifies over that answer. */
+    challengedInSession: async (carried: Carried = {}) => {
+      const { result } = await answer(undefined, await handshake(kyaos), carried);
+      const { valid } = await verifyReceived(result as unknown as Record<string, unknown>, { signer: did, toolName: 'orders.place', params: {}, binds: 'content' });
+      return { answer: JSON.parse(result.content[0]!.text) as Record<string, unknown>, verified: valid };
+    },
     runs: () => runs,
     /** The context of each call the tool ran, in order. */
     contexts,

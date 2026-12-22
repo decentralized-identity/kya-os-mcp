@@ -35,7 +35,7 @@ import { OPERATOR_REASON_LENGTH } from "../utils/revocation-answer.js";
 import type { Digest } from "../audit/types.js";
 import type { DelegationCheck } from "./with-kya-os.delegation-check.js";
 import type { MiddlewareDeps } from "./with-kya-os.deps.js";
-import { sanitizeForMessage } from "./with-kya-os.helpers.js";
+import { sanitizeForMessage, type MessageText } from "./with-kya-os.helpers.js";
 import { PROOF_UNCHECKED, uncheckedCode } from "./with-kya-os.holder.js";
 import { carried, KYA_OS_HOLDER_PROOF_META_KEY } from "./request-meta.js";
 
@@ -62,11 +62,16 @@ export interface GrantLookup {
   readonly provenAgent?: string;
   /**
    * Set, with what the caller is told, where whether a grant is kept for this call is not known: the
-   * store of used proofs could not look up its proof and no grant resolved without it, the grant
-   * store could not be read, or no grant resolved and one could not be verified again just now.
-   * Refuse the call: the person may have given a grant already.
+   * store of used proofs could not look up its proof and no grant resolved without it, or the grant
+   * store could not be read. Refuse the call: the person may have given a grant already.
    */
   readonly unchecked?: { readonly error: string; readonly reason: string };
+  /**
+   * What the challenge says where a grant kept for this call could not be verified again just now, and
+   * none authorizes it: the reason is the one a call that brings that grant is refused with. What cannot
+   * be read may never come back, so a refusal would leave the person no way to give another grant.
+   */
+  readonly keptUnchecked?: { readonly unchecked: true; readonly reason: MessageText };
 }
 
 /** What trying kept grants for a call came to: one that authorizes it, or the refusal of one that could not be verified again just now. */
@@ -89,8 +94,8 @@ export interface GrantResolution {
    * Fail-closed, holder-of-key first (agent-anchored, portable), then session
    * reuse only where the configured binding policy permits it. Every path
    * revalidates the retained delegation. Without a grant the call falls through to
-   * the needs_authorization challenge, which is made for the agent it proved, if any, unless
-   * whether it has a grant could not be checked.
+   * the needs_authorization challenge, which is made for the agent it proved, if any, and says where
+   * a grant the server keeps could not be checked. It is refused where a store could not be read.
    */
   resolveExistingGrant(
     toolName: string,
@@ -425,8 +430,7 @@ export function createGrantResolution(
       `[kya-os] The grant kept for "${toolName}" could not be checked: ${sanitizeForMessage(unchecked.reason, OPERATOR_REASON_LENGTH)}`,
       { code: unchecked.code, transient: unchecked.transient },
     );
-    // What a call that brings this grant is told.
-    return { ...proven, unchecked: { error: KYA_OS_ERROR_CODES.delegation_invalid, reason: unchecked.reason } };
+    return { ...proven, keptUnchecked: { unchecked: true, reason: sanitizeForMessage(unchecked.reason) } };
   }
 
   async function bindGrantOnSuccess(

@@ -149,7 +149,7 @@ export function createDelegationGate(
         // Holder-of-key first, then policy-permitted session reuse. The resolver
         // revalidates signed evidence on both paths. On a hit, run the handler
         // with exactly the call shape a verified delegation would have produced.
-        const { resolved: resolvedGrant, provenAgent, unchecked } = await resolveExistingGrant(
+        const { resolved: resolvedGrant, provenAgent, unchecked, keptUnchecked } = await resolveExistingGrant(
           toolName,
           args,
           sessionId,
@@ -213,7 +213,7 @@ export function createDelegationGate(
         // so a verifier that recomputes it over what it received detects a
         // tampered/MITM-swapped consent URL. Best-effort: attachOutcomeProof
         // no-ops if no session resolves.
-        const { challenge, message } = await buildChallenge(provenAgent, requestMeta?.[KYA_OS_AGENT_ACCEPTS_META_KEY]);
+        const { challenge, message } = await buildChallenge(provenAgent, requestMeta?.[KYA_OS_AGENT_ACCEPTS_META_KEY], keptUnchecked);
         return attachOutcomeProof(
           challenge,
           toolName,

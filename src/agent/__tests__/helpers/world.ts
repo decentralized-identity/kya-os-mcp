@@ -36,6 +36,8 @@ export const OTHER_PERSON = 'did:web:other-person.example';
 export const IMPOSTOR = 'did:web:impostor.example';
 /** The status list the wallet keeps of its people's grants. */
 export const LIST = 'https://lists.wallet.example/1';
+/** Another list of the wallet's, which can always be read. */
+export const NEXT_LIST = 'https://lists.wallet.example/2';
 
 /** Where the wallet takes grant requests, as its DID document says it. */
 export const WALLET_SERVICE = { id: '#grant-requests', type: 'KyaOsGrantRequests', serviceEndpoint: { requests: REQUESTS, sheet: SHEET } };
@@ -93,6 +95,8 @@ export class WalletServer {
   readonly instead = new Map<'ask' | 'collect', () => Response | Promise<Response>>();
   /** Who a case has the wallet give each grant as, by the request: the person of the world unless it says another. */
   issuer: (request: GrantRequest) => Person = () => this.person;
+  /** The status list the grants it gives next are on. */
+  list = LIST;
   /** The DID the wallet's notes name, and the key that signs them. */
   noteBy: Wallet;
   private readonly verifier: ProofVerifier;
@@ -175,7 +179,7 @@ export class WalletServer {
     const constraints = { scopes, audience, ...(endless ? {} : { notAfter: Math.floor(Date.now() / 1000) + seconds }) };
     const by = this.issuer(request);
     const record = delegationRecord(by.did, { vcId: id, subjectDid: subject, constraints });
-    const jwt = await signedJwt(by.key, { record, credentialStatus: entryOn(LIST), kid: by.key.kid });
+    const jwt = await signedJwt(by.key, { record, credentialStatus: entryOn(this.list), kid: by.key.kid });
     return { jwt, payload: JSON.parse(Buffer.from(jwt.split('.')[1]!, 'base64url').toString('utf8')) as Grant['payload'] };
   }
 }
@@ -223,7 +227,7 @@ export async function aWorld(shopSets: Pick<KyaOsDelegationConfig, 'holderBindin
     }
   }
 
-  /** The status of the person's grants on the wallet's list: a case stops them, or has the list not read. */
+  /** The status of the person's grants on the wallet's first list, `LIST`: a case stops them, or has the list not read. */
   const list: { state: 'clear' | 'stopped' | 'down' } = { state: 'clear' };
   /** The shop's store of used proofs: a case has it fail. */
   const usedProofs = Object.assign(new MemoryNonceCacheProvider(), { down: false });
@@ -251,7 +255,8 @@ export async function aWorld(shopSets: Pick<KyaOsDelegationConfig, 'holderBindin
         ...shopSets,
         didResolver: { resolve: async (did) => documents.get(did) ?? null },
         statusListResolver: {
-          checkStatus: async () => {
+          checkStatus: async ({ statusListCredential }) => {
+            if (statusListCredential !== LIST) return false;
             if (list.state === 'down') throw new Error('the list is down');
             return list.state === 'stopped';
           },

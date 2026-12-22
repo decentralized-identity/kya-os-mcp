@@ -1,9 +1,11 @@
 /**
  * A grant the server kept, whose credential it cannot verify again just now: its status list is down,
- * or a DID document cannot be read. That says nothing of the grant, so the call is refused in the very
- * words the same grant is refused in when a call brings it, as `unchecked`, and nobody is asked for
- * another. A kept grant that is refused for good has the person asked, and one good grant among
- * several runs the tool, whatever became of the others.
+ * or a DID document cannot be read. That says nothing of the grant, and the list may be gone for good,
+ * so the call is still answered `needs_authorization`, with the request the server signed for its agent,
+ * and the answer says so: `unchecked`, and the very reason the same grant is refused with when a call
+ * brings it. A client can then try again before it has the person asked for another. A kept grant that
+ * is refused for good leaves both out, and one good grant among several runs the tool, whatever became
+ * of the others.
  */
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { logger } from '../../logging/index.js';
@@ -26,6 +28,16 @@ const PERSON = 'did:web:person.example';
 const SESSION = 'a-session';
 const LIST_WORDS = 'connect ECONNREFUSED 10.1.2.3:443';
 const ASKED = { error: 'needs_authorization' };
+/** An answer without the two members a kept grant that could not be checked adds: the person is asked, and nothing speaks against it. */
+const plainly = (answer: 'ran' | Record<string, unknown>) => {
+  expect(answer).toMatchObject(ASKED);
+  return Object.keys(answer).filter((member) => member === 'unchecked' || member === 'reason');
+};
+/** The answer to a call whose kept grant could not be checked, by the refusal of a call that `brought` that grant. */
+const askedUnchecked = (brought: 'ran' | Record<string, unknown>) => {
+  expect(brought).toMatchObject({ error: 'delegation_invalid', reason: expect.any(String), unchecked: true });
+  return { ...ASKED, unchecked: true, reason: (brought as Record<string, unknown>).reason, scopes: ['orders:place'] };
+};
 /** What a DID with no document in a case is looked for at: no case reads a network. */
 const nothingServed = { fetch: async () => new Response('not found', { status: 404 }) } as unknown as FetchProvider;
 
@@ -115,7 +127,7 @@ async function shop(config: KyaOsDelegationConfig = {}, nonceCache?: NonceCacheP
     withProof: async (names = 'none') => gate.refusal(undefined, { requestMeta: await proof(names) }, SESSION),
     /** The answer to a call that brings neither a grant nor a proof, in the session. */
     bare: () => gate.refusal(undefined, {}, SESSION),
-    provedInSession: async () => gate.inSession(undefined, { requestMeta: await proof('none') }),
+    signedInSession: async () => gate.challengedInSession({ requestMeta: await proof('none') }),
   };
 }
 
@@ -131,16 +143,16 @@ const FAULTS = [['fails', 'status_unavailable'], ['hangs', 'deadline_exceeded']]
 describe.each(EACH_WAY)('a kept grant found %s', (way) => {
   const { config, call } = WAYS[way];
 
-  it.each(FAULTS)('whose list %s is refused as the same grant is when a call brings it, and asks nobody', async (how, code) => {
+  it.each(FAULTS)('whose list %s is said to be unchecked, with the reason the same grant is refused with when a call brings it', async (how, code) => {
     const at = await shop(config);
     expect(await at.withGrant(first)).toBe('ran');
     expect(await call(at)).toBe('ran');
     at.set('first', how);
     const brought = await at.withGrant(first);
-    expect(brought).toMatchObject({ error: 'delegation_invalid', unchecked: true });
     vi.mocked(logger.warn).mockClear();
-    expect(await call(at)).toEqual(brought);
-    expect(JSON.stringify(brought)).not.toContain(LIST_WORDS);
+    const answer = await call(at);
+    expect(answer).toMatchObject(askedUnchecked(brought));
+    expect(JSON.stringify(answer)).not.toContain(LIST_WORDS);
     expect(warned().filter((line) => line.includes('could not be checked') && line.includes('orders.place') && line.includes(`"code":"${code}"`))).toHaveLength(1);
     expect(at.runs()).toBe(2);
 
@@ -148,33 +160,31 @@ describe.each(EACH_WAY)('a kept grant found %s', (way) => {
     expect(await call(at)).toBe('ran');
   });
 
-  it("whose person's DID has no document just now is refused the same way", async () => {
+  it("whose person's DID has no document just now is said so too", async () => {
     const at = await shop(config);
     expect(await at.withGrant(first)).toBe('ran');
     at.documents.delete(PERSON);
-    const brought = await at.withGrant(first);
-    expect(brought).toMatchObject({ error: 'delegation_invalid', unchecked: true });
-    expect(await call(at)).toEqual(brought);
+    expect(await call(at)).toMatchObject(askedUnchecked(await at.withGrant(first)));
   });
 
   it('that is revoked has the person asked, as before', async () => {
     const at = await shop(config);
     expect(await at.withGrant(first)).toBe('ran');
     at.set('first', 'revoked');
-    expect(await call(at)).toMatchObject(ASKED);
+    expect(plainly(await call(at))).toEqual([]);
   });
 
   it('for another server has the person asked, as before', async () => {
     const at = await shop(config);
     await at.keep(foreign, { sessionId: SESSION });
-    expect(await call(at)).toMatchObject(ASKED);
+    expect(plainly(await call(at))).toEqual([]);
   });
 
   it.each([['an agent', 'others', () => others], ['a scope', 'narrow', () => narrow]])('kept for %s its credential does not name has the person asked, though its list is down', async (_what, list, kept) => {
     const at = await shop(config);
     await at.keep(kept(), { sessionId: SESSION });
     at.set(list, 'fails');
-    expect(await call(at)).toMatchObject(ASKED);
+    expect(plainly(await call(at))).toEqual([]);
   });
 
   it.each([['first', 'second'], ['second', 'first']])('beside another runs the tool where one is good and the %s list is down', async (down) => {
@@ -191,18 +201,18 @@ describe.each(EACH_WAY)('a kept grant found %s', (way) => {
     await at.keep(second, { sessionId: SESSION });
     at.set(down, 'fails');
     at.set(revoked, 'revoked');
-    expect(await call(at)).toMatchObject({ error: 'delegation_invalid', unchecked: true });
+    expect(await call(at)).toMatchObject({ ...ASKED, unchecked: true });
     expect(at.runs()).toBe(0);
   });
 });
 
 describe('a kept grant that cannot be checked, by what the call proves', () => {
-  it('is not what a proof that names another grant asks for, so the person is asked', async () => {
+  it('is not what a proof that names another grant asks for, so the answer does not say it', async () => {
     const at = await shop();
     await at.keep(first);
     at.set('first', 'fails');
-    expect(await at.withProof(second.jwt)).toMatchObject(ASKED);
-    expect(await at.withProof(first.jwt)).toMatchObject({ error: 'delegation_invalid', unchecked: true });
+    expect(plainly(await at.withProof(second.jwt))).toEqual([]);
+    expect(await at.withProof(first.jwt)).toMatchObject({ ...ASKED, unchecked: true });
   });
 
   it("admitted by a wallet's note is unchecked while the wallet's DID has no document", async () => {
@@ -211,28 +221,25 @@ describe('a kept grant that cannot be checked, by what the call proves', () => {
     expect(await at.withGrant(first, noted)).toBe('ran');
     expect(await at.withProof()).toBe('ran');
     at.documents.delete(WALLET);
-    const brought = await at.withGrant(first, noted);
-    expect(brought).toMatchObject({ error: 'delegation_invalid', unchecked: true });
-    expect(await at.withProof()).toEqual(brought);
+    expect(await at.withProof()).toMatchObject(askedUnchecked(await at.withGrant(first, noted)));
   });
 
-  it('is said before a proof whose use could not be looked up, as where a call brings both', async () => {
+  it('is not looked at where the use of the proof could not be looked up: the call is refused, and asks nobody', async () => {
     const down = new MemoryNonceCacheProvider();
     const at = await shop({ holderBinding: 'warn' }, down);
     await at.keep(first, { sessionId: SESSION });
     vi.spyOn(down, 'consume').mockRejectedValue(new Error('the store of used proofs is down'));
     at.set('first', 'fails');
-    expect(await at.withProof()).toEqual(await at.withGrant(first));
-    at.set('first', 'revoked');
-    expect(await at.withProof()).toMatchObject({ error: 'holder_binding_failed', unchecked: true });
+    const answer = await at.withProof();
+    expect(answer).toEqual({ error: 'holder_binding_failed', reason: expect.any(String), unchecked: true });
   });
 
-  it("is refused under the server's signature, in the client's session", async () => {
+  it("is said under the server's signature, in the client's session", async () => {
     const at = await shop();
     await at.keep(first);
     at.set('first', 'fails');
-    const { reason, ...answer } = await at.provedInSession();
-    expect(answer).toEqual({ outcome: 'delegation_invalid', proved: true, verified: true });
-    expect(reason?.endsWith(WITHHELD_SUFFIX)).toBe(true);
+    const { answer, verified } = await at.signedInSession();
+    expect(answer).toMatchObject({ ...ASKED, unchecked: true, reason: expect.stringMatching(new RegExp(`${WITHHELD_SUFFIX}$`)) });
+    expect(verified).toBe(true);
   });
 });

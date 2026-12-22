@@ -6,16 +6,23 @@
  */
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
+import { Server } from '@modelcontextprotocol/sdk/server/index.js';
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
-import { ResultSchema } from '@modelcontextprotocol/sdk/types.js';
-import { expect, it } from 'vitest';
+import { CallToolRequestSchema, McpError, ResultSchema } from '@modelcontextprotocol/sdk/types.js';
+import { afterEach, expect, it, vi } from 'vitest';
 import { z } from 'zod';
+import { readGrantRequest } from '../../delegation/grant-request.js';
+import { generateRequestProof } from '../../delegation/holder-binding.js';
+import { logger } from '../../logging/index.js';
+import { KYA_OS_HOLDER_PROOF_META_KEY } from '../../middleware/request-meta.js';
 import { toMcpToolCallback } from '../../middleware/mcp-tool-callback.js';
 import { withKyaOs } from '../../middleware/with-kya-os-server.js';
 import { AnsweringFetchProvider } from '../../__tests__/utils/adopter-providers.js';
 import { createGrantAgent } from '../grant-agent.js';
 import { openLoopback } from '../loopback.js';
-import { aWorld, callOf, LIST, SHEET, SHOP_URL, statusListOf, WALLET, type World } from './helpers/world.js';
+import { aWorld, callOf, LIST, SHEET, SHOP, SHOP_URL, statusListOf, WALLET, type World } from './helpers/world.js';
+
+afterEach(() => { vi.restoreAllMocks(); });
 
 /** The network the server reads: each party's DID document at its own host, and the wallet's list as `list` gives it each time. */
 const networkOf = (world: World, list: () => Promise<Response>) =>
@@ -86,6 +93,45 @@ it('has the person asked, takes the code at the loopback address, and runs the c
     expect(notes).toEqual(['hello', 'hello', 'hello']);
   } finally {
     await loopback.close();
+    await client.close();
+  }
+});
+
+it.each(['in a result', 'as a JSON-RPC error'])('gives a plain client the request the server signed %s, and says that the grant it kept could not be checked', async (how) => {
+  vi.spyOn(logger, 'warn').mockImplementation(() => undefined);
+  const world = await aWorld({ holderBinding: 'enforce' });
+  // Another run of the agent was given a grant and used it, so the server keeps it.
+  const before = world.agentWith();
+  const asked = await before.request(callOf('save_note'));
+  if (asked.state !== 'approval-needed') throw new Error(`no approval is asked for: ${JSON.stringify(asked)}`);
+  await asked.approval.collect(world.wallet.approve(asked.approval.id));
+  expect((await before.request(callOf('save_note'))).state).toBe('answered');
+  world.list.state = 'down';
+
+  // A server that refuses a call in its transport, as a gateway does, puts the answer in the error's data.
+  const server = new Server({ name: 'notes', version: '1.0.0' }, { capabilities: { tools: {} } });
+  server.setRequestHandler(CallToolRequestSchema, async ({ method, params }) => {
+    const result = await world.shop({ method, params: { ...params } });
+    if (how === 'in a result') return { content: result.content.map(({ text }) => ({ type: 'text' as const, text })) };
+    throw new McpError(-32001, 'authorization required', { needs_authorization: JSON.parse(result.content[0]!.text) });
+  });
+  const client = new Client({ name: 'plain', version: '1.0.0' });
+  const [near, far] = InMemoryTransport.createLinkedPair();
+  await Promise.all([server.connect(far), client.connect(near)]);
+  try {
+    const args = { text: 'hello' };
+    const proof = await generateRequestProof({ identity: world.agent, crypto: world.crypto, toolName: 'save_note', args, audience: SHOP, delegation: 'none' });
+    const params = { name: 'save_note', arguments: args, _meta: { [KYA_OS_HOLDER_PROOF_META_KEY]: proof } };
+    const answer = await client.callTool(params).then(
+      ({ content }) => JSON.parse((content as { text: string }[])[0]!.text) as Record<string, unknown>,
+      (error: McpError) => (error.data as { needs_authorization: Record<string, unknown> }).needs_authorization,
+    );
+    expect(answer).toMatchObject({
+      error: 'needs_authorization', audience: SHOP, wallets: [WALLET], scopes: ['notes:write'],
+      unchecked: true, reason: expect.stringMatching(/could not be read or checked; the verifier's log says why$/),
+    });
+    expect(readGrantRequest(answer.signedRequest)).toMatchObject({ iss: SHOP, sub: world.agent.did, aud: [WALLET], scopes: ['notes:write'] });
+  } finally {
     await client.close();
   }
 });

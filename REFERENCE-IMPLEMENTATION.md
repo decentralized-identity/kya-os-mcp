@@ -265,6 +265,16 @@ Such a server adds these members to its `needs_authorization` answer:
 With `signedRequest`, the answer's `authorizationUrl` has `#request=` and the request as its fragment, unless it has a fragment of its own.
 A browser sends a fragment to no server, so no server's log holds the request.
 
+Any server that keeps grants in a `grantStore` adds these members where it keeps one for the call and could not check it just now, as when a status list could not be read:
+
+| Member | Value |
+| --- | --- |
+| `unchecked` | `true` |
+| `reason` | Why, in the words a call that brings that grant is refused with |
+
+The person may have given what is asked already, so an agent tries again for a while before it has them asked.
+The list may never come back, so the answer asks all the same.
+
 The server answers without `signedRequest`, and its log says why, in these cases:
 
 - The server's DID is not a did:web or a did:webvh, so a person could be shown no host. The answer then has no `audience` and no `wallets` either.
@@ -556,14 +566,17 @@ The call does not run, since that proof may have run one already.
 Its reason is the same for both, and names no store.
 A call that brings a proof and no grant is refused in the same way, and carries no request for a grant: the server cannot tell whose grant it may have kept, and could not take a new one either.
 A server that keeps grants in a store of its own, `grantStore`, refuses such a call as `delegation_invalid` with the member while that store fails or does not answer in time: it cannot tell whether the agent has a grant already.
+A kept grant that was read, and whose list or DID document could not be, is no such refusal: the call is answered `needs_authorization`, [with the member](#the-answer).
 One refusal has the ending and no `unchecked`: a chain that was read and does not hold, whose reason withholds only which credential breaks it.
 The response proof of a refusal signs its `reason` and not `unchecked`, so take the member as a hint of when to try again and as nothing more.
 
-`createGrantAgent` keeps a refused grant and answers its host `refused`, until one of these has the person asked for another:
+`createGrantAgent` keeps a refused grant and answers its host `refused`, until one of these has the person asked for another.
+An approval that is open already is given to the host meanwhile.
 
 | The server says | The person is asked |
 | --- | --- |
-| `unchecked` | Five minutes after the first such answer, where the server took no call under the grant since |
+| `unchecked`, of the grant the call brought | Five minutes after the first such answer, where the server took no call under the grant since |
+| `needs_authorization` with `unchecked`, for a call without a grant | Five minutes after the first such answer to a call that needs the same scopes, where the server gave no other answer to one since; at once where the same call has just let go of a held grant that had its five minutes |
 | A refusal of a grant it took a call under before | At the next refusal |
 | A refusal of a grant it never took | At a refusal half a minute after the first, since the server may have read the DID document just before the key that signed the grant was added |
 

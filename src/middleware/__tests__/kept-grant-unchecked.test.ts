@@ -1,0 +1,238 @@
+/**
+ * A grant the server kept, whose credential it cannot verify again just now: its status list is down,
+ * or a DID document cannot be read. That says nothing of the grant, so the call is refused in the very
+ * words the same grant is refused in when a call brings it, as `unchecked`, and nobody is asked for
+ * another. A kept grant that is refused for good has the person asked, and one good grant among
+ * several runs the tool, whatever became of the others.
+ */
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { logger } from '../../logging/index.js';
+import type { DIDDocument } from '../../delegation/vc-verifier.types.js';
+import type { FetchProvider, NonceCacheProvider } from '../../providers/base.js';
+import { MemoryGrantStore } from '../../providers/grant-store.js';
+import { MemoryNonceCacheProvider } from '../../providers/memory.js';
+import type { CredentialStatus } from '../../types/protocol.js';
+import { WITHHELD_SUFFIX } from '../../utils/thrown-words.js';
+import { KYA_OS_ENTRY_NOTE_META_KEY, KYA_OS_HOLDER_PROOF_META_KEY } from '../request-meta.js';
+import type { KyaOsDelegationConfig } from '../with-kya-os.config-types.js';
+import { delegationGate, gateServer, type GateServer } from './helpers/delegation-gate.js';
+import {
+  anAgent, entryNoteOf, entryOn, grantBy, listSignerService, personAt, proofBy, walletAt,
+  type Agent, type Grant, type Person, type Wallet,
+} from './helpers/entry-notes.js';
+
+const WALLET = 'did:web:wallet.example';
+const PERSON = 'did:web:person.example';
+const SESSION = 'a-session';
+const LIST_WORDS = 'connect ECONNREFUSED 10.1.2.3:443';
+const ASKED = { error: 'needs_authorization' };
+/** What a DID with no document in a case is looked for at: no case reads a network. */
+const nothingServed = { fetch: async () => new Response('not found', { status: 404 }) } as unknown as FetchProvider;
+
+/** What a status list answers: its grants stand, they are revoked, or it fails or hangs. */
+type List = 'good' | 'revoked' | 'fails' | 'hangs';
+const listOf = (name: string): string => `https://lists.wallet.example/${name}`;
+
+let server: GateServer;
+let elsewhere: GateServer;
+let wallet: Wallet;
+let person: Person;
+let agent: Agent;
+let another: Agent;
+/** Two grants of the person's to the agent, one to another agent, one to the agent for another scope, and one for another server. */
+let first: Grant;
+let second: Grant;
+let others: Grant;
+let narrow: Grant;
+let foreign: Grant;
+let note: string;
+beforeAll(async () => {
+  [server, elsewhere, wallet, person, agent, another] = await Promise.all([
+    gateServer(), gateServer(), walletAt(WALLET), personAt(PERSON), anAgent(), anAgent(),
+  ]);
+  [first, second, others, narrow, foreign] = await Promise.all([
+    grantBy(person, agent.did, entryOn(listOf('first')), server.did),
+    grantBy(person, agent.did, entryOn(listOf('second')), server.did),
+    grantBy(person, another.did, entryOn(listOf('others')), server.did),
+    grantBy(person, agent.did, entryOn(listOf('narrow')), server.did, ({ vc: { credentialSubject: { delegation } } }) => {
+      // A credential says its scopes twice.
+      Object.assign(delegation, { scopes: ['orders:read'] });
+      delegation.constraints.scopes = ['orders:read'];
+    }),
+    grantBy(person, agent.did, entryOn(listOf('first')), elsewhere.did),
+  ]);
+  note = await entryNoteOf(wallet, first);
+});
+beforeEach(() => {
+  vi.spyOn(logger, 'warn').mockImplementation(() => undefined);
+});
+afterEach(() => { vi.restoreAllMocks(); });
+
+const warned = (): string[] => vi.mocked(logger.warn).mock.calls.map((said) => JSON.stringify(said));
+
+/** A gate that keeps its grants, with the lists and the DID documents it reads, which a case changes as it goes. */
+async function shop(config: KyaOsDelegationConfig = {}, nonceCache?: NonceCacheProvider) {
+  const lists: Record<string, List> = {};
+  const documents = new Map<string, DIDDocument>();
+  for (const document of [wallet.document, person.document([listSignerService(WALLET)])]) documents.set(document.id, document);
+  const store = new MemoryGrantStore();
+  const gate = await delegationGate({
+    server,
+    grantStore: store,
+    ...(nonceCache === undefined ? {} : { nonceCache }),
+    config: {
+      holderBinding: 'enforce',
+      trustedRootIssuers: [PERSON],
+      dependencyTimeoutMs: 50,
+      // Each call reads the DID documents anew.
+      verificationCache: { ttlMs: 0 },
+      didResolver: { resolve: async (did) => documents.get(did) ?? null },
+      fetchProvider: nothingServed,
+      statusListResolver: {
+        checkStatus: async ({ statusListCredential }: CredentialStatus) => {
+          const now = lists[String(statusListCredential)] ?? 'good';
+          if (now === 'fails') throw new Error(LIST_WORDS);
+          return now === 'hangs' ? new Promise<never>(() => undefined) : now === 'revoked';
+        },
+      },
+      ...config,
+    },
+  });
+  const proof = async (names: string) => ({ [KYA_OS_HOLDER_PROOF_META_KEY]: await proofBy(agent, { audience: server.did, grant: names }) });
+  return {
+    runs: gate.runs,
+    documents,
+    set: (name: string, now: List) => { lists[listOf(name)] = now; },
+    /** Has the server keep `grant` as a call that brought it would, for `sessionId` or for its agent alone. */
+    keep: (grant: Grant, { of = agent.did, sessionId }: { of?: string; sessionId?: string } = {}) => store.bind({
+      id: grant.payload.jti, agentDid: of, responsibleParty: PERSON, scopes: ['orders:place'], credentialJwt: grant.jwt,
+      issuedAt: Date.now(), status: 'active', ...(sessionId === undefined ? {} : { sessionId }),
+    }),
+    /** The answer to a call that brings `grant`, with its agent's proof. */
+    withGrant: async (grant: Grant, beside: Record<string, unknown> = {}) =>
+      gate.refusal(grant.jwt, { requestMeta: { ...(await proof(grant.jwt)), ...beside } }, SESSION),
+    /** The answer to a call without a grant, whose proof names `names` (default: none). */
+    withProof: async (names = 'none') => gate.refusal(undefined, { requestMeta: await proof(names) }, SESSION),
+    /** The answer to a call that brings neither a grant nor a proof, in the session. */
+    bare: () => gate.refusal(undefined, {}, SESSION),
+    provedInSession: async () => gate.inSession(undefined, { requestMeta: await proof('none') }),
+  };
+}
+
+/** How a call without its grant finds the kept one: by its agent's proof, or by its session alone. */
+const WAYS = {
+  'by its agent': { config: {}, call: (at: Awaited<ReturnType<typeof shop>>) => at.withProof() },
+  'by its session': { config: { holderBinding: 'off' }, call: (at: Awaited<ReturnType<typeof shop>>) => at.bare() },
+} as const;
+const EACH_WAY = Object.keys(WAYS) as (keyof typeof WAYS)[];
+/** What the operator reads of each fault, which the caller is not told, and the code beside it. */
+const FAULTS = [['fails', 'status_unavailable'], ['hangs', 'deadline_exceeded']] as const;
+
+describe.each(EACH_WAY)('a kept grant found %s', (way) => {
+  const { config, call } = WAYS[way];
+
+  it.each(FAULTS)('whose list %s is refused as the same grant is when a call brings it, and asks nobody', async (how, code) => {
+    const at = await shop(config);
+    expect(await at.withGrant(first)).toBe('ran');
+    expect(await call(at)).toBe('ran');
+    at.set('first', how);
+    const brought = await at.withGrant(first);
+    expect(brought).toMatchObject({ error: 'delegation_invalid', unchecked: true });
+    vi.mocked(logger.warn).mockClear();
+    expect(await call(at)).toEqual(brought);
+    expect(JSON.stringify(brought)).not.toContain(LIST_WORDS);
+    expect(warned().filter((line) => line.includes('could not be checked') && line.includes('orders.place') && line.includes(`"code":"${code}"`))).toHaveLength(1);
+    expect(at.runs()).toBe(2);
+
+    at.set('first', 'good');
+    expect(await call(at)).toBe('ran');
+  });
+
+  it("whose person's DID has no document just now is refused the same way", async () => {
+    const at = await shop(config);
+    expect(await at.withGrant(first)).toBe('ran');
+    at.documents.delete(PERSON);
+    const brought = await at.withGrant(first);
+    expect(brought).toMatchObject({ error: 'delegation_invalid', unchecked: true });
+    expect(await call(at)).toEqual(brought);
+  });
+
+  it('that is revoked has the person asked, as before', async () => {
+    const at = await shop(config);
+    expect(await at.withGrant(first)).toBe('ran');
+    at.set('first', 'revoked');
+    expect(await call(at)).toMatchObject(ASKED);
+  });
+
+  it('for another server has the person asked, as before', async () => {
+    const at = await shop(config);
+    await at.keep(foreign, { sessionId: SESSION });
+    expect(await call(at)).toMatchObject(ASKED);
+  });
+
+  it.each([['an agent', 'others', () => others], ['a scope', 'narrow', () => narrow]])('kept for %s its credential does not name has the person asked, though its list is down', async (_what, list, kept) => {
+    const at = await shop(config);
+    await at.keep(kept(), { sessionId: SESSION });
+    at.set(list, 'fails');
+    expect(await call(at)).toMatchObject(ASKED);
+  });
+
+  it.each([['first', 'second'], ['second', 'first']])('beside another runs the tool where one is good and the %s list is down', async (down) => {
+    const at = await shop(config);
+    await at.keep(first, { sessionId: SESSION });
+    await at.keep(second, { sessionId: SESSION });
+    at.set(down, 'fails');
+    expect(await call(at)).toBe('ran');
+  });
+
+  it.each([['first', 'second'], ['second', 'first']])('beside another is unchecked where the %s list is down and the %s grant is revoked', async (down, revoked) => {
+    const at = await shop(config);
+    await at.keep(first, { sessionId: SESSION });
+    await at.keep(second, { sessionId: SESSION });
+    at.set(down, 'fails');
+    at.set(revoked, 'revoked');
+    expect(await call(at)).toMatchObject({ error: 'delegation_invalid', unchecked: true });
+    expect(at.runs()).toBe(0);
+  });
+});
+
+describe('a kept grant that cannot be checked, by what the call proves', () => {
+  it('is not what a proof that names another grant asks for, so the person is asked', async () => {
+    const at = await shop();
+    await at.keep(first);
+    at.set('first', 'fails');
+    expect(await at.withProof(second.jwt)).toMatchObject(ASKED);
+    expect(await at.withProof(first.jwt)).toMatchObject({ error: 'delegation_invalid', unchecked: true });
+  });
+
+  it("admitted by a wallet's note is unchecked while the wallet's DID has no document", async () => {
+    const at = await shop({ trustedRootIssuers: undefined, trustedRootWallets: [WALLET] });
+    const noted = { [KYA_OS_ENTRY_NOTE_META_KEY]: note };
+    expect(await at.withGrant(first, noted)).toBe('ran');
+    expect(await at.withProof()).toBe('ran');
+    at.documents.delete(WALLET);
+    const brought = await at.withGrant(first, noted);
+    expect(brought).toMatchObject({ error: 'delegation_invalid', unchecked: true });
+    expect(await at.withProof()).toEqual(brought);
+  });
+
+  it('is said before a proof whose use could not be looked up, as where a call brings both', async () => {
+    const down = new MemoryNonceCacheProvider();
+    const at = await shop({ holderBinding: 'warn' }, down);
+    await at.keep(first, { sessionId: SESSION });
+    vi.spyOn(down, 'consume').mockRejectedValue(new Error('the store of used proofs is down'));
+    at.set('first', 'fails');
+    expect(await at.withProof()).toEqual(await at.withGrant(first));
+    at.set('first', 'revoked');
+    expect(await at.withProof()).toMatchObject({ error: 'holder_binding_failed', unchecked: true });
+  });
+
+  it("is refused under the server's signature, in the client's session", async () => {
+    const at = await shop();
+    await at.keep(first);
+    at.set('first', 'fails');
+    const { reason, ...answer } = await at.provedInSession();
+    expect(answer).toEqual({ outcome: 'delegation_invalid', proved: true, verified: true });
+    expect(reason?.endsWith(WITHHELD_SUFFIX)).toBe(true);
+  });
+});

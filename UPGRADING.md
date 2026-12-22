@@ -185,6 +185,22 @@ It now waits `dependencyTimeoutMs`, and the log line `[kya-os] Grant bind failed
 | A `grantStore` that can take longer than 5 seconds | Raise `delegation.dependencyTimeoutMs`. |
 | Alerts on a store that is down | Watch for the log line that begins `[kya-os] The grants kept for`. Its code is `runtime_error` or `deadline_exceeded`. |
 
+### A kept grant that cannot be checked just now
+
+The server verifies a grant it kept again for each call that uses it.
+Where a status list or a DID document could not be read then, the call was answered `needs_authorization`, and the person was asked for a grant they had already given.
+The call is now refused as it is when the agent brings that grant itself: `delegation_invalid`, with `unchecked: true` and the same reason.
+The kept grant stays, and is used again once it can be checked.
+
+A kept grant that has ended, was revoked or is for another server has the person asked, as before.
+Where the server keeps several grants for the call and one of them is good, the call runs.
+
+| Your setup | What to do |
+| --- | --- |
+| `withKyaOs` or `wrapWithDelegation` | Nothing. |
+| A client that takes `needs_authorization` as the only answer to a call without a grant | Try again in a moment where the refusal has `unchecked: true`. |
+| Alerts on lists and DID documents that cannot be read | Watch for the log line that begins `[kya-os] The grant kept for`, whose code says what failed. |
+
 ### Check wallet grants before deployment
 
 Existing servers need no migration. Setting `delegation.trustedRootWallets` alone adds no startup check. Verification of real requests stays in place.

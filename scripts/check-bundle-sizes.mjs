@@ -29,6 +29,8 @@ const budgets = [
   { name: 'createKyaOsMiddleware', entry: '/middleware', platform: 'node', bytes: 490_500, gzip: 159_000 },
   { name: 'toMcpToolCallback', entry: '/middleware', platform: 'node', bytes: 750, gzip: 460 },
   { name: 'createGrantAgent', entry: '/agent', platform: 'node', bytes: 236_500, gzip: 81_500 },
+  { name: 'checkedPerson', entry: '/checked-person', platform: 'node', bytes: 196_000, gzip: 62_500 },
+  { name: 'makeShowing', entry: '/checked-person', bytes: 31_500, gzip: 12_000 },
   { name: 'generateRequestProof', entry: '/delegation', bytes: 29_100, gzip: 10_750 },
   { name: 'validateScopeAttenuation', entry: '/delegation', bytes: 3_150, gzip: 1_320 },
   { name: 'generateDetachedProof', entry: '', bytes: 20_900, gzip: 7_850 },
@@ -76,9 +78,12 @@ for (const budget of budgets) {
   if (gzip > budget.gzip) issues.push(`exceeds the gzip limit by ${gzip - budget.gzip} B`);
 
   // Native ESM can load a module even if a bundler later drops its code.
+  const files = Object.keys(result.metafile.inputs).map((file) => [file, file.replaceAll('\\', '/')]);
+  if (entry !== '/checked-person') {
+    for (const [file, path] of files) if (path.startsWith('dist/checked-person/')) issues.push(`imports ${file}`);
+  }
   if (platform === 'node' && entry !== '/agent') {
-    for (const file of Object.keys(result.metafile.inputs)) {
-      const path = file.replaceAll('\\', '/');
+    for (const [file, path] of files) {
       if (path.startsWith('dist/agent/')) issues.push(`imports ${file}`);
       if (/^dist\/middleware\/(testing\/|person-grant-(fixtures|refusals|settings|startup)\.js$)/.test(path)) {
         issues.push(`imports opt-in diagnostics ${file}`);

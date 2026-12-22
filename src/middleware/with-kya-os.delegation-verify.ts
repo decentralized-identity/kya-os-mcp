@@ -7,6 +7,7 @@
  * `wrapWithDelegation` so the gate module holds only the request flow.
  */
 
+import type { AttestationCheck, ShowingVerdict } from "../delegation/attestations-asked.js";
 import { assertOperatorList } from "../delegation/operator-list.js";
 import { assertTrustedRootIssuers, assertTrustedRootWallets } from "../delegation/root-admission.js";
 import type { DIDResolver } from "../delegation/vc-verifier.types.js";
@@ -50,12 +51,14 @@ export interface DelegationVerification {
   didResolver: DIDResolver;
   /** How long one resolution may take. */
   dependencyTimeoutMs: number;
+  /** What `showing`, which came or was kept with `grant`, proves of `person`, the root of its chain, to a tool that asks `asks`. */
+  checkShowing(asks: AttestationCheck, showing: unknown, grant: unknown, person: string): Promise<ShowingVerdict>;
 }
 
 export function createDelegationVerification(
   deps: MiddlewareDeps,
 ): DelegationVerification {
-  const { identity, delegationConfig } = deps;
+  const { identity, delegationConfig, development } = deps;
 
   // Whether a tool may be wrapped without the list is decided as it is wrapped (./with-kya-os.root-issuers.ts).
   const trustedRootIssuers = delegationConfig?.trustedRootIssuers;
@@ -97,5 +100,6 @@ export function createDelegationVerification(
     buildDelegationErrorResponse,
     didResolver: presentation.didResolver,
     dependencyTimeoutMs: presentation.dependencyTimeoutMs,
+    checkShowing: (asks, showing, grant, person) => asks.check(showing, { ...presentation, development, server: identity, grant, person }),
   };
 }

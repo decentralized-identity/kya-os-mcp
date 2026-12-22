@@ -36,9 +36,13 @@ describe('a durable grant whose credential cannot be verified again', () => {
       credentialJwt: 'header.claims.signature',
     });
     const asked: unknown[] = [];
-    const resolution = createGrantResolution(sessionDeps(grantStore), async (evidence) => {
+    const verifyEncodableDelegation = async (evidence: unknown): Promise<never> => {
       asked.push(evidence);
       throw new Error('resolver down');
+    };
+    const resolution = createGrantResolution(sessionDeps(grantStore), {
+      verifyEncodableDelegation,
+      checkShowing: () => expect.fail('no tool asks here'),
     });
 
     expect(await resolution.resolveExistingGrant('checkout', {}, SESSION, SCOPE)).toEqual({});

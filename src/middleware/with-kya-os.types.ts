@@ -18,6 +18,7 @@ import type { ApprovalGrant } from "../policy/approval.js";
 import type { ApprovalRequest } from "./with-kya-os.approval-page.js";
 import type { KyaOsIdentityConfig } from "./with-kya-os.config-types.js";
 import type { AuthorizationEvidence, PartyRef } from "../audit/types.js";
+import type { AttestationCheck, PersonAttestation } from "../delegation/attestations-asked.js";
 
 // The configuration input types (KyaOsConfig, KyaOsDelegationConfig, …) live in
 // ./with-kya-os.config-types.ts; re-export them so importers are unchanged.
@@ -63,6 +64,11 @@ export interface KyaOsCallContext {
      * admitted the root: one that `trustedRootIssuers` names was admitted by none, though the call carries a note.
      */
     wallet?: string;
+    /**
+     * What the person showed of themselves, as the gate checked it for this call: the kind, the issuer, the level and the
+     * date of each credential the tool asks for, and nothing else of the person. Absent for a tool that asks for none.
+     */
+    attestations?: readonly PersonAttestation[];
   };
   /**
    * Approval grants the caller supplied as `_kyaos_approvals`. The delegation
@@ -285,6 +291,14 @@ export interface KyaOsDelegationGate {
       assurance?: readonly string[];
       /** Where the wallet sends the person's browser once they answered: an https address on the host of the server's DID. */
       returnTo?: string;
+      /**
+       * What the person must show beside the grant, such as that an issuer you name checked their identity: the value
+       * `checkedPerson` of `@kya-os/mcp/checked-person` returns. The person's wallet gives the agent a showing only this
+       * server can read, which the agent brings with the grant, and the gate checks it at each call: a credential that was
+       * withdrawn since is refused. The handler is told what it came to as `context.principal.attestations`. It needs
+       * `delegation.trustedRootWallets`, and a server whose DID is a did:web or a did:webvh.
+       */
+      attestations?: AttestationCheck;
       /**
        * Optional presentation hook for the `needs_authorization` challenge.
        * Given the structured challenge, return the tool-response content to emit

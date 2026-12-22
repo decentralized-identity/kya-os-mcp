@@ -74,6 +74,8 @@ export interface PresentationCheck {
   readonly didResolver: DIDResolver;
   /** How long one resolution may take. */
   readonly dependencyTimeoutMs: number;
+  /** What reads a credential's status, for the gate's other credentials: the host's own, or the check's. */
+  readonly statusListResolver: StatusListResolver | undefined;
 }
 
 /** The JWT a delegation `check` verified arrived as, or `undefined` for one with a Data Integrity proof. */
@@ -333,5 +335,5 @@ export function createPresentationCheck(deps: PresentationDeps, reading: Present
     };
   }
 
-  return { verifyDelegation, verifyEncodableDelegation, didResolver, dependencyTimeoutMs, forIssuers };
+  return { verifyDelegation, verifyEncodableDelegation, didResolver, dependencyTimeoutMs, forIssuers, statusListResolver };
 }

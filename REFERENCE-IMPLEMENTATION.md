@@ -446,6 +446,9 @@ Text that a tool returns can be a stranger's, so an agent that skipped them coul
 4. The wallet is the first of `aud` that the agent may go to, and its address is the one its DID document names.
 5. The grant's subject is the agent, its audience is the request's `iss`, its scopes are one or more of the request's and no other, it lasts no longer from its own `iat` than the request's `maxGrantSeconds`, and its entry note names it and is by the wallet the agent asked.
 
+The agent shares a pending approval only across calls with the same server, agent, selected wallet, ordered wallet audience, scopes, maximum duration, assurance requirements, rules and return destination.
+A new request identifier, issue time, expiry or signing key does not by itself change those terms. The incoming request must still verify, and the agent checks whether the wallet request is live before reusing it.
+
 A person may allow a part of what is asked, so a grant may give fewer scopes than its request, or a shorter time.
 The agent keeps what was left out beside the grant (`notAllowed`), so it lasts as long as the grant does and an agent that starts again with its saved grants knows it still.
 A call that needs a scope that was left out is made with the grant the agent holds, where that grant gives any of what the server asks, since a server may ask for more than one tool needs.

@@ -134,6 +134,7 @@ describe('a person allows a part of what is asked', () => {
     const asked: (boolean | undefined)[] = [];
     const agent: WalletAgent = {
       did: 'did:key:z6MkiTBz1ymuepAQ4HEHYSF1H8quG5GLVVQR3djdX3mDooWp',
+      key: 'new',
       questions: { attach: () => undefined, answer: () => false, close: () => undefined } as unknown as WalletAgent['questions'],
       answerTo: () => Promise.reject(new Error('no link is shown')),
       close: () => Promise.resolve(),

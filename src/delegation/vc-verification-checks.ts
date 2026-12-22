@@ -30,7 +30,8 @@ import { coded, refusal, uncheckedWhere, type Checked, type Refusal } from "../u
 import type { RefusalCode } from "../refusal-codes.js";
 import { credentialIssuerDid, credentialIssuerRefusal, isIssuerUrl } from "./credential-issuer.js";
 import { DID_RESOLUTION_TIMEOUT_MS } from "./did-resource-limits.js";
-import { resolveExplained, unresolvedIssuer, type ExplainedResolution } from "./did-resolution-failure.js";
+import { checkUnderDocument } from "./check-under-document.js";
+import { unresolvedIssuer } from "./did-resolution-failure.js";
 import { WRAPPED_REASON_LENGTH, readRevoked, unreadableStatusReason } from "../utils/revocation-answer.js";
 import { thrownRefusal, unreadStatusList } from "../utils/thrown-words.js";
 import type {
@@ -300,50 +301,48 @@ export async function verifySignature(
     }
 
     const keyId = typeof vc.proof?.verificationMethod === "string" ? vc.proof.verificationMethod : undefined;
-    let resolved: ExplainedResolution;
-    try {
-      resolved = await resolveExplained(didResolver, issuerDid, keyId, timeoutMs);
-    } catch (error) {
+    const outcome = await checkUnderDocument(didResolver, issuerDid, keyId, timeoutMs, async (didDoc) => {
+      if (!vc.proof) {
+        return refused("delegation_malformed", "Proof is missing");
+      }
+
+      // A Data Integrity proof names its key: a DID URL of the issuer, or a `#fragment` read against it.
+      const verificationMethodId: unknown = vc.proof["verificationMethod"];
+      const selection = verificationMethodId === undefined
+        ? undefined
+        : selectAssertionMethod(didDoc, issuerDid, verificationMethodId);
+      if (selection === undefined || !("method" in selection)) {
+        return refused(
+          "key_not_authorized",
+          selection === undefined
+            ? "Proof missing verificationMethod"
+            : assertionMethodRefusal(selection, "Proof verificationMethod", verificationMethodId, issuerDid),
+        );
+      }
+
+      const publicKeyJwk = verificationMethodJwk(selection.method);
+      if (!publicKeyJwk) {
+        return refused(
+          "did_invalid",
+          "Verification method has no usable public key (publicKeyJwk / publicKeyMultibase / publicKeyBase58)",
+        );
+      }
+
+      // The verifier is the host's code: its answer verifies only as the literal `true`.
+      const answer: unknown = await answerWithinDeadline("the signature verifier", () =>
+        signatureVerifier(vc, publicKeyJwk),
+      timeoutMs);
+
+      return timed(readVerdict("the signature verifier", answer, "invalid_proof"));
+    });
+    if ("threw" in outcome) {
       // A resolver that throws, or does not answer in time, leaves the document unread.
-      return timed(signatureErrorRefusal(error, "did_unavailable", unresolvedIssuer(issuerDid)));
+      return timed(signatureErrorRefusal(outcome.threw, "did_unavailable", unresolvedIssuer(issuerDid)));
     }
-    if (resolved.document === null) {
-      return { ...refused(resolved.code, `${unresolvedIssuer(issuerDid)}${resolved.why}`), ...uncheckedWhere(resolved.code, resolved.unchecked) };
+    if ("why" in outcome) {
+      return { ...refused(outcome.code, `${unresolvedIssuer(issuerDid)}${outcome.why}`), ...uncheckedWhere(outcome.code, outcome.unchecked) };
     }
-    const didDoc = resolved.document;
-
-    if (!vc.proof) {
-      return refused("delegation_malformed", "Proof is missing");
-    }
-
-    // A Data Integrity proof names its key: a DID URL of the issuer, or a `#fragment` read against it.
-    const verificationMethodId: unknown = vc.proof["verificationMethod"];
-    const selection = verificationMethodId === undefined
-      ? undefined
-      : selectAssertionMethod(didDoc, issuerDid, verificationMethodId);
-    if (selection === undefined || !("method" in selection)) {
-      return refused(
-        "key_not_authorized",
-        selection === undefined
-          ? "Proof missing verificationMethod"
-          : assertionMethodRefusal(selection, "Proof verificationMethod", verificationMethodId, issuerDid),
-      );
-    }
-
-    const publicKeyJwk = verificationMethodJwk(selection.method);
-    if (!publicKeyJwk) {
-      return refused(
-        "did_invalid",
-        "Verification method has no usable public key (publicKeyJwk / publicKeyMultibase / publicKeyBase58)",
-      );
-    }
-
-    // The verifier is the host's code: its answer verifies only as the literal `true`.
-    const answer: unknown = await answerWithinDeadline("the signature verifier", () =>
-      signatureVerifier(vc, publicKeyJwk),
-    timeoutMs);
-
-    return timed(readVerdict("the signature verifier", answer, "invalid_proof"));
+    return outcome.checked;
   } catch (error) {
     return timed(signatureErrorRefusal(error, "runtime_error", UNCHECKED_SIGNATURE));
   }

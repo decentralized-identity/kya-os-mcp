@@ -1,0 +1,14 @@
+kind: Fixed
+body: |-
+    **A key a DID has changed to is accepted within 30 seconds.** The
+    did:web and did:webvh resolvers keep a document for `cacheTtl`, five
+    minutes by default, and until it ended a signature by the DID's new key
+    was refused: a person's new grants, and a wallet's entry notes and
+    status lists. A signature that fails is now checked once more, under the
+    document read anew. A DID that any resolver of the process has read in
+    the last 30 seconds is not read again, so bad signatures cannot cause a
+    flood of reads. A resolver of your own can do the same with the new
+    optional `DIDResolver.resolveAnew(did)`, and one without it works as
+    before. A key taken out of a DID is still accepted under a kept document
+    for up to `cacheTtl`. See UPGRADING.md.
+time: 2026-12-22T10:35:00.000000-06:00

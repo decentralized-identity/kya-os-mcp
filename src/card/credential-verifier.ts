@@ -226,8 +226,12 @@ function coalescing(resolver: DIDResolver, timeoutMs: number): DIDResolver {
     loading.set(did, shared);
     return shared;
   };
-  const { lastFailure } = resolver;
-  return typeof lastFailure === 'function' ? { resolve, lastFailure: (did) => lastFailure.call(resolver, did) } : { resolve };
+  const { lastFailure, resolveAnew } = resolver;
+  return {
+    resolve,
+    ...(typeof resolveAnew === 'function' ? { resolveAnew: (did: string) => resolveAnew.call(resolver, did) } : {}),
+    ...(typeof lastFailure === 'function' ? { lastFailure: (did: string) => lastFailure.call(resolver, did) } : {}),
+  };
 }
 
 /**

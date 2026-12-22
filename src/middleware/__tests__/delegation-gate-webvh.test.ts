@@ -70,6 +70,32 @@ describe('the delegation gate and a did:webvh issuer', () => {
     expect(gate.runs()).toBe(0);
   });
 
+  it('says a delegation may be taken later when its issuer log ends before a version seen, and takes it once the log is whole again', async () => {
+    const cut = await issuerAt('cut-back.example.com');
+    const files = logOf(cut);
+    await new DidWebvhResolver(serving(files)).resolve(cut.did);
+    files[webvhLogUrl(cut.did)] = webvhLogText(cut.log.slice(0, 1));
+    const gate = await delegationGate({ trustedRootIssuers: [cut.did], resolution: { fetchProvider: serving(files) } });
+    const delegation = await signedCredential(signer(cut.did, documentKey));
+    vi.useFakeTimers({ toFake: ['Date'], now: Date.now() });
+    try {
+      expect(await gate.logged(delegation)).toBe('did_unavailable (transient)');
+      Object.assign(files, logOf(cut));
+      vi.setSystemTime(Date.now() + 30_000);
+      expect(await gate.logged(delegation)).toBe('ran');
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('refuses for good one whose issuer log holds another entry at a version seen', async () => {
+    const forked = await issuerAt('forked.example.com');
+    await new DidWebvhResolver(serving(logOf(forked))).resolve(forked.did);
+    const fork = await updateWebvhLog({ did: forked.did, log: forked.log.slice(0, 1) }, { signer: updateKey, updated: '2026-02-02T00:00:00Z' });
+    const gate = await delegationGate({ trustedRootIssuers: [forked.did], resolution: { fetchProvider: serving(logOf({ did: forked.did, log: fork.log })) } });
+    expect(await gate.logged(await signedCredential(signer(forked.did, documentKey)))).toBe('did_invalid');
+  });
+
   it('holds the issuer log to the versions the process has seen, by default', async () => {
     const rolled = await issuerAt('rolled-back.example.com');
     expect(await new DidWebvhResolver(serving(logOf(rolled))).resolve(rolled.did)).not.toBeNull();

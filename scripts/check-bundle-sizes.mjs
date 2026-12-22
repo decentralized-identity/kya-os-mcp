@@ -24,11 +24,11 @@ const walletPage = `
 
 // Keep a separate ceiling for each use case. A smaller client cannot offset a larger server.
 const budgets = [
-  { name: 'README server', source: server, platform: 'node', bytes: 487_000, gzip: 157_500 },
-  { name: 'withKyaOs', entry: '/middleware', platform: 'node', bytes: 486_000, gzip: 157_000 },
-  { name: 'createKyaOsMiddleware', entry: '/middleware', platform: 'node', bytes: 480_500, gzip: 155_500 },
+  { name: 'README server', source: server, platform: 'node', bytes: 489_000, gzip: 158_000 },
+  { name: 'withKyaOs', entry: '/middleware', platform: 'node', bytes: 487_500, gzip: 158_000 },
+  { name: 'createKyaOsMiddleware', entry: '/middleware', platform: 'node', bytes: 482_000, gzip: 156_000 },
   { name: 'toMcpToolCallback', entry: '/middleware', platform: 'node', bytes: 750, gzip: 460 },
-  { name: 'createGrantAgent', entry: '/agent', platform: 'node', bytes: 234_500, gzip: 81_000 },
+  { name: 'createGrantAgent', entry: '/agent', platform: 'node', bytes: 236_000, gzip: 81_500 },
   { name: 'generateRequestProof', entry: '/delegation', bytes: 29_100, gzip: 10_750 },
   { name: 'validateScopeAttenuation', entry: '/delegation', bytes: 3_150, gzip: 1_320 },
   { name: 'generateDetachedProof', entry: '', bytes: 20_900, gzip: 7_850 },

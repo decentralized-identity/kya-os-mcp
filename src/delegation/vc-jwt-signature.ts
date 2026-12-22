@@ -8,7 +8,8 @@
 import { compactVerify, importJWK } from "jose";
 import type { JWK } from "jose";
 import { DID_RESOLUTION_TIMEOUT_MS } from "./did-resource-limits.js";
-import { resolveExplained, unresolvedIssuer, type ExplainedResolution } from "./did-resolution-failure.js";
+import { checkUnderDocument } from "./check-under-document.js";
+import { unresolvedIssuer } from "./did-resolution-failure.js";
 import type { DIDDocument, DIDResolver, VerificationMethod } from "./vc-verifier.types.js";
 import type { SignatureCheck } from "./vc-verification-checks.js";
 import { verificationMethodJwk } from "./verification-method-key.js";
@@ -64,57 +65,59 @@ export async function checkVcJwtSignature(
   }
 
   const issuer = describeValue(issuerDid);
-  let resolved: ExplainedResolution;
-  try {
-    resolved = await resolveExplained(didResolver, issuerDid, kid, timeoutMs);
-  } catch (err) {
+  /** The envelope under the issuer's document `didDoc`. */
+  const underDocument = async (didDoc: DIDDocument): Promise<SignatureCheck> => {
+    const notOfIssuer = documentRefusal?.(didDoc, issuerDid);
+    if (notOfIssuer !== undefined) {
+      return refused("did_invalid", `${unresolvedIssuer(issuerDid)}; the document the resolver gave ${notOfIssuer}`);
+    }
+
+    // VC-JOSE-COSE §4.1.1 makes `kid` a hint to the key that secured the credential; the relationship
+    // is what lets that key issue it (W3C Controlled Identifiers v1.0 §3.3).
+    const selection = selectAssertionMethod(didDoc, issuerDid, kid);
+    if (!("method" in selection)) {
+      return refused("key_not_authorized", assertionMethodRefusal(selection, "JWT kid", kid, issuerDid));
+    }
+    const publicKeyJwk = methodKey(selection.method);
+    if (!publicKeyJwk) {
+      return refused(
+        "did_invalid",
+        "Verification method has no usable public key (publicKeyJwk / publicKeyMultibase / publicKeyBase58)",
+      );
+    }
+
+    let key: Awaited<ReturnType<typeof importJWK>>;
+    try {
+      // Imported extractable whatever the JWK's own `ext` member says, so the
+      // small-order check below reads the key's bytes.
+      key = await importJWK(publicKeyJwk as JWK, "EdDSA", { extractable: true });
+    } catch (err) {
+      return refused("did_invalid", `JWT envelope signature is not valid: ${errMsg(err)}`);
+    }
+    try {
+      // jose verifies under a small-order key, where one signature fits every payload.
+      if (await isSmallOrderEd25519CryptoKey(key)) {
+        return refused("did_invalid", "Verification method key is a small-order Ed25519 point");
+      }
+      await compactVerify(jwt, key, { algorithms: [...algorithms] });
+      return { valid: true, durationMs: durationMs() };
+    } catch (err) {
+      return refused("invalid_proof", `JWT envelope signature is not valid: ${errMsg(err)}`);
+    }
+  };
+
+  const outcome = await checkUnderDocument(didResolver, issuerDid, kid, timeoutMs, underDocument);
+  if ("threw" in outcome) {
     // A resolver the host gave may throw its transport's words, which only the operator's log is told.
-    const thrown = thrownRefusal(err, "did_unavailable", {
+    const thrown = thrownRefusal(outcome.threw, "did_unavailable", {
       withheld: unresolvedIssuer(issuerDid),
       shown: (words) => `Could not resolve issuer DID ${issuer}: ${words}`,
       tag: "[kya-os]",
     });
     return { ...thrown, durationMs: durationMs() };
   }
-  if (resolved.document === null) {
-    return { ...refused(resolved.code, `${unresolvedIssuer(issuerDid)}${resolved.why}`), ...uncheckedWhere(resolved.code, resolved.unchecked) };
+  if ("why" in outcome) {
+    return { ...refused(outcome.code, `${unresolvedIssuer(issuerDid)}${outcome.why}`), ...uncheckedWhere(outcome.code, outcome.unchecked) };
   }
-  const didDoc = resolved.document;
-  const notOfIssuer = documentRefusal?.(didDoc, issuerDid);
-  if (notOfIssuer !== undefined) {
-    return refused("did_invalid", `${unresolvedIssuer(issuerDid)}; the document the resolver gave ${notOfIssuer}`);
-  }
-
-  // VC-JOSE-COSE §4.1.1 makes `kid` a hint to the key that secured the credential; the relationship
-  // is what lets that key issue it (W3C Controlled Identifiers v1.0 §3.3).
-  const selection = selectAssertionMethod(didDoc, issuerDid, kid);
-  if (!("method" in selection)) {
-    return refused("key_not_authorized", assertionMethodRefusal(selection, "JWT kid", kid, issuerDid));
-  }
-  const publicKeyJwk = methodKey(selection.method);
-  if (!publicKeyJwk) {
-    return refused(
-      "did_invalid",
-      "Verification method has no usable public key (publicKeyJwk / publicKeyMultibase / publicKeyBase58)",
-    );
-  }
-
-  let key: Awaited<ReturnType<typeof importJWK>>;
-  try {
-    // Imported extractable whatever the JWK's own `ext` member says, so the
-    // small-order check below reads the key's bytes.
-    key = await importJWK(publicKeyJwk as JWK, "EdDSA", { extractable: true });
-  } catch (err) {
-    return refused("did_invalid", `JWT envelope signature is not valid: ${errMsg(err)}`);
-  }
-  try {
-    // jose verifies under a small-order key, where one signature fits every payload.
-    if (await isSmallOrderEd25519CryptoKey(key)) {
-      return refused("did_invalid", "Verification method key is a small-order Ed25519 point");
-    }
-    await compactVerify(jwt, key, { algorithms: [...algorithms] });
-    return { valid: true, durationMs: durationMs() };
-  } catch (err) {
-    return refused("invalid_proof", `JWT envelope signature is not valid: ${errMsg(err)}`);
-  }
+  return outcome.checked;
 }

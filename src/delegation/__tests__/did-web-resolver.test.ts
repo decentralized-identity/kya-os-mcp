@@ -760,3 +760,65 @@ describe('createDidWebResolver', () => {
     expect(result).not.toBeNull();
   });
 });
+
+describe('DidWebResolver.resolveAnew', () => {
+  const START = Date.parse('2026-12-01T12:00:00Z');
+  let hosts = 0;
+  /** A resolver of a DID of its own, reading what `served` now answers, and how many times it has read. */
+  const setUp = () => {
+    hosts += 1;
+    const did = `did:web:anew-${hosts}.example.com`;
+    const at = (label: string) => ({ id: did, verificationMethod: [], alsoKnownAs: [`https://${label}.example`] });
+    const served = { answer: (): Response => new Response(JSON.stringify(at('before'))) };
+    const fetch = vi.fn(async () => served.answer());
+    const resolver = () => new DidWebResolver({ fetch } as unknown as FetchProvider);
+    return { did, at, served, fetch, resolver, serve: (label: string) => { served.answer = () => new Response(JSON.stringify(at(label))); } };
+  };
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ['Date'], now: START });
+    return () => { vi.useRealTimers(); };
+  });
+
+  it('fetches a document again though one is cached, and caches what it fetched', async () => {
+    const { did, at, fetch, resolver: make, serve } = setUp();
+    const resolver = make();
+    expect(await resolver.resolve(did)).toEqual(at('before'));
+    serve('after');
+    vi.setSystemTime(START + 30_000);
+    expect(await resolver.resolve(did)).toEqual(at('before'));
+    expect(await resolver.resolveAnew(did)).toEqual(at('after'));
+    expect(await resolver.resolve(did)).toEqual(at('after'));
+    expect(fetch).toHaveBeenCalledTimes(2);
+  });
+
+  it('answers the document cached within 30 seconds of a fetch, and nothing where another resolver made it', async () => {
+    const { did, at, fetch, resolver: make, serve } = setUp();
+    const resolver = make();
+    await resolver.resolve(did);
+    serve('after');
+    vi.setSystemTime(START + 29_999);
+    expect(await resolver.resolveAnew(did)).toEqual(at('before'));
+    expect(await make().resolveAnew(did)).toBeNull();
+    expect(fetch).toHaveBeenCalledTimes(1);
+  });
+
+  it('leaves the document cached when the fetch finds none, and does not fetch again for 30 seconds', async () => {
+    const { did, at, fetch, resolver: make, served } = setUp();
+    const resolver = make();
+    await resolver.resolve(did);
+    served.answer = () => new Response('down', { status: 503 });
+    vi.setSystemTime(START + 60_000);
+    expect(await resolver.resolveAnew(did)).toBeNull();
+    expect(await resolver.resolveAnew(did)).toEqual(at('before'));
+    expect(await resolver.resolve(did)).toEqual(at('before'));
+    expect(fetch).toHaveBeenCalledTimes(2);
+  });
+
+  it('shares one fetch among those that ask at once, and fetches nothing for a DID that is no did:web', async () => {
+    const { did, at, fetch, resolver: make } = setUp();
+    const resolver = make();
+    expect(await Promise.all([resolver.resolve(did), resolver.resolveAnew(did), resolver.resolveAnew(did)])).toEqual([at('before'), at('before'), at('before')]);
+    expect(await resolver.resolveAnew('did:key:z6Mk')).toBeNull();
+    expect(fetch).toHaveBeenCalledTimes(1);
+  });
+});

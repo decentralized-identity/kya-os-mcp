@@ -13,6 +13,7 @@ import type { DIDDocument } from './vc-verifier.types.js';
 import {
   DID_RESOLUTION_TIMEOUT_MS, MAX_CACHED_BYTES, MAX_CACHED_DOCUMENTS, MAX_DID_DOCUMENT_BYTES,
 } from './did-resource-policy.js';
+import { didReadLately } from './did-recent-reads.js';
 
 /** A document a resolver loaded and the walk admitted, with its compact JSON size. */
 export interface LoadedDidDocument<T = DIDDocument> {
@@ -81,9 +82,23 @@ export class DidDocumentCache<T = DIDDocument> {
    */
   resolve(did: string, ttl: number, load: () => Promise<LoadedDidDocument<T> | null>): Promise<T | null> {
     const cached = this.get(did);
-    if (cached !== undefined) return Promise.resolve(cached);
+    return cached !== undefined ? Promise.resolve(cached) : this.loading.get(did) ?? this.load(did, ttl, load);
+  }
+
+  /**
+   * The document `load` resolves to, though one is cached, which it takes the place of; where it
+   * resolves to none, the one cached stays. A load pending for `did` is shared, as `resolve` shares
+   * it, and a DID the process has read lately ({@link didReadLately}) is not loaded: the answer is
+   * then the document cached, if there is one.
+   */
+  resolveAnew(did: string, ttl: number, load: () => Promise<LoadedDidDocument<T> | null>): Promise<T | null> {
     const pending = this.loading.get(did);
     if (pending !== undefined) return pending;
+    return didReadLately(did) ? Promise.resolve(this.get(did) ?? null) : this.load(did, ttl, load);
+  }
+
+  /** What `load` resolves to, cached for `ttl` ms, as the DID's pending load until it settles or its deadline drops it. */
+  private load(did: string, ttl: number, load: () => Promise<LoadedDidDocument<T> | null>): Promise<T | null> {
     const drop = (): void => {
       if (this.loading.get(did) === loaded) this.loading.delete(did);
     };

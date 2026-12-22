@@ -138,6 +138,9 @@ function unavailable(reason: string): DidResolutionFailure {
   return loggedFailure({ cause: 'unavailable', detail: `The DID could not be resolved: ${reason}` });
 }
 
+/** Whether `failure` is what a log read and checked whole came to, which another read of it at once would come to as well. */
+const isFinding = (failure: WebvhLogFailure): boolean => failure.kind === 'refused' || failure.kind === 'older';
+
 /** The key a document resolved for `did` at `signedAt`, or live, is cached under: a space never appears in a DID. */
 function cacheKeyOf(did: string, signedAt: Date | undefined): string {
   return signedAt === undefined ? did : `${did} ${signedAt.toISOString()}`;
@@ -340,18 +343,18 @@ export class DidWebvhResolver implements DIDResolver {
       settle?.(
         resolution?.verifiedLog !== undefined
           ? { log: resolution.verifiedLog }
-          : failure?.kind === 'refused'
+          : failure !== undefined && isFinding(failure)
             ? { refusal: failure }
             : {},
       );
     }
     if (!resolution.ok) {
-      // Only a verdict on the log is remembered: a failed read, a missed deadline or a failed store
+      // Only what the log itself says is remembered, a verdict or that it ends before a version seen: a failed read, a missed deadline or a failed store
       // may pass at once, and remembering one would let whoever causes it deny the DID.
       const failure = this.failureOf(did, resolution.failure);
       // A read anew that finds none says nothing of the document cached, which is served on, so nothing is remembered against it.
       if (anew && this.cache.get(key) !== undefined) return null;
-      return resolution.failure.kind === 'refused' ? this.refused(did, key, failure) : this.failed(did, failure);
+      return isFinding(resolution.failure) ? this.refused(did, key, failure) : this.failed(did, failure);
     }
     this.failures.clear(did);
     return { document: resolution.document, bytes: resolution.bytes, version: resolution.versionIds[resolution.versionIds.length - 1] };
@@ -383,7 +386,7 @@ export class DidWebvhResolver implements DIDResolver {
     }
     logger.debug(`[DidWebvhResolver] ${did} is refused: ${failure.reason}`);
     if (failure.kind === 'deadline') return this.notVerifiedInTime();
-    if (failure.kind === 'unavailable') return unavailable(failure.reason);
+    if (failure.kind === 'unavailable' || failure.kind === 'older') return unavailable(failure.reason);
     return failure.url !== undefined
       ? invalidDocument(failure.url, `is refused: ${failure.reason}`)
       : loggedFailure({ cause: 'invalid_document', detail: `The DID is refused: ${failure.reason}` });

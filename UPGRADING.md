@@ -26,6 +26,15 @@ This holds for grants, entry notes, status lists, grant requests, the credential
 A resolver without `resolveAnew`, the did:cheqd resolver among them, is asked nothing more, and the signature is refused as before.
 A key taken out of a DID is still accepted under a kept document for up to `cacheTtl`: set a shorter `cacheTtl` if that is too long for you.
 
+## A did:webvh log that ends before a version seen
+
+A verifier refuses a DID whose log ends before a version it has seen, as a host put back from an older copy serves it.
+It now refuses it as `did_unavailable`, which is transient, where 1.30.0 said `did_invalid`: the same grant is taken once the log is whole again, up to 30 seconds after.
+A log that holds another entry at a version seen, and one that ends before a deactivation seen, are still `did_invalid`.
+
+If you act on the code, in your operator log, an audit event or an answer of `createPresentedGrantCheck`, tell your caller to try again later on `transient`, and ask nobody for a new approval.
+A `WebvhVersionStore` of your own needs no change: the library asks its `lastSeen` which of the two a refusal is.
+
 ## Upgrading grant agents from 1.30.0
 
 `createGrantAgent` remembers which issuer first granted the agent access at its server. A later grant from another issuer requires explicit approval. The server still checks the signature on each call.

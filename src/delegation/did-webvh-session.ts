@@ -49,10 +49,11 @@ export interface WebvhLogFailure {
   /**
    * `read`: a read of the log or the witness file failed, with `error` the read's error; `refused`:
    * the log, the document or the policy refuses the DID; `deadline`: the resolution's deadline
-   * passed before its reads and checks were done; `unavailable`: `didwebvh-ts` could not be loaded,
+   * passed before its reads and checks were done; `older`: the log ends before the last version seen
+   * of it, which its host may yet serve whole again; `unavailable`: `didwebvh-ts` could not be loaded,
    * or the store of the versions seen failed.
    */
-  readonly kind: 'read' | 'refused' | 'deadline' | 'unavailable';
+  readonly kind: 'read' | 'refused' | 'deadline' | 'older' | 'unavailable';
   /** What refused the DID, in the library's words; it quotes nothing the log's server chose. */
   readonly reason: string;
   /** The URL whose read failed, for `read`, and otherwise the log's URL, once it was asked for. */

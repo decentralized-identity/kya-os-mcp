@@ -6,6 +6,5 @@ body: |-
     signer and the startup check reject non-boolean settings. A reader
     of an earlier version refuses a request that has it, as it refuses every
     member it does not know, so state it only to a wallet whose reader takes
-    it. Nothing sends records yet. REFERENCE-IMPLEMENTATION.md has the
-    format.
+    it. REFERENCE-IMPLEMENTATION.md has the format.
 time: 2026-12-15T14:00:00.000000-06:00

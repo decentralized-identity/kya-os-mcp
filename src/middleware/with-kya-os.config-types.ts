@@ -163,7 +163,9 @@ export interface KyaOsDelegationConfig {
    * of their code and sends nothing to any wallet. The gate tells it after
    * a call a listed wallet's grant allowed, and after one it refused for its scope where the agent's
    * proof of the call verified, and does not wait for it; a grant `operatorList` denies is told as a
-   * stop, once. Creating the middleware throws a `TypeError` for a value that is neither.
+   * stop, once. The grant requests the server signs then state `records: true`, which the wallets and
+   * agents on 1.30.0 or earlier refuse, so upgrade them first. Creating the middleware throws a
+   * `TypeError` for a value that is neither.
    */
   callRecords?: CallRecordGate;
   /**

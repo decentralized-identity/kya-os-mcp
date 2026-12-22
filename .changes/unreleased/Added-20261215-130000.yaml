@@ -6,7 +6,6 @@ body: |-
     `callRecordFault` holds it to the grant and the time, and `callRecordKey`,
     `callRecordArgs` and `callRecordArgsMatch` make and check the keyed hash
     of the call's arguments, which only the server can check and which it
-    proves by revealing one record's key. Nothing sends a record yet.
-    REFERENCE-IMPLEMENTATION.md has the format, and
-    `conformance/call-record/vectors.json` the vectors.
+    proves by revealing one record's key. REFERENCE-IMPLEMENTATION.md has the
+    format, and `conformance/call-record/vectors.json` the vectors.
 time: 2026-12-15T13:00:00.000000-06:00

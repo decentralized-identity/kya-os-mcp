@@ -450,7 +450,7 @@ A person sees what an agent did with a grant only if the server that took the ca
 A call record is that server's signed word to the person's wallet: a call was made under a grant, or the business that runs the server has stopped the agent.
 It is the library's own, as the grant request is: no specification defines it, and another implementation need not offer it.
 This section is the format and what a wallet holds a record to.
-How a server sends records, and the wallet's address for them, are defined with the code that does it.
+How a server sends records, and where the wallet takes them, is under [Sending records](#sending-records).
 
 A record says that a call was made and under which scope, never what it asked.
 It has no tool name, no argument, no result, and no name or address of the person.
@@ -538,6 +538,7 @@ It refuses at the first of these, and stores nothing:
 A call that was allowed after the grant ended or ran out is kept, and flagged, since it is the server's own word that it let the call through.
 A sender stops retrying a record an hour before the wallet's 24 hours are out, so that its last try is never late.
 The records of one request are held to these one by one, and the answer says which were refused.
+
 #### Sending records
 
 A server turns sending on by giving what it imports: `delegation.callRecords: createCallRecordSender()`, from `@kya-os/mcp/delegation`, or `callRecordSink(sink)` of a sink of its own.
@@ -545,6 +546,8 @@ A server that gives none carries none of the code behind it, and sends nothing t
 The gate knows only the `CallRecordGate` it is given, `take` and `stop`, and the work behind them is behind the import: taking the arguments' canonical bytes, catching what a sink throws, telling a stop once.
 A runtime or a gateway writes a `CallRecordSink` of its own, `record` and `stopped`, and `callRecordSink` makes a gate of it, which does the same work.
 A server that gives one states `records: true` in the grant requests it signs, unless its DID is not on the web.
+The library's readers up to 1.30.0 refuse such a request, the agent's as well as the wallet's, so an agent on one of them cannot ask that server for a grant.
+Upgrade the wallet and the agents before a server sends records.
 
 The gate tells the sink after the call, without waiting for it, and a throw, a rejection or a sink that never answers changes nothing for the call.
 It tells it of a call a listed wallet's grant allowed, once the tool has answered.
@@ -552,7 +555,7 @@ A tool that fails with its own error was still allowed, so the call is told all 
 It takes the arguments' canonical bytes before the tool runs, since a tool may change the object it was given; arguments that cannot be canonicalized give no record, and one log line says so.
 It tells a call it refused for its scope, as `insufficient_scope`, where the agent's proof of the call verified.
 The refusals of an ended or revoked grant come before the gate reads the proof, so the gate tells none of them; a gateway or a runtime that checks the proof of such a call may tell it with `reason` as the format lists.
-It tells a stop where `delegation.operatorList` denies a grant that verified: for a grant a call presents, and for each grant the server kept for the agent, when the agent calls with nothing to present, which is the usual way an agent calls.
+It tells a stop where `delegation.operatorList` denies a grant that verified: for a grant a call presents, and for each grant the server kept for the agent, when the agent calls with nothing to present.
 An operator stops an agent, so every grant it holds is denied, and each is told, whether or not another grant then lets the call through.
 A call examines the kept grants in the store's order until one resolves, so a denied grant that comes after a live one is not told until a call reaches it; an operator who stops an agent denies all its grants, so the first examined is denied then.
 A stop is told again at the next call that finds it until the sink has kept it, and not after: a sink says it did not keep it by throwing, rejecting or answering `false`, and a second telling is harmless, since the record's `jti` follows from the grant.

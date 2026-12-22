@@ -42,7 +42,7 @@ export interface CallRecordDrop {
 export interface CallRecordSenderOptions {
   /** Where records wait. Default: in memory, which a restart empties. A runtime gives its own. */
   readonly store?: CallRecordStore;
-  /** The most records the store holds, over which it drops the oldest. Default 10,000. */
+  /** The most records the store holds of each server, over which it drops that server's oldest calls first, and its stops last. Default 10,000. */
   readonly limit?: number;
   /** 32 bytes the record keys derive from. Default: the seed of a base64 private key; an identity that is a handle must give one, or sends no record. */
   readonly secret?: Uint8Array;

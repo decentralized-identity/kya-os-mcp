@@ -325,7 +325,8 @@ The page asks again every few seconds while it waits, to say when the agent has 
 So while it waits, have the page send the person back to their agent once they have approved, and say that the agent was let in only when `state` is `granted`.
 Go by `approvalRequest`, never by the `closed` of the window the wallet opened in.
 A wallet's page may cut its tie to the page that opened it (`Cross-Origin-Opener-Policy: same-origin`), and `closed` then reads `true` while that window is still open.
-The page cannot tell when the person closes it, so keep a way to open the wallet again in view. That opens another window, also under the same name.
+The page cannot tell when the person closes it, so keep a way to open the wallet again in view.
+That opens another window, even under the same name.
 Keep its other ways in view while the wallet's window is open: a wallet knows no request of an agent that only shows the link and never hands the request in.
 `granted` counts any grant the server takes, so it also comes where the person chose another of the page's ways and that way gave the agent a delegation.
 It does not say who approved, so match no account by it.

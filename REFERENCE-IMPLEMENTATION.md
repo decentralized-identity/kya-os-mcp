@@ -562,6 +562,7 @@ The response proof of a refusal signs its `reason` and not `unchecked`, so take 
 
 `askAgain` has the person asked without that wait.
 For a refusal without `unchecked`, it does so from the second on.
+While the server's store of used proofs is down, the server makes no request for a grant, so nobody is asked then, and the agent answers its host `answered`, with the server's refusal.
 The agent lets go of the grant once the wallet has taken the request for the next one, so a wallet that cannot be reached leaves it held.
 
 #### What the wallet checks

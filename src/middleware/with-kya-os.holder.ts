@@ -28,6 +28,16 @@ import { loggedWords, WITHHELD_SUFFIX } from "../utils/thrown-words.js";
 import type { DelegationCheck } from "./with-kya-os.delegation-check.js";
 import { sanitizeForMessage } from "./with-kya-os.helpers.js";
 
+/**
+ * Why a call is refused whose proof the store of used proofs could not look up. It is the same for a
+ * store that failed and one that did not answer: the log alone tells them apart, by {@link uncheckedCode}.
+ */
+export const PROOF_UNCHECKED = `The request proof could not be checked${WITHHELD_SUFFIX}`;
+
+/** The code of such a refusal, for the operator, by what that store failed with. */
+export const uncheckedCode = (error: unknown): RefusalCode =>
+  error instanceof DeadlineExceededError ? "deadline_exceeded" : "runtime_error";
+
 /** The call a proof must be made for, and the proof as it was carried, `undefined` when there was none. */
 export interface ProvedRequest {
   readonly toolName: string;
@@ -138,9 +148,7 @@ export async function checkHolder(
   if (diagnostics) warnOfUnnamedProof(holder);
   if (holder.status === "bound") return { proved: true };
   if (holder.unchecked) {
-    // One reason for a store that failed and one that did not answer: the log alone tells them apart.
-    const reason = `The request proof could not be checked${WITHHELD_SUFFIX}`;
-    return unproved(` unchecked for "${toolName}"`, reason, loggedWords(holder.error), holder.error instanceof DeadlineExceededError ? "deadline_exceeded" : "runtime_error");
+    return unproved(` unchecked for "${toolName}"`, PROOF_UNCHECKED, loggedWords(holder.error), uncheckedCode(holder.error));
   }
   const reason = holder.reason ?? "Holder-of-key proof did not bind the delegation subject";
   return unproved(` ${holder.status} for "${toolName}"`, reason, reason);

@@ -174,6 +174,11 @@ export async function delegationGate({
       const text = (await answer(delegation, undefined, carried)).result.content[0]!.text;
       return text === 'placed' ? 'ran' : (JSON.parse(text) as Record<string, unknown>);
     },
+    /** What the gate's server answers a client's handshake. */
+    shake: async () => {
+      const asked = { nonce: globalThis.crypto.randomUUID(), audience: did, timestamp: Math.floor(Date.now() / 1000) };
+      return JSON.parse((await kyaos.handleHandshake(asked)).content[0]!.text) as { success: boolean; error?: Record<string, unknown> };
+    },
     /** A session a client establishes with the gate's server. */
     session: () => handshake(kyaos),
     /**
@@ -183,8 +188,8 @@ export async function delegationGate({
      * which a proof does not cover (and a delegation the test sends may hold a lone surrogate,
      * which a request hash cannot).
      */
-    inSession: async (delegation: unknown) => {
-      const { result, outcome, reason } = await answer(delegation, await handshake(kyaos));
+    inSession: async (delegation: unknown, carried: Carried = {}) => {
+      const { result, outcome, reason } = await answer(delegation, await handshake(kyaos), carried);
       const proof = proofOf(result);
       const received = result as unknown as Record<string, unknown>;
       const verified = proof !== undefined && proof.meta.reason === reason &&

@@ -41,7 +41,7 @@ export interface WithKyaOsOptions {
    * an optional durable `sessionStore` can be injected for cross-instance
    * session continuity.
    */
-  session?: Omit<SessionConfig, "nonceCache">;
+  session?: Omit<SessionConfig, "nonceCache" | "dependencyTimeoutMs">;
   /**
    * Replay-protection store shared by the session handshake and holder
    * binding. Defaults to the one in-memory store of the process, in which

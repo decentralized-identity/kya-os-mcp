@@ -357,8 +357,16 @@ describe('a proof the server could not look up among the used ones', () => {
     const gate = await delegationGate({ server, config: settings, nonceCache });
     const { trustedRootIssuers: _, trustedRootWallets, ...reading } = settings;
     const check = createPresentedGrantCheck({ cryptoProvider: new NodeCryptoProvider(), nonceCache, delegation: reading });
+    const bare = (holderProof?: DetachedProof) => ({ requestMeta: holderProof === undefined ? {} : { [KYA_OS_HOLDER_PROOF_META_KEY]: holderProof } });
     return {
       runs: gate.runs,
+      shake: gate.shake,
+      /** The gate's answer to a call that carries no grant, in `sessionId` when one is given. */
+      bare: (holderProof?: DetachedProof) => gate.refusal(undefined, bare(holderProof)),
+      bareIn: (sessionId: string, holderProof?: DetachedProof) => gate.callWith(undefined, bare(holderProof), sessionId),
+      grantIn: async (sessionId: string) =>
+        gate.callWith(grant.jwt, { requestMeta: { [KYA_OS_HOLDER_PROOF_META_KEY]: await proof(), [KYA_OS_ENTRY_NOTE_META_KEY]: note } }, sessionId),
+      bareProved: (holderProof: DetachedProof) => gate.inSession(undefined, bare(holderProof)),
       gate: (holderProof: DetachedProof) =>
         gate.refusal(grant.jwt, { requestMeta: { [KYA_OS_HOLDER_PROOF_META_KEY]: holderProof, [KYA_OS_ENTRY_NOTE_META_KEY]: note } }),
       host: (holderProof: DetachedProof) =>
@@ -422,5 +430,69 @@ describe('a proof the server could not look up among the used ones', () => {
       expect('unchecked' in (await host(bad))).toBe(false);
     }
     expect(store.consume).not.toHaveBeenCalled();
+  });
+
+  /**
+   * A server may keep the grant it took, so a later call carries the agent's proof and no grant. While the store is down the server
+   * cannot tell whose call it is, and to ask the person for a grant would be to ask for one it would refuse as well.
+   */
+  describe('of a call that carries no grant', () => {
+    const bareProof = () => proof({ grant: 'none' });
+
+    it.each([
+      ['fails', down, /connect ECONNREFUSED 10\.1\.2\.3:443 runtime_error$/],
+      ['does not answer in time', never<boolean>, /did not answer within 100 ms deadline_exceeded$/],
+    ])('refuses it where the store %s, in the same words, and asks nobody for a grant', async (_what, consume, line) => {
+      const { bare, runs } = await over(storeOf(consume));
+      expect(await bare(await bareProof())).toEqual({ error: 'holder_binding_failed', reason: COULD_NOT_CHECK, unchecked: true });
+      expect(runs()).toBe(0);
+      expect(logged().filter((said) => line.test(said))).toHaveLength(1);
+    });
+
+    it('answers the same whether or not it keeps a grant, which it takes again once the store answers', async () => {
+      const kept = new MemoryNonceCacheProvider();
+      const store = storeOf(() => Promise.resolve(true));
+      store.consume.mockImplementation(((...asked: Parameters<typeof kept.consume>) => kept.consume(...asked)) as never);
+      const { bare, gate } = await over(store, { holderBinding: 'enforce' });
+      expect(await gate(await proof())).toBe('ran');
+      expect(await bare(await bareProof())).toBe('ran');
+      store.consume.mockImplementation(down);
+      const withOne = await bare(await bareProof());
+      expect(withOne).toEqual(await (await over(storeOf(down))).bare(await bareProof()));
+      expect(withOne).toMatchObject({ unchecked: true });
+      store.consume.mockImplementation(async () => true);
+      expect(await bare(await bareProof())).toBe('ran');
+    });
+
+    it('asks the person as before where the proof is no good, was used, or is not there', async () => {
+      const broken = storeOf(down);
+      const { bare } = await over(broken);
+      const asks = { error: 'needs_authorization' };
+      expect(await bare()).toMatchObject(asks);
+      expect(await bare(await proof({ grant: 'none', audience: 'did:web:other.example' }))).toMatchObject(asks);
+      expect(broken.consume).not.toHaveBeenCalled();
+      expect(await (await over(storeOf(async () => false))).bare(await bareProof())).toMatchObject(asks);
+    });
+
+    it('runs a call its session answers for, where the policy lets a session do so', async () => {
+      const store = storeOf(async () => true);
+      const { grantIn, bareIn } = await over(store, { ...byIssuer, holderBinding: 'warn' });
+      expect(await grantIn('a-session')).toBe('ran');
+      store.consume.mockImplementation(down);
+      expect(await bareIn('a-session', await bareProof())).toBe('ran');
+      expect(await bareIn('another-session', await bareProof())).toBe('holder_binding_failed');
+    });
+
+    it("signs the refusal as one, with its reason, in the client's session", async () => {
+      const store = storeOf(down);
+      store.consume.mockImplementationOnce(async () => true); // the handshake's own nonce
+      const { bareProved } = await over(store);
+      expect(await bareProved(await bareProof())).toEqual({ outcome: 'holder_binding_failed', reason: COULD_NOT_CHECK, proved: true, verified: true });
+    });
+  });
+
+  it.each([['fails', down], ['does not answer in time', never<boolean>]])("refuses a handshake under the gate's own deadline where the store %s", async (_what, consume) => {
+    const { shake } = await over(storeOf(consume));
+    expect(await shake()).toMatchObject({ success: false, error: { code: 'handshake_failed', message: `The handshake could not be checked${WITHHELD_SUFFIX}` } });
   });
 });

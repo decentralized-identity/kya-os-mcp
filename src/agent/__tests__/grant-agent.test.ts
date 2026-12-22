@@ -345,6 +345,31 @@ describe('an agent that holds a grant', () => {
     expect(await agent.request(SAVE)).toMatchObject(RAN);
   });
 
+  it('sends nobody anywhere where it holds no grant and the server could not look up its proof among the used ones', async () => {
+    const agent = world.agentWith();
+    world.usedProofs.down = true;
+    const outcome = await agent.request(SAVE);
+    expect(JSON.stringify(outcome)).toMatch(/holder_binding_failed.*could not be checked.*unchecked/);
+    expect(posts()).toHaveLength(0);
+    world.usedProofs.down = false;
+    expect((await agent.request(SAVE)).state).toBe('approval-needed');
+  });
+
+  it('sends nobody for another grant however long the store of used proofs is down, and runs under the one it kept after that', async () => {
+    const agent = world.agentWith();
+    await approved(agent);
+    const asked = posts().length;
+    const moveOn = stoppedClock();
+    world.usedProofs.down = true;
+    expect((await agent.request(SAVE)).state).toBe('refused');
+    moveOn(300_000);
+    expect(JSON.stringify(await agent.request(SAVE))).toMatch(/holder_binding_failed.*could not be checked.*unchecked/);
+    expect(posts()).toHaveLength(asked);
+    expect(agent.grants).toHaveLength(1);
+    world.usedProofs.down = false;
+    expect(await agent.request(SAVE)).toMatchObject(RAN);
+  });
+
   it('asks for another grant once the server has said for five minutes that it could not check this one, and took no call since', async () => {
     const agent = world.agentWith();
     await approved(agent);

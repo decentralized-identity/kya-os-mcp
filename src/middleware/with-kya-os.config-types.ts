@@ -268,7 +268,8 @@ export interface KyaOsDelegationConfig {
    * asks: a DID resolution, a did:web or status-list read through the default
    * `fetchProvider`, `statusListResolver`, `resolveDelegationChain`,
    * `revocationChecker`, `operatorList`, and the `nonceCache` that a holder proof's nonce is taken
-   * in. A number greater than 0 and at most 2,147,483,647.
+   * in. A handshake waits as long for the `nonceCache` and the session store. A number greater than 0
+   * and at most 2,147,483,647.
    * Default 5,000. Any other value is refused at startup with a `TypeError`.
    * A `fetchProvider`, `didResolver` or `statusListResolver` built by the host
    * takes its own `dependencyTimeoutMs`.
@@ -359,7 +360,7 @@ export interface KyaOsConfig {
   /** Agent identity (DID + key material) */
   identity: KyaOsIdentityConfig;
   /** Session configuration overrides */
-  session?: Omit<SessionConfig, "nonceCache">;
+  session?: Omit<SessionConfig, "nonceCache" | "dependencyTimeoutMs">;
   /**
    * Replay-protection store, shared by the session handshake AND inbound holder
    * binding so both draw on one nonce namespace. Defaults to the one in-memory

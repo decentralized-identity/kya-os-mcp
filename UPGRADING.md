@@ -130,9 +130,16 @@ Where that store fails, the call is refused as before, but no longer as one whos
 A store that does not answer held the call open for good.
 It now gets `dependencyTimeoutMs`, 5 seconds by default, as every other dependency does, and the call is then refused in the same words.
 
+A call that brings a proof and no grant was answered `needs_authorization` while the store was down, also where the server had kept a grant for that agent.
+It is now refused as above, so nobody is asked for a grant the server could not take.
+
+A handshake asks the same store, and then the session store.
+Where either fails or does not answer in time, the handshake is refused as `handshake_failed`, in words that no longer say what the store answered.
+
 | Your setup | What to do |
 | --- | --- |
-| A `nonceCache` that can take longer than 5 seconds | Raise `delegation.dependencyTimeoutMs`, or `dependencyTimeoutMs` of a `ProofVerifier` you build. |
+| A `nonceCache` or a session store that can take longer than 5 seconds | Raise `delegation.dependencyTimeoutMs`, or `dependencyTimeoutMs` of a `ProofVerifier` or `SessionManager` you build. |
+| Anything that reads `Handshake validation failed: ...` in a handshake's answer | The answer now says `The handshake could not be checked; the verifier's log says why`. What the store said is in the log line that begins `[SessionManager] The handshake could not be checked:`. |
 | Alerts on the log line of a proof that did not bind | Where the store failed, the line now begins `[kya-os] Holder binding unchecked for`, has what the store said, and has the code `runtime_error` or `deadline_exceeded`. |
 | A gateway that calls `createPresentedGrantCheck` | Pass `verdict.unchecked` on for the stage `holder-proof` too. `verdict.code` is then `runtime_error` or `deadline_exceeded`, so tell a refused proof by `verdict.stage`. |
 | `ProofVerifier`, `assertHolderBinding` or `verifyDelegatedCallProof`, called yourself | Nothing. Their result has `unchecked: true` and `error` in this case. Log `error`, and do not show it to the caller. |

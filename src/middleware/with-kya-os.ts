@@ -143,12 +143,14 @@ export function createKyaOsMiddleware(
   const walletsListed = config.delegation?.trustedRootWallets !== undefined;
   if (walletsListed) assertAtomicNonces(nonceCache, "delegation.trustedRootWallets is set and");
 
+  const dependencyTimeoutMs = dependencyTimeout(config.delegation?.dependencyTimeoutMs, "delegation.");
   const sessionManager = new SessionManager(cryptoProvider, {
     ...config.session,
     serverDid: identity.did,
     // Given none, it reads the same default store under the same DID, and warns that it is in memory.
     nonceCache: config.nonceCache,
     requireAtomicNonce,
+    dependencyTimeoutMs,
   });
 
   const proofGenerator = new ProofGenerator(identity, cryptoProvider);
@@ -206,7 +208,7 @@ export function createKyaOsMiddleware(
       clockProvider: new SystemClockProvider(),
       nonceCacheProvider: nonces,
       requireAtomicNonce,
-      dependencyTimeoutMs: dependencyTimeout(delegationConfig?.dependencyTimeoutMs, "delegation."),
+      dependencyTimeoutMs,
       fetchProvider:
         delegationConfig?.fetchProvider ??
         (typeof globalThis.fetch === "function"

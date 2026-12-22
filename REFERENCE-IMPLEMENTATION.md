@@ -484,6 +484,7 @@ A list that says the grant is stopped is a refusal without it, also where the se
 A refusal of the proof beside the grant, `holder_binding_failed`, has the member where the server's store of used proofs failed or did not answer in time.
 The call does not run, since that proof may have run one already.
 Its reason is the same for both, and names no store.
+A call that brings a proof and no grant is refused in the same way, and carries no request for a grant: the server cannot tell whose grant it may have kept, and could not take a new one either.
 One refusal has the ending and no `unchecked`: a chain that was read and does not hold, whose reason withholds only which credential breaks it.
 The response proof of a refusal signs its `reason` and not `unchecked`, so take the member as a hint of when to try again and as nothing more.
 

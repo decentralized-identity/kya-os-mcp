@@ -5,6 +5,8 @@ body: |-
     one that is not bound, and the agent let go of its grant. The refusal now
     holds `unchecked: true`. A `nonceCache` that did not answer held the call
     open for good. It now gets `dependencyTimeoutMs`, 5 seconds by default. The
-    call is refused in both cases, and is not told of the store. See
-    UPGRADING.md.
+    call is refused in both cases, and is not told of the store. A call without
+    a grant is refused in the same way, where it was asked for a new grant. A
+    handshake gets the same deadline, for its session store too, and its answer
+    no longer repeats what a store said. See UPGRADING.md.
 time: 2026-12-22T23:00:00.000000+00:00

@@ -27,7 +27,10 @@ import {
 import { delegationCredentialDigest, type ReceivedCredential } from "../delegation/chain-digest.js";
 import { warnOfNoneAmongGrants, warnOfUnnamedProof } from "../delegation/unnamed-proof-warning.js";
 import { logger } from "../logging/index.js";
+import { coded } from "../utils/refusal.js";
+import { loggedWords } from "../utils/thrown-words.js";
 import type { MiddlewareDeps } from "./with-kya-os.deps.js";
+import { uncheckedCode } from "./with-kya-os.holder.js";
 import { carried, KYA_OS_HOLDER_PROOF_META_KEY } from "./request-meta.js";
 
 /**
@@ -51,6 +54,12 @@ export interface GrantLookup {
   readonly resolved?: ResolvedGrant;
   /** The agent whose holder proof over this call verified. Its nonce is spent, so nothing after this can check it again. */
   readonly provenAgent?: string;
+  /**
+   * Set where no grant resolved and the store of used proofs could not look up the call's proof, so
+   * whose call it is, and whether a grant is kept for it, is not known. Refuse the call: a person asked
+   * for a grant now would give one that the server could not take either.
+   */
+  readonly proofUnchecked?: true;
 }
 
 export interface GrantResolution {
@@ -60,7 +69,8 @@ export interface GrantResolution {
    * Fail-closed, holder-of-key first (agent-anchored, portable), then session
    * reuse only where the configured binding policy permits it. Every path
    * revalidates the retained delegation. Without a grant the call falls through to
-   * the needs_authorization challenge, which is made for the agent it proved, if any.
+   * the needs_authorization challenge, which is made for the agent it proved, if any, unless its
+   * proof could not be looked up among the used ones.
    */
   resolveExistingGrant(
     toolName: string,
@@ -198,7 +208,8 @@ export function createGrantResolution(
   }
 
   /**
-   * The holder a no-delegation call proves itself to be, or undefined. The
+   * The holder a no-delegation call proves itself to be, `unchecked` where the
+   * store of used proofs could not say whether its proof is new, or undefined. The
    * agent DID is taken from the call's holder proof (`params._meta`, or the
    * 1.x `_kyaos_proof` argument, SPEC.md §14) and re-proven per request
    * (possession of the subject key over THIS request), never trusted from a
@@ -210,7 +221,7 @@ export function createGrantResolution(
     toolName: string,
     args: Record<string, unknown>,
     requestMeta: Readonly<Record<string, unknown>> | undefined,
-  ): Promise<Holder | undefined> {
+  ): Promise<Holder | "unchecked" | undefined> {
     if (!holderBindingVerifier) return undefined; // inert unless some call may need a holder proof
     const proofArg = carried(KYA_OS_HOLDER_PROOF_META_KEY, args, requestMeta);
     if (proofArg === undefined) return undefined;
@@ -237,6 +248,13 @@ export function createGrantResolution(
       mode: requestBindingMode,
       hash,
     });
+    if (binding.unchecked) {
+      logger.warn(
+        `[kya-os] Holder binding unchecked for "${toolName}", called without a grant: ${loggedWords(binding.error)}`,
+        coded(uncheckedCode(binding.error)),
+      );
+      return "unchecked";
+    }
     if (binding.status !== "bound" || binding.claims === undefined) return undefined;
     warnOfUnnamedProof(binding);
     return { agentDid, claims: binding.claims };
@@ -296,8 +314,9 @@ export function createGrantResolution(
     scopeId: string,
     requestMeta?: Readonly<Record<string, unknown>>,
   ): Promise<GrantLookup> {
-    const holder = await provenHolder(toolName, args, requestMeta);
-    const proven = holder === undefined ? {} : { provenAgent: holder.agentDid };
+    const prover = await provenHolder(toolName, args, requestMeta);
+    const holder = prover === "unchecked" ? undefined : prover;
+    const proven: GrantLookup = prover === "unchecked" ? { proofUnchecked: true } : holder === undefined ? {} : { provenAgent: holder.agentDid };
     if (holder !== undefined) {
       // A session-bound grant is usable only from its own session; an
       // agent-anchored (session-less) grant is portable across transports.

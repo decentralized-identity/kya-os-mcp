@@ -131,14 +131,31 @@ describe('a server the wallet cannot check, or an identity with no secret', () =
     expect(warn.mock.calls.filter(([line]) => String(line).includes(did))).toHaveLength(1);
   });
 
-  it('sends none for a CryptoKey handle with no secret of the author, and says so once', async () => {
-    const handle = { did: SHOP, kid: key.kid, privateKey: (await crypto.subtle.generateKey('Ed25519', false, ['sign', 'verify'])) as CryptoKeyPair } as unknown as CallRecordSigner;
-    const noSecret = createCallRecordSender({ store, fetchProvider: wallets.provider, now: () => clock, autoFlush: false });
-    await noSecret.record(call(), { ...handle, privateKey: (handle.privateKey as unknown as CryptoKeyPair).privateKey });
-    await noSecret.record(call({ grant: grantN(2) }), { ...handle, privateKey: (handle.privateKey as unknown as CryptoKeyPair).privateKey });
-    await noSecret.flush();
-    expect(wallets.sent).toEqual([]);
-    expect(warn.mock.calls.filter(([line]) => String(line).includes('secret'))).toHaveLength(1);
+  describe('that signs with a CryptoKey, where the author gave no secret', () => {
+    let handle: CallRecordSigner;
+    let noSecret: CallRecordSender;
+    beforeEach(async () => {
+      const { privateKey } = (await crypto.subtle.generateKey('Ed25519', false, ['sign', 'verify'])) as CryptoKeyPair;
+      handle = { did: SHOP, kid: key.kid, privateKey };
+      noSecret = createCallRecordSender({ store, fetchProvider: wallets.provider, now: () => clock, autoFlush: false });
+    });
+
+    it('is refused as its records are asked for, on the web or not, and the error says what to give', () => {
+      for (const did of [SHOP, 'did:web:localhost%3A4444']) {
+        const asked = (): unknown => noSecret.forServer({ ...handle, did });
+        expect(asked).toThrow(TypeError);
+        expect(asked).toThrow(/createCallRecordSender\(\{ secret \}\).*32/);
+      }
+      expect(makeSender().forServer(handle).sends).toBe(true);
+    });
+
+    it('is not told that a record was kept, by a host that hands one over itself, and one log line says why', async () => {
+      expect(await noSecret.record(call(), handle)).toBe(false);
+      expect(await noSecret.stopped({ wallet: WALLET, grant: grantN(2), agent, at: NOW }, handle)).toBe(false);
+      await noSecret.flush();
+      expect(wallets.sent).toEqual([]);
+      expect(warn.mock.calls.filter(([line]) => String(line).includes('secret'))).toHaveLength(1);
+    });
   });
 
   it('takes the seed of a base64 private key as the secret, as the author gives none', async () => {

@@ -17,7 +17,17 @@ export interface GrantRequestOffer extends GrantRequestTerms {
   readonly identity: GrantRequestInput['identity'];
   /** The wallets whose entry note the server takes: its `trustedRootWallets`. A request names the first eight. */
   readonly wallets: readonly string[];
+  /**
+   * Scopes a person is asked for together, each with what its tools ask of a grant for it. An answer that needs one of
+   * them asks for them all, for an agent that `accepts` a grant of less, under the strictest terms among them and the
+   * offer's own: the shortest `maxGrantSeconds`, and every word of `assurance`. More than a request holds
+   * ({@link GRANT_REQUEST_MAX_SCOPES}) are not asked together.
+   */
+  readonly askTogether?: Readonly<Record<string, GrantTerms>>;
 }
+
+/** What a tool asks of a grant for its scope. */
+export type GrantTerms = Pick<GrantRequestTerms, 'maxGrantSeconds' | 'assurance'>;
 
 /**
  * `error`, a `needs_authorization` answer, with what its agent needs to ask a person for the grant:
@@ -36,6 +46,7 @@ export async function offerGrantRequest(
   error: NeedsAuthorizationError,
   offer: GrantRequestOffer,
   agentDid?: string,
+  _accepts?: unknown,
 ): Promise<NeedsAuthorizationError> {
   const { identity, ...terms } = offer;
   const wallets = [...new Set(offer.wallets)].slice(0, GRANT_REQUEST_MAX_WALLETS);

@@ -188,7 +188,7 @@ export async function statusListOf(wallet: Wallet, stopped: readonly number[]) {
 }
 
 /** The world a case runs in. Its shop lists the wallet and sets nothing beside that, but for what `shopSets`. */
-export async function aWorld(shopSets: Pick<KyaOsDelegationConfig, 'holderBinding'> = {}) {
+export async function aWorld(shopSets: Pick<KyaOsDelegationConfig, 'holderBinding' | 'askTogether'> = {}) {
   const [{ key: shopKey, document: shopDocument }, wallet, person, other, impostor, agent] = await Promise.all([
     serverAt(SHOP), walletAt(WALLET), personAt(PERSON), personAt(OTHER_PERSON), personAt(IMPOSTOR), agentKey(),
   ]);

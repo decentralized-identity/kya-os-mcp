@@ -210,6 +210,21 @@ export interface KyaOsDelegationConfig {
    */
   trustedRootWallets?: readonly string[];
   /**
+   * Scopes a person is asked for together, 2 to 16, so that they meet their wallet once and not once
+   * for each tool: a call that needs one of them asks for them all, and the person may leave any out.
+   * Only an agent that says it takes a grant of less is asked so, and only while it holds no grant of
+   * this server's; any other call asks for the one scope its tool needs. It needs `trustedRootWallets`.
+   *
+   * One request has one set of terms, so the strictest of the tools' terms hold for all it asks: ONE
+   * STRICT TOOL SHORTENS THE WHOLE GRANT, since the shortest `maxGrantSeconds` of any of them is asked,
+   * and an `assurance` any of them asks is asked for all. Leave such a tool's scope off the list, and it
+   * goes on asking for its own. A scope no wrapped tool needs is not asked, and the log says so.
+   *
+   * Creating the middleware throws a `TypeError` for a list of another length, a scope named twice, and
+   * one a person cannot be asked for (`isGrantScope`).
+   */
+  askTogether?: readonly string[];
+  /**
    * Accept a delegation from any issuer, by name: the opt-out from
    * `trustedRootIssuers` for a server that gates a tool on a delegation
    * outside development, such as one whose trust decision is made by its

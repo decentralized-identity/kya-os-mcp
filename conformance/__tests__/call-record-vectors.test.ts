@@ -41,7 +41,7 @@ interface File {
   stopped: { grant: string; jti: string }[];
 }
 
-const text = readFileSync(VECTORS_FILE, 'utf8');
+const text = readFileSync(VECTORS_FILE, 'utf8').replace(/\r\n/g, '\n');
 const file = JSON.parse(text) as File;
 const secret = Uint8Array.from(Buffer.from(file.secret, 'hex'));
 

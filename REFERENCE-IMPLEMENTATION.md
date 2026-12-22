@@ -482,13 +482,15 @@ A wallet makes its checks in this order, so that it reads a DID document a stran
 A document that cannot be read in time is a transient refusal, and the same request may verify later.
 Where the wallet keeps documents, it reads one anew before it refuses a signature, since the server may have replaced its key.
 It may refuse without that read where its copy is recent, since anyone can send a request whose signature fails.
+`verifyGrantRequestSignature` does both with a resolver that has `resolveAnew`, as the library's did:web and did:webvh resolvers have.
 
 Neither the grant nor the entry note says that a passkey was touched, so a server that asks for `passkey:webauthn` takes the listed wallet's word that the approval met it.
 
 #### Replacing the server's key
 
 A reader may check a request with a copy of the server's DID document that it already has, and a copy made before the new key was listed does not have that key.
-The library's did:web and did:webvh resolvers keep a document for `cacheTtl`, 300 seconds by default, and do not read it anew when a signature fails.
+The library's did:web and did:webvh resolvers keep a document for `cacheTtl`, 300 seconds by default.
+When a signature fails they read it anew, unless the process has read that DID in the last 30 seconds; those of 1.30.0 and earlier do not.
 Another reader may keep its copy longer: the format sets no limit, and `cacheTtl` has none.
 
 For readers that keep a document for at most five minutes:
@@ -499,7 +501,7 @@ For readers that keep a document for at most five minutes:
 3. Keep the old key listed for ten more minutes, the longest a request it signed can be open.
    A did:web server keeps it listed for as long as anything else it signed may have to be verified, such as a response proof (SPEC.md §11.5).
 
-A request signed with the new key before the second step is refused by a reader whose copy does not list that key.
+A request signed with the new key before the second step is refused by a reader whose copy does not list that key, unless it reads the document anew.
 A key that is no longer listed is still accepted by a reader whose copy lists it, so taking a stolen key out of the document stops it only once those copies have ended.
 
 ## SPEC.md §6.5.3 The verifier's own denials

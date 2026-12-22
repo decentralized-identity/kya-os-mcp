@@ -11,6 +11,21 @@ To opt in, first deploy a reader that understands the setting. Older versions ca
 2. Set `delegation.statusListIssuers` on the middleware or pass `statusListIssuers` with the server on each standalone check. Use a map such as `{ 'did:web:wallet.example': ['https://lists.example/status/1'] }`. A custom `statusListResolver` must enforce the policy itself.
 3. Check a valid grant and a revoked grant for each server. Verify that an unassigned wallet list fails with `configuration_error`. An empty map refuses every root relying on an entry note. To restore the previous behavior, omit the option.
 
+## Key changes under a kept DID document
+
+A verifier on 1.30.0 refuses a signature by a DID's new key until the document it keeps ends, up to `cacheTtl` after it was read.
+It now checks a signature that fails once more, under the document read anew, within the same `dependencyTimeoutMs`.
+This holds for grants, entry notes, status lists, grant requests, the credentials a Card carries and deployment credentials.
+
+| Your setup | What to do |
+| --- | --- |
+| The library's own did:web and did:webvh resolvers | Nothing. For a failed signature they read a DID at most once in 30 seconds, counting every read the process makes of it. |
+| Your own `DIDResolver` that keeps documents | Add `resolveAnew(did)`: read the document past your copy, answer it or `null`, and keep your copy when the read fails. Bound how often it reads one DID, since whoever sends a signature chooses the DID it names. |
+| Your own `DIDResolver` that wraps another | Pass `resolveAnew` on where the other has it. |
+
+A resolver without `resolveAnew`, the did:cheqd resolver among them, is asked nothing more, and the signature is refused as before.
+A key taken out of a DID is still accepted under a kept document for up to `cacheTtl`: set a shorter `cacheTtl` if that is too long for you.
+
 ## Upgrading grant agents from 1.30.0
 
 `createGrantAgent` remembers which issuer first granted the agent access at its server. A later grant from another issuer requires explicit approval. The server still checks the signature on each call.

@@ -84,26 +84,33 @@ function questionOption(query: unknown): DeploymentQuery {
 }
 
 /**
- * A resolver for one question: each DID resolved at most once, whatever it answered, on a wait of
- * `keyWaitMs` of its own and within the question's `budget`. The waits it opens are added to
- * `waits`, to be closed with the question. It reports the failure `given` reports for a DID, so a
- * proof check tells a host that could not be read from a DID that has no document.
+ * A resolver for one question: each DID resolved at most once, whatever it answered, and read anew
+ * at most once, where `given` can read one anew, each on a wait of `keyWaitMs` of its own and within
+ * the question's `budget`. The waits it opens are added to `waits`, to be closed with the question.
+ * It reports the failure `given` reports for a DID, so a proof check tells a host that could not be
+ * read from a DID that has no document.
  */
 function resolverForQuestion(given: DIDResolver, keyWaitMs: number, budget: Budget, waits: Budget[]): DIDResolver {
-  const resolutions = new Map<string, ReturnType<DIDResolver['resolve']>>();
-  return {
-    resolve: (did) => {
-      let resolution = resolutions.get(did);
-      if (resolution === undefined) {
-        resolution = budget.within(() => {
+  /** `ask`, asked once for each DID, on a wait of its own. */
+  const once = (ask: DIDResolver['resolve']): DIDResolver['resolve'] => {
+    const answers = new Map<string, ReturnType<DIDResolver['resolve']>>();
+    return (did) => {
+      let answer = answers.get(did);
+      if (answer === undefined) {
+        answer = budget.within(() => {
           const own = openBudget(keyWaitMs);
           waits.push(own);
-          return own.within(() => given.resolve(did));
+          return own.within(() => ask(did));
         });
-        resolutions.set(did, resolution);
+        answers.set(did, answer);
       }
-      return resolution;
-    },
+      return answer;
+    };
+  };
+  const { resolveAnew } = given;
+  return {
+    resolve: once((did) => given.resolve(did)),
+    ...(typeof resolveAnew === 'function' ? { resolveAnew: once((did) => resolveAnew.call(given, did)) } : {}),
     lastFailure: (did) => reportedFailure(given, did),
   };
 }

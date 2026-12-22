@@ -6,7 +6,7 @@ body: |-
     a wallet's link of about 900 characters. The page asks the server for that
     id, and the server asks the new `approvalRequest(id)`, which says what is
     asked, gives the wallet's link to open, and says when the agent has been
-    let in. What it needs is kept for ten minutes in a store of yours, or in
+    let in. What it needs is kept for 15 minutes in a store of yours, or in
     memory with a warning. While the store fails, agents show the wallet's
     page. `GrantApproval.url` is the server's page where it has one, and the
     new `GrantApproval.walletUrl` is always the wallet's. A server with a gate

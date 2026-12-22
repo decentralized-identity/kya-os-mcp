@@ -255,7 +255,7 @@ describe('approvalRequest, which the page asks for the id in its address', () =>
       scopes: ['notes:write'],
       maxGrantSeconds: 3600,
       assurance: ['passkey:webauthn'],
-      expires: NOW / 1000 + 300,
+      expires: NOW / 1000 + 600,
       wallet: WALLET,
       sheetUrl: `${SHEET}#request=${answer.signedRequest}`,
       state: 'open',
@@ -280,14 +280,16 @@ describe('approvalRequest, which the page asks for the id in its address', () =>
     },
   );
 
-  it('says that a request has ended once its time is over, and knows nothing of it ten minutes after it was signed', async () => {
+  it('says that a request has ended once its ten minutes are over, and knows nothing of it five minutes later', async () => {
     const { kyaos, ask } = await shop();
     const id = idOf(await ask());
-    later(299);
+    later(599);
     expect(await kyaos.approvalRequest!(id)).toMatchObject({ state: 'open' });
     later(1);
     expect(await kyaos.approvalRequest!(id)).toMatchObject({ state: 'ended' });
-    later(300);
+    later(299);
+    expect(await kyaos.approvalRequest!(id)).toMatchObject({ state: 'ended' });
+    later(1);
     expect(await kyaos.approvalRequest!(id)).toBeUndefined();
   });
 
@@ -344,7 +346,7 @@ describe('a request the person has granted', () => {
   it('is granted where the call came after the time of the request, as a person may take a while', async () => {
     const { kyaos, ask, use } = await shop();
     const id = idOf(await ask());
-    later(290);
+    later(590);
     const given = await grant();
     later(20);
     expect(await kyaos.approvalRequest!(id)).toMatchObject({ state: 'ended' });
@@ -426,7 +428,7 @@ describe('a request the person has granted', () => {
     for (let call = 0; call < 3; call += 1) expect(await use(given)).toBe('ran');
     expect(store.asked.map(([call]) => call)).toEqual(['get', 'set']);
     store.asked.length = 0;
-    later(601);
+    later(901);
     const again = await shop({ delegation: { approvalPage: { url: PAGE, store } } });
     expect(await again.use(given)).toBe('ran');
     expect(store.asked).toEqual([]);
@@ -450,7 +452,7 @@ describe('a request the person has granted', () => {
   });
 });
 
-it('keeps each value as text that is no JSON, since some clients of a store read JSON for themselves, under a key of one length, for ten minutes', async () => {
+it('keeps each value as text that is no JSON, since some clients of a store read JSON for themselves, under a key of one length, for 15 minutes', async () => {
   const store = new HostStore();
   const { ask, use } = await shop({ delegation: { approvalPage: { url: PAGE, store } } });
   await ask();
@@ -460,5 +462,5 @@ it('keeps each value as text that is no JSON, since some clients of a store read
     expect(key).toMatch(/^kya-os:approval:sha256:[0-9a-f]{64}$/);
     expect(() => JSON.parse(value) as unknown).toThrow(SyntaxError);
   }
-  expect(store.times).toEqual([600, 600]);
+  expect(store.times).toEqual([900, 900]);
 });

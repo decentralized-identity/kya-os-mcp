@@ -59,7 +59,7 @@ add_note answered: Saved. Notes: 1
 
 - `did:key:z6Mk...` is your agent's own name, which the wallet shows you. A grant is made out to it, so a copy of the grant is of no use to another agent.
 - `notes:write` is the scope the server asks for. The wallet asks you for that scope and nothing more.
-- The link is open for five minutes. You can type other calls while the agent waits.
+- The link is open for ten minutes. You can type other calls while the agent waits.
 - The agent shows who the grant says it is issued by, and takes later grants only of that issuer. Compare it with your wallet's name for you.
 - The next `add_note` runs at once, under the same grant.
 

@@ -43,8 +43,8 @@ export const GRANT_REQUEST_TYPE = 'kya-grant-request+jwt';
 export const GRANT_REQUEST_MAX_LENGTH = 8_192;
 /** The longest a request may be open, in seconds. */
 export const GRANT_REQUEST_MAX_SECONDS = 600;
-/** How long a request {@link signGrantRequest} signs is open, in seconds. */
-export const GRANT_REQUEST_SECONDS = 300;
+/** How long a request {@link signGrantRequest} signs is open, in seconds: the longest, since a person may make their wallet on the way. */
+export const GRANT_REQUEST_SECONDS = GRANT_REQUEST_MAX_SECONDS;
 /** The most scopes one request asks. */
 export const GRANT_REQUEST_MAX_SCOPES = 16;
 /** The most wallets one request names. */

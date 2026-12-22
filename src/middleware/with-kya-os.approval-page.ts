@@ -6,7 +6,7 @@
  * host, `<page>#<the request's id>`. The page asks the server what that request says, offers the wallet
  * beside the server's other ways to approve, and says when the agent has been let in.
  *
- * The server keeps two things for it, each for ten minutes: the wallet's page and the signed request,
+ * The server keeps two things for it, each for a quarter of an hour: the wallet's page and the signed request,
  * under the request's id; and when the newest grant each agent was let in under was made, for each
  * scope, whoever made it. A store that fails costs the page alone: the answer has the link it has
  * without one, and a call that is let in waits for the store at most once in {@link PAUSE_MS}.
@@ -73,8 +73,8 @@ export interface ApprovalPage {
 
 /** The characters of a request's id. */
 const REQUEST_ID_LENGTH = 24;
-/** How long each thing is kept, in seconds: no request is open for longer. */
-const KEPT_SECONDS = GRANT_REQUEST_MAX_SECONDS;
+/** How long each thing is kept, in seconds: the longest a request is open, and the 300 seconds an agent has to collect a grant given at its end. */
+const KEPT_SECONDS = GRANT_REQUEST_MAX_SECONDS + 300;
 /** How long no grant is noted once the store has failed, in milliseconds. */
 const PAUSE_MS = 30_000;
 /** The most grants one instance remembers to have noted. */

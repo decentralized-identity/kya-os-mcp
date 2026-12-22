@@ -51,7 +51,7 @@ class ParsingStore implements ApprovalRequestStore {
 
   async set(key: string, value: string, ttlSeconds: number): Promise<'OK'> {
     if (this.down) throw new Error('the store is down');
-    assert.equal(ttlSeconds, 600);
+    assert.equal(ttlSeconds, 900);
     this.#kept.set(key, value);
     return 'OK';
   }

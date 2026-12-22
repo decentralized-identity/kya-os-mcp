@@ -311,7 +311,7 @@ app.get('/approve/request/:id', async (req, res) => {
 });
 ```
 
-`approvalRequest` answers `undefined` for an id the server signed nothing under in the last ten minutes, and otherwise:
+`approvalRequest` answers `undefined` for an id the server signed nothing under in the last 15 minutes, and otherwise:
 
 | Member | Value |
 | --- | --- |
@@ -328,7 +328,7 @@ A person who approved just before the end has the agent let in after it, so a pa
 
 - **The address** is https on the host the server's DID names, its port included, or http on a local host, with no user, password or fragment. An agent shows no other, so creating the middleware throws a `TypeError` for one. For a page on another host, redirect there from one on this host: a browser keeps the fragment.
 - **The store** has `get(key)` and `set(key, value, ttlSeconds)`, and every instance of the server reads it, since the page may ask another instance than the one that signed. Without one, requests are kept in memory, once for the process, and the log warns of it. A host that builds a server for each session answers the page from one more middleware with the same settings (`createKyaOsMiddleware`).
-- **What is kept**, for ten minutes each: the wallet's page and the signed request, about one kilobyte for each proven call that needs a grant; and when the newest grant each agent was let in under was made, for each scope. The first call under a new grant waits for the store.
+- **What is kept**, for 15 minutes each: the wallet's page and the signed request, about one kilobyte for each proven call that needs a grant; and when the newest grant each agent was let in under was made, for each scope. The first call under a new grant waits for the store.
 - **Where the store fails**, or the wallet's DID document names no page, the answer has no `approvalUrl`, its `authorizationUrl` is the link it has on a server that sets no page, and the log says why. No call is refused for it.
 
 A server with a gate of its own gives `offerGrantRequest` a function as `approvalPage`: it takes the signed request, keeps it, and gives the page's address for it.
@@ -361,7 +361,7 @@ Its payload has exactly these members, each named once:
 | `sub` | The agent the grant is for, an Ed25519 did:key |
 | `jti` | 18 random bytes, as 24 characters of base64url |
 | `iat` | When the server signed, a whole number of seconds since the epoch |
-| `exp` | When the request ends, after `iat` and at most 600 seconds after it. The library gives 300 |
+| `exp` | When the request ends, after `iat` and at most 600 seconds after it. The library gives all 600, since a person may have to make their wallet first |
 | `scopes` | 1 to 16 scopes, in ascending order, each once |
 | `maxGrantSeconds` | The longest the grant may last, a whole number of seconds from 1. The library's default is 2,592,000, 30 days |
 | `assurance` | The words the approval must meet, each once, empty for none. `passkey:webauthn` is a passkey touch for this approval |

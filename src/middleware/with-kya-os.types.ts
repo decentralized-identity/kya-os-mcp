@@ -375,7 +375,7 @@ export interface KyaOsMiddleware
   /**
    * What the server asks a person under `id`, for the server's own approval page
    * (`delegation.approvalPage`), which has the id as its address's fragment. `undefined` for an id the
-   * server signed nothing under in the last ten minutes. All of it may be sent to the page: whoever
+   * server signed nothing under in the last quarter of an hour. All of it may be sent to the page: whoever
    * has the link may know it. Ask again while the page waits, to learn that the agent has been let in.
    *
    * Rejects where the store fails, so say so and ask again, and on a server that sets no such page.

@@ -245,7 +245,7 @@ export interface KyaOsDelegationConfig {
    * shows no other; for a page elsewhere, redirect from one there. Creating the middleware throws a
    * `TypeError` for any other.
    *
-   * What the page asks for is kept for ten minutes in the `store`, which every instance of the server
+   * What the page asks for is kept for a quarter of an hour in the `store`, which every instance of the server
    * must read. Without one it is kept in memory, for a server of one instance, with a warning. While the
    * store fails, agents show the wallet's page, as on a server that sets none.
    */

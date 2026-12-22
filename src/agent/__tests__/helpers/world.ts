@@ -67,6 +67,7 @@ export interface Exchange {
   readonly method: string;
   readonly url: string;
   readonly body?: Record<string, unknown>;
+  readonly headers?: Headers;
 }
 
 const answerOf = (status: number, body: unknown): Response => Response.json(body, { status });
@@ -213,7 +214,7 @@ export async function aWorld(shopSets: Pick<KyaOsDelegationConfig, 'holderBindin
     async fetch(url: string, options: RequestInit = {}): Promise<Response> {
       const method = options.method ?? 'GET';
       const body = typeof options.body === 'string' ? (JSON.parse(options.body) as Record<string, unknown>) : undefined;
-      exchanges.push({ method, url, ...(body === undefined ? {} : { body }) });
+      exchanges.push({ method, url, ...(body === undefined ? {} : { body }), headers: new Headers(options.headers) });
       if (method === 'GET' && /^https?:\/\/(shop\.example|shop\.localhost:4433)\/\.well-known\/did\.json$/.test(url) && documents.has(SHOP)) {
         return answerOf(200, documents.get(SHOP));
       }

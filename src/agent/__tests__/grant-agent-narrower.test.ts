@@ -4,11 +4,12 @@
  * what the person did not allow, without having them asked again on its own.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { AGENT_ACCEPTS_HEADER, NARROWER_GRANT } from '../../delegation/agent-accepts.js';
 import { signGrantRequest } from '../../delegation/grant-request.js';
 import { logger } from '../../logging/index.js';
 import { GrantAgentError } from '../grant-agent-error.js';
 import type { AgentRequest, GrantAgent, GrantAgentOptions, GrantAgentOutcome, GrantApproval, HeldGrant } from '../index.js';
-import { aWorld, callOf, carries, SHOP, WALLET, type ToolResult, type World } from './helpers/world.js';
+import { aWorld, callOf, carries, REQUESTS, SHOP, WALLET, type ToolResult, type World } from './helpers/world.js';
 
 let world: World;
 /** What the shop asks for each call that needs a grant, and the longest the grant may last where a case says. */
@@ -145,6 +146,20 @@ describe('a call that needs what the person did not allow', () => {
     asks = { scopes: ['notes:read', 'notes:write'] };
     const both = agentWith({ grants: agent.grants });
     expect((await both.request(SAVE)).state).toBe('approval-needed');
+  });
+});
+
+describe('what the agent tells the wallet', () => {
+  it('is that it takes such a grant, in a header of the post that hands in the request, and beside no other call', async () => {
+    const agent = agentWith();
+    await allows(await agent.request(SAVE), ['notes:read']);
+    const told = world.exchanges.filter(({ method }) => method === 'POST').map(({ url, headers }) => [url === REQUESTS, headers!.get(AGENT_ACCEPTS_HEADER)]);
+    expect(told).toEqual([[true, NARROWER_GRANT], [false, null]]);
+  });
+
+  it('is nothing in the body, which a wallet may hold to the members it knows', async () => {
+    await agentWith().request(SAVE);
+    expect(Object.keys(world.exchanges.find(({ url }) => url === REQUESTS)!.body!).sort()).toEqual(['proof', 'request']);
   });
 });
 

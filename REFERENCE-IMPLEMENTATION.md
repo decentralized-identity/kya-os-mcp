@@ -343,6 +343,14 @@ The proof's audience is the did:web of the origin the agent sends to, so a proof
 `loopback` is `http://127.0.0.1:<port>/<path>` or `http://[::1]:<port>/<path>`, at most 512 characters, with no user, query or fragment.
 `url` is the wallet's page for this request: its `sheet`, then a fragment.
 
+Beside the first call the agent of this library sends the header `KYA-OS-Agent-Accepts: narrower-grant`: it holds a grant that gives fewer scopes than its request asks.
+The header is this library's own, and no specification names it.
+Its value is a list of words separated by commas, and a wallet ignores a word it does not know (`agentAccepts`).
+An agent that does not send it, as one on an earlier release does not, refuses such a grant whole, so a wallet lets a person leave out a scope only where the agent sent the word.
+A wallet reads it when it takes the request, and keeps what it said with the request.
+It is a header because a wallet may refuse a body with a member it does not know.
+The agent's proof does not cover it, and need not: a false word gets nobody more, only a grant that agent refuses.
+
 The wallet gives the grant only for a one-time code, which the person gets on the sheet after they approved: 8 characters of Crockford's base32, sent in upper case.
 The person types it into the agent, or the sheet sends their browser to `loopback` with `?request=<id>&code=<code>`.
 Nothing is sent there when the person declines: the agent learns of it at its next collect.

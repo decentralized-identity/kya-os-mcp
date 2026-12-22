@@ -9,5 +9,8 @@ body: |-
     until the host passes `askAgain: true` to `request`, or that grant ends.
     The agent also refuses a grant that lasts longer than the request's
     `maxGrantSeconds`, or that has no end, which it did not check before. See
-    UPGRADING.md.
+    UPGRADING.md. The agent says that it takes such a grant in a header of
+    its post to the wallet, `KYA-OS-Agent-Accepts: narrower-grant`, which a
+    wallet reads with `agentAccepts` before it lets a person leave out a
+    scope. An agent on an earlier release sends no such header.
 time: 2026-12-22T01:00:00.000000-06:00

@@ -314,20 +314,35 @@ A server states `kya-person-grant-1` while its own configuration makes all of th
 
 #### The refusal suite
 
-A server cannot show that it states `kya-person-grant-1` by reading its settings, so the package ships a fixed set of bad grants and runs them through the server's own check.
-Each is a good grant with one defect: no entry note, a note of a wallet the server does not list, a note naming another grant, issuer, JWT or status entry, a note its wallet's key did not sign, a person whose DID does not name the wallet as its list signer, no audience, an audience of another server, no end, an end that has passed, no holder proof, a proof for another tool, server or agent, a proof used twice, a revoked entry, a list that cannot be read, a list another DID signed, and no status entry.
-A twenty-third grant, the good one, is the control: if the server does not admit it, the run says nothing and is `unexercised`.
+With `delegation.trustedRootWallets` configured, `withKyaOs` and `serveInProcess` check one valid person grant and 22 invalid cases when the transport starts. Ordinary tool calls do not rerun the suite. These diagnostics are separate from the published conformance vectors.
 
-- Every key is made at run time with the server's own crypto provider and is never written down. Every DID of the suite is a did:web on `probe.invalid`, which no one can register or resolve, and which only the suite's own trust knows. No member of a trust object a caller sets, and nothing the package exports, can make a call a probe.
-- It runs through the check the server already has, with its own settings. Three inputs are replaced for the probe's own DIDs: the wallet list is the probe's one wallet, the resolver has the probe's documents and lists in front of it, and the store of used proofs is a throwaway. A status list resolver of the host's own is asked as it is, for the probe's entries too: it is how a resolver that clears everything is found, and it must be able to answer the probe's list, `https://lists.wallet.probe.invalid/status/1`, where entry 7 is revoked and entry 3 is clear.
-- It runs below where the gate writes its audit event and its warnings, and holds back the lines the check itself writes about the probe's DIDs. It reads and writes none of the server's caches and none of its store of used proofs. It does not try the server's real store of used proofs: the replay case runs on a throwaway, and the atomic store the profile asks for is checked as before, when the server is built.
-- `delegation.refusalSuite` says what a server that sets `trustedRootWallets` does at its start. `"enforce"` is the default: the transport does not start, so `server.connect()` and `serveInProcess` reject with a `PersonGrantRefusalError` naming the cases, if a bad grant was admitted. A run that was `unexercised` or `unfinished` is logged once, with the code the control was refused with, and the server serves. `"strict"` refuses to serve in those cases too, `"warn"` only logs and `"off"` does not run it.
-- The run happens once for a server DID and the settings it reads a grant by in a process, however many times the server is built, as a host that builds a server for each request does, and however many start at once. The key is made of named plain settings (strings, numbers, booleans, lists of strings) and says only "given" for a hook or anything else, which is never walked, so a client a hook holds, a BigInt or a counter that moves neither throws nor changes it. It cannot tell two different functions given as one hook apart, nor a hook that changes what it answers. A process remembers the last 64 such runs. A server whose DID is made anew for each request has a key of its own each time and runs the suite at every start, about 25 ms: set `"off"` there, and run it in a deploy test.
-- Nothing the suite does can stop a server from starting, but a bad grant admitted (and `"strict"`). Any other failure of the run, of its key or of looking up the check is logged and the server serves. A run that is not done in 15 seconds is stopped: it asks no hook and writes no line after.
-- It runs where the transport starts: for `withKyaOs`, and for `serveInProcess`, which both go through the KYA-OS transport. A server built with `createKyaOsMiddleware` over the low-level `Server`, with its own handlers, as `examples/consent-basic` and `examples/consent-full` are, never goes through that transport, so the suite does not run there by itself. Add one call at its start: `const report = await runPersonGrantRefusals(kyaos); if (report.status === 'failed') throw new PersonGrantRefusalError(report);`.
-- A host with no start, such as a gateway or a Workers runtime, calls `runPersonGrantRefusals(check, server)` itself, in its deploy test or at its own start. It is not run on the first call, since a suite that took more CPU than the plan allows would kill that call with no word of why.
-- The parties of the suite need no network: their DIDs and lists are answered in process. But the suite asks the hooks the host gave, as they are: its `operatorList`, its `revocationChecker`, its `resolveDelegationChain` and its status list resolver, and any of those may reach a network. A start can wait for them at most 15 seconds in all (each ask of a hook at most `delegation.dependencyTimeoutMs`, 5 seconds unless set); if they do not answer the run is `unfinished` or `unexercised`, logged, and the server serves. It took 25 to 30 ms and about the same CPU on a laptop after the first run, and about 70 ms in the first, for 22 cases and the control; the first run of a process also loads its modules. That is nothing on a long-running server and fits a paid Workers plan, but not the 10 ms of CPU of a free one: run it in the deploy test there.
-- A status resolver the host gave that cannot read the probe's list makes the control fail, and the run is `unexercised` in one error line. Make the resolver answer it, or set `"off"` and run the suite in a deploy test against a resolver that does.
+The control must pass before any negative case runs. Each case tests one defect in the wallet note, audience or expiry, holder proof, or revocation status. A rejection for the wrong reason is `unexercised`. Admitting any invalid grant is a failure, even if a later check times out.
+
+| `delegation.refusalSuite` | Startup policy |
+| --- | --- |
+| `"enforce"` (default with wallets) | Refuse startup if the check admits a bad grant. Log inconclusive results. |
+| `"strict"` | Require a complete pass, including successful setup. |
+| `"warn"` | Run and report, then serve. This still pays the startup cost. |
+| `"off"` | Skip automatic checks. Manual checks remain available. |
+
+Read `middleware.refusalReport()` after startup. On refusal, `connect()` rejects with a `PersonGrantRefusalError` carrying the report.
+
+**Isolation.** Each run creates temporary keys, documents, two signed status lists and a disposable nonce store. The control, altered bounds and status cases have distinct credentials. Note and proof variations reuse the unchanged parts of their grant. Only the replay case submits the same proof twice. The verifier uses its normal rules with a private wallet list and local documents under `probe.invalid`. The diagnostics never call a tool or write an audit event. They do not test the application's replay store.
+
+**Host callbacks.** The probe calls the configured revocation, operator, chain and status hooks. These may use the network. A custom status reader must handle `https://lists.wallet.probe.invalid/status/1`, where entry 7 is revoked and entry 3 is clear. An unreadable control list makes the check inconclusive. A resolver that always returns clear admits invalid cases.
+
+**Deadlines.** The automatic run has a 15-second limit. It finishes as soon as the work settles. A dependency defaults to 5 seconds and the delegation check to 30 seconds. These limits overlap. The suite keeps completed findings, stops scheduling further cases and ignores late results. A callback already in progress may continue until it settles. Manual runs accept `totalTimeoutMs` in the options argument.
+
+**Startup cost.** Matching starts in the same process share a pending or completed check. The cache holds up to 64 configurations. A later start retries an unfinished check after one minute. Use the same server DID, settings, provider and hook instances for the same server. Replace a hook when its policy changes. A new process, new DID or replacement provider can require another run.
+
+For a low-level server or a gateway, exercise the actual deployment configuration before serving traffic. A manual check always runs, even when automatic checks are off.
+
+```ts
+const report = await runPersonGrantRefusals(middleware, { totalTimeoutMs: 15000 });
+if (report.status !== 'passed') throw new PersonGrantRefusalError(report);
+```
+
+For a standalone verifier use `runPersonGrantRefusals(check, server, options)`. For short-lived workers, run the same check in the deployment gate before opting out of automatic startup checks. Recheck after a policy change. To measure locally, build the SDK and run `node scripts/benchmark-person-grant-startup.mjs --slow-hook`. It measures transport startup on an already running process and includes an optional simulated network delay.
 
 #### The wallet's service
 

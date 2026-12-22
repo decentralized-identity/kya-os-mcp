@@ -48,8 +48,7 @@ import { createDelegationGate } from "./with-kya-os.delegation-gate.js";
 import { requiringRootIssuers, rootIssuerRequirement } from "./with-kya-os.root-issuers.js";
 import { createOutcomeProver } from "./with-kya-os.outcome.js";
 import { createSessionProof } from "./with-kya-os.session.js";
-import { registerProbeHost, settingsKey, verificationOf, type RefusalSuiteMode } from "./person-grant-probe-kit.js";
-import { refusalReportOf } from "./person-grant-refusals.js";
+import { REFUSAL_SUITE_MODES, registerProbeHost, settingsKey, verificationOf, type ProbeStartup, type RefusalSuiteMode } from "./person-grant-probe-kit.js";
 import { MemoryNonceCacheProvider } from "../providers/memory.js";
 import { createProtocol } from "./with-kya-os.protocol.js";
 
@@ -280,6 +279,13 @@ export function createKyaOsMiddleware(
     requireProofLayer: session.requireProofLayer,
   });
 
+  const suiteMode = refusalSuiteMode(delegationConfig?.refusalSuite, walletsListed);
+  const startup: ProbeStartup | undefined = suiteMode === "off" ? undefined : {
+    mode: suiteMode,
+    key: () => settingsKey(identity.did, delegationConfig, {
+      cryptoProvider, development, requireAtomicNonce, suiteMode, holderBinding: holderBindingMode, requestBinding,
+    }),
+  };
   const kyaos: KyaOsMiddleware = {
     identity: config.identity,
     sessionManager,
@@ -292,11 +298,10 @@ export function createKyaOsMiddleware(
     wrapWithDelegation,
     withPolicyGate,
     proveOutcome,
-    refusalReport: () => refusalReportOf(kyaos),
+    refusalReport: () => startup?.report,
   };
 
-  // What the refusal suite reaches this server's own check by, and what it does at the start (./person-grant-refusals.ts).
-  const suiteMode = refusalSuiteMode(delegationConfig?.refusalSuite, walletsListed);
+  // Manual runs can use the server's own check even when automatic startup checks are off.
   registerProbeHost(kyaos, () => {
     const verification = verificationOf(deps);
     if (verification === undefined) return undefined;
@@ -308,17 +313,13 @@ export function createKyaOsMiddleware(
       presentation,
       holderRule: (serverDid, nonces) => ({ serverDid, holderBinding: holderBindingMode, requestBinding, proofVerifier: holderVerifierOver(nonces), hash: (bytes: Uint8Array) => cryptoProvider.hash(bytes) }),
       throwawayNonces: () => new MemoryNonceCacheProvider(),
-      mode: suiteMode,
-      key: settingsKey(identity.did, delegationConfig, { development, requireAtomicNonce, suiteMode, holderBinding: holderBindingMode, requestBinding }),
     };
-  });
+  }, startup);
   return kyaos;
 }
 
-/** `delegation.refusalSuite` as a mode: `"enforce"` where wallets are listed and none is given, `"off"` where none is, a `TypeError` naming the option for another value. */
 function refusalSuiteMode(value: unknown, walletsListed: boolean): RefusalSuiteMode {
-  if (value === undefined) return walletsListed ? "enforce" : "off";
-  if (value === "enforce" || value === "strict" || value === "warn" || value === "off") return walletsListed ? value : "off";
-  throw new TypeError(`[kya-os] delegation.refusalSuite must be "enforce", "strict", "warn" or "off" (got ${describeValue(value)})`);
+  const mode = value === undefined ? "enforce" : REFUSAL_SUITE_MODES.find(choice => choice === value);
+  if (!mode) throw new TypeError(`[kya-os] delegation.refusalSuite must be one of ${REFUSAL_SUITE_MODES.join(", ")} (got ${describeValue(value)})`);
+  return walletsListed ? mode : "off";
 }
-

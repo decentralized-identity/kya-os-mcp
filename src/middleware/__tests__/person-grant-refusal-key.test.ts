@@ -1,14 +1,14 @@
 /**
  * The suite runs once for a server and its settings in a process (the key), and nothing it does, short of a bad grant admitted, may stop a
- * server from starting. The key is made of named plain settings alone: nothing a host passes is walked, so a client that refers to itself, a
- * BigInt or a counter that moves does not throw or change it, and what a process remembers of runs is bounded.
+ * server from starting. Keys use plain settings and hook identities. Cycles, BigInts and mutable counters
+ * inside a hook leave its key intact, and the number of runs a process remembers is bounded.
  */
 import { describe, expect, it, vi } from 'vitest';
 import { NodeCryptoProvider } from '../../__tests__/utils/node-crypto-provider.js';
 import { didKeyFragment, generateDidKeyFromBase64 } from '../../utils/did-helpers.js';
 import { logger } from '../../logging/index.js';
 import type { StatusListResolver } from '../../delegation/vc-verifier.types.js';
-import { personGrantRefusalMemory } from '../person-grant-refusals.js';
+import { settingsKey } from '../person-grant-probe-kit.js';
 import { serveInProcess } from '../serve-in-process.js';
 import { createKyaOsMiddleware } from '../with-kya-os.js';
 
@@ -58,6 +58,31 @@ describe('what a host passes is never walked, and never throws', () => {
 });
 
 describe('once for a server and its settings, whatever state a hook has', () => {
+  it('distinguishes callback identities and keeps equivalent wallet lists together', () => {
+    const key = (revocationChecker: () => void) => settingsKey('did:web:shop.example', { trustedRootWallets: [WALLET], revocationChecker });
+    const first = vi.fn();
+    expect(key(first)).toBe(key(first));
+    expect(key(first)).not.toBe(key(vi.fn()));
+    expect(first).not.toHaveBeenCalled();
+  });
+
+  it('checks a replacement resolver at startup even when the server DID and plain settings match', async () => {
+    const make = await serverOf({ refusalSuite: 'enforce' });
+    const blocked = make({ statusListResolver: { checkStatus: async () => true } });
+    const clear = make({ statusListResolver: { checkStatus: async () => false } });
+    const error = quietly();
+    try {
+      await serveInProcess(blocked).tool('t', reply)({});
+      expect(blocked.refusalReport?.()?.status).toBe('unexercised');
+      expect(clear.refusalReport?.()).toBeUndefined();
+      await expect(serveInProcess(clear).tool('t', reply)({})).rejects.toThrow(/a revoked entry/);
+      expect(clear.refusalReport?.()?.status).toBe('failed');
+      expect(blocked.refusalReport?.()?.status).toBe('unexercised');
+    } finally {
+      error.mockRestore();
+    }
+  });
+
   it('runs once in five starts where the resolver counts its own calls', async () => {
     const resolver = { calls: 0, async checkStatus() { this.calls += 1; return false; } };
     const error = quietly();
@@ -71,15 +96,20 @@ describe('once for a server and its settings, whatever state a hook has', () => 
 });
 
 describe('what a process remembers of runs', () => {
-  it('is bounded, however many servers with other identities start', async () => {
+  it('evicts the oldest of 65 settings and preserves the most recent result', async () => {
     const error = quietly();
-    for (let i = 0; i < 70; i += 1) {
-      const make = await serverOf();
-      await serveInProcess(make()).tool('t', reply)({});
+    const checkStatus = vi.fn(async () => true);
+    const make = await serverOf({ statusListResolver: { checkStatus } });
+    const start = (dependencyTimeoutMs: number) => serveInProcess(make({ dependencyTimeoutMs })).tool('t', reply)({});
+    try {
+      for (let n = 0; n < 65; n++) await start(1000 + n);
+      const before = checkStatus.mock.calls.length;
+      await start(1064);
+      expect(checkStatus).toHaveBeenCalledTimes(before);
+      await start(1000);
+      expect(checkStatus.mock.calls.length).toBeGreaterThan(before);
+    } finally {
+      error.mockRestore();
     }
-    const { runs, reports } = personGrantRefusalMemory();
-    expect(runs).toBeLessThanOrEqual(64);
-    expect(reports).toBeLessThanOrEqual(64);
-    error.mockRestore();
   }, 60_000);
 });

@@ -39,6 +39,12 @@ describe('signGrantRequest, for call records', () => {
   it('states `records: true` when asked to', async () => {
     expect(payloadOf(await signGrantRequest(input({ records: true })))).toMatchObject({ records: true });
   });
+
+  it.each(['true', 'false', '', 1, 0, null, [true], {}])('rejects a non-boolean records setting (%j)', async (records) => {
+    const terms = { records: records as never };
+    expect(() => assertGrantRequestTerms(SHOP, terms)).toThrow(/records/);
+    await expect(signGrantRequest(input(terms))).rejects.toThrow(/records/);
+  });
 });
 
 describe('readGrantRequest, for call records', () => {

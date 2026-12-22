@@ -301,10 +301,10 @@ The name of the rules is one such name.
 
 The signature is Ed25519, over `header.payload`, by the key of the method `kid` names, which the server's DID document lists under `assertionMethod`.
 It is the server's identity key, the one its response proofs are signed with.
-A member the format does not name refuses the request, because the wallet shows the person everything the server signed.
-A later version that adds one has a `typ` of its own.
-`records` is the one member added since: a reader of an earlier version refuses a request that has it, so a server states it only once the wallet it asks has a reader that takes it.
-`signGrantRequest` states it only when asked to, with `records: true`, and `records: false` states nothing.
+A wallet refuses an unknown member because it shows the person everything the server signed.
+Future format versions that add members use a new `typ`. The optional `records` member is an exception within `kya-grant-request+jwt`.
+Upgrade wallet readers before enabling `records: true`. Earlier readers refuse requests carrying this member.
+Both the startup check and `signGrantRequest` accept a boolean or an omitted setting. Only `true` appears in a signed request. A reader refuses even an explicit `false` on the wire.
 
 A server states `kya-person-grant-1` while its own configuration makes all of these true:
 

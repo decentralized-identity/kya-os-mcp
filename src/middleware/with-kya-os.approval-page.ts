@@ -7,22 +7,22 @@
  * beside the server's other ways to approve, and says when the agent has been let in.
  *
  * The server keeps two things for it, each for ten minutes: the wallet's page and the signed request,
- * under the request's id, and when a person gave an agent the newest grant it was let in under, for
- * each scope. A store that fails costs the page alone: the answer has the link it has without one, and
- * a call that is let in waits for the store at most once in {@link PAUSE_MS}.
+ * under the request's id; and when the newest grant each agent was let in under was made, for each
+ * scope, whoever made it. A store that fails costs the page alone: the answer has the link it has
+ * without one, and a call that is let in waits for the store at most once in {@link PAUSE_MS}.
  */
 
 import { didHost, GRANT_REQUEST_CLOCK_SKEW_SECONDS, GRANT_REQUEST_MAX_SECONDS, readGrantRequest } from "../delegation/grant-request.js";
 import { grantRequestLink } from "../delegation/grant-request-service.js";
 import { logger } from "../logging/index.js";
 import { defaultApprovalRequestStore, type ApprovalRequestStore } from "../providers/approval-request-store.js";
+import type { DelegationCredential } from "../types/protocol.js";
 import { answerWithinDeadline } from "../utils/deadline.js";
 import { describeValue } from "../utils/describe-value.js";
 import { given, MAX_NAME_LENGTH } from "../utils/guards.js";
 import { isPrivateHost } from "../utils/private-network-rule.js";
 import { loggedWords } from "../utils/thrown-words.js";
 import { BoundedCache } from "../utils/ttl-cache.js";
-import type { DelegationCheck } from "./with-kya-os.delegation-check.js";
 import type { MiddlewareDeps } from "./with-kya-os.deps.js";
 import { readSheet, type WalletReads } from "./with-kya-os.wallet-sheet.js";
 
@@ -51,9 +51,10 @@ export interface ApprovalRequest {
   /** The wallet's page, with the request in it: open it when the person chooses that wallet. */
   readonly sheetUrl: string;
   /**
-   * `granted` once the server has let in a call of the agent under a grant a person made since the
-   * request, for a scope it asks; else `ended` once `expires` has passed, and `open` before. It does
-   * not say who approved, so match no account by it. A person may still approve just after `ended`.
+   * `granted` once the server has let in a call of the agent under a grant made since the request, for
+   * a scope it asks, whichever of the page's ways the person took; else `ended` once `expires` has
+   * passed, and `open` before. It does not say who approved, so match no account by it. A call may
+   * still be let in just after `ended`.
    */
   readonly state: "open" | "granted" | "ended";
 }
@@ -64,8 +65,8 @@ export interface ApprovalPage {
   readonly url: string;
   /** Its address for `signedRequest`, a request this server signed, once that is kept; `undefined`, and a line in the log, where it is not. */
   offer(signedRequest: string): Promise<string | undefined>;
-  /** Note the grant `check` verified, under which a call for `scopeId` is let in. Never throws. */
-  noteGrant(check: Extract<DelegationCheck, { valid: true }>, scopeId: string): Promise<void>;
+  /** Note `grant`, which verified, and under which a call for `scopeId` is let in. Never throws. */
+  noteGrant(grant: DelegationCredential, scopeId: string): Promise<void>;
   /** The request `id`, or `undefined` for one the server does not know. Rejects where the store fails. */
   read(id: string): Promise<ApprovalRequest | undefined>;
 }
@@ -118,10 +119,10 @@ export function createApprovalPage({ identity, cryptoProvider, delegationConfig,
   /** The key a thing of this server is kept under. A digest, so that keys are of one length however long a DID is. */
   const keyOf = async (...of: string[]): Promise<string> =>
     `kya-os:approval:${await cryptoProvider.hash(new TextEncoder().encode(JSON.stringify([identity.did, ...of])))}`;
-  /** The time kept under `key`, of the newest grant an agent was let in under for a scope, in milliseconds, or `NaN` for none. */
-  const grantedAt = async (key: string): Promise<number> => Date.parse((await ask(() => store.get(key))) ?? "");
+  /** When the newest grant noted under `key` was made, in milliseconds, or `NaN` for none. */
+  const grantMadeAt = async (key: string): Promise<number> => Date.parse((await ask(() => store.get(key))) ?? "");
 
-  /** When each grant this instance noted was given, by its key. */
+  /** When the newest grant this instance noted was made, by its key. */
   const noted = new BoundedCache<number>({ maxEntries: NOTED_MAX });
   let pausedUntil = 0;
 
@@ -144,16 +145,16 @@ export function createApprovalPage({ identity, cryptoProvider, delegationConfig,
       logger.warn(`[kya-os] An agent shows the wallet's page and not delegation.approvalPage: ${why}`);
       return undefined;
     },
-    async noteGrant({ vc, rootWallet, ancestors }, scopeId) {
-      // The time of a grant an agent passed on is not the time a person gave one, and no request is kept that is older than this.
-      const givenAt = Date.parse(vc.issuanceDate);
+    async noteGrant({ issuanceDate, credentialSubject }, scopeId) {
+      const madeAt = Date.parse(issuanceDate);
       const now = Date.now();
-      if (rootWallet === undefined || ancestors.length > 0 || !(givenAt > now - KEPT_SECONDS * 1000) || now < pausedUntil) return;
+      // No request is kept that is older than this, so no page waits for an older grant.
+      if (!(madeAt > now - KEPT_SECONDS * 1000) || now < pausedUntil) return;
       try {
-        const key = await keyOf("grant", vc.credentialSubject.id, scopeId);
-        if ((noted.get(key) ?? 0) >= givenAt) return;
-        if (!((await grantedAt(key)) >= givenAt)) await ask(() => store.set(key, new Date(givenAt).toISOString(), KEPT_SECONDS));
-        noted.set(key, givenAt, now + KEPT_SECONDS * 1000);
+        const key = await keyOf("grant", credentialSubject.id, scopeId);
+        if ((noted.get(key) ?? 0) >= madeAt) return;
+        if (!((await grantMadeAt(key)) >= madeAt)) await ask(() => store.set(key, new Date(madeAt).toISOString(), KEPT_SECONDS));
+        noted.set(key, madeAt, now + KEPT_SECONDS * 1000);
       } catch (error) {
         pausedUntil = now + PAUSE_MS;
         logger.warn(`[kya-os] delegation.approvalPage was not told of a grant, so it goes on waiting for it: ${loggedWords(error)}`);
@@ -166,13 +167,13 @@ export function createApprovalPage({ identity, cryptoProvider, delegationConfig,
       const request = readGrantRequest(signedRequest);
       if (request?.jti !== id || request.iss !== identity.did) return undefined;
       const { sub: agent, scopes, maxGrantSeconds, assurance, exp: expires, iat } = request;
-      const granted = await Promise.all(scopes.map(async (scope) => grantedAt(await keyOf("grant", agent, scope))));
+      const madeAt = await Promise.all(scopes.map(async (scope) => grantMadeAt(await keyOf("grant", agent, scope))));
       const since = (iat - GRANT_REQUEST_CLOCK_SKEW_SECONDS) * 1000;
       return {
         id, agent, scopes, maxGrantSeconds, assurance, expires,
         wallet: request.aud[0]!,
         sheetUrl: grantRequestLink(sheet!, signedRequest!),
-        state: granted.some((at) => at >= since) ? "granted" : expires * 1000 <= Date.now() ? "ended" : "open",
+        state: madeAt.some((at) => at >= since) ? "granted" : expires * 1000 <= Date.now() ? "ended" : "open",
       };
     },
   };

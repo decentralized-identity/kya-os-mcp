@@ -8,7 +8,7 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vite
 import { documentOf } from '../../__tests__/utils/did-documents.js';
 import { delegationRecord, signedJwt } from '../../__tests__/utils/delegation-credentials.js';
 import { serverAt, SHOP } from '../../delegation/__tests__/helpers/grant-requests.js';
-import { readGrantRequest } from '../../delegation/grant-request.js';
+import { readGrantRequest, signGrantRequest } from '../../delegation/grant-request.js';
 import type { DIDDocument } from '../../delegation/vc-verifier.types.js';
 import { logger } from '../../logging/index.js';
 import { defaultApprovalRequestStore, MemoryApprovalRequestStore, type ApprovalRequestStore } from '../../providers/approval-request-store.js';
@@ -114,11 +114,11 @@ async function shop({ identity = server, delegation, tool, walletDocument: found
     return JSON.parse(content[0]!.text) as NeedsAuthorizationError;
   };
 
-  /** A call of `name` by `by` under `grant`: the text the tool, or the gate, answered. */
-  const use = async (grant: Grant, name: keyof typeof tools = 'save_note', by: Agent = agent): Promise<string> => {
+  /** A call of `name` by `by` under `grant`, with the wallet's note of it unless it is `noted: false`: the text the tool, or the gate, answered. */
+  const use = async (grant: Grant, name: keyof typeof tools = 'save_note', by: Agent = agent, { noted = true } = {}): Promise<string> => {
     const requestMeta = {
       'org.kya-os/delegation-credential': grant.jwt,
-      'org.kya-os/entry-note': await entryNoteOf(wallet, grant),
+      ...(noted ? { 'org.kya-os/entry-note': await entryNoteOf(wallet, grant) } : {}),
       'org.kya-os/holder-proof': await proofBy(by, { toolName: name, audience: identity.did, grant: grant.jwt }),
     };
     return (await tools[name]({}, undefined, { requestMeta })).content[0]!.text;
@@ -127,9 +127,9 @@ async function shop({ identity = server, delegation, tool, walletDocument: found
 }
 
 /** A grant the person gives now, at the test's clock, to `to` for `scopes`. */
-async function grant(to: Agent = agent, scopes: string[] = ['notes:write'], changed: Partial<DelegationRecord> = {}): Promise<Grant> {
-  const constraints = { scopes, audience: SHOP, notAfter: Math.floor(Date.now() / 1000) + 3600 };
-  const record = delegationRecord(PERSON, { vcId: `urn:uuid:${globalThis.crypto.randomUUID()}`, subjectDid: to.did, constraints, ...changed });
+async function grant(to: Agent = agent, scopes: string[] = ['notes:write'], audience = SHOP): Promise<Grant> {
+  const constraints = { scopes, audience, notAfter: Math.floor(Date.now() / 1000) + 3600 };
+  const record = delegationRecord(PERSON, { vcId: `urn:uuid:${globalThis.crypto.randomUUID()}`, subjectDid: to.did, constraints });
   const jwt = await signedJwt(person.key, { record, credentialStatus: entryOn(LIST), kid: person.key.kid });
   return { jwt, payload: JSON.parse(Buffer.from(jwt.split('.')[1]!, 'base64url').toString('utf8')) as Grant['payload'] };
 }
@@ -147,8 +147,10 @@ describe('delegation.approvalPage, as the middleware is created', () => {
     ['a page over http', 'http://shop.example/approve', /https/],
     ['a page of another scheme', 'ftp://shop.example/approve', /https/],
     ['an address with a user', 'https://me@shop.example/approve', /user/],
+    ['an address with a password', 'https://:secret@shop.example/approve', /user/],
     ['an address with a fragment', `${PAGE}#here`, /fragment/],
-    ['an address too long for a link', `${PAGE}/${'a'.repeat(2_000)}`, /2048/],
+    ['an address with an empty fragment', `${PAGE}#`, /fragment/],
+    ['an address too long for a link by one character', PAGE.padEnd(2_024, 'a'), /2048/],
     ['a store with no set', { url: PAGE, store: { get: store.get } }, /store/],
     ['a store with no get', { url: PAGE, store: { set: store.set } }, /store/],
   ])('refuses %s', async (_what, approvalPage, says) => {
@@ -169,6 +171,9 @@ describe('delegation.approvalPage, as the middleware is created', () => {
     expect(spelled.approvalUrl).toBe(`https://shop.example/#${idOf(spelled)}`);
     const asking = await (await shop({ delegation: { approvalPage: { url: `${PAGE}?lang=en` } } })).ask();
     expect(asking.approvalUrl).toBe(`${PAGE}?lang=en#${idOf(asking)}`);
+
+    const longest = await (await shop({ delegation: { approvalPage: PAGE.padEnd(2_023, 'a') } })).ask();
+    expect(longest.approvalUrl).toHaveLength(2_048);
 
     const { key } = await serverAt('did:web:localhost%3A4444');
     const local = await (await shop({ identity: key, delegation: { approvalPage: 'http://localhost:4444/approve' } })).ask();
@@ -305,6 +310,16 @@ describe('approvalRequest, which the page asks for the id in its address', () =>
     store.kept.set(other, `${SHEET} rubbish`);
     expect(await kyaos.approvalRequest!(first)).toBeUndefined();
     expect(await kyaos.approvalRequest!(second)).toBeUndefined();
+
+    // A request of another server, with the same id, in the place of this one's.
+    const third = idOf(await ask());
+    const { key: otherKey } = await serverAt('did:web:other.example');
+    const theirs = await signGrantRequest({ identity: otherKey, wallets: [WALLET], agentDid: agent.did, scopes: ['notes:write'] });
+    const [header, payload, signature] = theirs.split('.') as [string, string, string];
+    const renamed = Buffer.from(Buffer.from(payload, 'base64url').toString('utf8').replace(readGrantRequest(theirs)!.jti, third)).toString('base64url');
+    expect(readGrantRequest(`${header}.${renamed}.${signature}`)).toMatchObject({ iss: 'did:web:other.example', jti: third });
+    store.kept.set([...store.kept.keys()].at(-1)!, `${SHEET} ${header}.${renamed}.${signature}`);
+    expect(await kyaos.approvalRequest!(third)).toBeUndefined();
   });
 
   it('rejects on a server that sets no page, and says what to set', async () => {
@@ -362,6 +377,23 @@ describe('a request the person has granted', () => {
     const another = await anAgent();
     expect(await use(await grant(another), 'save_note', another)).toBe('ran');
     expect(await use(await grant(agent, ['notes:read']), 'read_note')).toBe('ran');
+    expect(await kyaos.approvalRequest!(id)).toMatchObject({ state: 'open' });
+  });
+
+  it("is granted by a grant of an issuer the server names, as where the person chose another of the page's ways", async () => {
+    const { kyaos, ask, use } = await shop({ delegation: { trustedRootIssuers: [PERSON] } });
+    const id = idOf(await ask());
+    expect(await use(await grant(), 'save_note', agent, { noted: false })).toBe('ran');
+    expect(await kyaos.approvalRequest!(id)).toMatchObject({ state: 'granted' });
+  });
+
+  it('is not granted by what another server that shares the store let the agent do', async () => {
+    const settings = { delegation: { approvalPage: { url: PAGE, store: new HostStore() } } };
+    const { kyaos, ask } = await shop(settings);
+    const id = idOf(await ask());
+    const { key } = await serverAt('did:web:shop.example:notes');
+    const another = await shop({ identity: key, ...settings });
+    expect(await another.use(await grant(agent, ['notes:write'], key.did))).toBe('ran');
     expect(await kyaos.approvalRequest!(id)).toMatchObject({ state: 'open' });
   });
 

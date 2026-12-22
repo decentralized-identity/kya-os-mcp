@@ -114,6 +114,14 @@ describe('an agent at a server with an approval page of its own', () => {
     expect(approval.walletUrl).toBe(approval.url);
   });
 
+  it.each<[string, string, boolean]>([
+    ['over https', PAGE, true],
+    ['over http', 'http://shop.example/approve', false],
+  ])("at a server behind a local tunnel, which it calls over http, takes or refuses a page on the server's own host %s", async (_what, page, shown) => {
+    const approval = await approvalAt(world, { serverUrl: 'http://localhost:8080/mcp', serverDid: SHOP, send: linkingTo((id) => `${page}#${id}`) });
+    expect(approval.url).toBe(shown ? `${page}#${world.wallet.only.request.jti}` : approval.walletUrl);
+  });
+
   it.each<[string, string, string, boolean]>([
     ['over http from a server it calls so', 'http://shop.localhost:4433/mcp', 'http://shop.localhost:4433/approve', true],
     ['over https from a server it calls over http', 'http://shop.localhost:4433/mcp', 'https://shop.localhost:4433/approve', true],

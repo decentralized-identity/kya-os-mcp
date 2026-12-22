@@ -1,6 +1,6 @@
 /**
- * Where a server keeps what its approval page reads (`delegation.approvalPage`): the link of each
- * grant request it signed, and when a person last gave each agent a grant it used.
+ * Where a server keeps what its approval page reads (`delegation.approvalPage`): each grant request it
+ * signed, with the wallet's page for it, and when the newest grant each agent used was made.
  */
 
 import { logger } from '../logging/index.js';

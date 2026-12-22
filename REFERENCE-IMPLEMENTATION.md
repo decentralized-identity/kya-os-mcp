@@ -317,16 +317,17 @@ app.get('/approve/request/:id', async (req, res) => {
 | --- | --- |
 | `id`, `agent`, `scopes`, `maxGrantSeconds`, `assurance`, `expires` | What the request says: its `jti`, `sub`, `scopes`, `maxGrantSeconds`, `assurance` and `exp` |
 | `wallet`, `sheetUrl` | The first wallet the request names, and that wallet's page with the request in it, to open when the person chooses it |
-| `state` | `granted` once the server let in a call of the agent, under a grant a person made since the request, for one of its scopes. Else `ended` from `expires` on, and `open` before |
+| `state` | `granted` once the server let in a call of the agent, under a grant made since the request, for one of its scopes. Else `ended` from `expires` on, and `open` before |
 
 All of it may go to the page, since whoever has the link may know it.
 The page asks again every few seconds while it waits, to say when the agent has been let in.
-`granted` does not say who approved, so match no account by it.
+`granted` counts any grant the server takes, so it also comes where the person chose another of the page's ways and that way gave the agent a delegation.
+It does not say who approved, so match no account by it.
 A person who approved just before the end has the agent let in after it, so a page that says a request ended goes on asking for a while.
 
 - **The address** is https on the host the server's DID names, its port included, or http on a local host, with no user, password or fragment. An agent shows no other, so creating the middleware throws a `TypeError` for one. For a page on another host, redirect there from one on this host: a browser keeps the fragment.
 - **The store** has `get(key)` and `set(key, value, ttlSeconds)`, and every instance of the server reads it, since the page may ask another instance than the one that signed. Without one, requests are kept in memory, once for the process, and the log warns of it. A host that builds a server for each session answers the page from one more middleware with the same settings (`createKyaOsMiddleware`).
-- **What is kept**, for ten minutes each: the wallet's page and the signed request, about one kilobyte for each proven call that needs a grant; and when a person gave each agent the newest grant it was let in under, for each scope. The first call under a new grant waits for the store.
+- **What is kept**, for ten minutes each: the wallet's page and the signed request, about one kilobyte for each proven call that needs a grant; and when the newest grant each agent was let in under was made, for each scope. The first call under a new grant waits for the store.
 - **Where the store fails**, or the wallet's DID document names no page, the answer has no `approvalUrl`, `authorizationUrl` is the wallet's own page with the request in it, and the log says why. No call is refused for it.
 
 A server with a gate of its own gives `offerGrantRequest` a function as `approvalPage`: it takes the signed request, keeps it, and gives the page's address for it.

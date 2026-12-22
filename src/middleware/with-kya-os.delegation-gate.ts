@@ -354,7 +354,7 @@ export function createDelegationGate(
       await bindGrantOnSuccess(
         vc, delegationArg, isJwt, sessionId, config.scopeId, responsibleParty, check.expiresAt, entryNote,
       );
-      await wiring.approvalPage?.noteGrant(check, config.scopeId);
+      await wiring.approvalPage?.noteGrant(vc, config.scopeId);
 
       logger.debug(
         `[kya-os] Delegation verified for "${toolName}", scope "${config.scopeId}"`,

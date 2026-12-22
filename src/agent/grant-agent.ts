@@ -135,11 +135,22 @@ export type GrantAgentOutcome<Result> =
    */
   | { readonly state: 'tool-needed'; readonly server: string; readonly wallets: readonly string[] }
   /**
+   * The person was asked for these scopes, which the request needs, and did not allow them. Nobody is asked again until the host makes the request with
+   * `askAgain`, or the grant they were left out of ends. Say so to the agent's user, and ask again only on their word.
+   */
+  | { readonly state: 'not-allowed'; readonly server: string; readonly scopes: readonly string[] }
+  /**
    * The server refused the grant the agent holds, in the server's own words: it was stopped or has
    * ended, or a list could not be read just then. The agent tries it once more at the next request, and
    * has the person asked anew if it is refused again.
    */
   | { readonly state: 'refused'; readonly error: string; readonly reason?: string };
+
+/** How one request is made. */
+export interface GrantAgentRequestOptions {
+  /** Have the person asked again for what they did not allow. Default false. Set it on the word of the agent's user, never on a model's own. */
+  readonly askAgain?: boolean;
+}
 
 /** An agent of one server. */
 export interface GrantAgent<Result> {
@@ -157,7 +168,7 @@ export interface GrantAgent<Result> {
    * @throws {GrantAgentError} where a person could not be asked; and whatever `send` threw, where the
    *   server did not say that it needs a grant.
    */
-  request(request: AgentRequest): Promise<GrantAgentOutcome<Result>>;
+  request(request: AgentRequest, options?: GrantAgentRequestOptions): Promise<GrantAgentOutcome<Result>>;
 }
 
 /** How long the host has to answer a question of an issuer, in milliseconds, unless `issuerAnswerMs` says another. */

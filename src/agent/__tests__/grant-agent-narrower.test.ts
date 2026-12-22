@@ -1,0 +1,186 @@
+/**
+ * A grant that gives less than was asked. The person may allow some of what a server asks and not the
+ * rest, or for a shorter time: the agent holds such a grant, uses it for what it gives, and says plainly
+ * what the person did not allow, without having them asked again on its own.
+ */
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { signGrantRequest } from '../../delegation/grant-request.js';
+import { logger } from '../../logging/index.js';
+import { GrantAgentError } from '../grant-agent-error.js';
+import type { AgentRequest, GrantAgent, GrantAgentOptions, GrantAgentOutcome, GrantApproval, HeldGrant } from '../index.js';
+import { aWorld, callOf, SHOP, WALLET, type ToolResult, type World } from './helpers/world.js';
+
+let world: World;
+/** What the shop asks for each call that needs a grant, and the longest the grant may last where a case says. */
+let asks: { scopes: string[]; maxGrantSeconds?: number };
+beforeEach(async () => {
+  vi.spyOn(logger, 'warn').mockImplementation(() => undefined);
+  vi.spyOn(logger, 'error').mockImplementation(() => undefined);
+  world = await aWorld();
+  asks = { scopes: ['notes:read', 'notes:write'] };
+});
+afterEach(() => vi.restoreAllMocks());
+
+const SAVE = callOf('save_note');
+const READ = callOf('read_note');
+const NOT_ALLOWED = { state: 'not-allowed', server: SHOP, scopes: ['notes:write'] };
+
+/** The shop, whose request asks what `asks` says in place of the one scope its tool needs. */
+const shop = async (request: AgentRequest): Promise<ToolResult> => {
+  const result = await world.shop(request);
+  if (!result.content[0]!.text.includes('"needs_authorization"')) return result;
+  const answer = JSON.parse(result.content[0]!.text) as Record<string, unknown>;
+  const signedRequest = await signGrantRequest({ identity: world.shopKey, wallets: [WALLET], agentDid: world.agent.did, ...asks });
+  return { content: [{ type: 'text', text: JSON.stringify({ ...answer, signedRequest }) }] };
+};
+const agentWith = (changed: Partial<GrantAgentOptions<ToolResult>> = {}): GrantAgent<ToolResult> => world.agentWith({ send: shop, serverDid: SHOP, ...changed });
+
+function approvalOf(outcome: GrantAgentOutcome<ToolResult>): GrantApproval {
+  if (outcome.state !== 'approval-needed') return expect.fail(`no approval is asked for: ${JSON.stringify(outcome)}`);
+  return outcome.approval;
+}
+/** The person answers `outcome`'s request, allowing `scopes` of what it asks, and the agent collects. */
+async function allows(outcome: GrantAgentOutcome<ToolResult>, scopes: string[]): Promise<void> {
+  world.wallet.grantFor = () => ({ scopes });
+  const approval = approvalOf(outcome);
+  const collected = await approval.collect(world.wallet.approve(approval.id)).catch((error: unknown) => String(error));
+  expect(collected).toEqual({ state: 'held' });
+}
+/** How many requests the wallet was handed. */
+const asked = (): number => world.wallet.kept.size;
+/** The fault `work` ends with, and why. */
+const faultOf = (work: Promise<unknown>) =>
+  work.then((value) => ['no fault', JSON.stringify(value)], (error: unknown) => (error instanceof GrantAgentError ? [error.fault, error.message] : ['another error', String(error)]));
+
+describe('a grant of some of what was asked', () => {
+  it('is held, with what the person did not allow, and used for what it gives', async () => {
+    const agent = agentWith();
+    await allows(await agent.request(SAVE), ['notes:read']);
+    expect(agent.grants).toMatchObject([{ scopes: ['notes:read'], notAllowed: ['notes:write'] }]);
+    expect(await agent.request(READ)).toMatchObject({ state: 'answered', result: { content: [{ text: 'read_note ran' }] } });
+    expect(world.ran).toEqual(['read_note {"text":"hello"}']);
+  });
+
+  it('says nothing of what was not allowed where the person allowed it all', async () => {
+    const agent = agentWith();
+    await allows(await agent.request(SAVE), ['notes:write', 'notes:read']);
+    expect(agent.grants).toHaveLength(1);
+    expect(agent.grants[0]).not.toHaveProperty('notAllowed');
+  });
+});
+
+describe('a call that needs what the person did not allow', () => {
+  let agent: GrantAgent<ToolResult>;
+  beforeEach(async () => {
+    agent = agentWith();
+    await allows(await agent.request(SAVE), ['notes:read']);
+  });
+
+  it('is answered so, each time, and nobody is asked', async () => {
+    expect([await agent.request(SAVE), await agent.request(SAVE)]).toEqual([NOT_ALLOWED, NOT_ALLOWED]);
+    expect(asked()).toBe(1);
+  });
+
+  it('is answered so by an agent that starts with the saved grants', async () => {
+    const saved = JSON.parse(JSON.stringify(agent.grants)) as HeldGrant[];
+    expect(await agentWith({ grants: saved }).request(SAVE)).toEqual(NOT_ALLOWED);
+    expect(asked()).toBe(1);
+  });
+
+  it('has the person asked where the host asks again, once for calls that follow, and runs once they allow it', async () => {
+    const again = approvalOf(await agent.request(SAVE, { askAgain: true }));
+    expect(approvalOf(await agent.request(SAVE)).id).toBe(again.id);
+    expect(asked()).toBe(2);
+    await allows({ state: 'approval-needed', approval: again }, ['notes:read', 'notes:write']);
+    expect(await agent.request(SAVE)).toMatchObject({ state: 'answered' });
+    expect(asked()).toBe(2);
+  });
+
+  it.each(['declined', 'expired', 'ended'] as const)('is answered so again where the person was asked again and the request %s', async (how) => {
+    world.wallet.end(approvalOf(await agent.request(SAVE, { askAgain: true })).id, how);
+    expect([await agent.request(SAVE), await agent.request(SAVE)]).toEqual([NOT_ALLOWED, NOT_ALLOWED]);
+    expect(asked()).toBe(2);
+  });
+
+  it('is answered so again where they were asked again and left it out again', async () => {
+    await allows(await agent.request(SAVE, { askAgain: true }), ['notes:read']);
+    expect(await agent.request(SAVE)).toEqual(NOT_ALLOWED);
+    expect(asked()).toBe(2);
+  });
+
+  it('has the person asked once the grant it was left out of has ended', async () => {
+    const [held] = agent.grants;
+    const later = agentWith({ grants: [{ ...held!, expires: Math.floor(Date.now() / 1000) }] });
+    expect((await later.request(SAVE)).state).toBe('approval-needed');
+  });
+
+  it('has the person asked where it was left out at another server', async () => {
+    const [held] = agent.grants;
+    expect((await agentWith({ grants: [{ ...held!, server: 'did:web:other.example' }] }).request(SAVE)).state).toBe('approval-needed');
+  });
+
+  it('goes by the newest answer: a scope left out once and allowed since is not held against a call that needs both', async () => {
+    asks = { scopes: ['notes:write'] };
+    await allows(await agent.request(SAVE, { askAgain: true }), ['notes:write']);
+    expect(agent.grants.map(({ scopes }) => scopes)).toEqual([['notes:read'], ['notes:write']]);
+    // The tool now needs both at once, which no one grant gives and the person has allowed, each on its own.
+    asks = { scopes: ['notes:read', 'notes:write'] };
+    const both = agentWith({ grants: agent.grants });
+    expect((await both.request(SAVE)).state).toBe('approval-needed');
+  });
+});
+
+describe('what the person was not asked for', () => {
+  it.each<[string, string[]]>([
+    ['a scope beside one that was asked', ['notes:delete', 'notes:read']],
+    ['another scope alone', ['notes:delete']],
+    ['no scope', []],
+    ['one scope twice', ['notes:read', 'notes:read']],
+  ])('is still refused: %s', async (_what, scopes) => {
+    const agent = agentWith();
+    world.wallet.grantFor = () => ({ scopes });
+    const approval = approvalOf(await agent.request(SAVE));
+    expect(await faultOf(approval.collect(world.wallet.approve(approval.id)))).toEqual(['grant_invalid', expect.any(String)]);
+    expect(agent.grants).toEqual([]);
+  });
+});
+
+describe('how long a grant lasts', () => {
+  const HOUR = 3600;
+  beforeEach(() => { asks = { scopes: ['notes:write'], maxGrantSeconds: HOUR }; });
+  const lasting = async (seconds: number): Promise<unknown> => {
+    const agent = agentWith();
+    world.wallet.grantFor = () => ({ seconds });
+    const approval = approvalOf(await agent.request(SAVE));
+    return faultOf(approval.collect(world.wallet.approve(approval.id)));
+  };
+
+  it.each([['as long as was asked', HOUR], ['less', 900]])('may be %s', async (_what, seconds) => {
+    expect(await lasting(seconds)).toEqual(['no fault', '{"state":"held"}']);
+  });
+
+  it('may not be longer than was asked', async () => {
+    expect(await lasting(HOUR + 60)).toEqual(['grant_invalid', expect.stringContaining('lasts longer than was asked')]);
+  });
+
+  it("is measured from the grant's own time, so an agent whose clock is slow holds one that lasts as long as was asked", async () => {
+    const agent = agentWith();
+    world.wallet.grantFor = () => ({ seconds: HOUR });
+    const approval = approvalOf(await agent.request(SAVE));
+    const code = world.wallet.approve(approval.id);
+    const now = Date.now;
+    // The wallet answers by its own clock, and the agent then reads the grant by one that is 20 seconds slow, as it may be.
+    world.wallet.answer = (body) => {
+      vi.spyOn(Date, 'now').mockImplementation(() => now() - 20_000);
+      return body;
+    };
+    expect(await faultOf(approval.collect(code))).toEqual(['no fault', '{"state":"held"}']);
+  });
+
+  it('is said: a grant with no end is refused', async () => {
+    const agent = agentWith();
+    world.wallet.grantFor = () => ({ endless: true });
+    const approval = approvalOf(await agent.request(SAVE));
+    expect(await faultOf(approval.collect(world.wallet.approve(approval.id)))).toEqual(['grant_invalid', expect.stringContaining('lasts longer than was asked')]);
+  });
+});

@@ -19,6 +19,8 @@ export interface HeldGrant {
   readonly server: string;
   /** The scopes it grants. */
   readonly scopes: readonly string[];
+  /** The scopes that were asked with them and that the person did not allow. Absent where they allowed all that was asked. */
+  readonly notAllowed?: readonly string[];
   /** When it ends, in seconds since the epoch, where it says. */
   readonly expires?: number;
   /**

@@ -99,6 +99,25 @@ An outage no longer costs a person their grant. The agent keeps a grant the serv
 Each release has one section, newest first, and declares every change of behaviour against the release before it.
 CHANGELOG.md says what changed and names the section here that says what to do about it.
 
+## From 1.31.0
+
+### Asking for a checked person
+
+A tool may now ask that a person's identity was checked, with `attestations`: see [Asking for a checked person](REFERENCE-IMPLEMENTATION.md#asking-for-a-checked-person).
+A server that sets it on no tool signs the same requests as before.
+
+| Your setup | What to do |
+| --- | --- |
+| A server that sets `attestations` | Upgrade first whatever reads its audit events, recorders and verifiers alike. The events of such a tool have the new member `authorization.attestations`, and an earlier release refuses an event with a member it does not know. |
+| A wallet of your own | Nothing, while it shows no credentials: it refuses such a request as `attestation not shown`, and servers leave it out of one. To show them, name the kinds in the `attestations` of its service, pass them to `grantRequestFault`, and answer the collect call with what `makeShowing` returns. |
+| A TypeScript `switch` over `GrantRequestFault`, or over the `stage` of a refusal by `createPresentedGrantCheck` | Add `attestation not shown` and `showing`. |
+| An agent built on `createGrantAgent` | Upgrade it before it calls such a tool. One on an earlier release is told so in the answer's `reason`. |
+| A host that saves `agent.grants` | Save them whole. `HeldGrant.showing` is new, and a copy without it has the person asked again. |
+| A `grantStore` of your own | Save each grant whole. `Grant.showing` is new, of at most 16,384 characters, and a grant kept without it has the person asked again. |
+| Code that reads the errors of a gated tool | `attestation_required` is new. Only a tool with `attestations` answers it. |
+
+The agent says `attestations` in `params._meta["org.kya-os/agent-accepts"]` on every call it makes without a grant. A server on an earlier release ignores the word.
+
 ## From 1.30.0
 
 ### A status list older than one already seen is refused

@@ -280,6 +280,7 @@ The server answers without `signedRequest`, and its log says why, in these cases
 - The server's DID is not a did:web or a did:webvh, so a person could be shown no host. The answer then has no `audience` and no `wallets` either.
 - The tool's `scopeId` is not a scope the format takes.
 - The request would have more characters than the format takes. It is never cut short.
+- The tool [asks for a checked person](#asking-for-a-checked-person), and the agent does not say it carries what a person shows, or no listed wallet shows it. The answer then has a `reason`.
 
 `wrapWithDelegation` takes `maxGrantSeconds`, `assurance` and `returnTo` beside `scopeId`, and throws a `TypeError` as the tool is wrapped for a value the format does not take.
 Its `consentUrl` may be left out where the first listed wallet is a did:web or a did:webvh: the link is then the server's own page where it sets one, else that wallet's sheet, or its host while its DID document names no sheet.
@@ -326,6 +327,7 @@ app.get('/approve/request/:id', async (req, res) => {
 | Member | Value |
 | --- | --- |
 | `id`, `agent`, `scopes`, `maxGrantSeconds`, `assurance`, `expires` | What the request says: its `jti`, `sub`, `scopes`, `maxGrantSeconds`, `assurance` and `exp` |
+| `attestations` | What the person is asked to show, where the server [asks for a checked person](#asking-for-a-checked-person) |
 | `wallet`, `sheetUrl` | The first wallet the request names, and that wallet's page with the request in it, to open when the person chooses it |
 | `state` | `granted` once the server let in a call of the agent, under a grant made since the request, for one of its scopes. Else `ended` from `expires` on, and `open` before |
 
@@ -358,6 +360,7 @@ A tool needs one scope, so a person who uses four tools of a server meets their 
 - **Only at the first meeting.** The agent of this library says it while it holds no grant of the server's and is not asking again. After that a call has the person asked for one scope, so what they left out does not bring the whole list back.
 - **The strictest terms hold for all of it.** The request has the shortest `maxGrantSeconds` of any tool that needs one of the scopes, and every word of `assurance` any of them asks, so one strict tool shortens the whole grant and its passkey touch is asked for all of it. Leave such a tool's scope off the list, and it goes on asking for its own.
 - **The answer's `scopes` are still what the call needs.** The signed request alone says what is asked. The agent takes `scopes` only as a part of that.
+- A scope whose tools [ask for a checked person](#asking-for-a-checked-person) is left out of a call that does not, so nobody is asked for a credential before a tool needs it.
 - A scope no wrapped tool needs is not asked, and the server's log says so once.
 - Leave off a scope your own policy sets a limit on, for the reason above.
 
@@ -395,7 +398,7 @@ The name of the rules is one such name.
 The signature is Ed25519, over `header.payload`, by the key of the method `kid` names, which the server's DID document lists under `assertionMethod`.
 It is the server's identity key, the one its response proofs are signed with.
 A member the format does not name refuses the request, because the wallet shows the person everything the server signed.
-A later version that adds one has a `typ` of its own.
+A later version that adds one has a `typ` of its own, as [the version that asks for a credential](#version-two-of-the-request) has.
 
 A server states `kya-person-grant-1` while its own configuration makes all of these true:
 
@@ -471,6 +474,7 @@ A wallet names where it takes grant requests in its DID document, with exactly o
 `requests` is where an agent hands in a request, and `sheet` is the page where the person answers it.
 Both are https URLs of one origin, in the one spelling the URL Standard gives them, with no user, password, query or fragment.
 Under `development: true` an address on a private or local host is taken too, over http or https; anywhere else it is not.
+A wallet that shows credentials about a person names their kinds in a third member, `"attestations": ["KYCCredential"]`. Without it, no server [asks it for one](#who-is-asked).
 
 #### The agent's two calls
 
@@ -480,7 +484,7 @@ The proof's audience is the did:web of the origin the agent sends to, so a proof
 | Call | Body, beside `proof` | The proof's tool name and arguments | Answer |
 | --- | --- | --- | --- |
 | `POST <requests>` | `request`, and `name` and `loopback` where the agent has them | `agent-request`, with the same members | 201, `{ id, created, expires, url }` |
-| `POST <requests>/<id>/grant` | `agentDid`, and `code` once the person has it | `agent-request-collect`, with `requestId` and the same `code` | 200, `{ grant, entryNote }` |
+| `POST <requests>/<id>/grant` | `agentDid`, and `code` once the person has it | `agent-request-collect`, with `requestId` and the same `code` | 200, `{ grant, entryNote }`, and [`showing`](#the-showing) where the request asks for a credential |
 
 `request` is the JWS as the server gave it.
 `name` is the agent's own word for itself, which the wallet shows as that: 1 to 64 code points in NFC, with no space at either end and no control, format, private-use or surrogate character, and no space but U+0020. `asAgentName` makes one of any text.
@@ -524,6 +528,7 @@ Text that a tool returns can be a stranger's, so an agent that skipped them coul
 3. The signature verifies by the server's DID document.
 4. The wallet is the first of `aud` that the agent may go to, and its address is the one its DID document names.
 5. The grant's subject is the agent, its audience is the request's `iss`, its scopes are one or more of the request's and no other, it lasts no longer from its own `iat` than the request's `maxGrantSeconds`, and its entry note names it and is by the wallet the agent asked.
+   Where the request asks for a credential, the answer has a `showing` in its form. One nobody asked for is left out.
 
 `approvalUrl` is unsigned, so the agent shows it in place of the wallet's page only where it can be nothing but that server's page for that request:
 
@@ -536,7 +541,7 @@ Text that a tool returns can be a stranger's, so an agent that skipped them coul
 For any other it shows the wallet's page, as for a server that has none of its own.
 `approval.walletUrl` is the wallet's page either way.
 
-The agent shares a pending approval only across calls with the same server, agent, selected wallet, ordered wallet audience, scopes, maximum duration, assurance requirements, rules and return destination.
+The agent shares a pending approval only across calls with the same server, agent, selected wallet, ordered wallet audience, scopes, maximum duration, assurance requirements, rules, return destination and credentials asked for.
 A new request identifier, issue time, expiry or signing key does not by itself change those terms. The incoming request must still verify, and the agent checks whether the wallet request is live before reusing it.
 
 A person may allow a part of what is asked, so a grant may give fewer scopes than its request, or a shorter time.
@@ -589,7 +594,7 @@ The agent lets go of the grant once the wallet has taken the request for the nex
 
 A wallet makes its checks in this order, so that it reads a DID document a stranger chose only for a request that has passed every other check:
 
-1. The request is in the format and names the wallet in `aud`; its `iat` is at most 30 seconds ahead and its `exp` has not passed; and the wallet knows its `rules` and can meet every word of its `assurance` (`readGrantRequest`, then `grantRequestFault`).
+1. The request is in the format and names the wallet in `aud`; its `iat` is at most 30 seconds ahead and its `exp` has not passed; and the wallet knows its `rules`, can meet every word of its `assurance` and shows every kind of credential it asks for (`readGrantRequest`, then `grantRequestFault`).
 2. The agent's proof verifies by the key of `sub` (`assertHolderBinding`).
 3. The wallet has taken no request with this `iss` and `jti`.
 4. The signature verifies by the server's DID document, read under the private-network rule ([SPEC.md §4.4.2 Resource limits](#specmd-442-resource-limits)) (`verifyGrantRequestSignature`).
@@ -618,6 +623,124 @@ For readers that keep a document for at most five minutes:
 
 A request signed with the new key before the second step is refused by a reader whose copy does not list that key, unless it reads the document anew.
 A key that is no longer listed is still accepted by a reader whose copy lists it, so taking a stolen key out of the document stops it only once those copies have ended.
+
+### Asking for a checked person
+
+A tool can need more than a person's consent: a pharmacy may sell a medicine only to somebody whose identity was checked.
+Such a tool says so with `attestations`, and the person's wallet then shows the server a credential beside the grant.
+
+```typescript
+import { checkedPerson } from '@kya-os/mcp/checked-person';
+
+kyaos.wrapWithDelegation('order_medicine', {
+  scopeId: 'medicine:order',
+  consentUrl: 'https://shop.example/consent',
+  attestations: checkedPerson({
+    issuers: ['did:web:checks.example'],
+    minLevel: 'IAL2',
+    purpose: 'We sell this medicine to checked people only.',
+  }),
+}, async (args, sessionId, context) => {
+  const [check] = context?.principal?.attestations ?? [];
+  // { type: 'KYCCredential', issuer: 'did:web:checks.example', level: 'IAL2', issued: '2026-11-03T09:12:44.000Z' }
+});
+```
+
+| Option | Value |
+| --- | --- |
+| `issuers` | 1 to 8 DIDs, each once: whose check the server takes |
+| `minLevel` | `IAL1`, `IAL2` or `IAL3`: the lowest `verificationLevel` it takes. Left out, it takes a credential of any level or none |
+| `purpose` | Why the server asks: one line of 1 to 140 characters, with no space at either end, no control character and none that turns the direction of text |
+
+The tool learns the kind of credential, its issuer, its level and its own issue date (`issued`), and nothing else of the person.
+The audit record of the call has the same four, as `authorization.attestations`.
+The showing itself is taken out of the `requestMeta` the tool gets.
+
+It needs `delegation.trustedRootWallets`, a server whose DID is a did:web or a did:webvh, and a `scopeId` a person can be asked for.
+Wrapping a tool where one is missing throws a `TypeError`, since nobody could ever call it.
+
+#### Who is asked
+
+The server asks only a wallet that says it shows the kind, in the `attestations` of [its service](#the-wallets-service).
+It reads the wallets' DID documents through its resolver at each challenge, so a wallet that learns a kind is asked once the resolver's copy has ended, with no restart.
+A wallet whose document cannot be read stays in the request, and refuses it by itself if it cannot read it.
+Where no listed wallet shows the kind, the answer has no `signedRequest` and its `reason` says why.
+As the server connects, its log names each listed wallet that does not show what a tool asks for.
+
+An agent says that it carries what a person shows with the word `attestations` in `params._meta["org.kya-os/agent-accepts"]`, on every call without a grant.
+One that does not say it, as one on an earlier release does not, gets no `signedRequest` and a `reason`: the person would approve a grant that agent could not use.
+
+#### Version two of the request
+
+A request that asks for a credential has the header `typ` `kya-grant-request-2+jwt`.
+Its payload has the members of [version one](#the-format), unchanged, and these two:
+
+| Member | Value |
+| --- | --- |
+| `attestations` | 1 to 4 entries, each of another `type`. An entry has exactly `type`, `issuers`, `purpose` and, for a `KYCCredential` alone, an optional `minLevel`, as in the table above |
+| `encryptTo` | The key the wallet encrypts its answer to, made for this request: exactly `{ "kty": "EC", "crv": "P-256", "x", "y" }` |
+
+Both are always there in version two and never in version one.
+A server signs version two only where the tool asks for a credential. Every other request is version one, as before.
+A later kind of credential, such as one that says a person is over 18, is a `type` of its own and needs no third version.
+
+A wallet passes the kinds it shows to `grantRequestFault` as `attestations`.
+Without them a request of version two is `attestation not shown`, so a wallet that has not learned to show one never has a person approve it unawares.
+`purpose` is the server's own word, which nobody checked. A wallet shows it as that, in quotation marks and beside the server's name.
+
+#### The showing
+
+The wallet's answer to the collect call then has `showing` beside `grant` and `entryNote`, which `makeShowing` makes.
+It is a compact JWE of at most 16,384 characters, with the header exactly `{ "alg": "ECDH-ES", "enc": "A256GCM", "kid", "cty": "JWT", "epk" }`, where `kid` is the request's `jti`.
+In it is a compact JWS with the header exactly `{ "alg": "EdDSA", "typ": "kya-presentation+jwt", "kid" }`, where `kid` is the method `#presentation` of the person's DID.
+The person's DID document lists that method under `assertionMethod`, and its payload has exactly these members:
+
+| Member | Value |
+| --- | --- |
+| `iss` | The person: the issuer of the root of the grant's chain, also where a device of theirs signed the grant |
+| `aud` | The server, the request's `iss` |
+| `nonce` | The request's `jti` |
+| `grantSha256` | The SHA-256 of the grant's VC-JWT as it travels, in base64url |
+| `iat`, `exp` | When it was made, and when it ends: when the grant does |
+| `vp` | A W3C Verifiable Presentation, whose `verifiableCredential` has one credential of each kind asked for, in any order |
+
+Each credential is of data model 1.1 or 2.0, as its issuer signed it: a VC-JWT, or an object with a Data Integrity proof (`eddsa-jcs-2022`).
+The agent carries the showing with every call under the grant, in `params._meta["org.kya-os/showing"]`, and cannot read it.
+It travels nowhere else: it is too large for a header, so none of the `KYA-OS-*` headers carries it.
+
+The server keeps no key for it.
+It derives the key of `encryptTo` from its identity's signature over the request's `jti`, so another instance, or the same one after a restart, opens the showing.
+A server that changes its identity key can no longer open what was shown before, and the person is asked again.
+An identity whose key does not give the same signature for the same text each time signs no such request, and the log says so.
+
+#### What the server checks
+
+The server checks the showing at each call, after the grant, the agent's proof and the scope:
+
+1. It opens with this server's key, and is in the format.
+2. It is by the person at the root of the grant's chain, signed with their `#presentation` key.
+3. It names this server and this grant, and is inside its window.
+4. It has one credential of the kind the called tool asks for. Any other in it is not read, and no status of it is asked for.
+5. That credential is about the person, from an issuer the tool names, signed by that issuer, inside its window, not withdrawn, and of the level the tool asks.
+
+The gate reads the credential's status with the reader it reads a grant's with, which takes the purpose `revocation`.
+A credential that states a status of another purpose, such as `suspension`, is refused.
+
+A refusal is the error `attestation_required`.
+Its `reason` says what the tool asks for and never what was wrong with what was shown, since the agent cannot read that. The server's log says which check failed.
+`unchecked: true` is there where a list or a DID document could not be read, as for [a grant](#a-grant-the-server-refuses).
+A server that keeps grants keeps the showing with its grant and checks it again at each call. One that no longer holds is answered as a call without a grant, so the person is asked again.
+
+`createGrantAgent` does the rest for an agent:
+
+| The server says | The person is asked |
+| --- | --- |
+| `attestation_required`, where the grant came with no showing | At once |
+| `attestation_required`, where it came with one | As for [a grant the server refuses](#a-grant-the-server-refuses). The grant stays held for the tools that ask for nothing |
+
+A server with a gate of its own gives `offerGrantRequest` the check as `attestations`, with the wallets its `walletsTaking` answers.
+It gives `createPresentedGrantCheck` its `identity`, and each call the tool's `attestations` and the `showing` the call carried.
+A refusal of the showing has the stage `showing`.
 
 ## SPEC.md §6.5.3 The verifier's own denials
 

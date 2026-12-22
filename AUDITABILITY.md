@@ -355,12 +355,15 @@ The events recorded with that context take their evidence from `context.authoriz
 A presented value that has no signed form has no digest (SPEC.md §7.8): a credential object nested more than 64 levels deep, say, is recorded by its reference alone.
 The events that record the gate's decision also list the chain, as `delegationChainDigests`, one digest per credential evaluated, root first.
 They are `delegation.verified`, `delegation.rejected` and `grant.used`.
-A call refused after its chain verified, on holder binding or scope, has no delegation event, and its refusal is recorded as in earlier releases, without the delegation.
+A call refused after its chain verified, on holder binding, scope or what the person showed, has no delegation event, and its refusal is recorded as in earlier releases, without the delegation.
 On a refusal the list is of what the server had read when it refused: the ancestors up to and including the one it stopped at, root first, then the presented credential.
 A refusal made before any ancestor was read lists the presented credential alone.
 Where an ancestor the server read has no signed form, the chain has no digest: the events list no chain, and still carry the presented credential's own digest.
 The reference and the digests of a refusal describe what was presented and examined, not a delegation that is valid: read them with the event's `decision`.
 A chain of more than 256 credentials is not listed, and its events carry the presented credential's digest only.
+
+Where the tool asks for a checked person, the evidence of a call it let in has `attestations`: the kind, the issuer, the level and the issue date of each credential the person showed, as the tool is told them.
+The credential and the showing are never recorded, and neither is why one was refused, which the server's own log says.
 
 An auditor holding those events can recompute the chain's `delegationChainDigest` (SPEC.md §7.8) without the credentials, and one holding the credentials can show which hop a substituted chain differs in.
 Signing either claim of SPEC.md §7.8 from the server is not part of this release: its proofs carry neither `delegationRef` nor `delegationChainDigest`.

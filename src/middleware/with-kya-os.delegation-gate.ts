@@ -24,7 +24,7 @@ import type { GrantResolution } from "./with-kya-os.grants.js";
 import type { ApprovalPage } from "./with-kya-os.approval-page.js";
 import type { ChallengeBuilder, DelegationGateConfig } from "./with-kya-os.challenge.js";
 import { sanitizeForMessage, withoutControlArgs } from "./with-kya-os.helpers.js";
-import { checkHolder, PROOF_UNCHECKED, type HolderRule } from "./with-kya-os.holder.js";
+import { checkHolder, type HolderRule } from "./with-kya-os.holder.js";
 import {
   carried,
   KYA_OS_AGENT_ACCEPTS_META_KEY,
@@ -149,7 +149,7 @@ export function createDelegationGate(
         // Holder-of-key first, then policy-permitted session reuse. The resolver
         // revalidates signed evidence on both paths. On a hit, run the handler
         // with exactly the call shape a verified delegation would have produced.
-        const { resolved: resolvedGrant, provenAgent, proofUnchecked } = await resolveExistingGrant(
+        const { resolved: resolvedGrant, provenAgent, unchecked } = await resolveExistingGrant(
           toolName,
           args,
           sessionId,
@@ -195,13 +195,13 @@ export function createDelegationGate(
           }, binding({ requestProofVerified: resolvedGrant.holderProofBound === true, ...chainOf(resolvedGrant) })));
         }
 
-        if (proofUnchecked) {
+        if (unchecked) {
           return attachOutcomeProof(
-            buildDelegationErrorResponse(KYA_OS_ERROR_CODES.holder_binding_failed, PROOF_UNCHECKED, true),
+            buildDelegationErrorResponse(unchecked.error, unchecked.reason, true),
             toolName,
             args,
             proofSession,
-            PROOF_UNCHECKED,
+            unchecked.reason,
             "denied",
             withCallBinding(incoming, binding({})),
           );

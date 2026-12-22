@@ -555,6 +555,7 @@ A refusal of the proof beside the grant, `holder_binding_failed`, has the member
 The call does not run, since that proof may have run one already.
 Its reason is the same for both, and names no store.
 A call that brings a proof and no grant is refused in the same way, and carries no request for a grant: the server cannot tell whose grant it may have kept, and could not take a new one either.
+A server that keeps grants in a store of its own, `grantStore`, refuses such a call as `delegation_invalid` with the member while that store fails or does not answer in time: it cannot tell whether the agent has a grant already.
 One refusal has the ending and no `unchecked`: a chain that was read and does not hold, whose reason withholds only which credential breaks it.
 The response proof of a refusal signs its `reason` and not `unchecked`, so take the member as a hint of when to try again and as nothing more.
 
@@ -568,7 +569,7 @@ The response proof of a refusal signs its `reason` and not `unchecked`, so take 
 
 `askAgain` has the person asked without that wait.
 For a refusal without `unchecked`, it does so from the second on.
-While the server's store of used proofs is down, the server makes no request for a grant, so nobody is asked then, and the agent answers its host `refused` with `unchecked: true`, also for a call it made without a grant.
+While the server's store of used proofs or its grant store is down, the server makes no request for a grant, so nobody is asked then, and the agent answers its host `refused` with `unchecked: true`, also for a call it made without a grant.
 The agent lets go of the grant once the wallet has taken the request for the next one, so a wallet that cannot be reached leaves it held.
 
 #### What the wallet checks

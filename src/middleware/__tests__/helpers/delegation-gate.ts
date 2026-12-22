@@ -169,9 +169,9 @@ export async function delegationGate({
       const { outcome, reason } = await answer(delegation);
       return { outcome, reason };
     },
-    /** The whole JSON answer to a refused call with `delegation` and with what `carried` adds, or `ran`. */
-    refusal: async (delegation: unknown, carried: Carried = {}) => {
-      const text = (await answer(delegation, undefined, carried)).result.content[0]!.text;
+    /** The whole JSON answer to a refused call with `delegation` and with what `carried` adds, in `sessionId` when one is given, or `ran`. */
+    refusal: async (delegation: unknown, carried: Carried = {}, sessionId?: string) => {
+      const text = (await answer(delegation, sessionId, carried)).result.content[0]!.text;
       return text === 'placed' ? 'ran' : (JSON.parse(text) as Record<string, unknown>);
     },
     /** What the gate's server answers a client's handshake. */

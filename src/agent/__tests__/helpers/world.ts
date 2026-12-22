@@ -15,6 +15,7 @@ import { assertHolderBinding, toHolderBindingRequest } from '../../../delegation
 import type { DIDDocument } from '../../../delegation/vc-verifier.types.js';
 import { ProofVerifier } from '../../../proof/verifier.js';
 import { FetchProvider, type AgentIdentity } from '../../../providers/base.js';
+import { MemoryGrantStore } from '../../../providers/grant-store.js';
 import { MemoryNonceCacheProvider } from '../../../providers/memory.js';
 import { NoopFetchProvider } from '../../../providers/runtime-fetch.js';
 import { SystemClockProvider } from '../../../providers/system-clock.js';
@@ -231,12 +232,20 @@ export async function aWorld(shopSets: Pick<KyaOsDelegationConfig, 'holderBindin
     if (usedProofs.down) throw new Error('the store is down');
     return consume(...asked);
   };
+  /** The shop's store of the grants it keeps: a case has a read of it fail. */
+  const keptGrants = Object.assign(new MemoryGrantStore(), { down: false });
+  const getByAgent = keptGrants.getByAgent.bind(keptGrants);
+  keptGrants.getByAgent = async (...asked) => {
+    if (keptGrants.down) throw new Error('the store is down');
+    return getByAgent(...asked);
+  };
   const network = new Network();
   const kyaos = await served(createKyaOsMiddleware(
     {
       identity: shopKey,
       session: { sessionTtlMinutes: 60 },
       nonceCache: usedProofs,
+      grantStore: keptGrants,
       delegation: {
         trustedRootWallets: [WALLET],
         ...shopSets,
@@ -286,7 +295,7 @@ export async function aWorld(shopSets: Pick<KyaOsDelegationConfig, 'holderBindin
       proofVerifier: proofVerifier(),
     })).status;
 
-  return { crypto, network, binds, agent, shop, shopKey, kyaos, wallet: walletServer, person, other, impostor, documents, exchanges, sent, ran, list, usedProofs, agentWith };
+  return { crypto, network, binds, agent, shop, shopKey, kyaos, wallet: walletServer, person, other, impostor, documents, exchanges, sent, ran, list, usedProofs, keptGrants, agentWith };
 }
 
 export type World = Awaited<ReturnType<typeof aWorld>>;

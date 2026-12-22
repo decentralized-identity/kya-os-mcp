@@ -30,6 +30,8 @@ const SAVE = callOf('save_note');
 const RAN = { state: 'answered', result: { content: [{ type: 'text', text: 'save_note ran' }] } };
 /** The outcome of a call whose proof the server could not look up among the used ones, with a grant or without. */
 const PROOF_UNCHECKED = { state: 'refused', error: 'holder_binding_failed', reason: "The request proof could not be checked; the verifier's log says why", unchecked: true };
+/** The outcome of a call without a grant, where the server could not read whether it keeps one. */
+const GRANTS_UNREAD = { state: 'refused', error: 'delegation_invalid', reason: "The grants kept for this call could not be read; the verifier's log says why", unchecked: true };
 
 /** The approval an outcome asks for. */
 function approvalOf(outcome: GrantAgentOutcome<ToolResult>): GrantApproval {
@@ -352,6 +354,15 @@ describe('an agent that holds a grant', () => {
     for (const options of [undefined, { askAgain: true }]) expect(await agent.request(SAVE, options)).toEqual(PROOF_UNCHECKED);
     expect(posts()).toHaveLength(0);
     world.usedProofs.down = false;
+    expect((await agent.request(SAVE)).state).toBe('approval-needed');
+  });
+
+  it('sends nobody anywhere where it holds no grant and the server could not read the ones it keeps', async () => {
+    const agent = world.agentWith();
+    world.keptGrants.down = true;
+    for (const options of [undefined, { askAgain: true }]) expect(await agent.request(SAVE, options)).toEqual(GRANTS_UNREAD);
+    expect(posts()).toHaveLength(0);
+    world.keptGrants.down = false;
     expect((await agent.request(SAVE)).state).toBe('approval-needed');
   });
 

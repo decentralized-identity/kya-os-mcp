@@ -90,7 +90,7 @@ An outage no longer costs a person their grant. The agent keeps a grant the serv
 
 | Your setup | What to do |
 | --- | --- |
-| A host that shows `refused` | Where `outcome.unchecked` is set, say that the server could not check the call, and to try again in a moment. It also comes for a call without a grant, where [the server's store of used proofs](#a-store-of-used-proofs-that-fails) is down. Otherwise the grant may have been stopped. |
+| A host that shows `refused` | Where `outcome.unchecked` is set, say that the server could not check the call, and to try again in a moment. It also comes for a call without a grant, where [the server's store of used proofs](#a-store-of-used-proofs-that-fails) or [its grant store](#a-grant-store-that-fails) is down. Otherwise the grant may have been stopped. |
 | A host that counts on a new link at the second refusal | A stopped grant that the server had taken before still brings one. A new grant the server never took brings one after half a minute, and a grant the server could not check after five minutes. `agent.request(call, { askAgain: true })` brings it sooner. |
 | A server on an earlier release, or a gateway that does not send `unchecked` | Upgrade the server, or [send the member](#a-refusal-says-when-the-grant-could-not-be-checked). Until then the agent takes each refusal as one of a grant that was checked. |
 
@@ -166,6 +166,24 @@ The caller now gets the tool's result, without a proof and with `_meta.proofErro
 | A client that requires a proof | Do not call the tool again for the proof alone. See [a result without its proof](REFERENCE-IMPLEMENTATION.md#specmd-75-a-result-without-its-proof). |
 
 A refusal whose session could not be read now has `_meta.proofError` as well.
+
+### A grant store that fails
+
+A call that carries no grant has the server look for one it kept, in your `grantStore`.
+Where that store failed, the caller got an error with the store's own words, and where it did not answer, the caller got nothing.
+The tool did not run in either case.
+The call is now refused as `delegation_invalid` with `unchecked: true`, after `dependencyTimeoutMs` at most for each read, and the log has what the store said.
+Nobody is asked for a grant meanwhile, since the server cannot tell whether the agent has one.
+
+A call that brings its grant runs, also where the store cannot keep that grant.
+A store that did not answer held up such a call for good.
+It now waits `dependencyTimeoutMs`, and the log line `[kya-os] Grant bind failed` says why the grant was not kept.
+
+| Your setup | What to do |
+| --- | --- |
+| No `grantStore`, so grants are kept in memory | Nothing. |
+| A `grantStore` that can take longer than 5 seconds | Raise `delegation.dependencyTimeoutMs`. |
+| Alerts on a store that is down | Watch for the log line that begins `[kya-os] The grants kept for`. Its code is `runtime_error` or `deadline_exceeded`. |
 
 ### Check wallet grants before deployment
 

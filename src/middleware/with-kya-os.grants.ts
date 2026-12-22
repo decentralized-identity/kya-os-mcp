@@ -26,11 +26,13 @@ import {
 } from "../delegation/delegated-call-proof.js";
 import { delegationCredentialDigest, type ReceivedCredential } from "../delegation/chain-digest.js";
 import { warnOfNoneAmongGrants, warnOfUnnamedProof } from "../delegation/unnamed-proof-warning.js";
+import { KYA_OS_ERROR_CODES } from "../errors.js";
 import { logger } from "../logging/index.js";
+import { answerWithinDeadline } from "../utils/deadline.js";
 import { coded } from "../utils/refusal.js";
-import { loggedWords } from "../utils/thrown-words.js";
+import { loggedWords, WITHHELD_SUFFIX } from "../utils/thrown-words.js";
 import type { MiddlewareDeps } from "./with-kya-os.deps.js";
-import { uncheckedCode } from "./with-kya-os.holder.js";
+import { PROOF_UNCHECKED, uncheckedCode } from "./with-kya-os.holder.js";
 import { carried, KYA_OS_HOLDER_PROOF_META_KEY } from "./request-meta.js";
 
 /**
@@ -55,12 +57,19 @@ export interface GrantLookup {
   /** The agent whose holder proof over this call verified. Its nonce is spent, so nothing after this can check it again. */
   readonly provenAgent?: string;
   /**
-   * Set where no grant resolved and the store of used proofs could not look up the call's proof, so
-   * whose call it is, and whether a grant is kept for it, is not known. Refuse the call: a person asked
-   * for a grant now would give one that the server could not take either.
+   * Set, with what the caller is told, where whether a grant is kept for this call is not known: the
+   * store of used proofs could not look up its proof and no grant resolved without it, or the grant
+   * store could not be read. Refuse the call: the person may have given a grant already.
    */
-  readonly proofUnchecked?: true;
+  readonly unchecked?: { readonly error: string; readonly reason: string };
 }
+
+const UNCHECKED_PROOF = { error: KYA_OS_ERROR_CODES.holder_binding_failed, reason: PROOF_UNCHECKED };
+/** The same for a grant store that failed and one that did not answer: the log alone tells them apart. */
+const UNREAD_GRANTS = {
+  error: KYA_OS_ERROR_CODES.delegation_invalid,
+  reason: `The grants kept for this call could not be read${WITHHELD_SUFFIX}`,
+};
 
 export interface GrantResolution {
   /**
@@ -69,8 +78,8 @@ export interface GrantResolution {
    * Fail-closed, holder-of-key first (agent-anchored, portable), then session
    * reuse only where the configured binding policy permits it. Every path
    * revalidates the retained delegation. Without a grant the call falls through to
-   * the needs_authorization challenge, which is made for the agent it proved, if any, unless its
-   * proof could not be looked up among the used ones.
+   * the needs_authorization challenge, which is made for the agent it proved, if any, unless
+   * whether it has a grant could not be checked.
    */
   resolveExistingGrant(
     toolName: string,
@@ -82,8 +91,8 @@ export interface GrantResolution {
   /**
    * Mint a durable grant from a freshly-verified delegation so the NEXT call —
    * on any instance — resolves via {@link resolveExistingGrant} without
-   * re-pasting the VC. Best-effort: a store failure must not break the
-   * already-authorized response. A grant of a VC-JWT keeps `entryNote`, the
+   * re-pasting the VC. Best-effort: a store that fails, or does not answer in
+   * time, must not break the already-authorized response. A grant of a VC-JWT keeps `entryNote`, the
    * entry note the call carried beside it, when it is a string, so its root
    * is admitted again as it was.
    */
@@ -121,6 +130,7 @@ export function createGrantResolution(
     holderBindingMode,
     holderBindingVerifier,
     requestBindingMode,
+    dependencyTimeoutMs,
   } = deps;
   const hash = (bytes: Uint8Array): Promise<string> => cryptoProvider.hash(bytes);
 
@@ -307,6 +317,16 @@ export function createGrantResolution(
     return first;
   }
 
+  /** The grants `ask` reads from the store, or `unread`, with the store's words in the log, where it fails or does not answer in time. */
+  async function readGrants(toolName: string, ask: () => Promise<Grant[]>): Promise<Grant[] | "unread"> {
+    try {
+      return await answerWithinDeadline("the grant store", ask, dependencyTimeoutMs);
+    } catch (error) {
+      logger.warn(`[kya-os] The grants kept for "${toolName}" could not be read: ${loggedWords(error)}`, coded(uncheckedCode(error)));
+      return "unread";
+    }
+  }
+
   async function resolveExistingGrant(
     toolName: string,
     args: Record<string, unknown>,
@@ -316,11 +336,13 @@ export function createGrantResolution(
   ): Promise<GrantLookup> {
     const prover = await provenHolder(toolName, args, requestMeta);
     const holder = prover === "unchecked" ? undefined : prover;
-    const proven: GrantLookup = prover === "unchecked" ? { proofUnchecked: true } : holder === undefined ? {} : { provenAgent: holder.agentDid };
+    const proven: GrantLookup = prover === "unchecked" ? { unchecked: UNCHECKED_PROOF } : holder === undefined ? {} : { provenAgent: holder.agentDid };
     if (holder !== undefined) {
       // A session-bound grant is usable only from its own session; an
       // agent-anchored (session-less) grant is portable across transports.
-      const grants = (await grantStore.getByAgent(holder.agentDid, [scopeId])).filter(
+      const kept = await readGrants(toolName, () => grantStore.getByAgent(holder.agentDid, [scopeId]));
+      if (kept === "unread") return { unchecked: UNREAD_GRANTS };
+      const grants = kept.filter(
         (grant) => grant.agentDid === holder.agentDid && (grant.sessionId === undefined || grant.sessionId === sessionId),
       );
       const agentGrant = await firstAdmitted(grants, scopeId, holder);
@@ -332,7 +354,8 @@ export function createGrantResolution(
     }
 
     if (sessionId) {
-      const grants = await grantStore.getBySession(sessionId, [scopeId]);
+      const grants = await readGrants(toolName, () => grantStore.getBySession(sessionId, [scopeId]));
+      if (grants === "unread") return { unchecked: UNREAD_GRANTS };
       for (const grant of grants) {
         if (grant.sessionId !== sessionId) continue;
         // Enforce applies to every did:key retry, even with a session bearer.
@@ -408,7 +431,7 @@ export function createGrantResolution(
         ...(expiresAt !== undefined ? { expiresAt } : {}),
         status: "active",
       };
-      await grantStore.bind(grant);
+      await answerWithinDeadline("the grant store", () => grantStore.bind(grant), dependencyTimeoutMs);
     } catch (error) {
       logger.error("[kya-os] Grant bind failed", {
         scope: scopeId,

@@ -482,6 +482,7 @@ implementation for **every** runtime-state seam — the nonce cache
 flows, and sessions are shared across instances and survive restarts.
 
 A `SessionStore` that is down costs a result its proof, and never the caller the result: see [a result without its proof](REFERENCE-IMPLEMENTATION.md#specmd-75-a-result-without-its-proof).
+While a `GrantStore` is down, a call that brings its grant runs as before. One that relies on a kept grant is refused with `unchecked: true`, and nobody is asked for a new one: see [a grant the server refuses](REFERENCE-IMPLEMENTATION.md#a-grant-the-server-refuses).
 
 Delegation grants must retain their original signed evidence: `credentialJwt` for VC-JWTs, or `delegationCredential` for object VCs.
 `wrapWithDelegation` revalidates that evidence with the same verifier as a directly presented credential on every reuse, including chain resolution, audience, scope, expiry, and the configured status, revocation and operator's list checks.

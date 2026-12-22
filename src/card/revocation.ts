@@ -298,11 +298,18 @@ function failedClosed(code: RefusalCode, reason?: string): RevocationStatus & Co
  *   `maxClockSkewMs` not one it can hold a bound with.
  */
 export function createRevocationChecker(deps: RevocationCheckerDeps): BitstringRevocationChecker {
-  return buildRevocationChecker(deps, true);
+  const read = buildRevocationChecker(deps, true);
+  // The public checker always uses the policy supplied by its owner at construction.
+  const checker: BitstringRevocationChecker = (entry, context) => read(entry, context);
+  if (deps.verifyStatusList === undefined) markUnauthenticated(checker);
+  markStatusPurpose(checker, deps.statusPurpose ?? STATUS_PURPOSE_REVOCATION);
+  return checker;
 }
 
-/** Only internal diagnostic readers omit the operator warning for deliberately unreadable lists. */
-export function buildRevocationChecker(deps: RevocationCheckerDeps, reportFailures: boolean): BitstringRevocationChecker {
+// A gateway can share verified list history across calls while holding each to its own server's policy.
+type StatusRead = (entry: RevocationStatusEntry, context?: StatusCheckContext, issuers?: StatusListIssuers) => Promise<RevocationStatus>;
+
+export function buildRevocationChecker(deps: RevocationCheckerDeps, reportFailures: boolean): StatusRead {
   assertStatusListIssuers(deps.statusListIssuers);
   if (deps.statusListIssuers !== undefined && deps.verifyStatusList === undefined) {
     throw new TypeError('statusListIssuers is set but verifyStatusList is not, so no status list is held to an issuer');
@@ -319,6 +326,7 @@ export function buildRevocationChecker(deps: RevocationCheckerDeps, reportFailur
   const read = async function check(
     entry: RevocationStatusEntry,
     context?: StatusCheckContext,
+    issuers?: StatusListIssuers,
   ): Promise<RevocationStatus> {
     try {
       if (!isRecord(entry)) throw new RefusalError('delegation_malformed', `revocation: the status entry (${describeValue(entry)}) is not an object`);
@@ -326,7 +334,7 @@ export function buildRevocationChecker(deps: RevocationCheckerDeps, reportFailur
       if (!entryPurpose.valid) throw new RefusalError('delegation_malformed', `revocation: ${entryPurpose.reason}`);
       const entrySize = acceptEntrySize(entry.statusSize);
       if (!entrySize.valid) throw new RefusalError('delegation_malformed', `revocation: ${entrySize.reason}`);
-      const { statusListIssuers } = deps;
+      const statusListIssuers = issuers ?? deps.statusListIssuers;
       const heldTo = deps.verifyStatusList ? boundContext(context ?? carriedContext(entry)) : undefined;
       // The entry is read whole before its list is fetched, so one that no list could answer is
       // refused as malformed, which asking again does not change, and never as a list that could
@@ -338,9 +346,12 @@ export function buildRevocationChecker(deps: RevocationCheckerDeps, reportFailur
       const expectation = heldTo
         ? statusListExpectationFor({ statusListCredential, statusPurpose: wantedPurpose }, heldTo, statusListIssuers)
         : undefined;
-      // A hop the operator named, bound by statusListIssuers or a verified pinned root's own list on
-      // that root's own did:web origin, is read on any host.
-      const operatorNamed = operatorNamedHops(statusListCredential, context ?? carriedContext(entry), statusListIssuers);
+      if (issuers !== undefined && expectation?.keeper.why === 'root-wallet') {
+        throw new RefusalError('configuration_error', 'statusListIssuers must bind the wallet grant’s list URL or HTTPS origin to its admitting wallet');
+      }
+      // A per-server signer assignment confers no network privileges. Only the fetch owner's
+      // own bindings and verified pinned roots can mark a request as operator-named.
+      const operatorNamed = operatorNamedHops(statusListCredential, context ?? carriedContext(entry), deps.statusListIssuers);
       const credential = await fetchStatusList(statusListCredential, deps.fetch, operatorNamed, deps.verifyStatusList !== undefined);
       const verdict =
         expectation === undefined
@@ -385,13 +396,10 @@ export function buildRevocationChecker(deps: RevocationCheckerDeps, reportFailur
     }
   };
   // The list read and its proof check share one deadline, and a miss fails closed as a throw does.
-  const checker: BitstringRevocationChecker = (entry, context) =>
-    answerWithinDeadline('the status list read', () => read(entry, context), timeoutMs).catch(() =>
+  return (entry, context, issuers) =>
+    answerWithinDeadline('the status list read', () => read(entry, context, issuers), timeoutMs).catch(() =>
       failedClosed('deadline_exceeded'),
     );
-  if (deps.verifyStatusList === undefined) markUnauthenticated(checker);
-  markStatusPurpose(checker, wantedPurpose);
-  return checker;
 }
 
 /**

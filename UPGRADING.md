@@ -2,6 +2,15 @@
 
 This file holds the detail behind the Upgrading entries in CHANGELOG.md: the steps for each setup, the limits, and the tables of changed refusal reasons.
 
+## Configuring status list signers
+
+Existing wallet integrations can leave `statusListIssuers` unset. The built-in reader continues to require the admitting wallet's signature.
+To opt in, first deploy a reader that understands the setting. Older versions can ignore it.
+
+1. Get the authorized URLs from the operator. Keep the URLs for outstanding grants when rotating lists. Never infer a binding from the grant itself.
+2. Set `delegation.statusListIssuers` on the middleware or pass `statusListIssuers` with the server on each standalone check. Use a map such as `{ 'did:web:wallet.example': ['https://lists.example/status/1'] }`. A custom `statusListResolver` must enforce the policy itself.
+3. Check a valid grant and a revoked grant for each server. Verify that an unassigned wallet list fails with `configuration_error`. An empty map refuses every root relying on an entry note. To restore the previous behavior, omit the option.
+
 ## Upgrading grant agents from 1.30.0
 
 `createGrantAgent` remembers which issuer first granted the agent access at its server. A later grant from another issuer requires explicit approval. The server still checks the signature on each call.

@@ -11,7 +11,7 @@ import { ADDRESS_PINNING } from "../utils/fetch-port.js";
 import type { DIDDocument, DIDResolver, StatusListResolver, VerificationMethod } from "../delegation/vc-verifier.types.js";
 import type { DelegationCredentialVerifier } from "../delegation/vc-verifier.js";
 import type { PrivateNetworkTransport } from "../utils/private-network-rule.js";
-import { createStatusListReader } from "../delegation/status-list-reader.js";
+import { createStatusListReaders } from "../delegation/status-list-reader.js";
 
 /** The top-level domain no one can register or resolve (RFC 6761), on which every DID of a probe is. */
 const PROBE_TLD = "probe.invalid";
@@ -192,6 +192,7 @@ export interface ProbeKit {
     didResolver: DIDResolver;
     statusListResolver?: StatusListResolver;
     useFixtureList: boolean;
+    explicitSigners: boolean;
     development: boolean;
     dependencyTimeoutMs: number;
     verifierOver: (resolver: DIDResolver, statuses: StatusListResolver | undefined, kept: boolean) => DelegationCredentialVerifier;
@@ -214,14 +215,16 @@ function makeKit(parties: Parties, listFetch: ProbeKit["listFetch"], listSigner 
   let readers: ProbeReaders | undefined;
   return {
     listFetch,
-    readers({ didResolver: own, statusListResolver, useFixtureList, dependencyTimeoutMs, development, verifierOver }) {
+    readers({ didResolver: own, statusListResolver, useFixtureList, explicitSigners, dependencyTimeoutMs, development, verifierOver }) {
       if (readers) return readers;
       const didResolver: DIDResolver = {
         resolve: async did => documents.get(did) ?? (isProbeDid(did) ? null : await own.resolve(did)),
         ...(own.methods === undefined ? {} : { methods: own.methods }),
       };
       const statuses = useFixtureList
-        ? createStatusListReader({ fetchProvider: listFetch, didResolver, dependencyTimeoutMs, cacheTtlMs: 0, development, reportFailures: false })
+        ? createStatusListReaders({ fetchProvider: listFetch, didResolver, dependencyTimeoutMs, cacheTtlMs: 0, development, reportFailures: false })(
+            explicitSigners ? { [wallet.did]: [LIST, OTHER_LIST] } : undefined,
+          )
         : statusListResolver;
       readers = { verifier: verifierOver(didResolver, statuses, false), didResolver };
       return readers;

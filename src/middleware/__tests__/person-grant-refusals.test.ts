@@ -33,6 +33,14 @@ describe('a correct server', () => {
     for (const one of report.cases) expect(one.expected, one.name).toContain(one.code);
   });
 
+  it('checks the fixture wallet and lists in isolation even with production signer assignments', async () => {
+    const statusListIssuers = { 'did:web:real-wallet.example': ['https://lists.example'] };
+    const report = await runPersonGrantRefusals(checkOf(), { ...SERVER, statusListIssuers });
+    expect(report.status).toBe('passed');
+    expect(report.control).toBe('admitted');
+    expect(report.cases).toHaveLength(22);
+  });
+
   it('has a case for each part of the profile: the note, the audience and end, the agent\'s proof taken once, and the status list', async () => {
     const { cases } = await runPersonGrantRefusals(checkOf(), SERVER);
     const names = new Set(cases.map((one) => one.name));

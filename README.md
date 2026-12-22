@@ -513,7 +513,21 @@ The agent must be a did:key, and your `nonceCache` must have an atomic `consume(
 A wallet's DID is read as a pinned root's is; the person's, whose root a note admits, is not pinned and is read under the private-network rule.
 The note's format and the order of its checks are in [REFERENCE-IMPLEMENTATION.md](./REFERENCE-IMPLEMENTATION.md#a-root-admitted-by-a-wallets-entry-note), which is non-normative: no specification requires a verifier to take a note.
 Only the credential the call presents can be admitted so: a root that `resolveDelegationChain` returns needs `trustedRootIssuers`.
-The status list the root's own entry names is kept by the wallet, so a list the wallet signed is read with no `statusListIssuers` entry, and with no `statusListResolver` the gate of a server that lists wallets reads it itself.
+By default, the built-in reader expects the wallet that admitted the grant to sign its status list.
+To specify which lists that wallet may sign, set `delegation.statusListIssuers` from your server configuration.
+
+```ts
+const delegation = {
+  trustedRootWallets: ['did:web:wallet.example'],
+  statusListIssuers: { 'did:web:wallet.example': ['https://lists.example/status/1'] },
+};
+```
+
+Use an exact URL, or an HTTPS origin such as `https://lists.example` only if the wallet signs every list there.
+Once you supply the map, even `{}`, a wallet-admitted grant needs a matching assignment.
+With `createPresentedGrantCheck`, pass the map alongside `serverDid` in `check(call, server)`.
+If you provide a custom `statusListResolver`, configure signer policy there and omit the map.
+
 Before it reads any status list or checks any credential's signature, the gate checks every link of the chain and then that the root is admitted, for object credentials and VC-JWTs alike; only an entry note's check reads a DID before then, the wallet's and the person's.
 It then verifies each credential root first, with a key from its issuer's DID document, and reads a credential's status list only after that signature verifies, so a listed issuer still needs a valid signature.
 For a re-delegation, the chain comes from `resolveDelegationChain`, which runs before these checks and must bound its own I/O.

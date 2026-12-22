@@ -41,7 +41,7 @@ import type { KyaOsDelegationConfig } from "./with-kya-os.config-types.js";
 import type { DelegationCheck } from "./with-kya-os.delegation-check.js";
 import { sanitizeForMessage } from "./with-kya-os.helpers.js";
 import { assertAtomicNonces, checkHolder, proveBareCall } from "./with-kya-os.holder.js";
-import { createPresentationCheck, type CallTrust } from "./with-kya-os.presentation.js";
+import { createPresentationCheck, type CallTrust, type PresentationCheck } from "./with-kya-os.presentation.js";
 import { registerProbeHost } from "./person-grant-probe-kit.js";
 
 /** What {@link createPresentedGrantCheck} is built from: how grants are read, and nothing of whose roots are taken. */
@@ -57,15 +57,14 @@ export interface PresentedGrantCheckOptions {
    * The gate's `delegation` options that say how a grant is read, refused when they are wrong as
    * `withKyaOs` refuses them. Whose roots are taken is said with each call ({@link PresentedGrantServer}).
    * With no `statusListResolver` the check reads status lists itself, through `fetchProvider`, and
-   * checks each list's proof. It takes a list signed by the wallet that admitted the grant's root, or
-   * by the grant's issuer for a root `trustedRootIssuers` names; where another DID signs them, give a
-   * `statusListResolver` that is told so. The fetches and the cache of one given here are the host's own.
+   * checks each list's proof. Set `statusListIssuers` on the server passed to `check` to assign
+   * signers. A custom `statusListResolver` owns signer policy, fetches and caching itself.
    * A wallet or an issuer on a private or local host is read only under `development`, or through a
    * `fetchProvider` that admits such hosts.
    */
   delegation?: Omit<
     KyaOsDelegationConfig,
-    "trustedRootIssuers" | "trustedRootWallets" | "operatorList" | "allowAnyRootIssuer" | "verificationCache" | "refusalSuite"
+    "trustedRootIssuers" | "trustedRootWallets" | "statusListIssuers" | "operatorList" | "allowAnyRootIssuer" | "verificationCache" | "refusalSuite"
   >;
   /** How long a DID document is kept, in milliseconds: a finite number, 0 or more. Default 300,000. */
   didCacheTtlMs?: number;
@@ -95,6 +94,8 @@ export interface PresentedGrantServer {
    * the call.
    */
   trustedRootWallets?: readonly string[] | (() => Promise<readonly string[]>);
+  /** As `delegation.statusListIssuers`, specific to this server and snapshotted for this check. */
+  statusListIssuers?: KyaOsDelegationConfig["statusListIssuers"];
   /** As `delegation.operatorList`. */
   operatorList?: OperatorList;
 }
@@ -220,7 +221,7 @@ export interface PresentedGrantCheck {
 }
 
 /** The options of `delegation` that say whose roots are taken, or keep an answer, which no instance does. */
-const SAID_WITH_EACH_CALL = ["trustedRootIssuers", "trustedRootWallets", "operatorList"] as const;
+const SAID_WITH_EACH_CALL = ["trustedRootIssuers", "trustedRootWallets", "statusListIssuers", "operatorList"] as const;
 const NOT_TAKEN = ["allowAnyRootIssuer", "verificationCache", "refusalSuite"] as const;
 
 /** Refuse the options of `delegation` this check takes elsewhere or not at all, which a caller without types could still give. */
@@ -235,9 +236,9 @@ function assertReadingOptions(delegation: KyaOsDelegationConfig | undefined): vo
 }
 
 /** `server` as the trust a call is held to, once it is one; throws a `TypeError` naming what is wrong with it. */
-function trustOf(server: PresentedGrantServer): CallTrust {
+function trustOf(server: PresentedGrantServer, presentation: PresentationCheck): CallTrust {
   if (!isRecord(server)) throw new TypeError("[kya-os] check(call, server) must be given the server the call is to");
-  const { serverDid, trustedRootIssuers, trustedRootWallets, operatorList } = server;
+  const { serverDid, trustedRootIssuers, trustedRootWallets, operatorList, statusListIssuers } = server;
   if (trustedRootIssuers === undefined && trustedRootWallets === undefined) {
     throw new TypeError("[kya-os] server must say whose roots it takes: give trustedRootIssuers or trustedRootWallets");
   }
@@ -249,6 +250,7 @@ function trustOf(server: PresentedGrantServer): CallTrust {
     ...(trustedRootIssuers === undefined ? {} : { trustedRootIssuers }),
     ...(trustedRootWallets === undefined ? {} : { trustedRootWallets }),
     ...(operatorList === undefined ? {} : { operatorList }),
+    ...(statusListIssuers === undefined ? {} : { statusListResolver: presentation.forIssuers(statusListIssuers) }),
   };
 }
 
@@ -347,7 +349,7 @@ export function createPresentedGrantCheck(options: PresentedGrantCheckOptions): 
     async check(call, server) {
       let trust: CallTrust;
       try {
-        trust = trustOf(server);
+        trust = trustOf(server, presentation);
       } catch (error) {
         logger.error(`[kya-os] A presented grant was refused, as its server is not set up: ${loggedWords(error)}`);
         return refusedGrant("configuration_error", "This server is not set up to check a grant");
@@ -374,7 +376,7 @@ export function createPresentedGrantCheck(options: PresentedGrantCheckOptions): 
   };
   // The suite of `runPersonGrantRefusals` reaches this check by a private entry, never by a member of it, for the server it is given.
   registerProbeHost(checker, (server) => {
-    const trust = trustOf(server as PresentedGrantServer);
+    const trust = trustOf(server as PresentedGrantServer, presentation);
     return {
       cryptoProvider,
       serverDid: trust.serverDid,

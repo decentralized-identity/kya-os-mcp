@@ -21,6 +21,7 @@ import type {
 } from "./with-kya-os.types.js";
 import type { MiddlewareDeps, AttachOutcomeProof, RequireProofLayer } from "./with-kya-os.deps.js";
 import type { GrantResolution } from "./with-kya-os.grants.js";
+import type { ApprovalPage } from "./with-kya-os.approval-page.js";
 import type { ChallengeBuilder, DelegationGateConfig } from "./with-kya-os.challenge.js";
 import { sanitizeForMessage, withoutControlArgs } from "./with-kya-os.helpers.js";
 import { checkHolder, PROOF_UNCHECKED, type HolderRule } from "./with-kya-os.holder.js";
@@ -84,6 +85,8 @@ function chainOf(
 export interface DelegationGateWiring {
   delegationVerification: DelegationVerification;
   challenges: ChallengeBuilder;
+  /** The server's own approval page, told of each grant a call is let in under. */
+  approvalPage: ApprovalPage | undefined;
   attachOutcomeProof: AttachOutcomeProof;
   requireProofLayer: RequireProofLayer;
   resolveExistingGrant: GrantResolution["resolveExistingGrant"];
@@ -363,6 +366,7 @@ export function createDelegationGate(
       await bindGrantOnSuccess(
         vc, delegationArg, isJwt, sessionId, config.scopeId, responsibleParty, check.expiresAt, entryNote,
       );
+      await wiring.approvalPage?.noteGrant(vc, config.scopeId);
 
       logger.debug(
         `[kya-os] Delegation verified for "${toolName}", scope "${config.scopeId}"`,

@@ -128,7 +128,7 @@ export class WalletServer {
     if (!signed.valid) return refusalOf(403, 'agent_request_unsigned');
     const id = randomBytes(18).toString('base64url');
     this.kept.set(id, { request: read, name: name as string, loopback: loopback as string, state: 'asking', wrong: 0 });
-    return answerOf(201, { id, created: read.iat, expires: read.iat + 300, url: `${SHEET}#${id}` });
+    return answerOf(201, { id, created: read.iat, expires: read.exp, url: `${SHEET}#${id}` });
   }
 
   private async collect(id: string, { agentDid, code, ...body }: Record<string, unknown>): Promise<Response> {
@@ -188,7 +188,7 @@ export async function statusListOf(wallet: Wallet, stopped: readonly number[]) {
 }
 
 /** The world a case runs in. Its shop lists the wallet and sets nothing beside that, but for what `shopSets`. */
-export async function aWorld(shopSets: Pick<KyaOsDelegationConfig, 'holderBinding' | 'askTogether'> = {}) {
+export async function aWorld(shopSets: Pick<KyaOsDelegationConfig, 'holderBinding' | 'askTogether' | 'approvalPage' | 'trustedRootWallets'> = {}) {
   const [{ key: shopKey, document: shopDocument }, wallet, person, other, impostor, agent] = await Promise.all([
     serverAt(SHOP), walletAt(WALLET), personAt(PERSON), personAt(OTHER_PERSON), personAt(IMPOSTOR), agentKey(),
   ]);
@@ -238,8 +238,8 @@ export async function aWorld(shopSets: Pick<KyaOsDelegationConfig, 'holderBindin
       session: { sessionTtlMinutes: 60 },
       nonceCache: usedProofs,
       delegation: {
-        ...shopSets,
         trustedRootWallets: [WALLET],
+        ...shopSets,
         didResolver: { resolve: async (did) => documents.get(did) ?? null },
         statusListResolver: {
           checkStatus: async () => {
@@ -286,7 +286,7 @@ export async function aWorld(shopSets: Pick<KyaOsDelegationConfig, 'holderBindin
       proofVerifier: proofVerifier(),
     })).status;
 
-  return { crypto, network, binds, agent, shop, shopKey, wallet: walletServer, person, other, impostor, documents, exchanges, sent, ran, list, usedProofs, agentWith };
+  return { crypto, network, binds, agent, shop, shopKey, kyaos, wallet: walletServer, person, other, impostor, documents, exchanges, sent, ran, list, usedProofs, agentWith };
 }
 
 export type World = Awaited<ReturnType<typeof aWorld>>;

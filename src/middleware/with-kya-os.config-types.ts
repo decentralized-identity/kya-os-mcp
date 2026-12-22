@@ -20,6 +20,7 @@ export interface KyaOsAuditTrail {
   includeToolNames?: boolean;
 }
 import type { RefusalSuite } from "./person-grant-probe-kit.js";
+import type { ApprovalPageSettings } from "./with-kya-os.approval-page.js";
 import type { GrantStore } from "../providers/grant-store.js";
 import type { SessionConfig } from "../session/manager.js";
 import type { StatusListIssuers } from "../utils/statuslist-keeper.js";
@@ -232,6 +233,23 @@ export interface KyaOsDelegationConfig {
    * one a person cannot be asked for (`isGrantScope`).
    */
   askTogether?: readonly string[];
+  /**
+   * Your own page where a person approves, so that an agent shows them a short link on your host and not
+   * a wallet's: the page's address, or `{ url, store }`. It needs `trustedRootWallets`.
+   *
+   * An agent is given `<the page>#<the request's id>`, as the answer's `approvalUrl`. The page asks your
+   * server for that id, and your server asks the middleware's `approvalRequest(id)`, which says what is
+   * asked and until when, gives the wallet's link to open, and says when the agent has been let in.
+   *
+   * The address is https on the host the server's DID names, or http on a local host, since an agent
+   * shows no other; for a page elsewhere, redirect from one there. Creating the middleware throws a
+   * `TypeError` for any other.
+   *
+   * What the page asks for is kept for a quarter of an hour in the `store`, which every instance of the server
+   * must read. Without one it is kept in memory, for a server of one instance, with a warning. While the
+   * store fails, agents show the wallet's page, as on a server that sets none.
+   */
+  approvalPage?: string | ApprovalPageSettings;
   /**
    * Accept a delegation from any issuer, by name: the opt-out from
    * `trustedRootIssuers` for a server that gates a tool on a delegation

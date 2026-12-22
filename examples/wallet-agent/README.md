@@ -59,7 +59,7 @@ add_note answered: Saved. Notes: 1
 
 - `did:key:z6Mk...` is your agent's own name, which the wallet shows you. A grant is made out to it, so a copy of the grant is of no use to another agent.
 - `notes:write` is the scope the server asks for. The wallet asks you for that scope and nothing more.
-- The link is open for five minutes. You can type other calls while the agent waits.
+- The link is open for ten minutes. You can type other calls while the agent waits.
 - The agent shows who the grant says it is issued by, and takes later grants only of that issuer. Compare it with your wallet's name for you.
 - The next `add_note` runs at once, under the same grant.
 
@@ -211,8 +211,9 @@ It adds the grant and a new proof to each call in `params._meta`, so a model tha
 ### 5. The link
 
 Show `approval.url` whole, with the scopes in `approval.scopes`, where the person already talks to your agent.
+It is a page of the server's own where the server has one, which leads on to the wallet, and the wallet's page otherwise. `approval.walletUrl` is always the wallet's.
 Do not shorten it or wrap it in another address.
-A server's answer can hold a link of its own, `authorizationUrl`: do not show that one.
+A server's answer can hold links of its own, `authorizationUrl` and `approvalUrl`: do not take one from there. The agent has checked the one in `approval.url`.
 
 ### 6. The wait
 
@@ -278,7 +279,7 @@ A call that only a newer grant of another issuer covers asks the person again, a
 
 ## Rules for your agent
 
-- Never open the wallet's page in a browser your agent drives, and never approve for the person.
+- Never open either page in a browser your agent drives, and never approve for the person.
 - Never ask for a passkey, a password or a recovery code. The one code to ask for is the one the wallet's page shows after the approval.
 - Never print the key, a grant or a proof in a log, or in anything the model reads.
 - Never make calls in a loop with a grant the server refused.

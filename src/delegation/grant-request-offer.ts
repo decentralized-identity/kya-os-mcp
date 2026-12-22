@@ -25,6 +25,12 @@ export interface GrantRequestOffer extends GrantRequestTerms {
    * ({@link GRANT_REQUEST_MAX_SCOPES}) are not asked together.
    */
   readonly askTogether?: Readonly<Record<string, GrantTerms>>;
+  /**
+   * Gives the address of the server's own page for a request it just signed, as it travels, once the page can read it by
+   * that address: `https` on the host the server's DID names, with the request's id (`jti`) as its fragment, which is all an
+   * agent of this library shows. The answer then has it as `approvalUrl`. `undefined`, or a throw, leaves it out.
+   */
+  readonly approvalPage?: (signedRequest: string) => Promise<string | undefined>;
 }
 
 /** What a tool asks of a grant for its scope. */
@@ -50,7 +56,8 @@ function askedWith(needed: readonly string[], { askTogether = {} }: GrantRequest
  * - `audience`, the server's DID, which the agent addresses its proofs to, and `wallets`, the wallets
  *   the server lists;
  * - for `agentDid`, `signedRequest`, the request for the answer's scopes, and the answer's link with
- *   the request in its fragment. A `display.qrUrl` that is the answer's link stays its link.
+ *   the request in its fragment. A `display.qrUrl` that is the answer's link stays its link;
+ * - `approvalUrl`, where the offer's `approvalPage` gives one for the request.
  *
  * Give what the call says the agent `accepts` (its `_meta["org.kya-os/agent-accepts"]`) as it came: an agent
  * that takes a grant of less is asked for the offer's `askTogether` where the answer needs one of them. The
@@ -68,7 +75,7 @@ export async function offerGrantRequest(
   agentDid?: string,
   accepts?: unknown,
 ): Promise<NeedsAuthorizationError> {
-  const { identity, askTogether = {}, ...own } = offer;
+  const { identity, askTogether = {}, approvalPage, ...own } = offer;
   const wallets = [...new Set(offer.wallets)].slice(0, GRANT_REQUEST_MAX_WALLETS);
   if (wallets.length === 0 || didHost(identity.did) === undefined) return error;
   const answer = { ...error, audience: identity.did, wallets };
@@ -82,12 +89,24 @@ export async function offerGrantRequest(
     logger.warn(`[kya-os] A needs_authorization answer carries no signed request: ${loggedWords(refused)}`);
     return answer;
   }
+  const approvalUrl = await pageFor(signedRequest, approvalPage);
   const authorizationUrl = grantRequestLink(error.authorizationUrl, signedRequest);
   const { display } = error;
   return {
     ...answer,
     signedRequest,
+    ...(approvalUrl === undefined ? {} : { approvalUrl }),
     authorizationUrl,
     ...(display?.qrUrl === error.authorizationUrl ? { display: { ...display, qrUrl: authorizationUrl } } : {}),
   };
+}
+
+/** The server's own page for `signedRequest`, where it has one that gave an address. */
+async function pageFor(signedRequest: string, approvalPage: GrantRequestOffer['approvalPage']): Promise<string | undefined> {
+  try {
+    return await approvalPage?.(signedRequest);
+  } catch (refused) {
+    logger.warn(`[kya-os] A needs_authorization answer carries no approvalUrl: ${loggedWords(refused)}`);
+    return undefined;
+  }
 }

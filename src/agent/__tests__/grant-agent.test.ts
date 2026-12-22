@@ -68,7 +68,7 @@ describe('an agent with no grant', () => {
     expect(request).toMatchObject({ iss: SHOP, aud: [WALLET], sub: world.agent.did, scopes: ['notes:write'] });
     expect(approval).toMatchObject({
       id: [...world.wallet.kept.keys()][0], url: `${SHEET}#${approval.id}`,
-      wallet: WALLET, server: SHOP, scopes: ['notes:write'], expires: request.iat + 300,
+      wallet: WALLET, server: SHOP, scopes: ['notes:write'], expires: request.iat + 600,
     });
     // Called bare, to learn the server's DID, then with a proof, which the server signs the request for.
     expect(world.sent.map(carries)).toEqual([[], ['agent-accepts', 'holder-proof']]);
@@ -609,7 +609,7 @@ describe('a server whose word the agent does not take', () => {
       await signed({ agentDid: stranger.did }),
       await signed({ identity: { ...world.shopKey, did: 'did:web:shop.example:other', kid: 'did:web:shop.example:other#key-1' } }),
       await signed({ identity: { ...world.shopKey, privateKey: stranger.privateKey } }),
-      await signed({ now: now - 301 }),
+      await signed({ now: now - 601 }),
     ];
     for (const signedRequest of requests) {
       expect(await faultWith((answer) => ('signedRequest' in answer ? { ...answer, signedRequest } : answer))).toBe('request_invalid');

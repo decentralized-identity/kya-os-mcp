@@ -288,6 +288,11 @@ export interface NeedsAuthorizationError {
    * what the agent hands a wallet (REFERENCE-IMPLEMENTATION.md, "A grant request a server signs").
    */
   signedRequest?: string;
+  /**
+   * The server's own page where the person answers `signedRequest`, with the request's id as its fragment
+   * (`delegation.approvalPage`). It is unsigned: an agent shows it only where it is on the host the server's DID names.
+   */
+  approvalUrl?: string;
   [key: string]: unknown;
 }
 

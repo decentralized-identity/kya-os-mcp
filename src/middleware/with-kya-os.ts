@@ -43,6 +43,7 @@ import type { MiddlewareDeps } from "./with-kya-os.deps.js";
 import { createDelegationVerification } from "./with-kya-os.delegation-verify.js";
 import { createChallengeBuilder } from "./with-kya-os.challenge.js";
 import { createGrantResolution } from "./with-kya-os.grants.js";
+import { createApprovalPage } from "./with-kya-os.approval-page.js";
 import { createPolicyGate } from "./with-kya-os.policy-gate.js";
 import { assertAtomicNonces } from "./with-kya-os.holder.js";
 import { createDelegationGate } from "./with-kya-os.delegation-gate.js";
@@ -256,12 +257,15 @@ export function createKyaOsMiddleware(
   const { resolveExistingGrant, bindGrantOnSuccess } =
     createGrantResolution(deps, delegationVerification.verifyEncodableDelegation);
 
+  const approvalPage = createApprovalPage(deps, delegationVerification);
+
   // The gate is the only way a delegation, or a grant minted from one, is accepted, so a tool is
   // wrapped only once the server has said whose authority it trusts.
   const { wrapWithDelegation } = requiringRootIssuers(
     createDelegationGate(deps, {
       delegationVerification,
-      challenges: createChallengeBuilder(deps, delegationVerification),
+      challenges: createChallengeBuilder(deps, delegationVerification, approvalPage),
+      approvalPage,
       attachOutcomeProof: session.attachOutcomeProof,
       requireProofLayer: session.requireProofLayer,
       resolveExistingGrant,
@@ -303,6 +307,10 @@ export function createKyaOsMiddleware(
     wrapWithDelegation,
     withPolicyGate,
     proveOutcome,
+    approvalRequest: async (id) => {
+      if (approvalPage === undefined) throw new Error("[kya-os] approvalRequest needs delegation.approvalPage, the page that asks it");
+      return approvalPage.read(id);
+    },
     refusalReport: () => startup?.report,
   };
 

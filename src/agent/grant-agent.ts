@@ -1,8 +1,9 @@
 /**
  * An agent that calls one MCP server and, where the server needs a grant a person gives, has that
  * person asked: it takes the request the server signed (../delegation/grant-request.ts) to the wallet
- * the request names, gives its host the wallet's page to show the person, collects the grant with the
- * one-time code the page gave them, and makes each later call with the grant.
+ * the request names, gives its host the page to show the person, the server's own where it has one and
+ * else the wallet's, collects the grant with the one-time code the wallet gave them, and makes each
+ * later call with the grant.
  *
  * It sends nothing itself: the host gives it a `send`, over whatever MCP client it has. What it adds to
  * a request rides the request's `params._meta`, outside the tool's arguments, so a model that writes
@@ -31,7 +32,7 @@ import { GrantAgentError } from './grant-agent-error.js';
 import { heldGrantOf, restoreGrant, type HeldGrant, type IssuedGrant } from './held-grant.js';
 import { createIssuerKeeper, type IssuerChange } from './issuer-keeper.js';
 import { grantRefusalIn, INSUFFICIENT_SCOPE, needsGrantIn, type Answer, type NeedsGrant } from './server-answer.js';
-import { checkedRequest, dialledServer, serverNamed } from './server-word.js';
+import { checkedRequest, dialledServer, serverNamed, serverPage } from './server-word.js';
 import { collect, handIn, walletAddress, type WalletCaller } from './wallet-client.js';
 
 export type { HeldGrant } from './held-grant.js';
@@ -105,8 +106,13 @@ export type CollectOutcome =
 export interface GrantApproval {
   /** The wallet's id for it, which a return to a {@link Loopback} names. */
   readonly id: string;
-  /** The wallet's page where the person answers. Show it whole, and never open it in a browser the agent drives. */
+  /**
+   * The page where the person answers: the server's own, which leads on to the wallet, or the wallet's where the
+   * server has none. Show it whole, and never open it in a browser the agent drives.
+   */
   readonly url: string;
+  /** The wallet's page for the request, whatever `url` is. */
+  readonly walletUrl: string;
   /** The wallet's DID. */
   readonly wallet: string;
   /** The DID of the server that asks. */
@@ -116,7 +122,7 @@ export interface GrantApproval {
   /** When it ends if the person does not answer, in seconds since the epoch. */
   readonly expires: number;
   /**
-   * Ask the wallet what it has come to, and collect the grant with the code the page gave the person,
+   * Ask the wallet what it has come to, and collect the grant with the code its page gave the person,
    * as they typed it. Without a code it says the state alone, and costs no try.
    *
    * @throws {GrantAgentError}
@@ -206,6 +212,17 @@ const MAX_TIMER_MS = 2 ** 31 - 1;
 /** A loopback address, as a wallet takes one: an IP literal, a port, a path, and nothing more. */
 const LOOPBACK = /^http:\/\/(?:127\.0\.0\.1|\[::1\]):[0-9]{1,5}\/[A-Za-z0-9._~/-]*$/;
 const LOOPBACK_MAX_LENGTH = 512;
+
+/** A request a server signed, as it is taken to a wallet. */
+interface Asking {
+  /** The request, which has been checked. */
+  readonly request: ReadGrantRequest;
+  /** The request as it travels. */
+  readonly signed: string;
+  readonly wallet: string;
+  /** The server's own page for it, where it has one. */
+  readonly page: string | undefined;
+}
 
 /** The name and arguments a proof of `request` covers: a tool's own, or the method's, with its params less `_meta`. */
 function provenAs({ method, params }: AgentRequest): { toolName: string; args: Record<string, unknown> } {
@@ -365,8 +382,8 @@ export function createGrantAgent<Result>(options: GrantAgentOptions<Result>): Gr
     return { answer, needed };
   }
 
-  /** Have a person asked for what `request`, which is checked and travels as `signed`, asks. */
-  async function askPerson(request: ReadGrantRequest, signed: string, wallet: string, retire: () => void): Promise<GrantApproval> {
+  /** Have a person asked for what `asking` asks. */
+  async function askPerson({ request, signed, wallet, page }: Asking, retire: () => void): Promise<GrantApproval> {
     const address = await walletAddress(wallet, caller);
     const taken = await handIn(address, signed, said, caller);
     let over: CollectOutcome | undefined;
@@ -425,6 +442,8 @@ export function createGrantAgent<Result>(options: GrantAgentOptions<Result>): Gr
 
     const approval: GrantApproval = {
       ...taken,
+      url: page ?? taken.url,
+      walletUrl: taken.url,
       wallet,
       server: request.iss,
       scopes: request.scopes,
@@ -440,13 +459,11 @@ export function createGrantAgent<Result>(options: GrantAgentOptions<Result>): Gr
    * came meanwhile, and `undefined` where none is open and it may not. `taken` is called once the wallet
    * has said that it has the request, before a grant it gives for it is taken.
    */
-  async function approvalFor(
-    request: ReadGrantRequest, signed: string, wallet: string, may: () => boolean, taken: () => void,
-  ): Promise<GrantApproval | 'held' | undefined> {
+  async function approvalFor(asking: Asking, may: () => boolean, taken: () => void): Promise<GrantApproval | 'held' | undefined> {
     // Scopes arrive sorted. Assurance order is immaterial, but audience order expresses preference.
     // A fresh request id, clock or signing key does not change what the person is asked to approve.
-    const { iss, sub, aud, scopes, maxGrantSeconds, assurance, rules, returnTo } = request;
-    const key = JSON.stringify([wallet, iss, sub, aud, scopes, maxGrantSeconds, [...assurance].sort(), rules, returnTo]);
+    const { iss, sub, aud, scopes, maxGrantSeconds, assurance, rules, returnTo } = asking.request;
+    const key = JSON.stringify([asking.wallet, iss, sub, aud, scopes, maxGrantSeconds, [...assurance].sort(), rules, returnTo]);
     const pending = approvals.get(key);
     if (pending) {
       const open = await pending;
@@ -463,7 +480,7 @@ export function createGrantAgent<Result>(options: GrantAgentOptions<Result>): Gr
     function retire(): void {
       if (approvals.get(key) === asked) approvals.delete(key);
     }
-    const asked: Promise<GrantApproval> = replacement ?? askPerson(request, signed, wallet, retire);
+    const asked: Promise<GrantApproval> = replacement ?? askPerson(asking, retire);
     if (!replacement) {
       approvals.set(key, asked);
       asked.catch(retire);
@@ -511,8 +528,10 @@ export function createGrantAgent<Result>(options: GrantAgentOptions<Result>): Gr
     }
     const wallet = asked.aud.find((did) => wallets === undefined || wallets.includes(did));
     if (wallet === undefined) throw new GrantAgentError('wallet_not_allowed', `The server at ${dialled.host} takes grants of no wallet this agent may go to`);
+    // The server's own page offers the first wallet its request names.
+    const page = wallet === asked.aud[0] ? serverPage(needed.approvalUrl, asked, dialled) : undefined;
     const may = (): boolean => askAgain || leftOut(need, aside).length === 0;
-    const approval = await approvalFor(asked, needed.signedRequest as string, wallet, may, () => letGo(aside));
+    const approval = await approvalFor({ request: asked, signed: needed.signedRequest as string, wallet, page }, may, () => letGo(aside));
     if (approval === undefined) return { state: 'not-allowed', server: asking, scopes: leftOut(need, aside) };
     // The grant that came is the answer to what was asked, so the call is made again as any other.
     return approval === 'held' ? request(made) : { state: 'approval-needed', approval };

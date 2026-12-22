@@ -43,8 +43,8 @@ export const GRANT_REQUEST_TYPE = 'kya-grant-request+jwt';
 export const GRANT_REQUEST_MAX_LENGTH = 8_192;
 /** The longest a request may be open, in seconds. */
 export const GRANT_REQUEST_MAX_SECONDS = 600;
-/** How long a request {@link signGrantRequest} signs is open, in seconds. */
-export const GRANT_REQUEST_SECONDS = 300;
+/** How long a request {@link signGrantRequest} signs is open, in seconds: the longest, since a person may make their wallet on the way. */
+export const GRANT_REQUEST_SECONDS = GRANT_REQUEST_MAX_SECONDS;
 /** The most scopes one request asks. */
 export const GRANT_REQUEST_MAX_SCOPES = 16;
 /** The most wallets one request names. */
@@ -63,7 +63,7 @@ export const PERSON_GRANT_RULES = 'kya-person-grant-1';
 export const PASSKEY_ASSURANCE = 'passkey:webauthn';
 
 /** How far ahead of a wallet's clock a request's `iat` may be, in seconds. */
-const CLOCK_SKEW_SECONDS = 30;
+export const GRANT_REQUEST_CLOCK_SKEW_SECONDS = 30;
 
 /** The payload of a grant request. */
 export interface GrantRequest {
@@ -316,7 +316,7 @@ export type GrantRequestFault = 'for another wallet' | 'not yet valid' | 'expire
 export function grantRequestFault(request: GrantRequest, by: GrantRequestReader): GrantRequestFault | undefined {
   const now = by.now ?? Math.floor(Date.now() / 1000);
   if (!request.aud.includes(by.wallet)) return 'for another wallet';
-  if (request.iat > now + CLOCK_SKEW_SECONDS) return 'not yet valid';
+  if (request.iat > now + GRANT_REQUEST_CLOCK_SKEW_SECONDS) return 'not yet valid';
   if (request.exp <= now) return 'expired';
   if (request.rules !== PERSON_GRANT_RULES) return 'unknown rules';
   return request.assurance.every((word) => by.assurance.includes(word)) ? undefined : 'assurance not met';

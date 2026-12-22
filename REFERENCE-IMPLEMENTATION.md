@@ -253,13 +253,14 @@ The grant request, the wallet's service and the agent's two calls below are the 
 
 #### The answer
 
-Such a server adds three members to its `needs_authorization` answer:
+Such a server adds these members to its `needs_authorization` answer:
 
 | Member | Value |
 | --- | --- |
 | `audience` | The server's DID, which the agent addresses its holder proofs to |
 | `wallets` | The DIDs of the first eight wallets `trustedRootWallets` lists |
 | `signedRequest` | The grant request, where the call carried the agent's holder proof (SPEC.md §14) and it verified |
+| `approvalUrl` | With `signedRequest`, the server's own page for that request, where [it has one](#a-page-of-the-servers-own) |
 
 With `signedRequest`, the answer's `authorizationUrl` has `#request=` and the request as its fragment, unless it has a fragment of its own.
 A browser sends a fragment to no server, so no server's log holds the request.
@@ -271,7 +272,7 @@ The server answers without `signedRequest`, and its log says why, in these cases
 - The request would have more characters than the format takes. It is never cut short.
 
 `wrapWithDelegation` takes `maxGrantSeconds`, `assurance` and `returnTo` beside `scopeId`, and throws a `TypeError` as the tool is wrapped for a value the format does not take.
-Its `consentUrl` may be left out where the first listed wallet is a did:web or a did:webvh: the link is then that wallet's sheet, or its host while its DID document names no sheet.
+Its `consentUrl` may be left out where the first listed wallet is a did:web or a did:webvh: the link is then the server's own page where it sets one, else that wallet's sheet, or its host while its DID document names no sheet.
 A server with a gate of its own adds the same members with `offerGrantRequest`, for the agent that `provenAgent` of `createPresentedGrantCheck` names, and `verifyOrHints` adds them where its `grantRequest` is set.
 
 **What the person approves.** The wallet issues a reusable capability for the named agent, server, scope and lifetime. The collection code is single-use. A passkey touch authenticates the approval of that grant.
@@ -279,6 +280,58 @@ For a payment, check economic authority separately. If policy requires approval 
 
 A request has no member for a budget or an amount limit, so a person asked for a scope that has one would not be told of it.
 The library does not see a limit that a server's own policy sets: a server that sets one on a scope answers for that scope from a gate of its own, and signs no request for it.
+
+#### A page of the server's own
+
+A wallet's link takes a person from their agent straight to a wallet.
+A server that sets `delegation.approvalPage` has them start at a page of its own, which says what is asked in the server's words and offers the wallet beside its other ways to approve.
+
+Its answer has `approvalUrl`: the page's address with the request's `jti` as its fragment, as in `https://shop.example/approve#AAECAwQFBgcICQoLDA0ODxAR`.
+The link is short, so an agent that writes it out letter by letter gets it right.
+Where a tool sets no `consentUrl`, `authorizationUrl` is the same link, or the bare page where the answer has no `signedRequest`.
+
+```typescript
+const kyaos = await withKyaOs(server, {
+  crypto,
+  identity,
+  delegation: {
+    trustedRootWallets: ['did:web:wallet.example'],
+    approvalPage: {
+      url: 'https://shop.example/approve',
+      store: { get: (key) => redis.get(key), set: (key, value, ttlSeconds) => redis.set(key, value, { EX: ttlSeconds }) },
+    },
+  },
+});
+
+// The page takes the id after the # of its own address, and asks this route for it.
+app.get('/approve/request/:id', async (req, res) => {
+  const request = await kyaos.approvalRequest!(req.params.id);
+  if (request === undefined) res.status(404).end();
+  else res.json(request);
+});
+```
+
+`approvalRequest` answers `undefined` for an id the server signed nothing under in the last 15 minutes, and otherwise:
+
+| Member | Value |
+| --- | --- |
+| `id`, `agent`, `scopes`, `maxGrantSeconds`, `assurance`, `expires` | What the request says: its `jti`, `sub`, `scopes`, `maxGrantSeconds`, `assurance` and `exp` |
+| `wallet`, `sheetUrl` | The first wallet the request names, and that wallet's page with the request in it, to open when the person chooses it |
+| `state` | `granted` once the server let in a call of the agent, under a grant made since the request, for one of its scopes. Else `ended` from `expires` on, and `open` before |
+
+All of it may go to the page, since whoever has the link may know it.
+The page asks again every few seconds while it waits, to say when the agent has been let in.
+Keep its other ways in view while the wallet's window is open: a wallet knows no request of an agent that only shows the link and never hands the request in.
+`granted` counts any grant the server takes, so it also comes where the person chose another of the page's ways and that way gave the agent a delegation.
+It does not say who approved, so match no account by it.
+A person who approved just before the end has the agent let in after it, so a page that says a request ended goes on asking for a while.
+
+- **The address** is https on the host the server's DID names, its port included, or http on a local host, with no user, password or fragment. An agent shows no other, so creating the middleware throws a `TypeError` for one. For a page on another host, redirect there from one on this host: a browser keeps the fragment.
+- **The store** has `get(key)` and `set(key, value, ttlSeconds)`, and every instance of the server reads it, since the page may ask another instance than the one that signed. Without one, requests are kept in memory, once for the process, and the log warns of it. A host that builds a server for each session answers the page from one more middleware with the same settings (`createKyaOsMiddleware`).
+- **What is kept**, for 15 minutes each: the wallet's page and the signed request, about one kilobyte for each proven call that needs a grant; and when the newest grant each agent was let in under was made, for each scope. The first call under a new grant waits for the store.
+- **Where the store fails**, or the wallet's DID document names no page, the answer has no `approvalUrl`, its `authorizationUrl` is the link it has on a server that sets no page, and the log says why. No call is refused for it.
+
+A server with a gate of its own gives `offerGrantRequest` a function as `approvalPage`: it takes the signed request, keeps it, and gives the page's address for it.
 
 #### Asking for several scopes at once
 
@@ -308,7 +361,7 @@ Its payload has exactly these members, each named once:
 | `sub` | The agent the grant is for, an Ed25519 did:key |
 | `jti` | 18 random bytes, as 24 characters of base64url |
 | `iat` | When the server signed, a whole number of seconds since the epoch |
-| `exp` | When the request ends, after `iat` and at most 600 seconds after it. The library gives 300 |
+| `exp` | When the request ends, after `iat` and at most 600 seconds after it. The library gives all 600, since a person may have to make their wallet first |
 | `scopes` | 1 to 16 scopes, in ascending order, each once |
 | `maxGrantSeconds` | The longest the grant may last, a whole number of seconds from 1. The library's default is 2,592,000, 30 days |
 | `assurance` | The words the approval must meet, each once, empty for none. `passkey:webauthn` is a passkey touch for this approval |
@@ -455,6 +508,17 @@ Text that a tool returns can be a stranger's, so an agent that skipped them coul
 3. The signature verifies by the server's DID document.
 4. The wallet is the first of `aud` that the agent may go to, and its address is the one its DID document names.
 5. The grant's subject is the agent, its audience is the request's `iss`, its scopes are one or more of the request's and no other, it lasts no longer from its own `iat` than the request's `maxGrantSeconds`, and its entry note names it and is by the wallet the agent asked.
+
+`approvalUrl` is unsigned, so the agent shows it in place of the wallet's page only where it can be nothing but that server's page for that request:
+
+- its host and port are those the server's DID names;
+- it is https, or http where the agent calls that same host over http;
+- it has no user or password, at most 2,048 characters, and the spelling a URL parser gives it;
+- its fragment is the request's `jti` and nothing else;
+- the wallet the agent goes to is the first of `aud`, which is the one the page offers.
+
+For any other it shows the wallet's page, as for a server that has none of its own.
+`approval.walletUrl` is the wallet's page either way.
 
 The agent shares a pending approval only across calls with the same server, agent, selected wallet, ordered wallet audience, scopes, maximum duration, assurance requirements, rules and return destination.
 A new request identifier, issue time, expiry or signing key does not by itself change those terms. The incoming request must still verify, and the agent checks whether the wallet request is live before reusing it.

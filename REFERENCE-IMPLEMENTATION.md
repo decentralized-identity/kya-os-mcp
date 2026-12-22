@@ -329,7 +329,7 @@ A person who approved just before the end has the agent let in after it, so a pa
 - **The address** is https on the host the server's DID names, its port included, or http on a local host, with no user, password or fragment. An agent shows no other, so creating the middleware throws a `TypeError` for one. For a page on another host, redirect there from one on this host: a browser keeps the fragment.
 - **The store** has `get(key)` and `set(key, value, ttlSeconds)`, and every instance of the server reads it, since the page may ask another instance than the one that signed. Without one, requests are kept in memory, once for the process, and the log warns of it. A host that builds a server for each session answers the page from one more middleware with the same settings (`createKyaOsMiddleware`).
 - **What is kept**, for ten minutes each: the wallet's page and the signed request, about one kilobyte for each proven call that needs a grant; and when the newest grant each agent was let in under was made, for each scope. The first call under a new grant waits for the store.
-- **Where the store fails**, or the wallet's DID document names no page, the answer has no `approvalUrl`, `authorizationUrl` is the wallet's own page with the request in it, and the log says why. No call is refused for it.
+- **Where the store fails**, or the wallet's DID document names no page, the answer has no `approvalUrl`, its `authorizationUrl` is the link it has on a server that sets no page, and the log says why. No call is refused for it.
 
 A server with a gate of its own gives `offerGrantRequest` a function as `approvalPage`: it takes the signed request, keeps it, and gives the page's address for it.
 

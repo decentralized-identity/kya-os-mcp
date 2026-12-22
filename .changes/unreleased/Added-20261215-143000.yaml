@@ -9,9 +9,10 @@ body: |-
     `#call-records`. A server that gives none carries none of this code and
     sends nothing. The records hold no tool name, no argument and no result,
     only a keyed hash of the arguments that only the server can check. A server
-    whose DID is not on the web sends none, and an identity that is a key handle
-    gives its own secret. The grant requests of a server that sends say so, and
-    a wallet or an agent on 1.30.0 or earlier refuses such a request, so upgrade
-    those first. REFERENCE-IMPLEMENTATION.md has the format, the sender's rules
-    and the wallet's.
+    whose DID is not on the web sends none. A server that signs with a
+    `CryptoKey` gives `createCallRecordSender({ secret })` 32 bytes of its own,
+    and does not start without them. The grant requests of a server that sends
+    say so: agents and wallets on 1.30.0 and older refuse such a request, so
+    upgrade them first. REFERENCE-IMPLEMENTATION.md has the format, the sender's
+    rules and the wallet's.
 time: 2026-12-15T14:30:00.000000-06:00

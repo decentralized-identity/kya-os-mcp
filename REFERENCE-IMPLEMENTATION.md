@@ -526,7 +526,7 @@ The key is 32 bytes.
 
 The secret is the Ed25519 seed of the identity's private key where that is given as base64 raw key bytes.
 An identity that gives only a signer, as a `CryptoKey` handle does, has no seed to derive from, and its author gives a secret of 32 bytes of their own.
-Without one the server sends no record, and says so once in its log.
+Without one no record can be made, and such a server does not start.
 `callRecordSecretOf` is this rule.
 A tag that nobody could check is never sent.
 
@@ -566,8 +566,8 @@ The gate runs the tool of an allowed call through them, and tells them a call it
 The work is behind the import: taking the arguments' canonical bytes, catching what a sink throws, telling a stop once.
 A runtime or a gateway writes a `CallRecordSink` of its own, `record` and `stopped`, and `callRecordSink` makes a gate of it, which does the same work.
 A server that gives one states `records: true` in the grant requests it signs, unless its DID is not on the web.
-The library's readers up to 1.30.0 refuse such a request, the agent's as well as the wallet's, so an agent on one of them cannot ask that server for a grant.
-Upgrade the wallet and the agents before a server sends records.
+Agents and wallets on 1.30.0 and older refuse such a request, so an agent on one of them cannot ask that server for a grant.
+Upgrade them before a server sends records.
 
 The gate tells the sink after the call, without waiting for it, and a throw, a rejection or a sink that never answers changes nothing for the call.
 It tells it of a call a listed wallet's grant allowed, once the tool has answered.
@@ -585,7 +585,9 @@ Its store is a port, `CallRecordStore`: in memory by default, which a restart em
 The store holds at most 10,000 records of each server by default, so that a gateway that serves every organisation from one store lets none push out another's, and drops the oldest calls first, and a stop only when no call of that server is left, since a stop is the one record whose loss the person cannot learn of.
 A runtime that holds a signed record builds its store row with `callRecordRow`.
 A server whose DID is not on the web (`callRecordServerOnWeb`: a local name, or a loopback or private address) queues none, and one log line says so, since no wallet can read its DID document.
-An identity that is a `CryptoKey` handle needs `createCallRecordSender({ secret })`, or it sends none, and one log line says so.
+An identity that is a `CryptoKey` handle needs `createCallRecordSender({ secret })`.
+Without it the server does not start: making the middleware throws a `TypeError` that says what to give, since a request that states `records: true` has the wallet tell the person that each use is reported.
+A sink of the author's own says the same of a server it could make no record of, with `assertSigner`.
 
 The wallet takes records at the address of its `#call-records` service, of type `KyaOsCallRecords`, beside `#grant-requests`: `{ "records": "<an https address>" }`.
 A sender reads it from the wallet's DID document, and drops the records of a wallet that names none.

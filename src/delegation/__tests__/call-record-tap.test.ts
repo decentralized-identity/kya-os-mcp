@@ -121,6 +121,13 @@ describe('callRecordSink', () => {
     expect({ sends, local: local.sends }).toEqual({ sends: true, local: false });
   });
 
+  it('asks a sink that has assertSigner before the server has any records, and lets what it throws through', () => {
+    const asked: CallRecordSigner[] = [];
+    const refusing = { ...spy().sink, assertSigner: (signer: CallRecordSigner) => { asked.push(signer); throw new TypeError('no key for this server'); } };
+    expect(() => serverOf(refusing)).toThrow('no key for this server');
+    expect(asked).toEqual([SIGNER]);
+  });
+
   it('refuses what is no sink, naming itself', () => {
     expect(() => callRecordSink({ record: () => undefined } as never)).toThrow(/callRecordSink/);
   });

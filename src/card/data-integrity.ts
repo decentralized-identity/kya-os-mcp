@@ -410,6 +410,9 @@ export type EddsaJcs2022Proof = {
   proofValue: string;
 };
 
+/** A raw signature suffices for Data Integrity. Existing JWS signers remain accepted. */
+export type DataIntegritySigner = ProofSigner | (Pick<ProofSigner, 'kid' | 'alg'> & Required<Pick<ProofSigner, 'signRaw'>>);
+
 /** Options for {@link signEddsaJcs2022}. */
 export interface EddsaJcs2022SignOptions {
   proofPurpose: string;
@@ -432,7 +435,7 @@ export interface EddsaJcs2022SignOptions {
  */
 export async function signEddsaJcs2022<T extends Record<string, unknown>>(
   document: T,
-  signer: ProofSigner,
+  signer: DataIntegritySigner,
   options: EddsaJcs2022SignOptions,
 ): Promise<T & { proof: EddsaJcs2022Proof }> {
   if (signer.alg !== undefined && signer.alg !== 'EdDSA') {

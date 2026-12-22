@@ -105,11 +105,8 @@ export const STATUS_PURPOSE_REVOCATION = 'revocation';
  */
 export type Decompress = (bytes: Uint8Array, limits?: DecompressLimits) => Uint8Array | Promise<Uint8Array>;
 
-// The 16 MiB inflation cap and the multibase/base64url/bit-read mechanics live in
-// `utils/statuslist-bits` — ONE implementation shared with the delegation readers, so the two
-// paths can no longer drift. Exceeding the cap (or any malformed input) throws, which this
-// checker converts to a fail-closed verdict, the module's uniform posture. Without the cap, the ~786 KB
-// of GZIP that fits inside SafeFetch's 1 MiB body cap inflates to ~800 MB.
+// Delegation and card readers share the 16 MiB inflation cap in utils/statuslist-bits.
+// Without it, a ~786 KiB response could expand to ~800 MiB.
 
 /**
  * Verdict for ONE status entry. One that is not provably clear also carries `code` and `transient`:
@@ -300,9 +297,12 @@ function failedClosed(code: RefusalCode, reason?: string): RevocationStatus & Co
  *   when `dependencyTimeoutMs` is not a number of milliseconds the checker can wait, or
  *   `maxClockSkewMs` not one it can hold a bound with.
  */
-export function createRevocationChecker(
-  deps: RevocationCheckerDeps,
-): BitstringRevocationChecker {
+export function createRevocationChecker(deps: RevocationCheckerDeps): BitstringRevocationChecker {
+  return buildRevocationChecker(deps, true);
+}
+
+/** Only internal diagnostic readers omit the operator warning for deliberately unreadable lists. */
+export function buildRevocationChecker(deps: RevocationCheckerDeps, reportFailures: boolean): BitstringRevocationChecker {
   assertStatusListIssuers(deps.statusListIssuers);
   if (deps.statusListIssuers !== undefined && deps.verifyStatusList === undefined) {
     throw new TypeError('statusListIssuers is set but verifyStatusList is not, so no status list is held to an issuer');
@@ -380,7 +380,8 @@ export function createRevocationChecker(
     } catch (error) {
       // A step that refuses throws its code, an entry that is not an object included; a read or a
       // decoder that failed in its own words left the status unread.
-      return failedClosed(refusalCodeOf(error, 'status_unavailable'), failureReason(error, isRecord(entry) ? entry.statusListCredential : undefined));
+      const reason = reportFailures ? failureReason(error, isRecord(entry) ? entry.statusListCredential : undefined) : undefined;
+      return failedClosed(refusalCodeOf(error, 'status_unavailable'), reason);
     }
   };
   // The list read and its proof check share one deadline, and a miss fails closed as a throw does.
@@ -394,13 +395,8 @@ export function createRevocationChecker(
 }
 
 /**
- * Why the checker failed closed, from what a step threw: where the words of what it threw may reach
- * whoever presented the entry (`utils/thrown-words.ts`), as a step's own refusal, SafeFetch's
- * refusal of the URL before any request, or a deadline, may, its message without the `revocation: `
- * this module opens its own with, at most {@link CHECKER_REASON_LENGTH} UTF-16 code units and free
- * of control characters; otherwise only that the list at `url` could not be read or checked, with
- * what was thrown logged, since a fetch, a decompressor or a proof verifier the host injected, or
- * the network, may have written it.
+ * Only public refusal details from utils/thrown-words reach the presenter. Network and
+ * provider failures go to the operator log. The caller gets a sanitized, bounded reason.
  */
 function failureReason(error: unknown, url: unknown): string {
   return thrownReason(error, { withheld: unreadStatusList(url), tag: '[revocation]', maxLength: CHECKER_REASON_LENGTH }).replace(/^revocation: /, '');

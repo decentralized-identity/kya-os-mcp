@@ -19,12 +19,10 @@ export interface KyaOsAuditTrail {
   /** Opt in to recording bounded tool names; omitted by the privacy-minimal default. */
   includeToolNames?: boolean;
 }
+import type { RefusalSuite } from "./person-grant-probe-kit.js";
 import type { GrantStore } from "../providers/grant-store.js";
 import type { SessionConfig } from "../session/manager.js";
-import type {
-  DIDResolver,
-  StatusListResolver,
-} from "../delegation/vc-verifier.js";
+import type { DIDResolver, StatusListResolver } from "../delegation/vc-verifier.js";
 import type { DIDResolverRegistry } from "../delegation/did-resolver-registry.js";
 import type { RevocationChecker } from "../delegation/chain-enforcement.js";
 import type { OperatorList } from "../delegation/operator-list.js";
@@ -222,6 +220,13 @@ export interface KyaOsDelegationConfig {
    * `trustedRootWallets` list, an empty one included: set one or the other.
    */
   allowAnyRootIssuer?: boolean;
+  /**
+   * Optional transport startup check for servers with `trustedRootWallets`. Off by default.
+   * Import `personGrantRefusals` from `@kya-os/mcp/middleware/testing` and set
+   * `refusalSuite: personGrantRefusals("strict")` to require a pass before serving.
+   * Prefer running `runPersonGrantRefusals` at deployment. See UPGRADING.md.
+   */
+  refusalSuite?: "off" | RefusalSuite;
   /**
    * Local cost limit: the most credentials this server will verify in one
    * delegation chain, root to leaf inclusive, checked once the chain is

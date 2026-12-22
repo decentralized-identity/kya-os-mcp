@@ -19,10 +19,9 @@
 import type { DIDResolver } from '../delegation/vc-verifier.types.js';
 import { ASSERTION_METHOD } from '../delegation/verification-relationship.js';
 import { booleanProofVerifier } from './coded-proof-verifier.js';
-import { checkEddsaJcs2022Proof, signEddsaJcs2022, type EddsaJcs2022Proof } from './data-integrity.js';
+import { checkEddsaJcs2022Proof, signEddsaJcs2022, type EddsaJcs2022Proof, type DataIntegritySigner } from './data-integrity.js';
 import { DeadlineExceededError, dependencyTimeout } from '../utils/deadline.js';
 import { RefusalError, type Checked } from '../utils/refusal.js';
-import type { ProofSigner } from './proof/types.js';
 
 /**
  * Checks a fetched status-list credential's proof. Resolves `true` only when the proof verifies
@@ -77,12 +76,12 @@ export function createStatusListProofVerifier(deps: StatusListProofVerifierDeps)
 /**
  * Sign a status-list credential as its issuer, the publishing side of
  * {@link createStatusListProofVerifier}. `signer.kid` must be a verification method of the list's
- * `issuer` that its DID document lists under `assertionMethod`; any {@link ProofSigner} with
+ * `issuer` that its DID document lists under `assertionMethod`; any {@link DataIntegritySigner} with
  * `signRaw` works.
  */
 export function signStatusListCredential<T extends Record<string, unknown>>(
   credential: T,
-  signer: ProofSigner,
+  signer: DataIntegritySigner,
   options: { created?: string } = {},
 ): Promise<T & { proof: EddsaJcs2022Proof }> {
   return signEddsaJcs2022(credential, signer, { proofPurpose: ASSERTION_METHOD, created: options.created });

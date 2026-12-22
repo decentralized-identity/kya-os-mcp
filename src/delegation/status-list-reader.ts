@@ -5,7 +5,7 @@
  * long as it is told, and never an answer about an entry.
  */
 
-import { createRevocationChecker } from '../card/revocation.js';
+import { buildRevocationChecker } from '../card/revocation.js';
 import { createStatusListProofVerifier } from '../card/status-list-proof.js';
 import type { PrivateNetworkTransport } from '../utils/private-network-rule.js';
 import { RefusalError } from '../utils/refusal.js';
@@ -24,6 +24,8 @@ export interface StatusListReaderDeps {
   /** How long a list is kept, in milliseconds; 0 keeps none, and calls at one moment still share a read. */
   readonly cacheTtlMs: number;
   readonly development: boolean;
+  /** A diagnostic run handles expected refusals in its own report. */
+  readonly reportFailures?: boolean;
   /** Where the newest time of each list read is kept: the store the verifier keeps its did:webvh versions in, so that a restart does not forget them. */
   readonly versionsSeen?: WebvhVersionStore;
 }
@@ -43,12 +45,12 @@ export function createStatusListReader(deps: StatusListReaderDeps): StatusListRe
     return { ok: list !== null, status: list === null ? 404 : 200, json: async () => list?.json };
   };
 
-  const check = createRevocationChecker({
+  const check = buildRevocationChecker({
     fetch,
     verifyStatusList: createStatusListProofVerifier({ didResolver, dependencyTimeoutMs }),
     dependencyTimeoutMs,
     ...(versionsSeen === undefined ? {} : { versionsSeen }),
-  });
+  }, deps.reportFailures ?? true);
   return {
     async checkStatus(status, context) {
       const answer = await check(status as Parameters<typeof check>[0], context);

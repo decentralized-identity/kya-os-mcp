@@ -30,7 +30,7 @@ export interface ReaderSettings {
 export function delegationReaders(
   delegationConfig: KyaOsDelegationConfig | undefined,
   { development, dependencyTimeoutMs, didCacheTtlMs, statusLists }: ReaderSettings,
-): { readonly didResolver: DIDResolver; readonly statusListResolver: StatusListResolver | undefined } {
+): { readonly didResolver: DIDResolver; readonly statusListResolver: StatusListResolver | undefined; readonly builtInStatusList: boolean } {
   // The operator names the roots it pins and the wallets whose notes it takes, so their did:web
   // documents and did:webvh logs are read wherever they are. A root a wallet's note admits is not
   // named, so it is not pinned.
@@ -68,10 +68,10 @@ export function delegationReaders(
     didWebvh: didWebvhResolver,
     dependencyTimeoutMs,
   });
-  const statusListResolver =
-    delegationConfig?.statusListResolver ??
+  const customStatus = delegationConfig?.statusListResolver;
+  const statusListResolver = customStatus ??
     (statusLists !== undefined && fetchProvider !== undefined
       ? createStatusListReader({ fetchProvider, didResolver, dependencyTimeoutMs, cacheTtlMs: statusLists.cacheTtlMs, development, versionsSeen: didWebvh.versionsSeen })
       : undefined);
-  return { didResolver, statusListResolver };
+  return { didResolver, statusListResolver, builtInStatusList: customStatus === undefined && statusListResolver !== undefined };
 }

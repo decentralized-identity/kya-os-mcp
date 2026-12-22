@@ -78,7 +78,11 @@ for (const budget of budgets) {
   // Native ESM can load a module even if a bundler later drops its code.
   if (platform === 'node' && entry !== '/agent') {
     for (const file of Object.keys(result.metafile.inputs)) {
-      if (file.replaceAll('\\', '/').startsWith('dist/agent/')) issues.push(`imports ${file}`);
+      const path = file.replaceAll('\\', '/');
+      if (path.startsWith('dist/agent/')) issues.push(`imports ${file}`);
+      if (/^dist\/middleware\/(testing\/|person-grant-(fixtures|refusals|settings|startup)\.js$)/.test(path)) {
+        issues.push(`imports opt-in diagnostics ${file}`);
+      }
     }
   }
   report.push(`| ${name} | ${platform} | ${bytes} / ${budget.bytes} | ${gzip} / ${budget.gzip} | ${issues.length ? 'FAIL' : 'Pass'} |`);

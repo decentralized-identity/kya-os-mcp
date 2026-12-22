@@ -42,6 +42,7 @@ import type { DelegationCheck } from "./with-kya-os.delegation-check.js";
 import { sanitizeForMessage } from "./with-kya-os.helpers.js";
 import { assertAtomicNonces, checkHolder, proveBareCall } from "./with-kya-os.holder.js";
 import { createPresentationCheck, type CallTrust } from "./with-kya-os.presentation.js";
+import { registerProbeHost } from "./person-grant-probe-kit.js";
 
 /** What {@link createPresentedGrantCheck} is built from: how grants are read, and nothing of whose roots are taken. */
 export interface PresentedGrantCheckOptions {
@@ -64,7 +65,7 @@ export interface PresentedGrantCheckOptions {
    */
   delegation?: Omit<
     KyaOsDelegationConfig,
-    "trustedRootIssuers" | "trustedRootWallets" | "operatorList" | "allowAnyRootIssuer" | "verificationCache"
+    "trustedRootIssuers" | "trustedRootWallets" | "operatorList" | "allowAnyRootIssuer" | "verificationCache" | "refusalSuite"
   >;
   /** How long a DID document is kept, in milliseconds: a finite number, 0 or more. Default 300,000. */
   didCacheTtlMs?: number;
@@ -220,7 +221,7 @@ export interface PresentedGrantCheck {
 
 /** The options of `delegation` that say whose roots are taken, or keep an answer, which no instance does. */
 const SAID_WITH_EACH_CALL = ["trustedRootIssuers", "trustedRootWallets", "operatorList"] as const;
-const NOT_TAKEN = ["allowAnyRootIssuer", "verificationCache"] as const;
+const NOT_TAKEN = ["allowAnyRootIssuer", "verificationCache", "refusalSuite"] as const;
 
 /** Refuse the options of `delegation` this check takes elsewhere or not at all, which a caller without types could still give. */
 function assertReadingOptions(delegation: KyaOsDelegationConfig | undefined): void {
@@ -314,18 +315,18 @@ export function createPresentedGrantCheck(options: PresentedGrantCheckOptions): 
   );
   const hash = (bytes: Uint8Array): Promise<string> => cryptoProvider.hash(bytes);
 
-  /** What checks a proof addressed to `serverDid`, over the one store of used proofs. */
-  const proofVerifierFor = (serverDid: string): ProofVerifier =>
+  /** What checks a proof addressed to `serverDid`, over the one store of used proofs, or over `nonces` where a probe gives its own. */
+  const proofVerifierFor = (serverDid: string, nonces: NonceCacheProvider = nonceCache): ProofVerifier =>
     new ProofVerifier({
       cryptoProvider,
       clockProvider: new SystemClockProvider(),
-      nonceCacheProvider: new ServerNonces(nonceCache, serverDid),
+      nonceCacheProvider: new ServerNonces(nonces, serverDid),
       requireAtomicNonce: true,
       // A did:key holds its own key, so checking its proof reads nothing.
       fetchProvider: new NoopFetchProvider(),
     });
 
-  return {
+  const checker: PresentedGrantCheck = {
     async provenAgent({ toolName, args, holderProof }, server) {
       if (holderProof === undefined) return undefined;
       const call = `A call of ${describeValue(toolName)} without a grant`;
@@ -371,4 +372,16 @@ export function createPresentedGrantCheck(options: PresentedGrantCheckOptions): 
       }
     },
   };
+  // The suite of `runPersonGrantRefusals` reaches this check by a private entry, never by a member of it, for the server it is given.
+  registerProbeHost(checker, (server) => {
+    const trust = trustOf(server as PresentedGrantServer);
+    return {
+      cryptoProvider,
+      serverDid: trust.serverDid,
+      trust,
+      presentation,
+      holderRule: (serverDid, nonces) => ({ serverDid, holderBinding, requestBinding, proofVerifier: proofVerifierFor(serverDid, nonces), hash }),
+    };
+  });
+  return checker;
 }

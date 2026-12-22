@@ -15,7 +15,7 @@ import { isHolderBindingApplicable, toHolderBindingRequest } from "../delegation
 import { verifyDelegatedCallProof } from "../delegation/delegated-call-proof.js";
 import { statedDelegationOf, type RequestBindingMode, type StatedDelegation } from "../delegation/stated-delegation.js";
 import { warnOfUnnamedProof } from "../delegation/unnamed-proof-warning.js";
-import { logger } from "../logging/index.js";
+import { logger, type Logger } from "../logging/index.js";
 import type { ProofVerifier } from "../proof/verifier.js";
 import type { DetachedProof } from "../types/protocol.js";
 import { jwsProtectedHeader } from "../utils/crypto-service.js";
@@ -73,6 +73,7 @@ export async function checkHolder(
   check: Extract<DelegationCheck, { valid: true }>,
   { toolName, args, proof }: ProvedRequest,
   { serverDid, holderBinding, requestBinding, proofVerifier, hash }: HolderRule,
+  diagnostics: Pick<Logger, "warn"> | null = logger,
 ): Promise<HolderOutcome> {
   const byWallet = check.rootWallet !== undefined;
   if (holderBinding === "off" && !byWallet) return { proved: false };
@@ -85,10 +86,10 @@ export async function checkHolder(
   const unproved = (what: string, refused: string, logged?: string): HolderOutcome => {
     const why = logged === undefined ? "" : `: ${sanitizeForMessage(logged, CHECKER_REASON_LENGTH)}`;
     if (enforced) {
-      logger.warn(`[kya-os] Holder binding${what}${why}`, coded("holder_binding_failed"));
+      diagnostics?.warn(`[kya-os] Holder binding${what}${why}`, coded("holder_binding_failed"));
       return { proved: false, refused };
     }
-    logger.warn(`[kya-os] Holder binding${what}; the call was allowed, as holderBinding is "warn"${why}`);
+    diagnostics?.warn(`[kya-os] Holder binding${what}; the call was allowed, as holderBinding is "warn"${why}`);
     return { proved: false };
   };
 
@@ -100,7 +101,7 @@ export async function checkHolder(
       const reason = "A delegation a wallet's entry note admits must be made to a did:key, whose holder-of-key proof can be checked";
       return unproved(`: subject ${describeValue(subjectDid)} is not did:key`, reason);
     }
-    logger.warn(
+    diagnostics?.warn(
       `[kya-os] Holder binding: subject ${describeValue(subjectDid)} is not did:key; deferring to cnf binding (phase 2)`,
     );
     return { proved: false };
@@ -126,7 +127,7 @@ export async function checkHolder(
     mode: byWallet ? "require" : requestBinding,
     hash,
   });
-  warnOfUnnamedProof(holder);
+  if (diagnostics) warnOfUnnamedProof(holder);
   if (holder.status === "bound") return { proved: true };
   const reason = holder.reason ?? "Holder-of-key proof did not bind the delegation subject";
   return unproved(` ${holder.status} for "${toolName}"`, reason, reason);

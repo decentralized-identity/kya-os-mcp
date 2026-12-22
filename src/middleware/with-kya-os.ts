@@ -15,7 +15,7 @@
  * low-level `Server` API or custom request handler patterns.
  */
 
-import { type CryptoProvider } from "../providers/base.js";
+import { type CryptoProvider, type NonceCacheProvider } from "../providers/base.js";
 import { RuntimeFetchProvider, NoopFetchProvider } from "../providers/runtime-fetch.js";
 import { NoopAuditLogProvider } from "../providers/audit-log.js";
 import { McpAuditEventAdapter } from "../audit/adapters/mcp.js";
@@ -48,6 +48,7 @@ import { createDelegationGate } from "./with-kya-os.delegation-gate.js";
 import { requiringRootIssuers, rootIssuerRequirement } from "./with-kya-os.root-issuers.js";
 import { createOutcomeProver } from "./with-kya-os.outcome.js";
 import { createSessionProof } from "./with-kya-os.session.js";
+import { registerProbeHost, setupRefusals, verificationOf } from "./person-grant-probe-kit.js";
 import { createProtocol } from "./with-kya-os.protocol.js";
 
 /** The longest timer a JavaScript runtime keeps (2^31 - 1 ms, about 24.8 days). */
@@ -197,20 +198,20 @@ export function createKyaOsMiddleware(
   // enforcement active even where a runtime fetch is absent. It is built for
   // trustedRootWallets too: a root a wallet admits needs the proof in any mode.
   const holderBindingMode = delegationConfig?.holderBinding ?? "off";
-  const holderBindingVerifier =
-    holderBindingMode === "off" && !walletsListed
-      ? undefined
-      : new ProofVerifier({
-          cryptoProvider,
-          clockProvider: new SystemClockProvider(),
-          nonceCacheProvider: nonceCache,
-          requireAtomicNonce,
-          fetchProvider:
-            delegationConfig?.fetchProvider ??
-            (typeof globalThis.fetch === "function"
-              ? new RuntimeFetchProvider({ allowPrivateNetworkHosts: development })
-              : new NoopFetchProvider()),
-        });
+  /** What checks a holder proof over `nonces`, the store of used proofs: the server's own, or a throwaway of the refusal suite's. */
+  const holderVerifierOver = (nonces: NonceCacheProvider): ProofVerifier =>
+    new ProofVerifier({
+      cryptoProvider,
+      clockProvider: new SystemClockProvider(),
+      nonceCacheProvider: nonces,
+      requireAtomicNonce,
+      fetchProvider:
+        delegationConfig?.fetchProvider ??
+        (typeof globalThis.fetch === "function"
+          ? new RuntimeFetchProvider({ allowPrivateNetworkHosts: development })
+          : new NoopFetchProvider()),
+    });
+  const holderBindingVerifier = holderBindingMode === "off" && !walletsListed ? undefined : holderVerifierOver(nonceCache);
 
   // Refused at startup: a mistyped mode is never read as the default.
   const requestBinding = requestBindingMode(delegationConfig?.requestBinding, "delegation.requestBinding");
@@ -277,7 +278,16 @@ export function createKyaOsMiddleware(
     requireProofLayer: session.requireProofLayer,
   });
 
-  return {
+  const suite = delegationConfig?.refusalSuite;
+  if (suite !== undefined && suite !== "off" && typeof suite?.[setupRefusals] !== "function") {
+    throw new TypeError('[kya-os] delegation.refusalSuite must be "off" or personGrantRefusals(mode) from @kya-os/mcp/middleware/testing');
+  }
+  const startup = walletsListed && suite && suite !== "off"
+    ? suite[setupRefusals](identity.did, delegationConfig, {
+        cryptoProvider, development, requireAtomicNonce, holderBinding: holderBindingMode, requestBinding,
+      })
+    : undefined;
+  const kyaos: KyaOsMiddleware = {
     identity: config.identity,
     sessionManager,
     proofGenerator,
@@ -289,5 +299,21 @@ export function createKyaOsMiddleware(
     wrapWithDelegation,
     withPolicyGate,
     proveOutcome,
+    refusalReport: () => startup?.report,
   };
+
+  // Manual runs can use the server's own check even when automatic startup checks are off.
+  registerProbeHost(kyaos, () => {
+    const verification = verificationOf(deps);
+    if (verification === undefined) return undefined;
+    const { trust, presentation } = verification;
+    return {
+      cryptoProvider,
+      serverDid: identity.did,
+      trust,
+      presentation,
+      holderRule: (serverDid, nonces) => ({ serverDid, holderBinding: holderBindingMode, requestBinding, proofVerifier: holderVerifierOver(nonces), hash: (bytes: Uint8Array) => cryptoProvider.hash(bytes) }),
+    };
+  }, startup);
+  return kyaos;
 }

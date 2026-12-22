@@ -331,6 +331,7 @@ export function createPresentedGrantCheck(options: PresentedGrantCheckOptions): 
       clockProvider: new SystemClockProvider(),
       nonceCacheProvider: new ServerNonces(nonces, serverDid),
       requireAtomicNonce: true,
+      dependencyTimeoutMs: presentation.dependencyTimeoutMs,
       // A did:key holds its own key, so checking its proof reads nothing.
       fetchProvider: new NoopFetchProvider(),
     });
@@ -374,7 +375,8 @@ export function createPresentedGrantCheck(options: PresentedGrantCheckOptions): 
         if (holder.proved) return { valid: true, holder: "bound", grant };
         if (holder.refused === undefined) return { valid: true, holder: "unproved", grant };
         const reason = sanitizeForMessage(holder.refused, OPERATOR_REASON_LENGTH);
-        return { valid: false, stage: "holder-proof", reason, ...coded("holder_binding_failed"), grant };
+        const { code = "holder_binding_failed", unchecked } = holder;
+        return { valid: false, stage: "holder-proof", reason, ...coded(code), ...(unchecked && { unchecked }), grant };
       } catch (error) {
         logger.error(`[kya-os] A presented grant could not be checked: ${loggedWords(error)}`);
         return refusedGrant("runtime_error", "The grant could not be checked");

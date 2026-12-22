@@ -224,11 +224,19 @@ export async function aWorld(shopSets: Pick<KyaOsDelegationConfig, 'holderBindin
 
   /** The status of the person's grants on the wallet's list: a case stops them, or has the list not read. */
   const list: { state: 'clear' | 'stopped' | 'down' } = { state: 'clear' };
+  /** The shop's store of used proofs: a case has it fail. */
+  const usedProofs = Object.assign(new MemoryNonceCacheProvider(), { down: false });
+  const consume = usedProofs.consume.bind(usedProofs);
+  usedProofs.consume = async (...asked) => {
+    if (usedProofs.down) throw new Error('the store is down');
+    return consume(...asked);
+  };
   const network = new Network();
   const kyaos = await served(createKyaOsMiddleware(
     {
       identity: shopKey,
       session: { sessionTtlMinutes: 60 },
+      nonceCache: usedProofs,
       delegation: {
         ...shopSets,
         trustedRootWallets: [WALLET],
@@ -278,7 +286,7 @@ export async function aWorld(shopSets: Pick<KyaOsDelegationConfig, 'holderBindin
       proofVerifier: proofVerifier(),
     })).status;
 
-  return { crypto, network, binds, agent, shop, shopKey, wallet: walletServer, person, other, impostor, documents, exchanges, sent, ran, list, agentWith };
+  return { crypto, network, binds, agent, shop, shopKey, wallet: walletServer, person, other, impostor, documents, exchanges, sent, ran, list, usedProofs, agentWith };
 }
 
 export type World = Awaited<ReturnType<typeof aWorld>>;

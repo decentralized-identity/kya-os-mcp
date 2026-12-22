@@ -267,7 +267,8 @@ export interface KyaOsDelegationConfig {
    * How long, in milliseconds, the delegation gate waits for each dependency it
    * asks: a DID resolution, a did:web or status-list read through the default
    * `fetchProvider`, `statusListResolver`, `resolveDelegationChain`,
-   * `revocationChecker` and `operatorList`. A number greater than 0 and at most 2,147,483,647.
+   * `revocationChecker`, `operatorList`, and the `nonceCache` that a holder proof's nonce is taken
+   * in. A number greater than 0 and at most 2,147,483,647.
    * Default 5,000. Any other value is refused at startup with a `TypeError`.
    * A `fetchProvider`, `didResolver` or `statusListResolver` built by the host
    * takes its own `dependencyTimeoutMs`.

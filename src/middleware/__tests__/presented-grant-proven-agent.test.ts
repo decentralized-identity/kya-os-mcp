@@ -54,11 +54,11 @@ beforeEach(() => {
 afterEach(() => vi.restoreAllMocks());
 
 /** One instance, and the two questions a host asks it of {@link CALL} to one server. */
-const host = (nonceCache: NonceCacheProvider = new MemoryNonceCacheProvider()) => {
+const host = (nonceCache: NonceCacheProvider = new MemoryNonceCacheProvider(), more: { dependencyTimeoutMs?: number } = {}) => {
   const grants = createPresentedGrantCheck({
     cryptoProvider: new NodeCryptoProvider(),
     nonceCache,
-    delegation: { didResolver: { resolve: async (did) => documents.get(did) ?? null }, statusListResolver: { checkStatus: async () => false } },
+    delegation: { didResolver: { resolve: async (did) => documents.get(did) ?? null }, statusListResolver: { checkStatus: async () => false }, ...more },
   });
   return {
     provenAgent: (holderProof?: unknown, serverDid = SHOP) => grants.provenAgent({ ...CALL, holderProof }, { serverDid }),
@@ -85,6 +85,16 @@ describe('whose proof a call without a grant carries', () => {
   it("is nobody's where the call carries none, which is an agent's first call and nothing to log", async () => {
     expect(await host().provenAgent()).toBeUndefined();
     expect(logged).toEqual([]);
+  });
+
+  it.each<[string, () => Promise<boolean>, RegExp]>([
+    ['fails', async () => Promise.reject(new Error('connect ECONNREFUSED 10.1.2.3:443')), /connect ECONNREFUSED/],
+    ['does not answer in time', () => new Promise<boolean>(() => undefined), /did not answer within 50 ms/],
+  ])("is nobody's where the store of used proofs %s, which is logged as a proof that could not be checked", async (_what, consume, why) => {
+    const { provenAgent } = host(Object.assign(new MemoryNonceCacheProvider(), { consume }), { dependencyTimeoutMs: 50 });
+    expect(await provenAgent(await bareProof())).toBeUndefined();
+    expect(logged).toEqual([expect.stringMatching(why)]);
+    expect(logged[0]).toMatch(/^error: .* carries a holder proof that could not be checked: /);
   });
 
   it.each<[string, () => Promise<unknown>, RegExp]>([

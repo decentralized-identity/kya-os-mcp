@@ -17,9 +17,9 @@ import { WebvhVersionsSeen, type WebvhVersionStore } from '../../delegation/did-
 import { createWebvhLog, updateWebvhLog, webvhKey, webvhLogText } from '../../delegation/__tests__/helpers/webvh-logs.js';
 import type { DIDDocument } from '../../delegation/vc-verifier.types.js';
 import { logger } from '../../logging/index.js';
-import type { FetchProvider } from '../../providers/base.js';
+import type { FetchProvider, NonceCacheProvider } from '../../providers/base.js';
 import { MemoryNonceCacheProvider } from '../../providers/memory.js';
-import type { DelegationCredential } from '../../types/protocol.js';
+import type { DelegationCredential, DetachedProof } from '../../types/protocol.js';
 import { RefusalError } from '../../utils/refusal.js';
 import { WITHHELD_SUFFIX } from '../../utils/thrown-words.js';
 import { createPresentedGrantCheck, type PresentedGrantServer } from '../presented-grant-check.js';
@@ -339,5 +339,88 @@ describe('a grant the server checked and refused', () => {
     const [stranger, orchestrator] = await Promise.all([party(), party()]);
     const unrelated = await delegate(stranger, orchestrator.did, { scopes: ['orders:place'], audience: server.did });
     expect(await refusedAs(undefined, redelegated({ resolveDelegationChain: async () => [unrelated] }))).toMatch(new RegExp(`${WITHHELD_SUFFIX}$`));
+  });
+});
+
+/**
+ * The last thing asked of a call is whether its proof was used before, of a store the server keeps. Where the store cannot say,
+ * the call must not run, since the same proof may have run one already; and the grant and the proof are as good as ever.
+ */
+describe('a proof the server could not look up among the used ones', () => {
+  const COULD_NOT_CHECK = `The request proof could not be checked${WITHHELD_SUFFIX}`;
+  const proof = (made: Partial<Parameters<typeof proofBy>[1]> = {}) => proofBy(agent, { audience: server.did, grant: grant.jwt, ...made });
+  /** A store of used proofs whose `consume` is `consume`, and how often it was asked. */
+  const storeOf = (consume: () => Promise<boolean>) => Object.assign(new MemoryNonceCacheProvider(), { consume: vi.fn(consume) });
+  /** The gate and the exported check of one server, each over `store`. */
+  async function over(nonceCache: NonceCacheProvider, more: KyaOsDelegationConfig = {}) {
+    const settings = { ...SETTINGS, ...more };
+    const gate = await delegationGate({ server, config: settings, nonceCache });
+    const { trustedRootIssuers: _, trustedRootWallets, ...reading } = settings;
+    const check = createPresentedGrantCheck({ cryptoProvider: new NodeCryptoProvider(), nonceCache, delegation: reading });
+    return {
+      runs: gate.runs,
+      gate: (holderProof: DetachedProof) =>
+        gate.refusal(grant.jwt, { requestMeta: { [KYA_OS_HOLDER_PROOF_META_KEY]: holderProof, [KYA_OS_ENTRY_NOTE_META_KEY]: note } }),
+      host: (holderProof: DetachedProof) =>
+        check.check({ toolName: 'orders.place', args: {}, grant: grant.jwt, entryNote: note, holderProof }, { serverDid: server.did, trustedRootWallets: trustedRootWallets! }),
+    };
+  }
+  /** What the operator is told, a line for each warning, with its code. */
+  const logged = (): string[] => vi.mocked(logger.warn).mock.calls.map(([line, more]) => `${String(line)} ${(more as { code?: string } | undefined)?.code ?? ''}`);
+
+  it.each([
+    ['fails', down, 'runtime_error', /connect ECONNREFUSED 10\.1\.2\.3:443 runtime_error$/],
+    ['does not answer in time', never<boolean>, 'deadline_exceeded', /did not answer within 100 ms deadline_exceeded$/],
+  ])('says so where the store %s, in the same words, and tells the operator alone which', async (_what, consume, code, line) => {
+    const { gate, host, runs } = await over(storeOf(consume));
+    expect(await gate(await proof())).toEqual({ error: 'holder_binding_failed', reason: COULD_NOT_CHECK, unchecked: true });
+    expect(runs()).toBe(0);
+    expect(logged().filter((said) => line.test(said))).toHaveLength(1);
+    expect(await host(await proof())).toMatchObject({ valid: false, stage: 'holder-proof', reason: COULD_NOT_CHECK, unchecked: true, code, transient: true });
+    expect(logged().filter((said) => line.test(said))).toHaveLength(2);
+  });
+
+  it('does not run the call where the store says too late that the proof is new', async () => {
+    let answer: (fresh: boolean) => void = () => undefined;
+    const { gate, runs } = await over(storeOf(() => new Promise<boolean>((resolve) => (answer = resolve))));
+    expect(await gate(await proof())).toMatchObject({ unchecked: true });
+    answer(true);
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(runs()).toBe(0);
+  });
+
+  it('takes the same grant with a new proof once the store answers again', async () => {
+    const store = storeOf(down);
+    const { gate, host } = await over(store);
+    expect(await gate(await proof())).toMatchObject({ unchecked: true });
+    store.consume.mockImplementation(async () => true);
+    expect(await gate(await proof())).toBe('ran');
+    expect(await host(await proof())).toMatchObject({ valid: true, holder: 'bound' });
+  });
+
+  it('does not say so of a proof that was used before', async () => {
+    const { gate, host, runs } = await over(new MemoryNonceCacheProvider());
+    const used = await proof();
+    expect(await gate(used)).toBe('ran');
+    const refused = await gate(used);
+    expect(refused).toEqual({ error: 'holder_binding_failed', reason: expect.any(String) });
+    expect(runs()).toBe(1);
+    const once = await proof();
+    await host(once);
+    const verdict = await host(once);
+    expect(verdict).toMatchObject({ valid: false, stage: 'holder-proof', code: 'holder_binding_failed' });
+    expect('unchecked' in verdict).toBe(false);
+  });
+
+  it('does not say so of a proof that is no good, and does not ask the store of it', async () => {
+    const store = storeOf(down);
+    const { gate, host } = await over(store);
+    const forAnother = await proof({ audience: 'did:web:other.example' });
+    const madeByAnother = await proofBy(await anAgent(), { audience: server.did, grant: grant.jwt });
+    for (const bad of [forAnother, madeByAnother]) {
+      expect(await gate(bad)).toEqual({ error: 'holder_binding_failed', reason: expect.any(String) });
+      expect('unchecked' in (await host(bad))).toBe(false);
+    }
+    expect(store.consume).not.toHaveBeenCalled();
   });
 });

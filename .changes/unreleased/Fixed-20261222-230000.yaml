@@ -1,0 +1,10 @@
+kind: Fixed
+body: |-
+    **A store of used proofs that is down no longer costs a person their
+    grant.** Where the `nonceCache` failed, a good holder proof was refused as
+    one that is not bound, and the agent let go of its grant. The refusal now
+    holds `unchecked: true`. A `nonceCache` that did not answer held the call
+    open for good. It now gets `dependencyTimeoutMs`, 5 seconds by default. The
+    call is refused in both cases, and is not told of the store. See
+    UPGRADING.md.
+time: 2026-12-22T23:00:00.000000+00:00

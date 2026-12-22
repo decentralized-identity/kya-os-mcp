@@ -32,6 +32,7 @@ import { requestBindingMode } from "../delegation/stated-delegation.js";
 import { SystemClockProvider } from "../providers/system-clock.js";
 import { ServerNonces, defaultNonceStore } from "../providers/server-nonces.js";
 import { logger } from "../logging/index.js";
+import { dependencyTimeout } from "../utils/deadline.js";
 import { developmentMode } from "../utils/development-mode.js";
 import { describeValue } from "../utils/describe-value.js";
 import {
@@ -205,6 +206,7 @@ export function createKyaOsMiddleware(
       clockProvider: new SystemClockProvider(),
       nonceCacheProvider: nonces,
       requireAtomicNonce,
+      dependencyTimeoutMs: dependencyTimeout(delegationConfig?.dependencyTimeoutMs, "delegation."),
       fetchProvider:
         delegationConfig?.fetchProvider ??
         (typeof globalThis.fetch === "function"

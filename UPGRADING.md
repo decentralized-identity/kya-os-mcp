@@ -123,6 +123,20 @@ It stands where the reason already said so, by the ending `; the verifier's log 
 | `withKyaOs` or `wrapWithDelegation` | Nothing. A client that compares the whole answer has to allow the new member. |
 | A gateway that calls `createPresentedGrantCheck` | Pass `verdict.unchecked` on as `data.unchecked`, beside `data.reason`. Keep `verdict.transient` in your own log: it can tell a caller whether a host it chose was down. |
 
+### A store of used proofs that fails
+
+A holder proof is taken once, so the last check of a call asks your `nonceCache` whether the proof was used.
+Where that store fails, the call is refused as before, but no longer as one whose proof is not bound: `holder_binding_failed` then holds `unchecked: true`, and an agent keeps its grant and tries again.
+A store that does not answer held the call open for good.
+It now gets `dependencyTimeoutMs`, 5 seconds by default, as every other dependency does, and the call is then refused in the same words.
+
+| Your setup | What to do |
+| --- | --- |
+| A `nonceCache` that can take longer than 5 seconds | Raise `delegation.dependencyTimeoutMs`, or `dependencyTimeoutMs` of a `ProofVerifier` you build. |
+| Alerts on the log line of a proof that did not bind | Where the store failed, the line now begins `[kya-os] Holder binding unchecked for`, has what the store said, and has the code `runtime_error` or `deadline_exceeded`. |
+| A gateway that calls `createPresentedGrantCheck` | Pass `verdict.unchecked` on for the stage `holder-proof` too. `verdict.code` is then `runtime_error` or `deadline_exceeded`, so tell a refused proof by `verdict.stage`. |
+| `ProofVerifier`, `assertHolderBinding` or `verifyDelegatedCallProof`, called yourself | Nothing. Their result has `unchecked: true` and `error` in this case. Log `error`, and do not show it to the caller. |
+
 ### Check wallet grants before deployment
 
 Existing servers need no migration. Setting `delegation.trustedRootWallets` alone adds no startup check. Verification of real requests stays in place.

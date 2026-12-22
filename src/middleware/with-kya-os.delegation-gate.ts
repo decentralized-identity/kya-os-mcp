@@ -275,7 +275,7 @@ export function createDelegationGate(
       requestProofVerified = holder.proved;
       if (!holder.proved && holder.refused !== undefined) {
         return attachOutcomeProof(
-          buildDelegationErrorResponse(KYA_OS_ERROR_CODES.holder_binding_failed, holder.refused),
+          buildDelegationErrorResponse(KYA_OS_ERROR_CODES.holder_binding_failed, holder.refused, holder.unchecked),
           toolName,
           args,
           proofSession,

@@ -330,6 +330,21 @@ describe('an agent that holds a grant', () => {
     expect(await agent.request(SAVE)).toMatchObject(RAN);
   });
 
+  it('keeps a grant through two calls in a row whose proof the server could not look up among the used ones', async () => {
+    const agent = world.agentWith();
+    await approved(agent);
+    expect(await agent.request(SAVE)).toMatchObject(RAN);
+    const asked = posts().length;
+    world.usedProofs.down = true;
+    const unchecked = { state: 'refused', error: 'holder_binding_failed', reason: expect.stringMatching(/could not be checked; the verifier's log says why$/), unchecked: true };
+    expect(await agent.request(SAVE)).toEqual(unchecked);
+    expect(await agent.request(SAVE)).toEqual(unchecked);
+    expect(agent.grants).toHaveLength(1);
+    expect(posts()).toHaveLength(asked);
+    world.usedProofs.down = false;
+    expect(await agent.request(SAVE)).toMatchObject(RAN);
+  });
+
   it('asks for another grant once the server has said for five minutes that it could not check this one, and took no call since', async () => {
     const agent = world.agentWith();
     await approved(agent);

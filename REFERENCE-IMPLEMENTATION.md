@@ -481,6 +481,9 @@ A caller chooses the DIDs and URLs a server reads, so a reason does not say what
 `unchecked` goes with that ending and with a deadline that passed.
 It also goes with a status list its signer signed that says nothing of now: one outside its window, or older than one the server has seen, whose reason says which.
 A list that says the grant is stopped is a refusal without it, also where the server's store of list times fails, and so is a list by another key.
+A refusal of the proof beside the grant, `holder_binding_failed`, has the member where the server's store of used proofs failed or did not answer in time.
+The call does not run, since that proof may have run one already.
+Its reason is the same for both, and names no store.
 One refusal has the ending and no `unchecked`: a chain that was read and does not hold, whose reason withholds only which credential breaks it.
 The response proof of a refusal signs its `reason` and not `unchecked`, so take the member as a hint of when to try again and as nothing more.
 

@@ -5,7 +5,7 @@ import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
 import { ResultSchema } from '@modelcontextprotocol/sdk/types.js';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { NodeCryptoProvider, generateIdentity } from '@kya-os/mcp';
+import { MemoryNonceCacheProvider, NodeCryptoProvider, generateIdentity } from '@kya-os/mcp';
 import { createGrantAgent, type AgentRequest } from '@kya-os/mcp/agent';
 import { startWalletAgent, type WalletAgent } from '../src/agent.js';
 import { runTerminal, whyNot } from '../src/terminal.js';
@@ -218,13 +218,32 @@ describe('nothing comes of it', () => {
     here.now.listDown = true;
     for (const times of [1, 2, 3]) {
       at.type('add_note {"text":"again"}');
-      expect(await at.heard('The server could not check your grant just now', times)).toMatch(/so add_note did not run: .*could not be read or checked/);
+      expect(await at.heard('The server could not check the call just now', times)).toMatch(/so add_note did not run: .*could not be read or checked/);
+      await at.heard('Any grant you gave is kept. Type the line again in a moment.', times);
     }
     here.now.listDown = false;
     at.type('add_note {"text":"again"}');
     await at.heard('Saved. Notes: 2');
     expect(at.said.filter((line) => line.includes('may have been stopped'))).toEqual([]);
     expect(here.wallet.kept.size).toBe(1);
+  });
+
+  it('says the same to a person who gave no grant yet, and shows them no link, while the server cannot look up proofs', async () => {
+    const here = await world();
+    const at = await terminal(here);
+    const down = vi.spyOn(MemoryNonceCacheProvider.prototype, 'consume').mockRejectedValue(new Error('connect ECONNREFUSED 10.1.2.3:6379'));
+    try {
+      at.type('add_note {"text":"hello"}');
+      await at.heard("The server could not check the call just now, so add_note did not run: The request proof could not be checked; the verifier's log says why");
+      await at.heard('Any grant you gave is kept. Type the line again in a moment.');
+    } finally {
+      down.mockRestore();
+    }
+    const said = at.said.join('\n');
+    expect(said).not.toContain(SHEET);
+    expect(said).not.toMatch(/ECONNREFUSED|"error"/);
+    at.type('add_note {"text":"hello"}');
+    await at.heard(SHEET);
   });
 
   describe('a grant of another issuer than the first', () => {

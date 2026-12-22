@@ -90,7 +90,7 @@ An outage no longer costs a person their grant. The agent keeps a grant the serv
 
 | Your setup | What to do |
 | --- | --- |
-| A host that shows `refused` | Where `outcome.unchecked` is set, say that the server could not check the grant, and to try again in a moment. Otherwise the grant may have been stopped. |
+| A host that shows `refused` | Where `outcome.unchecked` is set, say that the server could not check the call, and to try again in a moment. It also comes for a call without a grant, where [the server's store of used proofs](#a-store-of-used-proofs-that-fails) is down. Otherwise the grant may have been stopped. |
 | A host that counts on a new link at the second refusal | A stopped grant that the server had taken before still brings one. A new grant the server never took brings one after half a minute, and a grant the server could not check after five minutes. `agent.request(call, { askAgain: true })` brings it sooner. |
 | A server on an earlier release, or a gateway that does not send `unchecked` | Upgrade the server, or [send the member](#a-refusal-says-when-the-grant-could-not-be-checked). Until then the agent takes each refusal as one of a grant that was checked. |
 

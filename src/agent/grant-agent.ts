@@ -151,6 +151,7 @@ export type GrantAgentOutcome<Result> =
    *
    * With `unchecked` the server could not check the grant just then, as when a list could not be read, which says nothing against the grant. The person
    * is asked anew only once the server has said so for five minutes and taken no call under the grant since, or where the request is made with `askAgain`.
+   * It also comes for a request that carried no grant, where the server could not check that request: nobody is asked then, whatever the agent holds.
    *
    * Without it the grant was stopped or has ended, or does not hold. The person is asked anew if it is refused again: at the next request for a grant the
    * server has taken a call under, and half a minute after the first refusal for a new one, since the server may not yet have read the key that signed it.
@@ -502,7 +503,11 @@ export function createGrantAgent<Result>(options: GrantAgentOptions<Result>): Gr
     }
 
     const { answer, needed } = await withoutGrant(made, askAgain, aside);
-    if (needed === undefined) return handBack(answer);
+    if (needed === undefined) {
+      // A server that could not check the call itself asks for no grant, since it could not take a new one either.
+      const refusal = grantRefusalIn(answer);
+      return refusal?.unchecked ? { state: 'refused', ...refusal } : handBack(answer);
+    }
     const asking = server!;
     if (made.method !== 'tools/call') {
       needs.set(named, []);

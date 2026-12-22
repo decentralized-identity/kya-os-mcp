@@ -203,7 +203,7 @@ if (outcome.state === 'not-allowed') {
   show(`You did not allow ${outcome.scopes.join(', ')}.`); // ask again only on the person's word: agent.request(save, { askAgain: true })
 }
 if (outcome.state === 'refused') {
-  show(outcome.unchecked ? 'The server could not check your grant just now. Try again in a moment.' : 'The server refused your grant. It may have been stopped.');
+  show(outcome.unchecked ? 'The server could not check the call just now. Try again in a moment.' : 'The server refused your grant. It may have been stopped.');
 }
 ```
 

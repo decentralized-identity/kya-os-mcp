@@ -28,6 +28,8 @@ afterEach(() => {
 
 const SAVE = callOf('save_note');
 const RAN = { state: 'answered', result: { content: [{ type: 'text', text: 'save_note ran' }] } };
+/** The outcome of a call whose proof the server could not look up among the used ones, with a grant or without. */
+const PROOF_UNCHECKED = { state: 'refused', error: 'holder_binding_failed', reason: "The request proof could not be checked; the verifier's log says why", unchecked: true };
 
 /** The approval an outcome asks for. */
 function approvalOf(outcome: GrantAgentOutcome<ToolResult>): GrantApproval {
@@ -336,9 +338,8 @@ describe('an agent that holds a grant', () => {
     expect(await agent.request(SAVE)).toMatchObject(RAN);
     const asked = posts().length;
     world.usedProofs.down = true;
-    const unchecked = { state: 'refused', error: 'holder_binding_failed', reason: expect.stringMatching(/could not be checked; the verifier's log says why$/), unchecked: true };
-    expect(await agent.request(SAVE)).toEqual(unchecked);
-    expect(await agent.request(SAVE)).toEqual(unchecked);
+    expect(await agent.request(SAVE)).toEqual(PROOF_UNCHECKED);
+    expect(await agent.request(SAVE)).toEqual(PROOF_UNCHECKED);
     expect(agent.grants).toHaveLength(1);
     expect(posts()).toHaveLength(asked);
     world.usedProofs.down = false;
@@ -348,8 +349,7 @@ describe('an agent that holds a grant', () => {
   it('sends nobody anywhere where it holds no grant and the server could not look up its proof among the used ones', async () => {
     const agent = world.agentWith();
     world.usedProofs.down = true;
-    const outcome = await agent.request(SAVE);
-    expect(JSON.stringify(outcome)).toMatch(/holder_binding_failed.*could not be checked.*unchecked/);
+    for (const options of [undefined, { askAgain: true }]) expect(await agent.request(SAVE, options)).toEqual(PROOF_UNCHECKED);
     expect(posts()).toHaveLength(0);
     world.usedProofs.down = false;
     expect((await agent.request(SAVE)).state).toBe('approval-needed');
@@ -363,7 +363,7 @@ describe('an agent that holds a grant', () => {
     world.usedProofs.down = true;
     expect((await agent.request(SAVE)).state).toBe('refused');
     moveOn(300_000);
-    expect(JSON.stringify(await agent.request(SAVE))).toMatch(/holder_binding_failed.*could not be checked.*unchecked/);
+    expect(await agent.request(SAVE)).toEqual(PROOF_UNCHECKED);
     expect(posts()).toHaveLength(asked);
     expect(agent.grants).toHaveLength(1);
     world.usedProofs.down = false;
@@ -527,6 +527,15 @@ describe('an agent that holds a grant', () => {
       expect(await other.request(SAVE)).toEqual({ state: 'answered', result });
       expect(other.grants).toHaveLength(1);
     }
+  });
+
+  it.each<[string, Record<string, unknown>]>([
+    ['a refusal that is not unchecked', { error: 'holder_binding_failed', reason: 'no' }],
+    ['one whose unchecked is not the literal true', { error: 'holder_binding_failed', reason: 'no', unchecked: 'true' }],
+    ["a tool's own error that says unchecked", { error: 'not_found', reason: 'no such note', unchecked: true }],
+  ])('answers a call made without a grant with %s, as the server gave it', async (_what, said) => {
+    const result = { isError: true, content: [{ type: 'text', text: JSON.stringify(said) }] };
+    expect(await world.agentWith({ send: async () => result }).request(SAVE)).toEqual({ state: 'answered', result });
   });
 });
 

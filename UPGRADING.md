@@ -13,6 +13,12 @@ This file holds the detail behind the Upgrading entries in CHANGELOG.md: the ste
 | An agent that keeps its key across restarts | Save `agent.issuer` with `agent.grants` and pass both back as `issuer` and `grants`, even after the last grant expires. |
 | [Wallet agent example](examples/wallet-agent/README.md) | The terminal asks for confirmation and accepts only `yes`. |
 
+### Pending approvals
+
+A change to the selected wallet or signed approval terms can now produce a separate prompt for the same scopes.
+Track each pending approval by its own ID. Equivalent requests still share a prompt, and a partial grant still requires `askAgain` to request a declined scope again.
+This fix requires no migration of saved grants.
+
 ### Restoring saved grants
 
 The agent reads the issuer from each saved credential, including grants saved before `HeldGrant.issuer` existed. The JWT issuer, credential issuer and delegation's `issuerDid` must agree. A missing or inconsistent issuer in the credential or a mismatch with the grant's saved `issuer` causes `createGrantAgent` to throw a `TypeError`. Restore a consistent copy or request a fresh grant.

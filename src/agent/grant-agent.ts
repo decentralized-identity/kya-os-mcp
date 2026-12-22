@@ -229,7 +229,7 @@ export function createGrantAgent<Result>(options: GrantAgentOptions<Result>): Gr
   const needs = new Map<string, readonly string[]>();
   /** How a call, which must never wait for the host, looks at an approval: what a collect would say, or that the host is deciding. */
   const lookAt = new WeakMap<GrantApproval, () => Promise<CollectOutcome | 'deciding'>>();
-  /** The approvals not known to have ended, by the scopes they ask, so that a person is asked once for one thing. */
+  /** One open approval per wallet and set of signed terms, including a hand-in still in flight. */
   const approvals = new Map<string, Promise<GrantApproval>>();
 
   /** The grants held for this server that the agent may send, the newest first. */
@@ -315,7 +315,7 @@ export function createGrantAgent<Result>(options: GrantAgentOptions<Result>): Gr
   }
 
   /** Have a person asked for what `request`, which is checked and travels as `signed`, asks. */
-  async function askPerson(request: ReadGrantRequest, signed: string, wallet: string): Promise<GrantApproval> {
+  async function askPerson(request: ReadGrantRequest, signed: string, wallet: string, retire: () => void): Promise<GrantApproval> {
     const address = await walletAddress(wallet, caller);
     const taken = await handIn(address, signed, said, caller);
     let over: CollectOutcome | undefined;
@@ -324,7 +324,7 @@ export function createGrantAgent<Result>(options: GrantAgentOptions<Result>): Gr
     /** Why the host did not take the grant, which a collect after that says again rather than that the request ended. */
     let refused: unknown;
     const end = (outcome: CollectOutcome): CollectOutcome => {
-      approvals.delete(request.scopes.join(' '));
+      retire();
       return (over = outcome);
     };
     /** The outcome of a request that is over: what came of it, or why the host did not take the grant. */
@@ -382,14 +382,18 @@ export function createGrantAgent<Result>(options: GrantAgentOptions<Result>): Gr
   }
 
   /**
-   * The approval for a request the server signed: the one that is open for the same scopes, by the
+   * The approval for a request the server signed: the one that is open for the same terms, by the
    * wallet's word, or a new one where the agent `may` ask for one; or `held` where the open one's grant
    * came meanwhile, and `undefined` where none is open and it may not.
    */
   async function approvalFor(request: ReadGrantRequest, signed: string, wallet: string, may: () => boolean): Promise<GrantApproval | 'held' | undefined> {
-    const key = request.scopes.join(' ');
-    if (approvals.has(key)) {
-      const open = await approvals.get(key)!;
+    // Scopes arrive sorted. Assurance order is immaterial, but audience order expresses preference.
+    // A fresh request id, clock or signing key does not change what the person is asked to approve.
+    const { iss, sub, aud, scopes, maxGrantSeconds, assurance, rules, returnTo } = request;
+    const key = JSON.stringify([wallet, iss, sub, aud, scopes, maxGrantSeconds, [...assurance].sort(), rules, returnTo]);
+    const pending = approvals.get(key);
+    if (pending) {
+      const open = await pending;
       // A call does not wait for the host's answer: where the host is deciding on the grant, it is given the approval, and made again once it is held.
       const looked = await lookAt.get(open)!();
       if (looked === 'deciding') return open;
@@ -398,9 +402,15 @@ export function createGrantAgent<Result>(options: GrantAgentOptions<Result>): Gr
       if (state !== 'ended') return open;
     }
     if (!may()) return undefined;
-    const asked = approvals.get(key) ?? askPerson(request, signed, wallet);
+    // Another call may have replaced the ended approval during the wallet check.
+    const replacement = approvals.get(key);
+    if (replacement) return replacement;
+    function retire(): void {
+      if (approvals.get(key) === asked) approvals.delete(key);
+    }
+    const asked = askPerson(request, signed, wallet, retire);
     approvals.set(key, asked);
-    asked.catch(() => approvals.delete(key));
+    asked.catch(retire);
     return asked;
   }
 

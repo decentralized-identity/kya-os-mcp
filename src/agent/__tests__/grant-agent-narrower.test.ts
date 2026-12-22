@@ -5,15 +5,15 @@
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { AGENT_ACCEPTS_HEADER, NARROWER_GRANT } from '../../delegation/agent-accepts.js';
-import { signGrantRequest } from '../../delegation/grant-request.js';
+import { signGrantRequest, type GrantRequestTerms } from '../../delegation/grant-request.js';
 import { logger } from '../../logging/index.js';
 import { GrantAgentError } from '../grant-agent-error.js';
 import type { AgentRequest, GrantAgent, GrantAgentOptions, GrantAgentOutcome, GrantApproval, HeldGrant } from '../index.js';
 import { aWorld, callOf, carries, REQUESTS, SHOP, WALLET, type ToolResult, type World } from './helpers/world.js';
 
 let world: World;
-/** What the shop asks for each call that needs a grant, the longest the grant may last where a case says, and what the call needs where that is more than its tool's one scope. */
-let asks: { scopes: string[]; maxGrantSeconds?: number; needs?: string[] };
+/** The signed terms and, separately, what this particular tool needs. */
+let asks: GrantRequestTerms & { scopes: string[]; needs?: string[]; wallets?: readonly string[]; now?: number };
 beforeEach(async () => {
   vi.spyOn(logger, 'warn').mockImplementation(() => undefined);
   vi.spyOn(logger, 'error').mockImplementation(() => undefined);
@@ -52,6 +52,64 @@ const asked = (): number => world.wallet.kept.size;
 /** The fault `work` ends with, and why. */
 const faultOf = (work: Promise<unknown>) =>
   work.then((value) => ['no fault', JSON.stringify(value)], (error: unknown) => (error instanceof GrantAgentError ? [error.fault, error.message] : ['another error', String(error)]));
+
+describe('matching a pending approval', () => {
+  const OTHER = 'did:web:second-wallet.example';
+
+  it.each([
+    ['grant lifetime', { maxGrantSeconds: 60 }],
+    ['assurance', { assurance: ['passkey:webauthn'] }],
+    ['return address', { returnTo: 'https://shop.example/finish' }],
+    ['wallet audience', { wallets: [WALLET, OTHER] }],
+  ] as const)('asks separately when the %s changes, even for the same scopes', async (_term, change) => {
+    const agent = agentWith();
+    const first = approvalOf(await agent.request(SAVE));
+    asks = { ...asks, ...change };
+    const second = approvalOf(await agent.request(READ));
+    expect(second.id).not.toBe(first.id);
+    expect(world.wallet.kept.get(second.id)!.request).toMatchObject('wallets' in change ? { aud: change.wallets } : change);
+    world.wallet.end(first.id, 'expired');
+    expect(await first.collect()).toEqual({ state: 'ended', why: 'expired' });
+    expect(approvalOf(await agent.request(SAVE))).toBe(second);
+    expect(asked()).toBe(2);
+    expect(world.ran).toEqual([]);
+  });
+
+  it('shares equivalent terms across tools, fresh signatures and assurance orderings', async () => {
+    const agent = agentWith();
+    asks = { ...asks, now: Math.floor(Date.now() / 1000) - 30, assurance: ['passkey:webauthn', 'example:second'] };
+    const first = approvalOf(await agent.request(SAVE));
+    asks = { scopes: asks.scopes, assurance: ['example:second', 'passkey:webauthn'] };
+    expect(approvalOf(await agent.request(READ))).toBe(first);
+    expect(asked()).toBe(1);
+  });
+
+  it('uses the selected wallet even when the signed list stays the same', async () => {
+    world.documents.set(OTHER, { ...world.documents.get(WALLET)!, id: OTHER });
+    asks = { ...asks, wallets: [WALLET, OTHER] };
+    const wallets = [WALLET];
+    const agent = agentWith({ wallets });
+    expect(approvalOf(await agent.request(SAVE)).wallet).toBe(WALLET);
+    wallets[0] = OTHER;
+    expect(approvalOf(await agent.request(SAVE)).wallet).toBe(OTHER);
+    expect(asked()).toBe(2);
+  });
+
+  it('retries a failed hand-in without losing another pending approval', async () => {
+    const agent = agentWith();
+    const first = approvalOf(await agent.request(SAVE));
+    world.wallet.instead.set('ask', () => new Response(null, { status: 503 }));
+    const original = asks;
+    asks = { ...asks, maxGrantSeconds: 60 };
+    expect(await faultOf(agent.request(SAVE))).toEqual(['wallet_unavailable', expect.any(String)]);
+    world.wallet.instead.clear();
+    const retry = await Promise.all([agent.request(SAVE), agent.request(READ)]);
+    expect(approvalOf(retry[0])).toBe(approvalOf(retry[1]));
+    asks = original;
+    expect(approvalOf(await agent.request(SAVE))).toBe(first);
+    expect(asked()).toBe(2);
+  });
+});
 
 describe('a grant of some of what was asked', () => {
   it('is held, with what the person did not allow, and used for what it gives', async () => {
@@ -112,6 +170,14 @@ describe('a call that needs what the person did not allow', () => {
     await allows({ state: 'approval-needed', approval: again }, ['notes:read', 'notes:write']);
     expect(await agent.request(SAVE)).toMatchObject({ state: 'answered' });
     expect(asked()).toBe(2);
+  });
+
+  it('requires another explicit retry if the terms change after a partial grant', async () => {
+    const original = approvalOf(await agent.request(SAVE, { askAgain: true }));
+    asks = { ...asks, assurance: ['passkey:webauthn'] };
+    expect(await agent.request(SAVE)).toEqual(NOT_ALLOWED);
+    expect(asked()).toBe(2);
+    expect(approvalOf(await agent.request(SAVE, { askAgain: true })).id).not.toBe(original.id);
   });
 
   it.each(['declined', 'expired', 'ended'] as const)('is answered so again where the person was asked again and the request %s', async (how) => {

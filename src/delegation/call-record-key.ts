@@ -51,7 +51,7 @@ function lengthPrefixed(parts: readonly string[]): Uint8Array {
  * A secret the author gives is used as it is. Otherwise a `privateKey` that is the base64 raw key of
  * the identity gives its first 32 bytes, the Ed25519 seed. A `CryptoKey` handle, which may be
  * non-extractable and kept in a KMS, a module or a passkey, is never exported: its author gives a
- * secret of their own, and without one the server sends no record.
+ * secret of their own, and without one no record can be made of its server.
  *
  * @throws {TypeError} when `secret` is not 32 bytes.
  */

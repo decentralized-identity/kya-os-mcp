@@ -26,6 +26,12 @@ export type { CallRecordCall, CallRecordSigner, CallRecordStop } from './call-re
  * until it is; the record's `jti` makes a stop told twice harmless.
  */
 export interface CallRecordSink {
+  /**
+   * Asked as the middleware is made, where the sink has it: throws a `TypeError` that says what to give
+   * for a server it could make no record of. Such a server would state `records: true` in its grant
+   * requests, and a person would be told of records that never come.
+   */
+  assertSigner?(signer: CallRecordSigner): void;
   /** A call the server took: allowed, or refused where the agent's proof of it verified. */
   record(call: CallRecordCall, signer: CallRecordSigner): void | boolean | Promise<void | boolean>;
   /** The server found that its operator's list denies a grant that verified. */
@@ -51,7 +57,11 @@ export interface RecordedCall {
 
 /** What `delegation.callRecords` is. */
 export interface CallRecordGate {
-  /** The records of the server that signs as `signer`, which the middleware asks for as it is made. */
+  /**
+   * The records of the server that signs as `signer`, which the middleware asks for as it is made.
+   *
+   * @throws {TypeError} for a server the sink could make no record of, saying what to give.
+   */
   forServer(signer: CallRecordSigner): ServerCallRecords;
 }
 

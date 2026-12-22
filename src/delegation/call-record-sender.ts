@@ -44,7 +44,7 @@ export interface CallRecordSenderOptions {
   readonly store?: CallRecordStore;
   /** The most records the store holds of each server, over which it drops that server's oldest calls first, and its stops last. Default 10,000. */
   readonly limit?: number;
-  /** 32 bytes the record keys derive from. Default: the seed of a base64 private key; an identity that is a handle must give one, or sends no record. */
+  /** 32 bytes the record keys derive from. Default: the seed of a base64 private key. An identity that is a `CryptoKey` has none to give, and no server of it is made without one. */
   readonly secret?: Uint8Array;
   readonly fetchProvider?: FetchProvider;
   /** Take a wallet whose address is a local host, over http too, as a local demo has it. Default `false`. */
@@ -66,7 +66,13 @@ export interface CallRecordSenderOptions {
 
 /** A sink that also sends what it was told, and is what `delegation.callRecords` takes: it is its own gate. */
 export interface CallRecordSender extends CallRecordSink, CallRecordGate {
-  /** Whether the record is kept, or needs no keeping (the server is not on the web, or has no secret). `false` says it was not kept: a store failed. */
+  /**
+   * Throws a `TypeError` that says what to give for a signer no record can be made of: one whose private
+   * key is a `CryptoKey`, where the author gave no `secret`. The middleware asks it as it is made. A host
+   * that signs its own grant requests asks it before it states `records: true`.
+   */
+  assertSigner(signer: CallRecordSigner): void;
+  /** Whether the record is kept, or needs no keeping (the server is not on the web). `false` says it was not kept: a store failed, or no record can be made of the signer. */
   record(call: CallRecordCall, signer: CallRecordSigner): Promise<boolean>;
   stopped(stop: CallRecordStop, signer: CallRecordSigner): Promise<boolean>;
   /**
@@ -101,6 +107,11 @@ function retryAfterOf(header: string | null, at: number): number | undefined {
   const seconds = /^\d+$/.test(header.trim()) ? Number(header) : (Date.parse(header) / 1000 - at);
   return Number.isFinite(seconds) ? Math.min(Math.max(Math.ceil(seconds), 1), MOST_WAIT_SECONDS) : undefined;
 }
+
+/** Why no record can be made of `signer`, whose key gives no secret, and what to give. */
+const noSecretOf = (signer: CallRecordSigner): string =>
+  `[kya-os] No call record can be made of ${describeValue(signer.did)}: its private key is a CryptoKey, or shorter than 32 bytes, so the record keys cannot be derived from it. ` +
+  'Give createCallRecordSender({ secret }) 32 random bytes of your own, and keep them: they show later what a record stands for.';
 
 /** The wallet's answer: its status, `Retry-After`, and body as JSON, or `undefined` where it is none. */
 interface Answer {
@@ -174,8 +185,8 @@ export function createCallRecordSender(options: CallRecordSenderOptions = {}): C
       }
       const secret = callRecordSecretOf(signer.privateKey, options.secret);
       if (secret === undefined) {
-        sayOnce('secret', '[kya-os] No call record is sent: this server signs with a key handle, which has no secret to derive record keys from. Give createCallRecordSender({ secret }) 32 bytes of your own.');
-        return true;
+        sayOnce('secret', noSecretOf(signer));
+        return false;
       }
       const stop = 'scopes' in what ? undefined : `${signer.did}\u0000${what.grant}`;
       if (stop !== undefined && stopsSent.has(stop)) return true;
@@ -375,6 +386,12 @@ export function createCallRecordSender(options: CallRecordSenderOptions = {}): C
     return pass;
   }
 
-  const sink: CallRecordSink = { record: queue, stopped: queue };
+  const sink: CallRecordSink = {
+    assertSigner(signer) {
+      if (callRecordSecretOf(signer.privateKey, options.secret) === undefined) throw new TypeError(noSecretOf(signer));
+    },
+    record: queue,
+    stopped: queue,
+  };
   return { ...sink, ...callRecordSink(sink), flush } as CallRecordSender;
 }

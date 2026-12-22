@@ -68,35 +68,38 @@ export function callRecordSink(sink: CallRecordSink): CallRecordGate {
   };
 
   return {
-    forServer: (signer) => ({
-      sends: callRecordServerOnWeb(signer.did),
-      async allowed(call, tool) {
-        // Taken before the tool runs, which may change the arguments it is given.
-        const facts = factsOf(call);
-        try {
-          return await tool();
-        } finally {
-          // The call was allowed, whatever the tool then did with it.
-          if (facts !== undefined) void tell(() => sink.record({ ...facts, outcome: 'allowed' }, signer));
-        }
-      },
-      refused(call, reason) {
-        const facts = factsOf(call);
-        if (facts !== undefined) void tell(() => sink.record({ ...facts, outcome: 'refused', reason }, signer));
-      },
-      stopped(denied) {
-        const { rootWallet: wallet } = denied;
-        if (wallet === undefined) return;
-        const names = namesOf(denied);
-        const key = `${signer.did}\u0000${names.grant}`;
-        if (told.has(key)) return;
-        // Remembered once the sink has kept it, and told again at the next call otherwise; two calls at the same moment may both tell it, which its `jti` makes harmless.
-        void tell(() => sink.stopped({ ...names, wallet, at: nowSeconds() }, signer)).then((kept) => {
-          if (!kept) return;
-          told.add(key);
-          if (told.size > MOST_STOPS_KEPT) told.delete(told.values().next().value as string);
-        });
-      },
-    }),
+    forServer(signer) {
+      sink.assertSigner?.(signer);
+      return {
+        sends: callRecordServerOnWeb(signer.did),
+        async allowed(call, tool) {
+          // Taken before the tool runs, which may change the arguments it is given.
+          const facts = factsOf(call);
+          try {
+            return await tool();
+          } finally {
+            // The call was allowed, whatever the tool then did with it.
+            if (facts !== undefined) void tell(() => sink.record({ ...facts, outcome: 'allowed' }, signer));
+          }
+        },
+        refused(call, reason) {
+          const facts = factsOf(call);
+          if (facts !== undefined) void tell(() => sink.record({ ...facts, outcome: 'refused', reason }, signer));
+        },
+        stopped(denied) {
+          const { rootWallet: wallet } = denied;
+          if (wallet === undefined) return;
+          const names = namesOf(denied);
+          const key = `${signer.did}\u0000${names.grant}`;
+          if (told.has(key)) return;
+          // Remembered once the sink has kept it, and told again at the next call otherwise; two calls at the same moment may both tell it, which its `jti` makes harmless.
+          void tell(() => sink.stopped({ ...names, wallet, at: nowSeconds() }, signer)).then((kept) => {
+            if (!kept) return;
+            told.add(key);
+            if (told.size > MOST_STOPS_KEPT) told.delete(told.values().next().value as string);
+          });
+        },
+      };
+    },
   };
 }

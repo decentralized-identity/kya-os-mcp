@@ -10,18 +10,26 @@
 import { logger } from '../logging/index.js';
 import { loggedWords } from '../utils/thrown-words.js';
 import { canonicalArgumentsOf } from './call-record-arguments.js';
-import type { CallRecordGate, CallRecordSink } from './call-record-sink.js';
+import { callRecordServerOnWeb } from './call-record-service.js';
+import type { CallRecordCall, CallRecordGate, CallRecordSink, RecordedCall, RecordedGrant } from './call-record-sink.js';
+import { grantIdOf } from './operator-list.js';
 
 /** The most grants whose stop it remembers having told. */
 const MOST_STOPS_KEPT = 1_000;
 
 const nowSeconds = (): number => Math.floor(Date.now() / 1000);
 
+/** How a record names a grant: by the credential's own id (SPEC.md section 7.8) and the agent it is made to. */
+const namesOf = ({ vc }: RecordedGrant): { grant: string; agent: string } => ({
+  grant: grantIdOf(vc, vc.credentialSubject.delegation.id),
+  agent: vc.credentialSubject.id,
+});
+
 /**
- * `sink` as what the gate calls. It takes a call's arguments as canonical bytes when the call is taken
- * up, before the tool runs, and tells the sink after it, whether or not the tool failed with its own
- * error. A call no listed wallet admitted, or whose proof did not verify, is not told, and arguments
- * that cannot be canonicalized give no record, with one log line.
+ * `sink` as what `delegation.callRecords` takes. For the server's gate it takes a call's arguments as
+ * canonical bytes before the tool runs, and tells the sink after it, whether or not the tool failed
+ * with its own error. A call no listed wallet admitted, or whose proof did not verify, is not told,
+ * and arguments that cannot be canonicalized give no record, with one log line.
  *
  * @throws {TypeError} for a sink without `record` and `stopped` functions.
  */
@@ -46,30 +54,49 @@ export function callRecordSink(sink: CallRecordSink): CallRecordGate {
     }
   };
 
+  /** What a record says of `call`, its arguments as they are now, or `undefined` where none is made of it. */
+  const factsOf = ({ grant, bound, scopeId, args }: RecordedCall): Omit<CallRecordCall, 'outcome' | 'reason'> | undefined => {
+    const { rootWallet: wallet } = grant;
+    if (wallet === undefined || !bound) return undefined;
+    const canonical = canonicalArgumentsOf(args);
+    if (canonical === undefined) {
+      if (!saidArguments) logger.warn('[kya-os] No call record is made of a call whose arguments cannot be canonicalized (RFC 8785).');
+      saidArguments = true;
+      return undefined;
+    }
+    return { ...namesOf(grant), wallet, scopes: [scopeId], arguments: canonical, at: nowSeconds() };
+  };
+
   return {
-    take({ wallet, bound, grant, agent, scopeId, args }, signer) {
-      if (wallet === undefined || !bound) return undefined;
-      const canonical = canonicalArgumentsOf(args);
-      if (canonical === undefined) {
-        if (!saidArguments) logger.warn('[kya-os] No call record is made of a call whose arguments cannot be canonicalized (RFC 8785).');
-        saidArguments = true;
-        return undefined;
-      }
-      const base = { wallet, grant, agent, scopes: [scopeId], arguments: canonical, at: nowSeconds() };
-      return {
-        allowed: () => void tell(() => sink.record({ ...base, outcome: 'allowed' }, signer)),
-        refused: (reason) => void tell(() => sink.record({ ...base, outcome: 'refused', reason }, signer)),
-      };
-    },
-    stop({ wallet, grant, agent }, signer) {
-      const key = `${signer.did}\u0000${grant}`;
-      if (wallet === undefined || told.has(key)) return;
-      // Remembered once the sink has kept it, and told again at the next call otherwise; two calls at the same moment may both tell it, which its `jti` makes harmless.
-      void tell(() => sink.stopped({ wallet, grant, agent, at: nowSeconds() }, signer)).then((kept) => {
-        if (!kept) return;
-        told.add(key);
-        if (told.size > MOST_STOPS_KEPT) told.delete(told.values().next().value as string);
-      });
-    },
+    forServer: (signer) => ({
+      sends: callRecordServerOnWeb(signer.did),
+      async allowed(call, tool) {
+        // Taken before the tool runs, which may change the arguments it is given.
+        const facts = factsOf(call);
+        try {
+          return await tool();
+        } finally {
+          // The call was allowed, whatever the tool then did with it.
+          if (facts !== undefined) void tell(() => sink.record({ ...facts, outcome: 'allowed' }, signer));
+        }
+      },
+      refused(call, reason) {
+        const facts = factsOf(call);
+        if (facts !== undefined) void tell(() => sink.record({ ...facts, outcome: 'refused', reason }, signer));
+      },
+      stopped(denied) {
+        const { rootWallet: wallet } = denied;
+        if (wallet === undefined) return;
+        const names = namesOf(denied);
+        const key = `${signer.did}\u0000${names.grant}`;
+        if (told.has(key)) return;
+        // Remembered once the sink has kept it, and told again at the next call otherwise; two calls at the same moment may both tell it, which its `jti` makes harmless.
+        void tell(() => sink.stopped({ ...names, wallet, at: nowSeconds() }, signer)).then((kept) => {
+          if (!kept) return;
+          told.add(key);
+          if (told.size > MOST_STOPS_KEPT) told.delete(told.values().next().value as string);
+        });
+      },
+    }),
   };
 }

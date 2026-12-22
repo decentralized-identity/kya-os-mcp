@@ -41,8 +41,8 @@ export type Verdict =
       valid: false;
       reason: string;
       vc?: DelegationCredential;
-      /** Only on a grant the operator's list denied, which the chain walk verified first: whose it was, and the wallet that admitted it. */
-      denied?: { rootIssuer: string; rootWallet?: string };
+      /** Only where the operator's list denied the grant, which the chain walk verified first: that grant, whose it was, and the wallet that admitted it. */
+      denied?: { vc: DelegationCredential; rootIssuer: string; rootWallet?: string };
     } & Coded);
 
 /** A verdict, with what it was reached on. */

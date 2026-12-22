@@ -266,14 +266,13 @@ export function createPresentationCheck(deps: PresentationDeps, reading: Present
     // got that far. The records take that credential as it was presented.
     const ancestors = examined.filter((credential) => credential !== vc);
     if (!chain.valid) {
-      // The operator's list is asked of a chain that verified, root admitted, so its Responsible Party is read as for a valid one.
-      const deniedRoot = chain.operatorDenied ? credentialIssuerDid(chain.evaluated?.[0] ?? vc) : undefined;
       return {
         verdict: {
           valid: false,
           reason: chain.reason ?? "Unknown delegation validation error",
           vc,
-          ...(deniedRoot === undefined ? {} : { denied: { rootIssuer: deniedRoot, ...(chain.rootWallet === undefined ? {} : { rootWallet: chain.rootWallet }) } }),
+          // The operator's list is asked of a chain that verified, root admitted, so whose the grant was is read as for a valid one.
+          ...(chain.operatorDenied ? { denied: { vc, rootIssuer: credentialIssuerDid(chain.evaluated?.[0] ?? vc)!, rootWallet: chain.rootWallet } } : {}),
           // The chain walk codes every chain it refuses.
           ...coded(chain.code ?? "delegation_invalid"),
         },

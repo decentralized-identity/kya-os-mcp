@@ -1,18 +1,19 @@
 /**
  * What a server tells of a call, for a call record (./call-record.ts), and what its gate calls. A
- * server that sends no records carries none of the code behind either: the gate holds a
- * {@link CallRecordGate} only where its author gave one, and the one they import makes the rest.
+ * server that sends no records carries none of the code behind either: the gate calls a
+ * {@link ServerCallRecords} only where the author gave a sink, and the sink they import makes it.
  *
  * Two interfaces, so that the work that only a server with a sink needs is behind the import:
  * - {@link CallRecordSink} is what an author writes, or `createCallRecordSender()` is: it is given a
  *   record's facts and signs and sends them;
- * - {@link CallRecordGate} is what `delegation.callRecords` is, and what the gate calls: it takes a
- *   call's arguments before the tool runs, and catches whatever a sink throws. `callRecordSink(sink)`
- *   makes one of a sink, and `createCallRecordSender()` returns one already.
+ * - {@link CallRecordGate} is what `delegation.callRecords` is, which the middleware asks for the
+ *   records of its server. `callRecordSink(sink)` makes one of a sink, and `createCallRecordSender()`
+ *   returns one already.
  */
 
 import type { CallRecordReason } from './call-record.js';
 import type { CallRecordCall, CallRecordSigner, CallRecordStop } from './call-record-signing.js';
+import type { DelegationCredential } from '../types/protocol.js';
 
 export type { CallRecordCall, CallRecordSigner, CallRecordStop } from './call-record-signing.js';
 
@@ -31,39 +32,37 @@ export interface CallRecordSink {
   stopped(stop: CallRecordStop, signer: CallRecordSigner): void | boolean | Promise<void | boolean>;
 }
 
-/** What the gate knows of a call a record may be made of. */
-export interface RecordedCall {
+/** A grant that verified, as the gate hands it on. */
+export interface RecordedGrant {
+  readonly vc: DelegationCredential;
   /** The listed wallet that admitted the grant's root. A grant no wallet admitted has no record. */
-  readonly wallet: string | undefined;
+  readonly rootWallet?: string;
+}
+
+/** A call the gate decided, which a record may be made of. */
+export interface RecordedCall {
+  readonly grant: RecordedGrant;
   /** Whether the agent's proof of this call verified, binding it to the grant. */
   readonly bound: boolean;
-  /** The grant credential's own id (SPEC.md section 7.8). */
-  readonly grant: string;
-  readonly agent: string;
   readonly scopeId: string;
   /** The call's arguments as the tool will receive them, which a tool may change. */
-  readonly args: unknown;
+  readonly args: Record<string, unknown>;
 }
 
-/** What the gate knows of a grant the operator's list denies. */
-export interface RecordedStop {
-  readonly wallet: string | undefined;
-  readonly grant: string;
-  readonly agent: string;
-}
-
-/** A call taken up before its tool ran, told once it is known how it came out. */
-export interface TakenCall {
-  /** The call was allowed: told after the tool has answered, or failed with its own error. */
-  allowed(): void;
-  /** The call was refused after the agent's proof of it verified. */
-  refused(reason: CallRecordReason): void;
-}
-
-/** What `delegation.callRecords` is, and the gate calls. Never throws, and never waits for a sink. */
+/** What `delegation.callRecords` is. */
 export interface CallRecordGate {
-  /** Takes up a call before its tool runs, or `undefined` where no record is to be made of it. */
-  take(call: RecordedCall, signer: CallRecordSigner): TakenCall | undefined;
+  /** The records of the server that signs as `signer`, which the middleware asks for as it is made. */
+  forServer(signer: CallRecordSigner): ServerCallRecords;
+}
+
+/** What the gate of one server calls. Nothing here throws of itself, and nothing waits for a sink. */
+export interface ServerCallRecords {
+  /** Whether a wallet can check the server's records, so that its grant requests state `records: true`. */
+  readonly sends: boolean;
+  /** Runs `tool` for a call the gate allowed, and tells the sink of the call once the tool has answered, or failed with its own error. */
+  allowed<Answer>(call: RecordedCall, tool: () => Promise<Answer>): Promise<Answer>;
+  /** The gate refused the call after the agent's proof of it verified. */
+  refused(call: RecordedCall, reason: CallRecordReason): void;
   /** The operator's list denies a grant that verified: told until the sink has kept it, and not again after. */
-  stop(stop: RecordedStop, signer: CallRecordSigner): void;
+  stopped(grant: RecordedGrant): void;
 }

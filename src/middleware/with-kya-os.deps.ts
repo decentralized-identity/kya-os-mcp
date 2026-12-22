@@ -12,6 +12,7 @@ import type { GrantStore } from "../providers/grant-store.js";
 import type { SessionManager } from "../session/manager.js";
 import type { ProofGenerator, ProofAgentIdentity } from "../proof/generator.js";
 import type { ProofVerifier } from "../proof/verifier.js";
+import type { ServerCallRecords } from "../delegation/call-record-sink.js";
 import type { RequestBindingMode } from "../delegation/stated-delegation.js";
 import type { ResponseProofProfile } from "../types/protocol.js";
 import type { McpAuditEventAdapter } from "../audit/adapters/mcp.js";
@@ -68,6 +69,8 @@ export interface MiddlewareDeps {
   audit: McpAuditEventAdapter | undefined;
   grantStore: GrantStore;
   delegationConfig: KyaOsDelegationConfig | undefined;
+  /** Where the calls and the stops of this server are told, where `delegation.callRecords` is set. */
+  callRecords: ServerCallRecords | undefined;
   holderBindingMode: "off" | "warn" | "enforce";
   /** Present iff some call may need a holder proof: holder binding is on, or `trustedRootWallets` is set. */
   holderBindingVerifier: ProofVerifier | undefined;

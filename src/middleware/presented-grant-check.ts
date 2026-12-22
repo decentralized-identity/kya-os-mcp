@@ -365,10 +365,7 @@ export function createPresentedGrantCheck(options: PresentedGrantCheckOptions): 
       }
       try {
         const check = await presentation.verifyEncodableDelegation(call.grant, call.entryNote, trust);
-        if (!check.valid) {
-          const verified = check.denied === undefined || check.vc === undefined ? undefined : verifiedBy({ vc: check.vc, ...check.denied });
-          return refusedGrant(check.code, check.reason, claimedBy(check.vc), verified);
-        }
+        if (!check.valid) return refusedGrant(check.code, check.reason, claimedBy(check.vc), check.denied && verifiedBy(check.denied));
         const grant = verifiedBy(check);
         const { serverDid } = trust;
         const holder = await checkHolder(

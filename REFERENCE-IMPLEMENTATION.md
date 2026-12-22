@@ -561,7 +561,9 @@ The records of one request are held to these one by one, and the answer says whi
 
 A server turns sending on by giving what it imports: `delegation.callRecords: createCallRecordSender()`, from `@kya-os/mcp/delegation`, or `callRecordSink(sink)` of a sink of its own.
 A server that gives none carries none of the code behind it, and sends nothing to any wallet, since an open library does not send use data to another host unasked.
-The gate knows only the `CallRecordGate` it is given, `take` and `stop`, and the work behind them is behind the import: taking the arguments' canonical bytes, catching what a sink throws, telling a stop once.
+As the middleware is made, it asks the `CallRecordGate` it is given for the records of its server, `forServer`.
+The gate runs the tool of an allowed call through them, and tells them a call it refused and a stop.
+The work is behind the import: taking the arguments' canonical bytes, catching what a sink throws, telling a stop once.
 A runtime or a gateway writes a `CallRecordSink` of its own, `record` and `stopped`, and `callRecordSink` makes a gate of it, which does the same work.
 A server that gives one states `records: true` in the grant requests it signs, unless its DID is not on the web.
 The library's readers up to 1.30.0 refuse such a request, the agent's as well as the wallet's, so an agent on one of them cannot ask that server for a grant.

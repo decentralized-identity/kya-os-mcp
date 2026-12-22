@@ -1,14 +1,24 @@
 /**
- * What the gate calls (`delegation.callRecords`) is what `callRecordSink` makes of a sink: it takes a
- * call's arguments as canonical bytes before the tool runs, keeps a call no wallet admitted or whose
- * proof did not verify out of the sink, tells one stop for a grant, and never lets a sink fail a call.
+ * What the gate of a server calls is what `callRecordSink` makes of a sink (`delegation.callRecords`): it
+ * takes a call's arguments as canonical bytes before the tool runs, keeps a call no wallet admitted or
+ * whose proof did not verify out of the sink, tells one stop for a grant, never lets a sink fail a call,
+ * and says whether a wallet can check the server's records.
  */
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { logger } from '../../logging/index.js';
-import { callRecordSink, type CallRecordCall, type CallRecordSigner, type CallRecordStop } from '../index.js';
+import type { DelegationCredential } from '../../types/protocol.js';
+import { callRecordSink, type CallRecordCall, type CallRecordSigner, type CallRecordSink, type CallRecordStop, type RecordedGrant } from '../index.js';
 
 const SIGNER: CallRecordSigner = { did: 'did:web:shop.example', kid: 'did:web:shop.example#key-1', privateKey: 'k' };
-const CALL = { wallet: 'did:web:wallet.example', bound: true, grant: 'urn:uuid:g', agent: 'did:key:z6Mk', scopeId: 'notes:write', args: { note: 'milk' } };
+const WALLET = 'did:web:wallet.example';
+const AGENT = 'did:key:z6Mk';
+/** A grant with the id `id`, whose root {@link WALLET} admitted. */
+const grantOf = (id: string): RecordedGrant => ({ vc: { id, credentialSubject: { id: AGENT, delegation: { id: 'del-1' } } } as unknown as DelegationCredential, rootWallet: WALLET });
+const CALL = { grant: grantOf('urn:uuid:g'), bound: true, scopeId: 'notes:write', args: { note: 'milk' } };
+const answers = async (): Promise<string> => 'saved';
+const tick = (): Promise<void> => new Promise((resolve) => setTimeout(resolve, 5));
+/** What the gate of the server {@link SIGNER} calls. */
+const serverOf = (sink: CallRecordSink) => callRecordSink(sink).forServer(SIGNER);
 
 afterEach(() => vi.restoreAllMocks());
 
@@ -20,80 +30,95 @@ function spy() {
 }
 
 describe('callRecordSink', () => {
-  it('tells an allowed call with the canonical bytes of the arguments as they were, and the signer', () => {
+  it('tells an allowed call once its tool has answered, with the canonical bytes of the arguments as they were, and the signer', async () => {
     const { sink, calls, signers } = spy();
-    const args = { note: 'milk' };
-    const taken = callRecordSink(sink).take({ ...CALL, args }, SIGNER)!;
-    args.note = 'changed';
-    taken.allowed();
+    const args: Record<string, unknown> = { note: 'milk' };
+    const answer = await serverOf(sink).allowed({ ...CALL, args }, async () => {
+      args.note = 'changed';
+      return `saved after ${calls.length} told`;
+    });
+    expect(answer).toBe('saved after 0 told');
     expect(calls).toHaveLength(1);
-    expect(calls[0]).toMatchObject({ wallet: CALL.wallet, grant: 'urn:uuid:g', agent: CALL.agent, scopes: ['notes:write'], outcome: 'allowed' });
+    expect(calls[0]).toMatchObject({ wallet: WALLET, grant: 'urn:uuid:g', agent: AGENT, scopes: ['notes:write'], outcome: 'allowed' });
     expect(Buffer.from(calls[0]!.arguments).toString()).toBe('{"note":"milk"}');
     expect(signers[0]).toBe(SIGNER);
   });
 
+  it('tells an allowed call whose tool failed with its own error, which the caller still gets', async () => {
+    const { sink, calls } = spy();
+    await expect(serverOf(sink).allowed(CALL, async () => { throw new Error('out of milk'); })).rejects.toThrow('out of milk');
+    expect(calls).toMatchObject([{ outcome: 'allowed' }]);
+  });
+
   it('tells a refused call with its reason', () => {
     const { sink, calls } = spy();
-    callRecordSink(sink).take(CALL, SIGNER)!.refused('insufficient_scope');
+    serverOf(sink).refused(CALL, 'insufficient_scope');
     expect(calls[0]).toMatchObject({ outcome: 'refused', reason: 'insufficient_scope' });
   });
 
   it.each([
-    ['no wallet admitted the grant', { wallet: undefined }],
+    ['no wallet admitted the grant', { grant: { ...grantOf('urn:uuid:g'), rootWallet: undefined } }],
     ['the agent\'s proof of the call did not verify', { bound: false }],
-  ])('takes none where %s', (_what, changed) => {
-    const { sink } = spy();
-    expect(callRecordSink(sink).take({ ...CALL, ...changed }, SIGNER)).toBeUndefined();
+  ])('tells none where %s, and the tool runs all the same', async (_what, changed) => {
+    const { sink, calls } = spy();
+    const server = serverOf(sink);
+    expect(await server.allowed({ ...CALL, ...changed }, answers)).toBe('saved');
+    server.refused({ ...CALL, ...changed }, 'insufficient_scope');
+    expect(calls).toEqual([]);
   });
 
-  it('takes none for arguments that cannot be canonicalized, and says so once', () => {
+  it('tells none for arguments that cannot be canonicalized, says so once, and the tool runs all the same', async () => {
     const warn = vi.spyOn(logger, 'warn').mockImplementation(() => undefined);
-    const gate = callRecordSink(spy().sink);
-    expect(gate.take({ ...CALL, args: { n: 10n } }, SIGNER)).toBeUndefined();
-    expect(gate.take({ ...CALL, args: { n: 11n } }, SIGNER)).toBeUndefined();
+    const { sink, calls } = spy();
+    const server = serverOf(sink);
+    expect(await server.allowed({ ...CALL, args: { n: 10n } }, answers)).toBe('saved');
+    server.refused({ ...CALL, args: { n: 11n } }, 'insufficient_scope');
+    expect(calls).toEqual([]);
     expect(warn.mock.calls.filter(([line]) => String(line).includes('canonicalized'))).toHaveLength(1);
   });
 
   it('tells one stop for a grant once the sink has kept it, whatever number of calls find it, and none without a wallet', async () => {
     const { sink, stops } = spy();
-    const gate = callRecordSink(sink);
-    const stop = { wallet: CALL.wallet, grant: 'urn:uuid:g', agent: CALL.agent };
-    const tick = (): Promise<void> => new Promise((resolve) => setTimeout(resolve, 5));
-    gate.stop(stop, SIGNER);
+    const server = serverOf(sink);
+    server.stopped(CALL.grant);
     await tick();
-    gate.stop(stop, SIGNER);
-    gate.stop({ ...stop, grant: 'urn:uuid:other' }, SIGNER);
-    gate.stop({ ...stop, wallet: undefined, grant: 'urn:uuid:third' }, SIGNER);
+    server.stopped(CALL.grant);
+    server.stopped(grantOf('urn:uuid:other'));
+    server.stopped({ ...grantOf('urn:uuid:third'), rootWallet: undefined });
     await tick();
-    gate.stop(stop, SIGNER);
-    expect(stops.map(({ grant }) => grant)).toEqual(['urn:uuid:g', 'urn:uuid:other']);
+    server.stopped(CALL.grant);
+    expect(stops.map(({ grant, agent, wallet }) => [grant, agent, wallet])).toEqual([['urn:uuid:g', AGENT, WALLET], ['urn:uuid:other', AGENT, WALLET]]);
   });
 
   it('tells a stop again, at the next call, until the sink has kept it: not after a throw, a rejection or a false', async () => {
     vi.spyOn(logger, 'warn').mockImplementation(() => undefined);
-    const stop = { wallet: CALL.wallet, grant: 'urn:uuid:g', agent: CALL.agent };
     for (const failing of [() => { throw new Error('down'); }, () => Promise.reject(new Error('down')), () => false, () => Promise.resolve(false)]) {
       let tried = 0;
-      const gate = callRecordSink({ record: () => undefined, stopped: () => (tried += 1) === 1 ? failing() : undefined });
-      gate.stop(stop, SIGNER);
-      await new Promise((resolve) => setTimeout(resolve, 5));
-      gate.stop(stop, SIGNER);
-      await new Promise((resolve) => setTimeout(resolve, 5));
-      gate.stop(stop, SIGNER);
-      await new Promise((resolve) => setTimeout(resolve, 5));
+      const server = serverOf({ record: () => undefined, stopped: () => (tried += 1) === 1 ? failing() : undefined });
+      for (let call = 0; call < 3; call += 1) {
+        server.stopped(CALL.grant);
+        await tick();
+      }
       expect(tried).toBe(2);
     }
   });
 
-  it('never throws into the gate: a sink that throws, rejects or never answers', async () => {
+  it('never fails a call nor holds it up: a sink that throws, rejects or never answers', async () => {
     const warn = vi.spyOn(logger, 'warn').mockImplementation(() => undefined);
     for (const record of [() => { throw new Error('down'); }, () => Promise.reject(new Error('down')), () => new Promise<void>(() => undefined)]) {
-      const gate = callRecordSink({ record, stopped: record });
-      expect(() => gate.take(CALL, SIGNER)!.allowed()).not.toThrow();
-      expect(() => gate.stop({ wallet: CALL.wallet, grant: `g${String(record)}`, agent: CALL.agent }, SIGNER)).not.toThrow();
+      const server = serverOf({ record, stopped: record });
+      expect(await server.allowed(CALL, answers)).toBe('saved');
+      expect(() => server.refused(CALL, 'insufficient_scope')).not.toThrow();
+      expect(() => server.stopped(grantOf(`g${String(record)}`))).not.toThrow();
     }
-    await new Promise((resolve) => setTimeout(resolve, 10));
+    await tick();
     expect(warn).toHaveBeenCalled();
+  });
+
+  it('says of each server whether a wallet can check its records, by whether its DID is on the web', () => {
+    const { sends } = serverOf(spy().sink);
+    const local = callRecordSink(spy().sink).forServer({ ...SIGNER, did: 'did:web:localhost%3A4444' });
+    expect({ sends, local: local.sends }).toEqual({ sends: true, local: false });
   });
 
   it('refuses what is no sink, naming itself', () => {

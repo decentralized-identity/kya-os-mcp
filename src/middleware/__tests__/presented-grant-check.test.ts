@@ -372,7 +372,7 @@ describe('the answer of the exported check', () => {
     const named = [];
     for (const [name, value] of Object.entries({
       trustedRootIssuers: [PERSON], trustedRootWallets: [WALLET], operatorList: { isDenied: async () => false }, allowAnyRootIssuer: true, verificationCache: { ttlMs: 1 },
-      callRecords: { take: () => undefined, stop: () => undefined },
+      callRecords: { forServer: () => undefined },
     })) {
       const build = () => createPresentedGrantCheck({
         cryptoProvider: new NodeCryptoProvider(), nonceCache: new MemoryNonceCacheProvider(), delegation: { [name]: value } as PresentedGrantCheckOptions['delegation'],

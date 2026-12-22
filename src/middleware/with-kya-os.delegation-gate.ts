@@ -37,9 +37,7 @@ import {
 } from "./with-kya-os.delegation-verify.js";
 import type { AuthorizationEvidence } from "../audit/types.js";
 import { carriedRequestProofDigest, withCallBinding, type CallBinding } from "./with-kya-os.call-binding.js";
-import type { TakenCall } from "../delegation/call-record-sink.js";
-import { grantIdOf } from "../delegation/operator-list.js";
-import type { DelegationCredential } from "../types/protocol.js";
+import type { RecordedCall } from "../delegation/call-record-sink.js";
 
 /**
  * Approval grants for a composed policy gate. They ride the call's
@@ -96,16 +94,7 @@ export function createDelegationGate(
   deps: MiddlewareDeps,
   wiring: DelegationGateWiring,
 ): Pick<KyaOsDelegationGate, "wrapWithDelegation"> {
-  const { identity, holderBindingMode, holderBindingVerifier, requestBindingMode, cryptoProvider, audit, bindResponseProofs } = deps;
-  const callRecords = deps.delegationConfig?.callRecords;
-  if (callRecords !== undefined && (typeof callRecords.take !== "function" || typeof callRecords.stop !== "function")) {
-    throw new TypeError("[kya-os] delegation.callRecords must be createCallRecordSender() or callRecordSink(sink)");
-  }
-  const signer = { did: identity.did, kid: identity.kid, privateKey: identity.privateKey };
-  /** The credential's own id (SPEC §7.8), which a call record names its grant by. */
-  const credentialId = (vc: DelegationCredential): string => grantIdOf(vc, vc.credentialSubject.delegation.id);
-  /** The operator's list denies the grant: told once to the sink. */
-  const stop = (wallet: string | undefined, grant: string, agent: string): void => callRecords?.stop({ wallet, grant, agent }, signer);
+  const { identity, holderBindingMode, holderBindingVerifier, requestBindingMode, cryptoProvider, audit, bindResponseProofs, callRecords } = deps;
   const hash = (bytes: Uint8Array): Promise<string> => cryptoProvider.hash(bytes);
   const { attachOutcomeProof, requireProofLayer, resolveExistingGrant, bindGrantOnSuccess } =
     wiring;
@@ -129,6 +118,11 @@ export function createDelegationGate(
     handler: KyaOsToolHandler,
   ): KyaOsToolHandler {
     const buildChallenge = wiring.challenges.forTool(toolName, config);
+    /** Runs the tool for a call the gate allowed. A call record sink, where the author gave one, is told of the call after it. */
+    const run = (call: RecordedCall, sessionId: string | undefined, context: KyaOsCallContext | undefined): ReturnType<KyaOsToolHandler> => {
+      const tool = (): ReturnType<KyaOsToolHandler> => handler(call.args, sessionId, context);
+      return callRecords ? callRecords.allowed(call, tool) : tool();
+    };
     return async (args: Record<string, unknown>, sessionId?: string, incoming?: KyaOsCallContext) => {
       requireProofLayer();
       // What the call carries in its params._meta, or in the _kyaos_* arguments of a 1.x client (SPEC.md §14).
@@ -157,15 +151,13 @@ export function createDelegationGate(
         // Holder-of-key first, then policy-permitted session reuse. The resolver
         // revalidates signed evidence on both paths. On a hit, run the handler
         // with exactly the call shape a verified delegation would have produced.
-        const { resolved: resolvedGrant, provenAgent, denied } = await resolveExistingGrant(
+        const { resolved: resolvedGrant, provenAgent } = await resolveExistingGrant(
           toolName,
           args,
           sessionId,
           config.scopeId,
           requestMeta,
         );
-        // The operator's list denies grants the server kept, and the agent that holds them called with nothing to present.
-        for (const one of denied ?? []) stop(one.wallet, one.grantId, one.agentDid);
         if (resolvedGrant) {
           const existingGrant = resolvedGrant.grant;
           const grantArgs = withoutControlArgs(args);
@@ -192,31 +184,18 @@ export function createDelegationGate(
             grantRef: existingGrant.id,
             context: withChainEvidence(grantContext, resolvedGrant),
           });
-          // Taken before the tool runs, which may change the arguments it is given.
-          const taken = callRecords?.take({
-            wallet: resolvedGrant.rootWallet,
-            bound: resolvedGrant.holderProofBound === true,
-            grant: resolvedGrant.credentialId,
-            agent: existingGrant.agentDid,
-            scopeId: config.scopeId,
-            args: grantArgs,
-          }, signer);
-          try {
-            return await handler(grantArgs, sessionId, withCallBinding({
-              ...grantContext,
-              principal: {
-                agentDid: existingGrant.agentDid,
-                responsibleParty: resolvedGrant.rootIssuer,
-                delegatedScopes: resolvedGrant.delegatedScopes,
-                ...(resolvedGrant.rootWallet === undefined ? {} : { wallet: resolvedGrant.rootWallet }),
-              },
-              ...forwardedApprovals(args, requestMeta),
-              ...forwardedMeta,
-            }, binding({ requestProofVerified: resolvedGrant.holderProofBound === true, ...chainOf(resolvedGrant) })));
-          } finally {
-            // The call was allowed, whatever the tool then did with it.
-            taken?.allowed();
-          }
+          const bound = resolvedGrant.holderProofBound === true;
+          return run({ grant: resolvedGrant, bound, scopeId: config.scopeId, args: grantArgs }, sessionId, withCallBinding({
+            ...grantContext,
+            principal: {
+              agentDid: existingGrant.agentDid,
+              responsibleParty: resolvedGrant.rootIssuer,
+              delegatedScopes: resolvedGrant.delegatedScopes,
+              ...(resolvedGrant.rootWallet === undefined ? {} : { wallet: resolvedGrant.rootWallet }),
+            },
+            ...forwardedApprovals(args, requestMeta),
+            ...forwardedMeta,
+          }, binding({ requestProofVerified: bound, ...chainOf(resolvedGrant) })));
         }
 
         // No delegation provided — sign & return the needs_authorization
@@ -246,10 +225,8 @@ export function createDelegationGate(
       const entryNote = carried(KYA_OS_ENTRY_NOTE_META_KEY, args, requestMeta);
       const check = await verifyEncodableDelegation(delegationArg, entryNote);
       if (!check.valid) {
-        if (check.denied !== undefined && check.vc !== undefined) {
-          // The operator's list denied a grant that verified: its stop, told to the person's wallet.
-          stop(check.denied.rootWallet, credentialId(check.vc), check.vc.credentialSubject.id);
-        }
+        // The operator's list denied a grant that verified: its stop, for the person's wallet.
+        if (check.denied !== undefined) callRecords?.stopped(check.denied);
         try {
           await audit?.delegation('rejected', {
             delegationRef: check.evidence.delegationRef ?? NO_DELEGATION_ID,
@@ -316,9 +293,9 @@ export function createDelegationGate(
         );
       }
 
-      /** The call as the sink is told of it: of a grant a listed wallet admitted, with the agent's proof of it. */
-      const took = (args: Record<string, unknown>): TakenCall | undefined =>
-        callRecords?.take({ wallet: check.rootWallet, bound: holder.proved, grant: credentialId(vc), agent: vc.credentialSubject.id, scopeId: config.scopeId, args }, signer);
+      // The call as the handler, and a call record, are given it: without the reserved _kyaos* control
+      // arguments, by the predicate the bound request hash uses, so it is exactly what the subject signed.
+      const call: RecordedCall = { grant: check, bound: holder.proved, scopeId: config.scopeId, args: withoutControlArgs(args) };
 
       // Safe to call directly: the structural guard + validateDelegationChain
       // above guarantee a well-formed credential here, and scopeSatisfies is
@@ -336,8 +313,7 @@ export function createDelegationGate(
           `[kya-os] Delegation missing required scope "${config.scopeId}" for "${toolName}"`,
           coded("insufficient_scope"),
         );
-        // The agent's proof of the call verified, so the call is the agent's: told as refused.
-        took(withoutControlArgs(args))?.refused('insufficient_scope');
+        callRecords?.refused(call, "insufficient_scope");
         return attachOutcomeProof(
           buildDelegationErrorResponse(KYA_OS_ERROR_CODES.insufficient_scope, reason),
           toolName,
@@ -378,11 +354,6 @@ export function createDelegationGate(
         context: callContext,
       });
 
-      // Strip the reserved _kyaos* control namespace before passing to the
-      // handler — same predicate the bound request hash uses, so the handler
-      // receives exactly the call the subject signed (no smuggled control arg).
-      const cleanArgs = withoutControlArgs(args);
-
       // Mint a durable grant from this verified delegation so the next call —
       // on any instance — resolves via resolveExistingGrant with no re-paste.
       await bindGrantOnSuccess(
@@ -392,22 +363,17 @@ export function createDelegationGate(
       logger.debug(
         `[kya-os] Delegation verified for "${toolName}", scope "${config.scopeId}"`,
       );
-      const taken = took(cleanArgs);
-      try {
-        return await handler(cleanArgs, sessionId, withCallBinding({
-          ...callContext,
-          principal: {
-            agentDid: vc.credentialSubject.id,
-            responsibleParty,
-            delegatedScopes: getDelegationScopes(vc),
-            ...(check.rootWallet === undefined ? {} : { wallet: check.rootWallet }),
-          },
-          ...forwardedApprovals(args, requestMeta),
-          ...forwardedMeta,
-        }, decided()));
-      } finally {
-        taken?.allowed();
-      }
+      return run(call, sessionId, withCallBinding({
+        ...callContext,
+        principal: {
+          agentDid: vc.credentialSubject.id,
+          responsibleParty,
+          delegatedScopes: getDelegationScopes(vc),
+          ...(check.rootWallet === undefined ? {} : { wallet: check.rootWallet }),
+        },
+        ...forwardedApprovals(args, requestMeta),
+        ...forwardedMeta,
+      }, decided()));
     };
   }
 

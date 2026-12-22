@@ -173,7 +173,7 @@ export interface ChainValidationResult extends EvaluatedCredentials, RefusalCodi
   reason?: string;
   /** Earliest verified credential/constraint expiry across the chain (ms epoch). */
   expiresAt?: number;
-  /** The wallet whose entry note admitted the root, on a chain that validated or that the operator's list denied. Absent for a root no note admitted. */
+  /** The wallet whose entry note admitted the root, on a chain that validated or that was refused at the operator's list. Absent for a root no note admitted. */
   rootWallet?: string;
   /**
    * Set only on a chain the operator's list denied. The list is asked only once everything else held
@@ -424,7 +424,7 @@ async function walkChain(
   }
   if (deps.operatorList) {
     const denied = await operatorListRefusal(chain, deps.operatorList, ask);
-    if (denied !== undefined) return { ...denied, ...(denied.operatorDenied && noted !== undefined ? { rootWallet: noted.wallet } : {}) };
+    if (denied !== undefined) return { ...denied, rootWallet: noted?.wallet };
   }
 
   return {

@@ -321,6 +321,7 @@ app.get('/approve/request/:id', async (req, res) => {
 
 All of it may go to the page, since whoever has the link may know it.
 The page asks again every few seconds while it waits, to say when the agent has been let in.
+Keep its other ways in view while the wallet's window is open: a wallet knows no request of an agent that only shows the link and never hands the request in.
 `granted` counts any grant the server takes, so it also comes where the person chose another of the page's ways and that way gave the agent a delegation.
 It does not say who approved, so match no account by it.
 A person who approved just before the end has the agent let in after it, so a page that says a request ended goes on asking for a while.

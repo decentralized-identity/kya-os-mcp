@@ -289,7 +289,7 @@ Its payload has exactly these members, each named once:
 | `assurance` | The words the approval must meet, each once, empty for none. `passkey:webauthn` is a passkey touch for this approval |
 | `rules` | The name of the rules the server holds the grant to. `kya-person-grant-1` is below |
 | `returnTo` | Optional. Where the wallet sends the person's browser once they answered: an https URL in the one spelling the URL Standard gives it, on the host and port `iss` names, with no user, password or fragment |
-| `records` | Optional, and only `true`. The server sends call records for the grant to the wallet. A request that does not state it says nothing of them |
+| `records` | Optional. Only `true` is valid. The server declares that it sends the wallet records of calls made under this grant. Omission makes no claim about delivery. |
 
 A name is at most 2,048 characters.
 A scope is `resource:action`, with one colon, and each half is 1 to 128 of `A-Z`, `a-z`, `0-9`, `_`, `.` and `-`: the characters MCP allows in a tool's name, so `place_order:execute` is one.
@@ -301,10 +301,14 @@ The name of the rules is one such name.
 
 The signature is Ed25519, over `header.payload`, by the key of the method `kid` names, which the server's DID document lists under `assertionMethod`.
 It is the server's identity key, the one its response proofs are signed with.
-A wallet refuses an unknown member because it shows the person everything the server signed.
-Future format versions that add members use a new `typ`. The optional `records` member is an exception within `kya-grant-request+jwt`.
-Upgrade wallet readers before enabling `records: true`. Earlier readers refuse requests carrying this member.
-Both the startup check and `signGrantRequest` accept a boolean or an omitted setting. Only `true` appears in a signed request. A reader refuses even an explicit `false` on the wire.
+Agents and wallets reject requests with unknown members. Future additions use a new `typ`. The optional `records` member is an exception within `kya-grant-request+jwt`.
+
+**Upgrade agent and wallet readers before enabling `records: true`.** Older versions of either reader reject the request.
+The agent checks the signed request before forwarding it to the wallet. It reuses a pending approval only when both the scopes and the call-record disclosure match.
+When `records` is present, the wallet should show the disclosure before asking for approval. For example, “This server sends your wallet a record of calls made under this grant.”
+
+Enable `records: true` only if your server already sends those records. The SDK signs the disclosure. Your server handles delivery.
+`assertGrantRequestTerms` and `signGrantRequest` reject non-boolean settings. Omitting the setting or using `false` leaves the member out of the signed request. An explicit `false` on the wire is invalid.
 
 A server states `kya-person-grant-1` while its own configuration makes all of these true:
 

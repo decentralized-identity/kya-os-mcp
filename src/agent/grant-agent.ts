@@ -232,12 +232,12 @@ export function createGrantAgent<Result>(options: GrantAgentOptions<Result>): Gr
   }
 
   /** Have a person asked for what `request`, which is checked and travels as `signed`, asks. */
-  async function askPerson(request: ReadGrantRequest, signed: string, wallet: string): Promise<GrantApproval> {
+  async function askPerson(request: ReadGrantRequest, signed: string, wallet: string, key: string): Promise<GrantApproval> {
     const address = await walletAddress(wallet, caller);
     const taken = await handIn(address, signed, said, caller);
     let over: CollectOutcome | undefined;
     const end = (outcome: CollectOutcome): CollectOutcome => {
-      approvals.delete(request.scopes.join(' '));
+      approvals.delete(key);
       return (over = outcome);
     };
     return {
@@ -265,18 +265,18 @@ export function createGrantAgent<Result>(options: GrantAgentOptions<Result>): Gr
   }
 
   /**
-   * The approval for a request the server signed: the one that is open for the same scopes, by the
-   * wallet's word, or a new one; or `undefined` where the open one's grant came meanwhile.
+   * Reuse a pending approval only when the signed scopes and call-record disclosure match.
+   * If the wallet has already issued the grant, return `undefined` so the caller can retry.
    */
   async function approvalFor(request: ReadGrantRequest, signed: string, wallet: string): Promise<GrantApproval | undefined> {
-    const key = request.scopes.join(' ');
+    const key = JSON.stringify([request.scopes, request.records === true]);
     if (approvals.has(key)) {
       const open = await approvals.get(key)!;
       const { state } = await open.collect();
       if (state === 'held') return undefined;
       if (state !== 'ended') return open;
     }
-    const asked = approvals.get(key) ?? askPerson(request, signed, wallet);
+    const asked = approvals.get(key) ?? askPerson(request, signed, wallet, key);
     approvals.set(key, asked);
     asked.catch(() => approvals.delete(key));
     return asked;

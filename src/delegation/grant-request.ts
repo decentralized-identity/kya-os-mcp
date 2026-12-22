@@ -9,8 +9,8 @@
  * - its payload exactly the members of {@link GrantRequest}, each named once;
  * - the Ed25519 signature of `header.payload` by the key of `kid`, which the server's DID document
  *   lists under `assertionMethod`.
- * A member the format does not name refuses the request, because a wallet shows the person everything
- * the server signed. The optional `records` member keeps this `typ`, so upgrade wallet readers first.
+ * Agents and wallets reject unknown members. Upgrade both readers before enabling `records: true`,
+ * which keeps the same `typ`. The wallet should show the disclosure before asking for approval.
  *
  * The server signs with {@link signGrantRequest}. The agent and the wallet read one with
  * {@link readGrantRequest}, which fetches nothing. A wallet then holds it to its own clock and what it
@@ -89,7 +89,7 @@ export interface GrantRequest {
   readonly rules: string;
   /** Where the wallet sends the person's browser once they answered: an https address on the host `iss` names. */
   readonly returnTo?: string;
-  /** Present, and `true`, only where the server sends call records for the grant; absent for none. */
+  /** Only `true` is valid. Omission makes no claim about whether the server sends call records. */
   readonly records?: true;
 }
 
@@ -106,7 +106,11 @@ export interface GrantRequestTerms {
   readonly assurance?: readonly string[];
   /** Where the wallet sends the person's browser once they answered: an https address on the host the server's DID names. */
   readonly returnTo?: string;
-  /** Whether the server sends call records for the grant, which the request then states. Default `false`: it says nothing of them. */
+  /**
+   * Set to `true` to disclose that the server sends call records to the wallet.
+   * Upgrade both agent and wallet readers first. The signer sends no records.
+   * Omit this setting or use `false` to leave it out of the request.
+   */
   readonly records?: boolean;
 }
 

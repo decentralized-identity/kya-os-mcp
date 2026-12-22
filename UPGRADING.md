@@ -6,6 +6,16 @@ CHANGELOG.md says what changed and names the section here that says what to do a
 
 ## From 1.30.0
 
+### Before enabling call-record disclosure
+
+Existing servers can leave `records` unset. Older agents and wallets reject a signed request containing `records: true` because they reject unknown fields.
+
+1. Upgrade the **agent** that reads the signed request and forwards it to the wallet. It must keep pending approvals separate when the disclosure changes, even for the same scopes.
+2. Upgrade the **wallet** that reads the request. Show the person that the server sends call records to the wallet before they approve.
+3. Enable `records: true` on the **server** only after both readers support it and the server actually sends records. The flag only declares that behavior.
+
+While older readers are in use, keep the feature off. Omitting `records` or passing `false` to `signGrantRequest` leaves the field out of the [signed request](./REFERENCE-IMPLEMENTATION.md#a-grant-request-a-server-signs).
+
 ### A status list older than one already seen is refused
 
 A reader that verifies a status list's proof now keeps the newest time of each list it accepts, and refuses a list stated as older, as `status_unavailable`.

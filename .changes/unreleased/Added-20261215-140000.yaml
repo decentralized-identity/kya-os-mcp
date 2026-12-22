@@ -1,11 +1,11 @@
 kind: Added
 body: |-
-    **A grant request can state that the server sends call records.** A
-    request has an optional member `records`, only ever `true`, and
-    `signGrantRequest` writes it when asked with `records: true`. Both the
-    signer and the startup check reject non-boolean settings. A reader
-    of an earlier version refuses a request that has it, as it refuses every
-    member it does not know, so state it only to a wallet whose reader takes
-    it. Nothing sends records yet. REFERENCE-IMPLEMENTATION.md has the
-    format.
+    **Upgrade agent and wallet readers before enabling `records: true`.**
+    Older readers reject requests with this new member. The agent reuses
+    pending approvals only when scopes and disclosure match. Wallets should
+    show the disclosure before approval. Set `records: true` only if your
+    server sends call records to the wallet. The SDK signs the disclosure
+    without sending records. Omit the setting or use `false` to keep the
+    request unchanged. The signer and startup check reject non-booleans.
+    See REFERENCE-IMPLEMENTATION.md for the format.
 time: 2026-12-15T14:00:00.000000-06:00

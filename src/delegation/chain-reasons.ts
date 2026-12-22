@@ -64,7 +64,7 @@ export function revocationCheckFailure(delegationId: string, error: unknown): Re
  * only on an object whose `revoked` is the literal `false`, and is revoked only on the literal
  * `true`, through the ancestor the answer names, or `delegationId` when that is not the leaf, with
  * the code the answer names, else `delegation_revoked`; a library checker answers so for a status it
- * could not read, and the refusal is then `unchecked` where the reason it gave says so. Any other answer, one with a member whose getter throws included, is a
+ * could not read, and the refusal is then `unchecked` where the answer or the reason it gave says so. Any other answer, one with a member whose getter throws included, is a
  * status that could not be read, `status_unavailable`, so no answer makes this throw.
  */
 export function revocationRefusal(leafId: string, delegationId: string, answer: unknown): Refusal | undefined {
@@ -79,7 +79,7 @@ export function revocationRefusal(leafId: string, delegationId: string, answer: 
   const revokedAncestor = read.revokedAncestor ?? (delegationId === leafId ? undefined : delegationId);
   const code = read.code ?? "delegation_revoked";
   const reason = revokedReason(leafId, revokedAncestor, read.reason);
-  return { ...refusal(code, reason), ...uncheckedWhere(code, reason.endsWith(WITHHELD_SUFFIX)) };
+  return { ...refusal(code, reason), ...uncheckedWhere(code, read.unchecked === true || reason.endsWith(WITHHELD_SUFFIX)) };
 }
 
 /**

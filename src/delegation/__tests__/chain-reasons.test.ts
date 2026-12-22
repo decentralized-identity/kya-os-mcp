@@ -101,6 +101,10 @@ describe('chain enforcement reasons', () => {
     expect(revocationRefusal('leaf', 'leaf', { revoked: true, code: 'deadline_exceeded' })).toMatchObject({ unchecked: true });
     expect(revocationRefusal('leaf', 'leaf', { revoked: true, code: 'delegation_revoked', reason: 'by its issuer' })).not.toHaveProperty('unchecked');
     expect(revocationRefusal('leaf', 'leaf', { revoked: 'yes' })).not.toHaveProperty('unchecked');
+    // The library's checker says so of a list that has ended, whose reason is in its own words.
+    const ended = { revoked: true, code: 'status_unavailable', reason: 'status list expired' };
+    expect(revocationRefusal('leaf', 'leaf', { ...ended, unchecked: true })).toMatchObject({ unchecked: true });
+    for (const unchecked of [undefined, 'true', 1]) expect(revocationRefusal('leaf', 'leaf', { ...ended, unchecked })).not.toHaveProperty('unchecked');
   });
 
   it('says a delegation is revoked, with the reason the revocation checker gave, sanitized', () => {

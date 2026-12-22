@@ -10,6 +10,7 @@ import { createStatusListProofVerifier } from '../card/status-list-proof.js';
 import { isDid } from '../utils/did-syntax.js';
 import type { PrivateNetworkTransport } from '../utils/private-network-rule.js';
 import { RefusalError } from '../utils/refusal.js';
+import { UndecidedRefusalError } from '../utils/thrown-words.js';
 import { assertStatusListIssuers, type StatusListIssuers } from '../utils/statuslist-keeper.js';
 import type { SafeFetch } from '../utils/safe-fetch-types.js';
 import { DidDocumentCache, type LoadedDidDocument } from './did-document-cache.js';
@@ -72,7 +73,7 @@ export function createStatusListReaders(deps: StatusListReaderDeps): StatusListR
         const answer = await check(status as Parameters<typeof check>[0], context, issuers);
         // The checker answers `revoked` for a status it could not prove clear too, and says so by its code.
         if (answer.revoked === true && answer.code !== undefined && answer.code !== 'delegation_revoked') {
-          throw new RefusalError(answer.code, answer.reason ?? 'the status list could not be read or checked');
+          throw new (answer.unchecked ? UndecidedRefusalError : RefusalError)(answer.code, answer.reason ?? 'the status list could not be read or checked');
         }
         return answer.revoked;
       },

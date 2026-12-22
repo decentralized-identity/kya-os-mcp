@@ -49,7 +49,7 @@ export function unreadableStatusReason(answer: unknown): string {
 
 /**
  * The members a reader takes from every revocation checker's answer, in the order they are read;
- * `code` is read after them, and only from an answer that revokes.
+ * `code` and `unchecked` are read after them, and only from an answer that revokes.
  */
 const ANSWER_MEMBERS = ["revoked", "fresh", "reason", "revokedAncestor"] as const;
 
@@ -57,7 +57,8 @@ const ANSWER_MEMBERS = ["revoked", "fresh", "reason", "revokedAncestor"] as cons
  * A revocation checker's answer as {@link readRevocationAnswer} read it. `revoked` is the literal
  * the answer stated. `fresh` is `true` only when the answer's is the literal `true`. `reason` and
  * `revokedAncestor` are the answer's when they are strings, and `code`, read only from an answer
- * that revokes, when it is one of the catalog's refusal codes, as the library's checkers give one. An answer that could not be read has
+ * that revokes, when it is one of the catalog's refusal codes, as the library's checkers give one.
+ * `unchecked`, read only from an answer that revokes, is `true` only when the answer's is that literal. An answer that could not be read has
  * `revoked: undefined` and says why in `unreadable`, a bounded line of well-formed text that
  * completes "could not be read: ".
  */
@@ -68,6 +69,7 @@ export type RevocationAnswer =
       reason: string | undefined;
       revokedAncestor: string | undefined;
       code: RefusalCode | undefined;
+      unchecked: true | undefined;
     }
   | { revoked: undefined; unreadable: string };
 
@@ -101,12 +103,15 @@ export function readRevocationAnswer(answer: unknown): RevocationAnswer {
     }
     reading = "code";
     const code: unknown = revoked ? answer.code : undefined;
+    reading = "unchecked";
+    const unchecked: unknown = revoked ? answer.unchecked : undefined;
     return {
       revoked,
       fresh: read.fresh === true,
       reason: typeof read.reason === "string" ? read.reason : undefined,
       revokedAncestor: typeof read.revokedAncestor === "string" ? read.revokedAncestor : undefined,
       code: isRefusalCode(code) ? code : undefined,
+      unchecked: unchecked === true ? true : undefined,
     };
   } catch {
     return {

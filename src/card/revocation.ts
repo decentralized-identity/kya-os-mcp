@@ -36,7 +36,7 @@ import { describeValue } from '../utils/describe-value.js';
 import { isRecord, issuerOf } from '../utils/guards.js';
 import { coded, RefusalError, refusalCodeOf, type Coded } from '../utils/refusal.js';
 import { CHECKER_REASON_LENGTH } from '../utils/revocation-answer.js';
-import { NetworkRefusalError, thrownReason, unreadStatusList } from '../utils/thrown-words.js';
+import { NetworkRefusalError, thrownReason, UndecidedRefusalError, unreadStatusList } from '../utils/thrown-words.js';
 import { carriedContext } from '../utils/status-check-carrier.js';
 import { operatorNamedHops } from '../utils/verified-root.js';
 import { codedVariantOf } from './coded-proof-verifier.js';
@@ -125,6 +125,12 @@ export interface RevocationStatus extends RefusalCoding {
    * and none for an entry whose bit it read.
    */
   reason?: string;
+  /**
+   * Set where the list is its signer's and says nothing of now: it is outside its window, or older
+   * than one the checker has seen. Nothing was learned against the credential, so a delegation refused
+   * for it is `unchecked`.
+   */
+  unchecked?: true;
 }
 
 /**
@@ -243,8 +249,8 @@ export { CHECKER_REASON_LENGTH } from '../utils/revocation-answer.js';
  * The fail-closed verdict: a status that could not be proven clear is revoked AND not fresh, with
  * the code of why, and the reason when there is one.
  */
-function failedClosed(code: RefusalCode, reason?: string): RevocationStatus & Coded {
-  return { revoked: true, fresh: false, ...(reason === undefined ? {} : { reason }), ...coded(code) };
+function failedClosed(code: RefusalCode, reason?: string, undecided = false): RevocationStatus & Coded {
+  return { revoked: true, fresh: false, ...(reason === undefined ? {} : { reason }), ...coded(code), ...(undecided && { unchecked: true }) };
 }
 
 /**
@@ -371,7 +377,7 @@ export function buildRevocationChecker(deps: RevocationCheckerDeps, reportFailur
       // A list outside the window it states says nothing of now, whatever its bits say. Its reason
       // reaches the presenter only once the list's proof verifies, so with no proof checked it is logged.
       const window = acceptStatusListValidity(credential, clock(), skewMs);
-      if (!window.valid) throw new (deps.verifyStatusList ? RefusalError : NetworkRefusalError)('status_unavailable', window.reason);
+      if (!window.valid) throw new (deps.verifyStatusList ? UndecidedRefusalError : NetworkRefusalError)('status_unavailable', window.reason);
       // With the proof verified, the list is held to the newest time seen of it: a copy from before one this checker has seen is answered
       // from the newer list while its window runs, and refused when that list is no longer held.
       let source = credential;
@@ -380,8 +386,9 @@ export function buildRevocationChecker(deps: RevocationCheckerDeps, reportFailur
       if (signer !== undefined && time !== undefined) {
         const key = statusListKey(signer, statusListCredential);
         const nowMs = clock();
+        const saysStopped = async (list: Record<string, unknown>): Promise<boolean> => readStatusBit(await decodeStatusList(list, decompress), index);
         const accepts = (held: Record<string, unknown>): boolean => (expectation === undefined ? acceptStatusPurpose(held, wantedPurpose) : acceptStatusList(held, expectation)).valid;
-        const answer = await admitNewestStatusList({ store: versionsSeen, key, time, list: credential, held: accepted.get(key), nowMs, skewMs, timeoutMs, holdsUp: accepts });
+        const answer = await admitNewestStatusList({ store: versionsSeen, key, time, list: credential, held: accepted.get(key), nowMs, skewMs, timeoutMs, holdsUp: accepts, saysStopped });
         source = answer.list;
         if (answer.taken) accepted.hold(key, credential, time, nowMs, skewMs);
       }
@@ -392,7 +399,7 @@ export function buildRevocationChecker(deps: RevocationCheckerDeps, reportFailur
       // A step that refuses throws its code, an entry that is not an object included; a read or a
       // decoder that failed in its own words left the status unread.
       const reason = reportFailures ? failureReason(error, isRecord(entry) ? entry.statusListCredential : undefined) : undefined;
-      return failedClosed(refusalCodeOf(error, 'status_unavailable'), reason);
+      return failedClosed(refusalCodeOf(error, 'status_unavailable'), reason, error instanceof UndecidedRefusalError);
     }
   };
   // The list read and its proof check share one deadline, and a miss fails closed as a throw does.

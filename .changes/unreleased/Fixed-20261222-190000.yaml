@@ -2,7 +2,8 @@ kind: Fixed
 body: |-
     **An outage no longer costs a person their grant.** `createGrantAgent`
     dropped a grant at the second refusal in a row, also where the server
-    could not read a status list or a DID document. A refusal by the
+    could not read a status list or a DID document, or where the list had
+    ended or was older than one the server had seen. A refusal by the
     delegation gate now says so with `unchecked: true`, as does a verdict of
     `createPresentedGrantCheck`, and the agent then keeps the grant. It has
     the person asked for another after five minutes of that, or at once with

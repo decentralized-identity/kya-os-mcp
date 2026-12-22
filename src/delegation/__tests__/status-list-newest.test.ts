@@ -16,7 +16,7 @@ const listAt = (time: number, extra: Record<string, unknown> = {}): Record<strin
 const heldAt = (time: number): HeldStatusList => ({ time, list: listAt(time) });
 
 function ask(over: Partial<NewestStatusListAsk> = {}): NewestStatusListAsk {
-  return { store: new WebvhVersionsSeen(), key: KEY, time: T, list: listAt(T), held: undefined, nowMs: T + 60_000, skewMs: 0, timeoutMs: 1000, holdsUp: () => true, ...over };
+  return { store: new WebvhVersionsSeen(), key: KEY, time: T, list: listAt(T), held: undefined, nowMs: T + 60_000, skewMs: 0, timeoutMs: 1000, holdsUp: () => true, saysStopped: async () => false, ...over };
 }
 
 const recording = (answer: string | undefined = undefined) => {

@@ -66,7 +66,7 @@ export interface PresentedGrantCheckOptions {
    */
   delegation?: Omit<
     KyaOsDelegationConfig,
-    "trustedRootIssuers" | "trustedRootWallets" | "operatorList" | "allowAnyRootIssuer" | "verificationCache" | "refusalSuite"
+    "trustedRootIssuers" | "trustedRootWallets" | "operatorList" | "allowAnyRootIssuer" | "verificationCache" | "refusalSuite" | "callRecords"
   >;
   /** How long a DID document is kept, in milliseconds: a finite number, 0 or more. Default 300,000. */
   didCacheTtlMs?: number;

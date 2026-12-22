@@ -8,6 +8,7 @@
  * of the others.
  */
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { hangFor, stopTheClock } from '../../__tests__/utils/deadlines.js';
 import { logger } from '../../logging/index.js';
 import type { DIDDocument } from '../../delegation/vc-verifier.types.js';
 import type { FetchProvider, NonceCacheProvider } from '../../providers/base.js';
@@ -28,6 +29,10 @@ const PERSON = 'did:web:person.example';
 const SESSION = 'a-session';
 const LIST_WORDS = 'connect ECONNREFUSED 10.1.2.3:443';
 const ASKED = { error: 'needs_authorization' };
+/** The deadline of every case, which passes only where a list hangs. */
+const DEADLINE_MS = 50;
+stopTheClock();
+const never = hangFor(DEADLINE_MS);
 /** An answer without the two members a kept grant that could not be checked adds: the person is asked, and nothing speaks against it. */
 const plainly = (answer: 'ran' | Record<string, unknown>) => {
   expect(answer).toMatchObject(ASKED);
@@ -95,7 +100,7 @@ async function shop(config: KyaOsDelegationConfig = {}, nonceCache?: NonceCacheP
     config: {
       holderBinding: 'enforce',
       trustedRootIssuers: [PERSON],
-      dependencyTimeoutMs: 50,
+      dependencyTimeoutMs: DEADLINE_MS,
       // Each call reads the DID documents anew.
       verificationCache: { ttlMs: 0 },
       didResolver: { resolve: async (did) => documents.get(did) ?? null },
@@ -104,7 +109,7 @@ async function shop(config: KyaOsDelegationConfig = {}, nonceCache?: NonceCacheP
         checkStatus: async ({ statusListCredential }: CredentialStatus) => {
           const now = lists[String(statusListCredential)] ?? 'good';
           if (now === 'fails') throw new Error(LIST_WORDS);
-          return now === 'hangs' ? new Promise<never>(() => undefined) : now === 'revoked';
+          return now === 'hangs' ? never<boolean>() : now === 'revoked';
         },
       },
       ...config,

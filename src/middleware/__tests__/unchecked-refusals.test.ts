@@ -11,6 +11,7 @@
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { AnsweringFetchProvider } from '../../__tests__/utils/adopter-providers.js';
 import { listSignerOf, signedStatusList } from '../../__tests__/utils/adopter-issuers.js';
+import { hangFor, realWorkDone, stopTheClock } from '../../__tests__/utils/deadlines.js';
 import { delegationRecord, keyFromJwk, signedCredential, signedJwt } from '../../__tests__/utils/delegation-credentials.js';
 import { NodeCryptoProvider } from '../../__tests__/utils/node-crypto-provider.js';
 import { WebvhVersionsSeen, type WebvhVersionStore } from '../../delegation/did-webvh-seen.js';
@@ -36,6 +37,9 @@ const WALLET = 'did:web:wallet.example';
 const PERSON = 'did:web:person.example';
 const PERSON_URL = 'https://person.example/.well-known/did.json';
 const LIST = 'https://lists.wallet.example/1';
+/** The deadline of every case, which passes only where a dependency never answers. */
+const DEADLINE_MS = 100;
+stopTheClock();
 
 let wallet: Wallet;
 let person: Person;
@@ -65,7 +69,7 @@ beforeEach(() => {
 afterEach(() => vi.restoreAllMocks());
 
 const nothingServed = { fetch: async () => new Response('not found', { status: 404 }) } as unknown as FetchProvider;
-const never = <T>(): Promise<T> => new Promise<T>(() => undefined);
+const never = hangFor(DEADLINE_MS);
 const down = async (): Promise<never> => {
   throw new Error('connect ECONNREFUSED 10.1.2.3:443');
 };
@@ -76,7 +80,7 @@ const SETTINGS: KyaOsDelegationConfig = {
   statusListResolver: { checkStatus: async () => false },
   didResolver: { resolve: async (did) => documents.get(did) ?? null },
   fetchProvider: nothingServed,
-  dependencyTimeoutMs: 100,
+  dependencyTimeoutMs: DEADLINE_MS,
 };
 
 interface Case {
@@ -175,7 +179,11 @@ describe('a grant the server could not check', () => {
       const object = await signedCredential(key, { record: delegationRecord(did, { subjectDid: agent.did, constraints }) });
       if (served < log.length) await versionsSeen.admit(did, { versionIds: log.map((entry) => entry.versionId), deactivated: false });
       return {
-        delegation: { trustedRootIssuers: [did], trustedRootWallets: undefined, didResolver: undefined, didWebvh: { versionsSeen }, fetchProvider },
+        delegation: {
+          trustedRootIssuers: [did], trustedRootWallets: undefined, didResolver: undefined, didWebvh: { versionsSeen }, fetchProvider,
+          // The default: a log is held to its deadline by the time of day too, which goes on, and nothing hangs here.
+          dependencyTimeoutMs: undefined,
+        },
         presents: () => object, noted: false,
       };
     }
@@ -390,10 +398,10 @@ describe('a proof the server could not look up among the used ones', () => {
 
   it('does not run the call where the store says too late that the proof is new', async () => {
     let answer: (fresh: boolean) => void = () => undefined;
-    const { gate, runs } = await over(storeOf(() => new Promise<boolean>((resolve) => (answer = resolve))));
+    const { gate, runs } = await over(storeOf(() => Promise.race([never<boolean>(), new Promise<boolean>((resolve) => (answer = resolve))])));
     expect(await gate(await proof())).toMatchObject({ unchecked: true });
     answer(true);
-    await new Promise((resolve) => setTimeout(resolve, 20));
+    await realWorkDone();
     expect(runs()).toBe(0);
   });
 

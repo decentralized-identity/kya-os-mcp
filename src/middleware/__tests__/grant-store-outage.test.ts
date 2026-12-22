@@ -6,6 +6,7 @@
  * a grant that was verified, and never the call it came with.
  */
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { hangFor, stopTheClock } from '../../__tests__/utils/deadlines.js';
 import { logger } from '../../logging/index.js';
 import { MemoryGrantStore } from '../../providers/grant-store.js';
 import type { DelegationCredential } from '../../types/protocol.js';
@@ -21,13 +22,17 @@ const SESSION = 'a-session';
 /** What the caller is told, whichever read failed and however: the store's own words are the operator's. */
 const NOT_READ = { error: 'delegation_invalid', reason: `The grants kept for this call could not be read${WITHHELD_SUFFIX}`, unchecked: true };
 const ASKED = { error: 'needs_authorization' };
+/** The deadline of every case, which passes only where the store hangs. */
+const DEADLINE_MS = 50;
+stopTheClock();
+const never = hangFor(DEADLINE_MS);
 
 type How = 'fails' | 'hangs';
 type Operation = 'getByAgent' | 'getBySession' | 'bind';
 /** What the operator is told of each, and the code a read is refused with. */
 const LOGGED: Record<How, readonly [words: string, code: string]> = {
   fails: [STORE_WORDS, 'runtime_error'],
-  hangs: ['the grant store did not answer within 50 ms', 'deadline_exceeded'],
+  hangs: [`the grant store did not answer within ${DEADLINE_MS} ms`, 'deadline_exceeded'],
 };
 
 /** A store of grants in memory whose `operation`, once broken, fails or hangs, and which counts what it is asked. */
@@ -43,7 +48,7 @@ class BreakableStore extends MemoryGrantStore {
         [operation]: (...given: unknown[]) => {
           this.asked.push(operation);
           if (this.broken?.operation !== operation) return works(...given);
-          return this.broken.how === 'fails' ? Promise.reject(new Error(STORE_WORDS)) : new Promise(() => undefined);
+          return this.broken.how === 'fails' ? Promise.reject(new Error(STORE_WORDS)) : never();
         },
       });
     }
@@ -81,7 +86,7 @@ const logged = (): string[] => [logger.warn, logger.error].flatMap((log) => vi.m
 async function shop(config: KyaOsDelegationConfig = {}) {
   const store = new BreakableStore();
   const gate = await delegationGate({
-    server, grantStore: store, trustedRootIssuers: [issuer], config: { holderBinding: 'enforce', dependencyTimeoutMs: 50, ...config },
+    server, grantStore: store, trustedRootIssuers: [issuer], config: { holderBinding: 'enforce', dependencyTimeoutMs: DEADLINE_MS, ...config },
   });
   const proved = async () => ({ requestMeta: { [KYA_OS_HOLDER_PROOF_META_KEY]: await proofBy(agent, { audience: server.did, grant: 'none' }) } });
   return {

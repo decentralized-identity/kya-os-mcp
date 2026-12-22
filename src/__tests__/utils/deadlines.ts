@@ -3,7 +3,7 @@
  * a dependency that never answers, the clock walked up to a deadline, and the values the
  * `dependencyTimeoutMs` option refuses.
  */
-import { expect, vi } from 'vitest';
+import { afterEach, beforeEach, expect, vi } from 'vitest';
 
 /** The runtime's `setImmediate`, kept from before any test fakes the timers. */
 const realSetImmediate = setImmediate;
@@ -12,12 +12,44 @@ const realSetImmediate = setImmediate;
  * Let work the fake clock does not drive finish: a signature check runs on the runtime's own
  * threads and completes over a few turns of the real event loop.
  */
-async function realWorkDone(): Promise<void> {
+export async function realWorkDone(): Promise<void> {
   for (let turn = 0; turn < 20; turn += 1) await new Promise<void>((resolve) => realSetImmediate(resolve));
 }
 
 /** A dependency that never answers. */
 export type Hang = <A>() => Promise<A>;
+
+/** The clock {@link stopTheClock} stopped for the test that runs now, if it did: a new one for each test. */
+let stopped: object | undefined;
+
+/**
+ * Stop the timers for each test of a file whose cases run under a short deadline. On a running clock such a deadline now and then
+ * refuses a case whose work was only slow, such as a signature check on a busy machine. On this one it passes only where a
+ * dependency hangs ({@link hangFor}). The time of day goes on. Call it once, at the top of the file.
+ */
+export function stopTheClock(): void {
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    stopped = {};
+  });
+  afterEach(() => {
+    stopped = undefined;
+    vi.useRealTimers();
+  });
+}
+
+/** A dependency that never answers, on a clock that {@link stopTheClock} stopped: `ms` pass there each time it is asked. */
+export function hangFor(ms: number): Hang {
+  return () => {
+    const clock = stopped;
+    if (clock === undefined) throw new Error('hangFor needs stopTheClock() at the top of the file');
+    void realWorkDone().then(() => {
+      // Not in a later test, where the deadline of something else may be waited on.
+      if (clock === stopped) vi.advanceTimersByTime(ms);
+    });
+    return new Promise<never>(() => undefined);
+  };
+}
 
 /**
  * What `work` settles to when the dependency it is handed, one that never answers, has been waited

@@ -8,12 +8,18 @@
 import { logger } from '../logging/index.js';
 import type { NeedsAuthorizationError } from '../types/protocol.js';
 import { loggedWords } from '../utils/thrown-words.js';
-import { agentAccepts, NARROWER_GRANT } from './agent-accepts.js';
+import { agentAccepts, ATTESTATIONS, NARROWER_GRANT } from './agent-accepts.js';
+import type { AttestationCheck } from './attestations-asked.js';
 import { grantRequestLink } from './grant-request-service.js';
 import { DEFAULT_MAX_GRANT_SECONDS, didHost, GRANT_REQUEST_MAX_SCOPES, GRANT_REQUEST_MAX_WALLETS, signGrantRequest, type GrantRequestInput, type GrantRequestTerms } from './grant-request.js';
 
-/** The server that asks, the wallets it lists, and what it asks beside the scopes. */
-export interface GrantRequestOffer extends GrantRequestTerms {
+/**
+ * The server that asks, the wallets it lists, and what it asks beside the scopes. With `attestations`, the
+ * `checkedPerson` of `@kya-os/mcp/checked-person`, the person is also asked to show a credential: give as
+ * `wallets` those its `walletsTaking` answers for the wallets listed. An agent whose word does not say that
+ * it carries what is shown gets no request, and the answer's `reason` says so.
+ */
+export interface GrantRequestOffer extends GrantRequestTerms, Pick<GrantRequestInput, 'attestations'> {
   /** The server's identity: its key is one its DID document lists under `assertionMethod` as `kid`. */
   readonly identity: GrantRequestInput['identity'];
   /** The wallets whose entry note the server takes: its `trustedRootWallets`. A request names the first eight. */
@@ -33,22 +39,33 @@ export interface GrantRequestOffer extends GrantRequestTerms {
   readonly approvalPage?: (signedRequest: string) => Promise<string | undefined>;
 }
 
-/** What a tool asks of a grant for its scope. */
-export type GrantTerms = Pick<GrantRequestTerms, 'maxGrantSeconds' | 'assurance'>;
+/** What a tool asks of a grant for its scope, and what the person must show for it. */
+export type GrantTerms = Pick<GrantRequestTerms, 'maxGrantSeconds' | 'assurance'> & { readonly attestations?: Pick<AttestationCheck, 'asks'> };
+
+/** The kinds of credential `attestations` asks for, in words. */
+export const kindsOf = ({ asks }: Pick<AttestationCheck, 'asks'>): string => asks.map(({ type }) => type).join(' and a ');
 
 /** The terms that hold for all of `terms`: the shortest length, where one that sets none asks for the default, and every word of assurance. */
-export function strictestTerms(terms: readonly GrantTerms[]): Required<GrantTerms> {
+export function strictestTerms(terms: readonly GrantTerms[]): Required<Omit<GrantTerms, 'attestations'>> {
   return {
     maxGrantSeconds: Math.min(...terms.map(({ maxGrantSeconds = DEFAULT_MAX_GRANT_SECONDS }) => maxGrantSeconds)),
     assurance: [...new Set(terms.flatMap(({ assurance = [] }) => assurance))],
   };
 }
 
-/** The scopes `offer` asks together with `needed`, which one call needs: none where they are no scope of the list, or too many for one request. */
-function askedWith(needed: readonly string[], { askTogether = {} }: GrantRequestOffer): string[] {
-  const together = Object.keys(askTogether);
+/** What `terms` ask a person to show, to compare by. */
+const askedToShow = ({ attestations }: GrantTerms): string => JSON.stringify(attestations?.asks ?? []);
+
+/**
+ * The scopes `offer` asks together with `needed`, which one call needs: none where they are no scope of the list, or too
+ * many for one request. One whose tools have the person show what this call does not is left for a call that needs it.
+ */
+function askedWith(needed: readonly string[], offer: GrantRequestOffer): string[] {
+  const { askTogether = {} } = offer;
+  const shown = ['[]', askedToShow(offer)];
+  const together = Object.keys(askTogether).filter((scope) => shown.includes(askedToShow(askTogether[scope]!)));
   const all = new Set([...needed, ...together]);
-  return needed.some((scope) => together.includes(scope)) && all.size <= GRANT_REQUEST_MAX_SCOPES ? together : [];
+  return needed.some((scope) => Object.hasOwn(askTogether, scope)) && all.size <= GRANT_REQUEST_MAX_SCOPES ? together : [];
 }
 
 /**
@@ -80,6 +97,9 @@ export async function offerGrantRequest(
   if (wallets.length === 0 || didHost(identity.did) === undefined) return error;
   const answer = { ...error, audience: identity.did, wallets };
   if (agentDid === undefined) return answer;
+  if (own.attestations !== undefined && !agentAccepts(accepts, ATTESTATIONS)) {
+    return { reason: `This tool asks the person to show a ${kindsOf(own.attestations)}, which this agent does not say it can carry: it needs a newer release of its library`, ...answer };
+  }
   const together = agentAccepts(accepts, NARROWER_GRANT) ? askedWith(error.scopes, offer) : [];
   const terms = together.length === 0 ? own : { ...own, ...strictestTerms([own, ...together.map((scope) => askTogether[scope]!)]) };
   let signedRequest: string;

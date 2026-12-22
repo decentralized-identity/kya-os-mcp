@@ -7,9 +7,12 @@
  * `sheet`, the page where the person answers it. Both are https addresses of one origin. An agent
  * finds them by the DID a server's request names, so neither the server nor this library names a
  * wallet's address.
+ *
+ * A wallet that shows credentials about a person names their kinds beside the two, as `attestations`,
+ * and so says that it reads version two of a request. A server asks no wallet for a kind it does not name.
  */
 
-import { isRecord } from '../utils/guards.js';
+import { isListOf, isName, isRecord } from '../utils/guards.js';
 import { isPrivateHost } from '../utils/private-network-rule.js';
 import type { DIDDocument } from './vc-verifier.types.js';
 
@@ -24,6 +27,8 @@ export interface GrantRequestService {
   readonly requests: string;
   /** The page where the person answers a request. */
   readonly sheet: string;
+  /** The kinds of credential the wallet shows, such as `KYCCredential`. Absent for a wallet that shows none. */
+  readonly attestations?: readonly string[];
 }
 
 /** How {@link readGrantRequestService} reads a wallet's addresses. */
@@ -51,7 +56,8 @@ function addressOf(value: unknown, development: boolean): URL | undefined {
  * `undefined` when the document names none: it has exactly one service with the id
  * {@link GRANT_REQUESTS_SERVICE}, relative or under the wallet's DID, that one is of type
  * {@link GRANT_REQUESTS_SERVICE_TYPE}, and its endpoint names both addresses, of one origin. A member
- * of the endpoint beside the two is not read.
+ * of the endpoint beside the two and `attestations` is not read, and an `attestations` that is no list
+ * of names is taken for none.
  */
 export function readGrantRequestService(
   document: DIDDocument,
@@ -67,7 +73,8 @@ export function readGrantRequestService(
   const requests = addressOf(only!.serviceEndpoint.requests, development);
   const sheet = addressOf(only!.serviceEndpoint.sheet, development);
   if (requests === undefined || sheet === undefined || requests.origin !== sheet.origin) return undefined;
-  return { requests: requests.href, sheet: sheet.href };
+  const { attestations } = only!.serviceEndpoint;
+  return { requests: requests.href, sheet: sheet.href, ...(isListOf(attestations, isName) ? { attestations } : {}) };
 }
 
 /**

@@ -150,6 +150,23 @@ Where either fails or does not answer in time, the handshake is refused as `hand
 | A gateway that calls `createPresentedGrantCheck` | Pass `verdict.unchecked` on for the stage `holder-proof` too. `verdict.code` is then `runtime_error` or `deadline_exceeded`, so tell a refused proof by `verdict.stage`. |
 | `ProofVerifier`, `assertHolderBinding` or `verifyDelegatedCallProof`, called yourself | Nothing. Their result has `unchecked: true` and `error` in this case. Log `error`, and do not show it to the caller. |
 
+### A session store that fails after the handshake
+
+A tool's result is proved under a session, which is read after the tool has run.
+Where a session store of your own failed at that point, the caller of a tool you wrap with `wrapWithProof` got an error with the store's own words, and where it did not answer, the caller of any tool got nothing.
+A caller that tried again had the tool run twice.
+The caller now gets the tool's result, without a proof and with `_meta.proofError`, after `dependencyTimeoutMs` at most for each read.
+
+| Your setup | What to do |
+| --- | --- |
+| The library's own session store, in memory | Nothing. |
+| A session store that can take longer than 5 seconds | Raise `delegation.dependencyTimeoutMs`. |
+| `SessionManager.getSession`, called yourself | Expect it to reject once `dependencyTimeoutMs` of the `SessionManager` has passed. It waited for good before. |
+| Alerts on the audit code `PROOF_SESSION_NOT_FOUND` | Watch `PROOF_SESSION_UNAVAILABLE` too: a session that could not be read as the result was sent now has that code. |
+| A client that requires a proof | Do not call the tool again for the proof alone. See [a result without its proof](REFERENCE-IMPLEMENTATION.md#specmd-75-a-result-without-its-proof). |
+
+A refusal whose session could not be read now has `_meta.proofError` as well.
+
 ### Check wallet grants before deployment
 
 Existing servers need no migration. Setting `delegation.trustedRootWallets` alone adds no startup check. Verification of real requests stays in place.

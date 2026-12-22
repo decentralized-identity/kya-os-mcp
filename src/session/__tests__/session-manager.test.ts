@@ -220,6 +220,61 @@ describe("SessionManager", () => {
   });
 
   describe("Session lookup — getSession", () => {
+    describe("where the session store does not answer", () => {
+      const TOO_LATE = /^the session store did not answer within 50 ms$/;
+      const never = () => new Promise<never>(() => undefined);
+
+      it.each([
+        ["get", "the read", {}],
+        ["set", "the renewal", {}],
+        ["delete", "the end of an idle session", { lastActivity: 0 }],
+        ["delete", "the end of a session past its lifetime", { createdAt: 0 }],
+      ] as const)("gives up at the deadline where it hangs at %s, for %s", async (operation, _what, changed) => {
+        const sessionStore = new MemorySessionStore();
+        const sm = makeSessionManager({ sessionStore, dependencyTimeoutMs: 50, absoluteSessionLifetime: 60 });
+        const { sessionId } = (await sm.validateHandshake(makeRequest())).session!;
+        Object.assign((await sessionStore.get(sessionId))!, changed);
+        Object.assign(sessionStore, { [operation]: never });
+        await expect(sm.getSession(sessionId)).rejects.toThrow(TOO_LATE);
+      });
+
+      it("leaves no timer behind once the store has answered, or has failed", async () => {
+        const sessionStore = new MemorySessionStore();
+        const sm = makeSessionManager({ sessionStore });
+        const { sessionId } = (await sm.validateHandshake(makeRequest())).session!;
+        vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+        try {
+          expect(await sm.getSession(sessionId)).not.toBeNull();
+          Object.assign(sessionStore, { get: async () => { throw new Error("store offline"); } });
+          await expect(sm.getSession(sessionId)).rejects.toThrow("store offline");
+          expect(vi.getTimerCount()).toBe(0);
+        } finally {
+          vi.useRealTimers();
+        }
+      });
+
+      it("gives the read and the renewal one deadline between them, and renews nothing after it", async () => {
+        const sessionStore = new MemorySessionStore();
+        const sm = makeSessionManager({ sessionStore, dependencyTimeoutMs: 50 });
+        const { sessionId } = (await sm.validateHandshake(makeRequest())).session!;
+        const session = (await sessionStore.get(sessionId))!;
+        const after = <T>(ms: number, value: T) => new Promise<T>((resolve) => setTimeout(() => resolve(value), ms));
+        const set = vi.fn(() => after(35, undefined));
+        Object.assign(sessionStore, { get: () => after(35, session), set });
+        await expect(sm.getSession(sessionId)).rejects.toThrow(TOO_LATE);
+        Object.assign(sessionStore, { get: () => after(70, session) });
+        set.mockClear();
+        await expect(sm.getSession(sessionId)).rejects.toThrow(TOO_LATE);
+        await after(60, undefined);
+        expect(set).not.toHaveBeenCalled();
+      });
+
+      it("hands on what the store fails with", async () => {
+        const sessionStore = Object.assign(new MemorySessionStore(), { get: async () => { throw new Error("store offline"); } });
+        await expect(makeSessionManager({ sessionStore }).getSession("kyaos_any")).rejects.toThrow("store offline");
+      });
+    });
+
     it("should return session by ID after handshake", async () => {
       const request = makeRequest();
       const { session } = await manager.validateHandshake(request);

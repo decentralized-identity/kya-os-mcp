@@ -28,7 +28,7 @@ import { admitNonce, checkNonceStore } from '../providers/nonce-admission.js';
 import { SessionStore, MemorySessionStore } from './session-store.js';
 import { protocolVersionRefusal } from './protocol-version.js';
 import { logger } from '../logging/index.js';
-import { answerWithinDeadline, dependencyTimeout } from '../utils/deadline.js';
+import { answerWithinDeadline, dependencyTimeout, describeTimeout, startDeadline, type Deadline } from '../utils/deadline.js';
 import { loggedWords, WITHHELD_SUFFIX } from '../utils/thrown-words.js';
 
 export interface SessionConfig {
@@ -46,9 +46,10 @@ export interface SessionConfig {
    */
   requireAtomicNonce?: boolean;
   /**
-   * How long, in milliseconds, a handshake waits for `nonceCache`, and for `sessionStore`: a number
-   * greater than 0 and at most 2,147,483,647. Default 5,000. A handshake that either has not answered
-   * by then is refused. Any other value throws a `TypeError` naming the option.
+   * How long, in milliseconds, a handshake waits for `nonceCache`, and for `sessionStore`, and
+   * `getSession` for `sessionStore`: a number greater than 0 and at most 2,147,483,647. Default 5,000.
+   * A handshake that either has not answered by then is refused, and `getSession` rejects. Any other
+   * value throws a `TypeError` naming the option.
    */
   dependencyTimeoutMs?: number;
   serverDid?: string;
@@ -253,11 +254,24 @@ export class SessionManager {
    * Returns null if session doesn't exist, has exceeded idle TTL, or has exceeded
    * absolute lifetime (if configured).
    *
+   * Rejects as the session store does, and once `dependencyTimeoutMs` has passed for all it asks the
+   * store: a store that answers later than that has nothing more asked of it.
+   *
    * @param sessionId - The session ID (e.g., "kyaos_...")
    * @returns Session context if valid, null if expired or not found
    */
   async getSession(sessionId: string): Promise<SessionContext | null> {
-    const session = await this.sessionStore.get(sessionId);
+    const { dependencyTimeoutMs } = this.config;
+    const deadline = startDeadline(`the session store did not answer within ${describeTimeout(dependencyTimeoutMs)}`, dependencyTimeoutMs);
+    try {
+      return await this.liveSession(sessionId, deadline);
+    } finally {
+      deadline.clear();
+    }
+  }
+
+  private async liveSession(sessionId: string, deadline: Deadline): Promise<SessionContext | null> {
+    const session = await deadline.within(this.sessionStore.get(sessionId));
     if (!session) return null;
 
     const now = Math.floor(Date.now() / 1000);
@@ -265,7 +279,7 @@ export class SessionManager {
     const maxIdleSeconds = session.ttlMinutes * 60;
 
     if (idleTimeSeconds > maxIdleSeconds) {
-      await this.sessionStore.delete(sessionId);
+      await deadline.within(this.sessionStore.delete(sessionId));
       return null;
     }
 
@@ -273,13 +287,13 @@ export class SessionManager {
       const sessionAgeSeconds = now - session.createdAt;
       const maxAgeSeconds = this.config.absoluteSessionLifetime * 60;
       if (sessionAgeSeconds > maxAgeSeconds) {
-        await this.sessionStore.delete(sessionId);
+        await deadline.within(this.sessionStore.delete(sessionId));
         return null;
       }
     }
 
     session.lastActivity = now;
-    await this.sessionStore.set(sessionId, session);
+    await deadline.within(this.sessionStore.set(sessionId, session));
     return session;
   }
 

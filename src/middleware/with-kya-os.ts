@@ -227,6 +227,7 @@ export function createKyaOsMiddleware(
     config,
     cryptoProvider,
     sessionManager,
+    dependencyTimeoutMs,
     proofGenerator,
     auditLog,
     audit,

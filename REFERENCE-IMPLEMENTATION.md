@@ -682,6 +682,27 @@ Annotates [SPEC.md §7.3](./SPEC.md#73-hash-generation).
 The 1.x releases of `@kya-os/mcp` sign one of the legacy shapes for every proof over a tool call: response and outcome proofs (SPEC.md §7.4), the approval `requestHash` of a step-up challenge, and holder-of-key request proofs.
 The envelope response-proof profile is the middleware configuration's `responseProofProfile`.
 
+## SPEC.md §7.5 A result without its proof
+
+Annotates [SPEC.md §7.5](./SPEC.md#75-_meta-attachment).
+
+The server reads the call's session and signs the result after the tool has run.
+Where that fails, the caller still gets the result, as the tool gave it, with `_meta.proofError` in the place of the proof.
+A refusal goes out in the same way.
+
+A host may keep sessions in a store of its own, `session.sessionStore`.
+The server reads a session there up to three times for one call, and gives each read `dependencyTimeoutMs`, 5 seconds by default.
+Where the store fails or does not answer in time, the result has no proof, its `proofError` names no store, the audit trail records `proof.rejected` with `PROOF_SESSION_UNAVAILABLE`, or `OUTCOME_PROOF_GENERATION_FAILED` for a refusal, and the log says why.
+
+A client that requires a proof treats such a result as it treats any other without one:
+
+- **It does not take the result as evidence.** Nothing shows that this server gave it.
+- **It does not call the tool again for the proof.** The tool may have run, and would run twice. A tool that only reads can be called again, and so can one that takes an idempotency key. For any other, ask the server what came of the call, with a tool that only reads.
+- **It draws no conclusion from `proofError`.** The member is not signed, so a party on the path can take a proof out and put it there.
+
+For a result without a proof, `extractProofFromMeta` answers `success: false` with the code `MISSING_REQUIRED_FIELD`.
+`proofError` changes nothing in that.
+
 ## SPEC.md §7.8 Delegation binding
 
 Annotates [SPEC.md §7.8](./SPEC.md#78-delegation-binding).

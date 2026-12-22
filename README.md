@@ -481,6 +481,8 @@ implementation for **every** runtime-state seam — the nonce cache
 `PendingFlowStore`, `SessionStore`) — so replay protection, grants, pending OAuth
 flows, and sessions are shared across instances and survive restarts.
 
+A `SessionStore` that is down costs a result its proof, and never the caller the result: see [a result without its proof](REFERENCE-IMPLEMENTATION.md#specmd-75-a-result-without-its-proof).
+
 Delegation grants must retain their original signed evidence: `credentialJwt` for VC-JWTs, or `delegationCredential` for object VCs.
 `wrapWithDelegation` revalidates that evidence with the same verifier as a directly presented credential on every reuse, including chain resolution, audience, scope, expiry, and the configured status, revocation and operator's list checks.
 Store providers must preserve these fields and return only active grants; cache availability alone does not authorize a request.

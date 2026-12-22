@@ -14,6 +14,8 @@ export type Answer<Result> = { readonly result: Result } | { readonly thrown: un
 export interface NeedsGrant {
   readonly audience?: string;
   readonly wallets: readonly string[];
+  /** The scopes this call needs, which may be fewer than the signed request asks. */
+  readonly scopes: readonly string[];
   readonly signedRequest?: unknown;
 }
 
@@ -65,10 +67,11 @@ function needsObjectIn(answer: Answer<unknown>): unknown {
 export function needsGrantIn(answer: Answer<unknown>): NeedsGrant | undefined {
   const said = needsObjectIn(answer);
   if (!isRecord(said)) return undefined;
-  const { audience, wallets, signedRequest } = said;
+  const { audience, wallets, scopes, signedRequest } = said;
   return {
     ...(typeof audience === 'string' ? { audience } : {}),
     wallets: isStringList(wallets) ? wallets : [],
+    scopes: isStringList(scopes) ? scopes : [],
     ...(signedRequest === undefined ? {} : { signedRequest }),
   };
 }

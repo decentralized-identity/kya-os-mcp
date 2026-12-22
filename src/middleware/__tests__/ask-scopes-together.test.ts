@@ -114,8 +114,9 @@ describe('the terms of what is asked together', () => {
     expect([...asked.assurance].sort()).toEqual(['check:human', PASSKEY]);
   });
 
-  it('are the strictest of two tools that need one scope', async () => {
-    const call = await shop({ ...MIXED, read_secret_note: { scopeId: 'notes:read', maxGrantSeconds: 60 } }, ['notes:read', 'notes:write']);
+  const SECRET: Tools = { read_secret_note: { scopeId: 'notes:read', maxGrantSeconds: 60 } };
+  it.each([['last', { ...MIXED, ...SECRET }], ['first', { ...SECRET, ...MIXED }]])('are the strictest of two tools that need one scope, the stricter wrapped %s', async (_when, tools) => {
+    const call = await shop(tools, ['notes:read', 'notes:write']);
     expect((await call('save_note', NARROWER)).asked.maxGrantSeconds).toBe(60);
   });
 });

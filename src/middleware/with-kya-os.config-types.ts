@@ -220,6 +220,9 @@ export interface KyaOsDelegationConfig {
    * and an `assurance` any of them asks is asked for all. Leave such a tool's scope off the list, and it
    * goes on asking for its own. A scope no wrapped tool needs is not asked, and the log says so.
    *
+   * A request can say nothing of an amount or another limit your own policy sets on a scope, so leave
+   * such a scope off the list too: a person would be asked for it and not told of the limit.
+   *
    * Creating the middleware throws a `TypeError` for a list of another length, a scope named twice, and
    * one a person cannot be asked for (`isGrantScope`).
    */

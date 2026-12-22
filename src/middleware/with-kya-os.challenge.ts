@@ -12,8 +12,8 @@
 
 import { resolveExplained } from "../delegation/did-resolution-failure.js";
 import { readGrantRequestService } from "../delegation/grant-request-service.js";
-import { offerGrantRequest } from "../delegation/grant-request-offer.js";
-import { assertGrantRequestTerms, didHost, isGrantScope, type GrantRequestTerms } from "../delegation/grant-request.js";
+import { offerGrantRequest, strictestTerms, type GrantTerms } from "../delegation/grant-request-offer.js";
+import { assertGrantRequestTerms, didHost, GRANT_REQUEST_MAX_SCOPES, isGrantScope, type GrantRequestTerms } from "../delegation/grant-request.js";
 import type { DIDResolver } from "../delegation/vc-verifier.types.js";
 import { logger } from "../logging/index.js";
 import { createNeedsAuthorizationError } from "../types/protocol.js";
@@ -43,12 +43,13 @@ export interface ChallengeBuilder {
    * Check `config` as `toolName` is wrapped, and give what builds its challenge: a fresh resume token,
    * a 5-minute expiry, and the result to emit (respecting `config.formatChallenge`, which falls back
    * to the default JSON challenge if it throws or returns neither content nor a challenge result).
-   * Give it the DID of the agent whose holder proof over the call verified, if one did.
+   * Give it the DID of the agent whose holder proof over the call verified, if one did, and what the
+   * call says that agent accepts, which decides whether it is asked for `delegation.askTogether`.
    *
    * @throws {TypeError} for a term of a grant request that no wallet would take, for one on a server
    *   that lists no wallet, and for a tool with no `consentUrl` where no wallet's address can stand in.
    */
-  forTool(toolName: string, config: DelegationGateConfig): (provenAgent?: string) => Promise<Challenge>;
+  forTool(toolName: string, config: DelegationGateConfig): (provenAgent?: string, accepts?: unknown) => Promise<Challenge>;
 }
 
 /** How the challenge finds a wallet's sheet. */
@@ -84,6 +85,21 @@ function toChallengeResult(formatted: unknown): KyaOsToolResult | undefined {
   });
 }
 
+/** `delegation.askTogether`, checked as the middleware is created: none where it is not set. */
+function checkedAskTogether(list: readonly string[] | undefined, wallets: readonly string[]): readonly string[] {
+  if (list === undefined) return [];
+  const refuse = (why: string): TypeError => new TypeError(`[kya-os] delegation.askTogether ${why}`);
+  if (wallets.length === 0) throw refuse("is what a person's wallet is asked, and needs a wallet in delegation.trustedRootWallets");
+  if (!Array.isArray(list) || list.length < 2 || list.length > GRANT_REQUEST_MAX_SCOPES) {
+    throw refuse(`must list 2 to ${GRANT_REQUEST_MAX_SCOPES} scopes (got ${Array.isArray(list) ? list.length : describeValue(list)})`);
+  }
+  for (const [at, scope] of list.entries()) {
+    if (!isGrantScope(scope)) throw refuse(`names ${describeValue(scope)}, which a person cannot be asked for: a scope is resource:action`);
+    if (list.indexOf(scope) !== at) throw refuse(`names ${describeValue(scope)} twice`);
+  }
+  return [...list];
+}
+
 export function createChallengeBuilder(deps: MiddlewareDeps, { didResolver, dependencyTimeoutMs }: WalletReads): ChallengeBuilder {
   const { identity, cryptoProvider, delegationConfig, development } = deps;
   const wallets = delegationConfig?.trustedRootWallets ?? [];
@@ -93,6 +109,10 @@ export function createChallengeBuilder(deps: MiddlewareDeps, { didResolver, depe
   // What a request says of the server in its `rules` is true of every server that lists wallets: a grant
   // a wallet admitted needs its agent's proof, taken once (./with-kya-os.holder.ts), whatever else is set.
   const signs = wallets.length > 0 && didHost(identity.did) !== undefined;
+  const askTogether = checkedAskTogether(delegationConfig?.askTogether, wallets);
+  /** What the wrapped tools ask for each scope that is asked together: a scope no tool needs has nothing here, and is not asked. */
+  const together = new Map<string, GrantTerms>();
+  let toldUnused = false;
   if (wallets.length > 0 && !signs) {
     logger.warn(
       "[kya-os] delegation.trustedRootWallets is set, but this server signs no grant request: its DID is not a did:web or a did:webvh, so a person could be shown no host to approve",
@@ -147,7 +167,16 @@ export function createChallengeBuilder(deps: MiddlewareDeps, { didResolver, depe
         );
       }
 
-      return async (provenAgent) => {
+      if (askTogether.includes(scopeId)) {
+        together.set(scopeId, strictestTerms([terms, ...(together.has(scopeId) ? [together.get(scopeId)!] : [])]));
+      }
+
+      return async (provenAgent, accepts) => {
+        const unused = askTogether.filter((scope) => !together.has(scope));
+        if (unused.length > 0 && !toldUnused) {
+          toldUnused = true;
+          logger.warn(`[kya-os] delegation.askTogether names ${unused.map((scope) => describeValue(scope)).join(", ")}, which no wrapped tool needs, so nobody is asked for it`);
+        }
         const message = `Tool "${toolName}" requires delegation with scope: ${scopeId}`;
         const unoffered = createNeedsAuthorizationError({
           message,
@@ -156,7 +185,9 @@ export function createChallengeBuilder(deps: MiddlewareDeps, { didResolver, depe
           expiresAt: Math.floor(Date.now() / 1000) + 300,
           scopes: [scopeId],
         });
-        const authError = await offerGrantRequest(unoffered, { ...terms, identity, wallets }, asksWallet ? provenAgent : undefined);
+        const authError = await offerGrantRequest(
+          unoffered, { ...terms, identity, wallets, askTogether: Object.fromEntries(together) }, asksWallet ? provenAgent : undefined, accepts,
+        );
 
         // formatChallenge lets a server render the challenge (e.g. a markdown
         // link for LLM clients, or an error result with structuredContent) BEFORE

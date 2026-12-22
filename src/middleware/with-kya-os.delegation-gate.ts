@@ -26,6 +26,7 @@ import { sanitizeForMessage, withoutControlArgs } from "./with-kya-os.helpers.js
 import { checkHolder, type HolderRule } from "./with-kya-os.holder.js";
 import {
   carried,
+  KYA_OS_AGENT_ACCEPTS_META_KEY,
   KYA_OS_APPROVALS_META_KEY,
   KYA_OS_DELEGATION_META_KEY,
   KYA_OS_ENTRY_NOTE_META_KEY,
@@ -197,7 +198,7 @@ export function createDelegationGate(
         // so a verifier that recomputes it over what it received detects a
         // tampered/MITM-swapped consent URL. Best-effort: attachOutcomeProof
         // no-ops if no session resolves.
-        const { challenge, message } = await buildChallenge(provenAgent);
+        const { challenge, message } = await buildChallenge(provenAgent, requestMeta?.[KYA_OS_AGENT_ACCEPTS_META_KEY]);
         return attachOutcomeProof(
           challenge,
           toolName,

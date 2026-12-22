@@ -107,9 +107,19 @@ describe('what the agent tells the server', () => {
     expect(said(held).every((word) => word === undefined)).toBe(true);
   });
 
-  it('is not said where the host asks again, even with no grant', async () => {
-    await world.agentWith({ serverDid: SHOP }).request(SAVE, { askAgain: true });
-    expect(said()).toEqual([undefined]);
+  it('is not said beside a request that calls no tool, which has nobody asked', async () => {
+    const lists: (readonly string[])[] = [];
+    const send = async (request: Parameters<World['shop']>[0]): Promise<ToolResult> => {
+      lists.push(Object.keys((request.params._meta as object | undefined) ?? {}));
+      return { content: [] };
+    };
+    await world.agentWith({ serverDid: SHOP, send }).request({ method: 'tools/list', params: {} });
+    expect(lists).toEqual([['org.kya-os/holder-proof']]);
+  });
+
+  it.each([['knows', { serverDid: SHOP }, [undefined]], ['has yet to learn', {}, [undefined, undefined]]])('is not said where the host asks again, even with no grant, by an agent that %s the server\'s DID', async (_what, options, words) => {
+    await world.agentWith(options).request(SAVE, { askAgain: true });
+    expect(said()).toEqual(words);
     expect(asked()).toEqual([['notes:write']]);
   });
 });

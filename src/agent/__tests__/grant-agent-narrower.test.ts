@@ -12,8 +12,8 @@ import type { AgentRequest, GrantAgent, GrantAgentOptions, GrantAgentOutcome, Gr
 import { aWorld, callOf, carries, REQUESTS, SHOP, WALLET, type ToolResult, type World } from './helpers/world.js';
 
 let world: World;
-/** What the shop asks for each call that needs a grant, and the longest the grant may last where a case says. */
-let asks: { scopes: string[]; maxGrantSeconds?: number };
+/** What the shop asks for each call that needs a grant, the longest the grant may last where a case says, and what the call needs where that is more than its tool's one scope. */
+let asks: { scopes: string[]; maxGrantSeconds?: number; needs?: string[] };
 beforeEach(async () => {
   vi.spyOn(logger, 'warn').mockImplementation(() => undefined);
   vi.spyOn(logger, 'error').mockImplementation(() => undefined);
@@ -32,7 +32,7 @@ const shop = async (request: AgentRequest): Promise<ToolResult> => {
   if (!result.content[0]!.text.includes('"needs_authorization"')) return result;
   const answer = JSON.parse(result.content[0]!.text) as Record<string, unknown>;
   const signedRequest = await signGrantRequest({ identity: world.shopKey, wallets: [WALLET], agentDid: world.agent.did, ...asks });
-  return { content: [{ type: 'text', text: JSON.stringify({ ...answer, signedRequest }) }] };
+  return { content: [{ type: 'text', text: JSON.stringify({ ...answer, ...(asks.needs === undefined ? {} : { scopes: asks.needs }), signedRequest }) }] };
 };
 const agentWith = (changed: Partial<GrantAgentOptions<ToolResult>> = {}): GrantAgent<ToolResult> => world.agentWith({ send: shop, serverDid: SHOP, ...changed });
 
@@ -143,7 +143,7 @@ describe('a call that needs what the person did not allow', () => {
     await allows(await agent.request(SAVE, { askAgain: true }), ['notes:write']);
     expect(agent.grants.map(({ scopes }) => scopes)).toEqual([['notes:read'], ['notes:write']]);
     // The tool now needs both at once, which no one grant gives and the person has allowed, each on its own.
-    asks = { scopes: ['notes:read', 'notes:write'] };
+    asks = { scopes: ['notes:read', 'notes:write'], needs: ['notes:read', 'notes:write'] };
     const both = agentWith({ grants: agent.grants });
     expect((await both.request(SAVE)).state).toBe('approval-needed');
   });

@@ -197,6 +197,9 @@ if (outcome.state === 'approval-needed') {
   await outcome.approval.collect(await typedCode()); // { state: 'held' }
   await agent.request(save); // runs, and so do later calls the grant covers
 }
+if (outcome.state === 'not-allowed') {
+  show(`You did not allow ${outcome.scopes.join(', ')}.`); // ask again only on the person's word: agent.request(save, { askAgain: true })
+}
 ```
 
 `request` never waits for the person, so a harness can show the link and go on.

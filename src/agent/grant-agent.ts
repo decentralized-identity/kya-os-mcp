@@ -231,14 +231,23 @@ export function createGrantAgent<Result>(options: GrantAgentOptions<Result>): Gr
   /** The approvals not known to have ended, by the scopes they ask, so that a person is asked once for one thing. */
   const approvals = new Map<string, Promise<GrantApproval>>();
 
-  /** The newest grant held for this server that covers `scopes`. */
-  function grantFor(scopes: readonly string[]): IssuedGrant | undefined {
+  /** The grants held for this server that the agent may send, the newest first. */
+  function usable(): IssuedGrant[] {
     // Read before the expired ones are dropped, so that the first grant's issuer is known once it has ended.
     keeper.settle();
     const now = Math.floor(Date.now() / 1000);
     held = held.filter(({ expires }) => expires === undefined || expires > now);
     // A grant of an issuer other than the first is kept and never sent: the next call that needs what it grants asks the person again.
-    return [...held].reverse().find((grant) => grant.server === server && keeper.sends(grant) && scopes.every((scope) => grant.scopes.includes(scope)));
+    return held.filter((grant) => grant.server === server && keeper.sends(grant)).reverse();
+  }
+
+  /** The newest grant that covers `scopes`. */
+  const grantFor = (scopes: readonly string[]): IssuedGrant | undefined => usable().find((grant) => scopes.every((scope) => grant.scopes.includes(scope)));
+
+  /** Those of `scopes` the person did not allow, by the newest grant that was asked each. */
+  function leftOut(scopes: readonly string[]): string[] {
+    const grants = usable();
+    return scopes.filter((scope) => grants.find((grant) => [...grant.scopes, ...(grant.notAllowed ?? [])].includes(scope))?.notAllowed?.includes(scope));
   }
 
   /** What is being decided now, so that decisions are made one after the other. */
@@ -368,9 +377,10 @@ export function createGrantAgent<Result>(options: GrantAgentOptions<Result>): Gr
 
   /**
    * The approval for a request the server signed: the one that is open for the same scopes, by the
-   * wallet's word, or a new one; or `undefined` where the open one's grant came meanwhile.
+   * wallet's word, or a new one where the agent `may` ask for one; or `held` where the open one's grant
+   * came meanwhile, and `undefined` where none is open and it may not.
    */
-  async function approvalFor(request: ReadGrantRequest, signed: string, wallet: string): Promise<GrantApproval | undefined> {
+  async function approvalFor(request: ReadGrantRequest, signed: string, wallet: string, may: () => boolean): Promise<GrantApproval | 'held' | undefined> {
     const key = request.scopes.join(' ');
     if (approvals.has(key)) {
       const open = await approvals.get(key)!;
@@ -378,16 +388,17 @@ export function createGrantAgent<Result>(options: GrantAgentOptions<Result>): Gr
       const looked = await lookAt.get(open)!();
       if (looked === 'deciding') return open;
       const { state } = looked;
-      if (state === 'held') return undefined;
+      if (state === 'held') return 'held';
       if (state !== 'ended') return open;
     }
+    if (!may()) return undefined;
     const asked = approvals.get(key) ?? askPerson(request, signed, wallet);
     approvals.set(key, asked);
     asked.catch(() => approvals.delete(key));
     return asked;
   }
 
-  async function request(made: AgentRequest): Promise<GrantAgentOutcome<Result>> {
+  async function request(made: AgentRequest, { askAgain = false }: GrantAgentRequestOptions = {}): Promise<GrantAgentOutcome<Result>> {
     const named = `${made.method} ${provenAs(made).toolName}`;
     const known = needs.get(named);
     const covering = known === undefined ? undefined : grantFor(known);
@@ -412,10 +423,19 @@ export function createGrantAgent<Result>(options: GrantAgentOptions<Result>): Gr
     const enough = grantFor(asked.scopes);
     const outcome = enough === undefined ? undefined : await underGrant(made, enough);
     if (outcome !== undefined) return outcome;
+    // A server may ask for more than this one tool needs, so where the person allowed a part, the call is first made with that part.
+    const part = askAgain || leftOut(asked.scopes).length === 0 ? undefined : usable().find(({ scopes }) => asked.scopes.some((scope) => scopes.includes(scope)));
+    const partly = part === undefined ? undefined : await underGrant(made, part);
+    if (partly !== undefined) {
+      if (partly.state === 'answered') needs.set(named, part!.scopes);
+      return partly;
+    }
     const wallet = asked.aud.find((did) => wallets === undefined || wallets.includes(did));
     if (wallet === undefined) throw new GrantAgentError('wallet_not_allowed', `The server at ${dialled.host} takes grants of no wallet this agent may go to`);
-    const approval = await approvalFor(asked, needed.signedRequest as string, wallet);
-    return approval === undefined ? request(made) : { state: 'approval-needed', approval };
+    const approval = await approvalFor(asked, needed.signedRequest as string, wallet, () => askAgain || leftOut(asked.scopes).length === 0);
+    if (approval === undefined) return { state: 'not-allowed', server: asking, scopes: leftOut(asked.scopes) };
+    // The grant that came is the answer to what was asked, so the call is made again as any other.
+    return approval === 'held' ? request(made) : { state: 'approval-needed', approval };
   }
 
   return {

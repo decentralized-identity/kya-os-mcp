@@ -8,7 +8,7 @@ import { signGrantRequest } from '../../delegation/grant-request.js';
 import { logger } from '../../logging/index.js';
 import { GrantAgentError } from '../grant-agent-error.js';
 import type { AgentRequest, GrantAgent, GrantAgentOptions, GrantAgentOutcome, GrantApproval, HeldGrant } from '../index.js';
-import { aWorld, callOf, SHOP, WALLET, type ToolResult, type World } from './helpers/world.js';
+import { aWorld, callOf, carries, SHOP, WALLET, type ToolResult, type World } from './helpers/world.js';
 
 let world: World;
 /** What the shop asks for each call that needs a grant, and the longest the grant may last where a case says. */
@@ -61,6 +61,15 @@ describe('a grant of some of what was asked', () => {
     expect(world.ran).toEqual(['read_note {"text":"hello"}']);
   });
 
+  it('is used at once for a tool it was found to serve, though the server asks for more than the tool needs', async () => {
+    const agent = agentWith();
+    await allows(await agent.request(SAVE), ['notes:read']);
+    await agent.request(READ);
+    const before = world.sent.length;
+    expect((await agent.request(READ)).state).toBe('answered');
+    expect(world.sent.slice(before).map(carries)).toEqual([['delegation-credential', 'entry-note', 'holder-proof']]);
+  });
+
   it('says nothing of what was not allowed where the person allowed it all', async () => {
     const agent = agentWith();
     await allows(await agent.request(SAVE), ['notes:write', 'notes:read']);
@@ -76,9 +85,17 @@ describe('a call that needs what the person did not allow', () => {
     await allows(await agent.request(SAVE), ['notes:read']);
   });
 
-  it('is answered so, each time, and nobody is asked', async () => {
+  it('is answered so, each time, and nobody is asked and nothing runs', async () => {
     expect([await agent.request(SAVE), await agent.request(SAVE)]).toEqual([NOT_ALLOWED, NOT_ALLOWED]);
     expect(asked()).toBe(1);
+    expect(world.ran).toEqual([]);
+  });
+
+  it('is answered so with no grant sent, where the server asks only for what was left out', async () => {
+    asks = { scopes: ['notes:write'] };
+    const before = world.sent.length;
+    expect(await agent.request(SAVE)).toEqual(NOT_ALLOWED);
+    expect(world.sent.slice(before).map(carries).flat()).not.toContain('delegation-credential');
   });
 
   it('is answered so by an agent that starts with the saved grants', async () => {
@@ -114,9 +131,10 @@ describe('a call that needs what the person did not allow', () => {
     expect((await later.request(SAVE)).state).toBe('approval-needed');
   });
 
-  it('has the person asked where it was left out at another server', async () => {
-    const [held] = agent.grants;
-    expect((await agentWith({ grants: [{ ...held!, server: 'did:web:other.example' }] }).request(SAVE)).state).toBe('approval-needed');
+  it('has the person asked where they left it out at another server, and were not asked for it at this one', async () => {
+    const { notAllowed, ...held } = agent.grants[0]!;
+    const elsewhere = { ...held, notAllowed: notAllowed!, server: 'did:web:other.example' };
+    expect((await agentWith({ grants: [held, elsewhere] }).request(SAVE)).state).toBe('approval-needed');
   });
 
   it('goes by the newest answer: a scope left out once and allowed since is not held against a call that needs both', async () => {
@@ -135,7 +153,6 @@ describe('what the person was not asked for', () => {
     ['a scope beside one that was asked', ['notes:delete', 'notes:read']],
     ['another scope alone', ['notes:delete']],
     ['no scope', []],
-    ['one scope twice', ['notes:read', 'notes:read']],
   ])('is still refused: %s', async (_what, scopes) => {
     const agent = agentWith();
     world.wallet.grantFor = () => ({ scopes });

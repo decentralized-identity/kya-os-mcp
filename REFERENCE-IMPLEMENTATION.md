@@ -371,7 +371,14 @@ Text that a tool returns can be a stranger's, so an agent that skipped them coul
 2. The request is in the format, its `iss` is that DID, its `sub` is the agent, and it has not ended.
 3. The signature verifies by the server's DID document.
 4. The wallet is the first of `aud` that the agent may go to, and its address is the one its DID document names.
-5. The grant's subject is the agent, its audience is the request's `iss`, its scopes are exactly the request's, and its entry note names it and is by the wallet the agent asked.
+5. The grant's subject is the agent, its audience is the request's `iss`, its scopes are one or more of the request's and no other, it lasts no longer from its own `iat` than the request's `maxGrantSeconds`, and its entry note names it and is by the wallet the agent asked.
+
+A person may allow a part of what is asked, so a grant may give fewer scopes than its request, or a shorter time.
+The agent keeps what was left out beside the grant (`notAllowed`), so it lasts as long as the grant does and an agent that starts again with its saved grants knows it still.
+A call that needs a scope that was left out is made with the grant the agent holds, where that grant gives any of what the server asks, since a server may ask for more than one tool needs.
+Where that does not do, the agent answers its host `not-allowed` with the scopes, and hands in no request.
+The person is asked again where the host says so (`askAgain`), or once the grant has ended.
+The newest grant that was asked for a scope decides whether it was left out.
 
 A server whose transport refuses the call itself, such as a gateway that answers HTTP 401, carries the same members as `data.needs_authorization` of the JSON-RPC error, whose place says what it is, so it needs no `error` member.
 Its answer to a request that names no tool, such as `tools/list`, has no `signedRequest`, since it knows no scope yet.

@@ -1,0 +1,11 @@
+kind: Added
+body: |-
+    **A call record format.** A server can sign a short record that a call was
+    made under a person's grant, or that its operator stopped the agent, for
+    the person's wallet to show. `readCallRecord` reads a record's form,
+    `callRecordFault` holds it to the grant and the time, and `callRecordKey`,
+    `callRecordArgs` and `callRecordArgsMatch` make and check the keyed hash
+    of the call's arguments, which only the server can check and which it
+    proves by revealing one record's key. REFERENCE-IMPLEMENTATION.md has the
+    format, and `conformance/call-record/vectors.json` the vectors.
+time: 2026-12-15T13:00:00.000000-06:00

@@ -26,6 +26,7 @@ import type { DIDResolver, StatusListResolver } from "../delegation/vc-verifier.
 import type { DIDResolverRegistry } from "../delegation/did-resolver-registry.js";
 import type { RevocationChecker } from "../delegation/chain-enforcement.js";
 import type { OperatorList } from "../delegation/operator-list.js";
+import type { CallRecordGate } from "../delegation/call-record-sink.js";
 import type { RequestBindingMode } from "../delegation/stated-delegation.js";
 import type { DidWebvhPolicy } from "../delegation/did-webvh-policy.js";
 import type { DelegationCredential, ResponseProofProfile } from "../types/protocol.js";
@@ -154,6 +155,13 @@ export interface KyaOsDelegationConfig {
    * without an `isDenied` function.
    */
   operatorList?: OperatorList;
+  /**
+   * Optionally send signed activity to the admitting wallet. Configure
+   * `createCallRecordSender()` from `@kya-os/mcp/delegation`. Only a verified
+   * direct grant with the person's signed choice can produce a record.
+   * Delivery never gates a tool call. Omit to disable reporting.
+   */
+  callRecords?: CallRecordGate;
   /**
    * DIDs allowed to issue root delegations, the chain's Responsible Party
    * (SPEC §6). When set, a delegation whose root credential is issued by any

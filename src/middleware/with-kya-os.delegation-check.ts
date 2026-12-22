@@ -37,7 +37,13 @@ import type { Digest } from "../audit/types.js";
  */
 export type Verdict =
   | { valid: true; vc: DelegationCredential; isJwt: boolean; rootIssuer: string; rootWallet?: string; expiresAt?: number }
-  | ({ valid: false; reason: string; vc?: DelegationCredential } & Coded);
+  | ({
+      valid: false;
+      reason: string;
+      vc?: DelegationCredential;
+      /** Only where the operator's list denied the grant, which the chain walk verified first: that grant, whose it was, and the wallet that admitted it. */
+      denied?: { vc: DelegationCredential; rootIssuer: string; rootWallet?: string };
+    } & Coded);
 
 /** A verdict, with what it was reached on. */
 export interface Authenticated {

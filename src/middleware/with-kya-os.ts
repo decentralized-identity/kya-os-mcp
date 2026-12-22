@@ -15,6 +15,7 @@
  * low-level `Server` API or custom request handler patterns.
  */
 
+import { serverRecords } from "../delegation/call-record-sink.js";
 import { type CryptoProvider, type NonceCacheProvider } from "../providers/base.js";
 import { RuntimeFetchProvider, NoopFetchProvider } from "../providers/runtime-fetch.js";
 import { NoopAuditLogProvider } from "../providers/audit-log.js";
@@ -227,6 +228,7 @@ export function createKyaOsMiddleware(
     audit,
     grantStore,
     delegationConfig,
+    callRecords: serverRecords(delegationConfig?.callRecords, identity),
     holderBindingMode,
     holderBindingVerifier,
     requestBindingMode: requestBinding,

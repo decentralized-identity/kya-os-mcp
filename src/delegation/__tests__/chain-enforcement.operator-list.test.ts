@@ -151,7 +151,7 @@ describe("the operator's list", () => {
       const { list, asked } = listAnswering((entry) => entry.grantId === ENTRIES[at]!.grantId);
       const { result, evaluated } = await walk({ operatorList: list });
       expect({ result, asked }).toEqual({
-        result: refused("delegation_revoked", reason, false, evaluated),
+        result: { ...refused("delegation_revoked", reason, false, evaluated), operatorDenied: true },
         asked: ENTRIES.slice(0, at + 1),
       });
     }
@@ -161,7 +161,7 @@ describe("the operator's list", () => {
     const { list } = listAnswering((entry) => entry.agentDid === "did:sub");
     const { result, evaluated } = await walk({ operatorList: list });
     expect(result).toEqual(
-      refused("delegation_revoked", 'Delegation "leaf" is denied by the operator\'s list via ancestor "middle"', false, evaluated),
+      { ...refused("delegation_revoked", 'Delegation "leaf" is denied by the operator\'s list via ancestor "middle"', false, evaluated), operatorDenied: true },
     );
   });
 

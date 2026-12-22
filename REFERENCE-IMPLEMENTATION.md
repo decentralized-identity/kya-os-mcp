@@ -300,8 +300,8 @@ The name of the rules is one such name.
 
 The signature is Ed25519, over `header.payload`, by the key of the method `kid` names, which the server's DID document lists under `assertionMethod`.
 It is the server's identity key, the one its response proofs are signed with.
-A member the format does not name refuses the request, because the wallet shows the person everything the server signed.
-A later version that adds one has a `typ` of its own.
+A wallet refuses an unknown member because it shows the person everything the server signed.
+Future format versions that add members use a new `typ`.
 
 A server states `kya-person-grant-1` while its own configuration makes all of these true:
 
@@ -458,6 +458,209 @@ For readers that keep a document for at most five minutes:
 
 A request signed with the new key before the second step is refused by a reader whose copy does not list that key.
 A key that is no longer listed is still accepted by a reader whose copy lists it, so taking a stolen key out of the document stops it only once those copies have ended.
+
+### A call record a server signs
+
+A participating server can send signed activity directly to the wallet that admitted a grant.
+This is optional implementation behavior. It changes neither the signed grant request nor the conformance requirements.
+
+#### Consent for one grant
+
+The wallet offers a separate, unchecked choice when a person approves a direct agent grant.
+It names the recipient, the information shared and the limits of coverage before signing.
+If selected, the wallet places its own DID in the existing signed credential metadata.
+
+```json
+{ "metadata": { "callRecords": "did:web:wallet.example" } }
+```
+
+The path is `vc.credentialSubject.delegation.metadata.callRecords`. Leave the member out when the choice is off.
+Use the wallet DID from the verified entry note. A different recipient, a delegated child, an absent choice,
+an older grant or a service advertised in a DID document alone conveys no permission.
+The choice applies only to this grant. Replacing the grant requires a new choice.
+An operator enabling reporting cannot opt in existing grants.
+
+Before offering the choice, confirm that the server supports reporting and that all grant readers
+accept the optional metadata. Older strict readers may reject an opted-in grant. Wallet discovery
+only tells a participating server where to deliver records.
+
+For a custom integration, verify the credential, its entry note, status, audience and holder binding first.
+`isCallRecordGrant(credential, wallet)` only checks the choice on an already verified credential.
+The low-level signer and store have no grant context. Apply the same consent checks before calling them.
+On receipt, look up the signed choice stored with the grant before resolving a server or accepting any records.
+
+Records can link the agent, grant, server, scopes, timestamps and decisions across calls. The recipient
+also receives a keyed digest of arguments. Records exclude tool names, raw arguments, results and the
+person's name. A server can omit records. A quiet history cannot prove inactivity.
+
+#### Local activity history
+
+A host can keep a separate in-memory history using `createUsageHistory({ agentDid, serverDid, serverKey, verifier })`
+from `@kya-os/mcp/agent/history`. Supply a trusted public assertion JWK with its absolute `kid` and a
+`ProofVerifier`. Preserve response metadata. This path requires holder binding and bound response proofs
+(`bindResponseProofs: true`). It observes completed exchanges without changing the transport result.
+Only verified direct-grant decisions are eligible. The host retains at most 100 decisions for 30 days
+and limits pending checks to eight. Missing proofs, restarts or load may leave gaps.
+The buffer exposes no signing or file transfer operation and never supplies the hosted wallet.
+
+#### The format
+
+A call record is a compact JWS of at most 4,096 characters, each of its three segments base64url as RFC 7515 writes it, with a signature of 64 bytes.
+Its header is exactly `{ "alg": "EdDSA", "typ": "kya-call-record+jwt", "kid": "<server>#<method>" }`, where `<server>` is the payload's `iss`.
+Its payload has these members, each named once, and `event` says which:
+
+| Member | Value |
+| --- | --- |
+| `iss` | The audience's DID, a did:web or a did:webvh: the DID the grant names as its audience, and never another DID the server has |
+| `aud` | The DID of the wallet the record is for, with no path, query or fragment |
+| `jti` | For a call, 18 random bytes, as 24 characters of base64url. For `stopped`, the grant's: SHA-256 of `kya-os/call-record-stopped/v1`, a zero byte and the `grant`, as 43 characters of base64url |
+| `iat` | When the call was made, or when the server learned of the stop: a whole number of seconds since the epoch |
+| `grant` | The id of the grant's credential, exactly as it stands in the credential (SPEC.md §7.8 reads it). A UUID is `urn:uuid:` and the UUID. A UUID bare is refused |
+| `agent` | The agent the grant is for, an Ed25519 did:key |
+| `event` | `call`, or `stopped` |
+
+A `call` has these members beside them:
+
+| Member | Value |
+| --- | --- |
+| `scopes` | The scopes the call needed, as a grant request lists them: 1 to 16, in ascending order, each once, each `resource:action` (`isGrantScopeList`). A tool may need several, and a record that named one would name only part of what was used. A call that needed no scope has no record |
+| `outcome` | `allowed`, or `refused` |
+| `reason` | Only with `refused`: one of `delegation_expired`, `delegation_revoked`, `insufficient_scope`, `status_unavailable`, each a code of the refusal catalog |
+| `args` | The keyed hash of the call's arguments, 32 bytes as 43 characters of base64url |
+
+A server makes a `call` record, allowed or refused, only once the agent's proof of that call has verified.
+A call whose proof failed is not the agent's, nor the person's, and a record names the agent, so it never says that the agent tried; and anyone who held a copy of a grant could otherwise fill the person's page and use up the grant's limit.
+A server that answers a grant it finds ended or revoked before it looks at the proof checks the proof too, before it makes the record.
+A `stopped` record has no more, and needs no proof of a call, since it speaks only of the business's own list.
+Only when the operator denies a verified grant with reporting enabled, `createPresentedGrantCheck` then answers the refusal (`stage: "grant"`, code `delegation_revoked`) with `verified`: the grant as a valid answer has it, without `expiresAt`, since the walk reports that only for a chain that passed.
+The optional `verified` property is non-enumerable so JSON logs omit it.
+The list is asked only once every signature, the root, the audience and the status held, so `verified` is never on another refusal, and a list that cannot answer, which refuses as `status_unavailable`, carries none.
+It says that the operator's list, the server's own denials, now denies the grant (SPEC.md §6.5.3), and is sent once for a grant.
+`jti` follows from the grant, so a server that restarted and sends it again sends a record with the same `jti`, though not the same `iat`, and a wallet that keeps one row for each grant and `jti` keeps one.
+
+The signature is Ed25519, over `header.payload`, by the key of the method `kid` names, which the audience's DID document lists under `assertionMethod`.
+It is the key the audience's grant requests are signed with.
+Where a server has two DIDs, it signs as the one the grant names.
+
+A reader ignores a payload member the format does not name, and does not read it.
+A payload may have `crit`, a list of 1 or more names, each once and each a member of the payload, none of them one the format names.
+A reader refuses a record whose `crit` names a member it does not understand, and this version understands none.
+A record whose `event` is not one the format names is refused, that record only: a batch holds others, and one refused does not refuse them.
+A member the format names for another event or outcome is refused, as a `reason` on an allowed call is.
+
+#### The keyed hash
+
+`args` is HMAC-SHA-256, under the record's key, of the RFC 8785 (JCS) form of the call's arguments, `{}` where the call had none.
+The record's key is HKDF-SHA-256 of a 32-byte secret, with no salt, and as its info the SHA-256 of the label `kya-os/call-record-key/v1`, `iss`, `grant` and `jti`, each as 4 bytes of its length in UTF-8 bytes, big-endian, and then those bytes.
+The info is a hash because OpenSSL takes at most 1,024 bytes of it, and a name may be 2,048 characters.
+The key is 32 bytes.
+
+The secret is the Ed25519 seed of the identity's private key where that is given as base64 raw key bytes.
+An identity that gives only a signer, as a `CryptoKey` handle does, has no seed to derive from, and its author gives a secret of 32 bytes of their own.
+Without one no record can be made, and such a server does not start.
+`callRecordSecretOf` is this rule.
+A tag that nobody could check is never sent.
+
+Only the server can check a tag.
+It tells the wallet nothing of the arguments, and nothing of whether two calls had equal ones, since each record has a key of its own.
+To show in a dispute which arguments a record stands for, the server reveals that record's key.
+Anyone who holds the arguments then checks them with `callRecordArgsMatch`, and the key opens no other record.
+The secret itself, and the key of any record not revealed, stay with the server, and a thief of the identity's private key can test guesses against every record it ever sent.
+
+#### What the wallet holds a record to
+
+The wallet reads the record's form (`readCallRecord`), then holds it to the grant and the time (`callRecordFault`), and only then reads the audience's DID document for the signature, since a stranger chose that address.
+It refuses at the first of these, and stores nothing:
+
+1. The record's `grant` is one the wallet holds with signed consent for this wallet, its `iss` is that grant's audience, and its `aud` is the wallet: else `unknown_grant`.
+   A grant it does not hold, one held for another audience, and a record for another wallet get the same answer, so that a sender learns nothing of which grants exist.
+2. `agent` is the grant's agent: else `wrong_agent`.
+3. Every one of an allowed call's `scopes` is one the grant covers: else `scope_not_granted`.
+   A scope is covered exactly, never as a prefix or a pattern: a grant made for a request has flat scopes alone, since a request's scopes have no wildcard, and the hosted wallet writes no other.
+   A wallet that wrote a prefix or a pattern into a grant for a request would have to match as `scopeSatisfies` does, and this format does not allow it.
+   A refused call may name a scope the grant lacks, which is why it was refused.
+4. `iat` is at most 120 seconds ahead of the wallet's clock, at most 24 hours behind it, and at most 120 seconds before the grant was issued, so that a server whose clock is a little behind does not lose the first record of a grant: else `not_yet_valid`, `too_old` or `before_grant`.
+5. The signature verifies, by the key `kid` names, which the DID document of `iss` lists under `assertionMethod`.
+   A `kid` that the wallet's copy of the document does not list is looked up once more before the record is refused, so that a key change does not lose the records of the five minutes a copy may be kept.
+6. One row for each grant and `jti`: a second record with the same pair is answered as kept, and stores nothing.
+
+A call that was allowed after the grant ended or ran out is kept, and flagged, since it is the server's own word that it let the call through.
+A sender stops retrying a record an hour before the wallet's 24 hours are out, so that its last try is never late.
+The records of one request are held to these one by one, and the answer says which were refused.
+
+#### Sending records
+
+Reporting is off by default. To enable it, import `createCallRecordSender` from `@kya-os/mcp/delegation`
+and set `delegation.callRecords` to the returned sender. The signed grant request stays unchanged.
+The middleware keeps signing keys and canonical arguments inside the signer. A custom `CallRecordStore`
+receives signed records and scheduling information.
+
+For an opted-in grant, capture the canonical argument bytes before the handler can mutate them.
+Skip a record if canonicalization fails. After the handler finishes, submit the decision without awaiting
+signing, storage or delivery. Tool failures remain tool failures. An allowed decision means access was
+granted, even if the operation itself failed.
+
+The gate reports holder-bound allows and proven insufficient-scope refusals. Earlier refusals, such as
+an invalid holder proof, produce no call record. It reports an operator stop for a verified grant when
+the gate encounters the denial. Multiple presentations can encounter the same stop. The sender remembers
+an acknowledged stop, and the receiver deduplicates by grant and record ID.
+
+Signed records wait in memory by default. A restart can lose pending reports. For durable delivery,
+supply a `CallRecordStore` and schedule `flush()` from the runtime with `autoFlush: false`.
+Use a fresh queue for consented records. Disable dispatch and discard outstanding work when turning off
+a deployment. A report from a previously authorized call can arrive after the person stops the grant.
+The sender does not consult the wallet on the tool path.
+
+A flush includes signing and enqueue work already submitted. It reads up to 1,000 due rows, processes up to
+eight wallets concurrently and returns the next due time in whole epoch seconds. Schedule again if more
+work is due. Use the opaque row key from `callRecordRow`, scoped by server, wallet, event, record ID and grant.
+`defer(wallet, until)` preserves a wallet's retry deadline across new arrivals and restarts.
+The default limit is 10,000 records per server. Overflow drops older calls before stops.
+Servers without a public DID host send nothing. For a non-exportable signing key, supply
+`createCallRecordSender({ secret })` with a separate 32-byte secret for argument digests.
+
+The wallet takes records at the address of its `#call-records` service, of type `KyaOsCallRecords`, beside `#grant-requests`: `{ "records": "<an https address>" }`.
+A sender reads it from the wallet's DID document, and drops the records of a wallet that names none.
+One request carries records of one server and one wallet, at most 100 records and 262,144 bytes of body, and the sender stops at whichever comes first.
+It is a POST of `{ "records": ["<record>", ...] }` and follows no redirect, waits at most ten seconds, and reads at most 64 KiB of the answer.
+
+The answer is a 200 with `{ "results": [...] }`, one result for each record, in the request's order:
+
+| Result | The sender |
+| --- | --- |
+| `{ "status": "kept" }` | ends the record |
+| `{ "status": "refused", "fault": "<fault>" }` | ends it, and tells `onDrop` |
+| `{ "status": "later", "retryAfter": <seconds> }` | keeps it for that long |
+| a status it does not know, or a result that is missing | keeps it, as `later` |
+
+The faults a wallet gives are those of `readCallRecord` and `callRecordFault`, and `not_signed`, `server_not_on_web` and `too_many`.
+A 429 or 503 pauses the wallet, including newly arriving rows, until its retry deadline.
+Honor `Retry-After` as seconds or an HTTP date, capped at one hour. Otherwise back off from 30 seconds to an hour.
+A 413 splits a batch with a limit of seven splits per wallet per pass. A single oversized record is dropped.
+A 400, 415, other unrecognized response or network failure pauses delivery to that wallet without splitting.
+A sender keeps a record for 23 hours and then drops it, an hour before the wallet's 24 are out, so its last try is never late.
+
+A record sent again, character for character, is answered `kept` without another signature check, so a sender that lost the answer sends the batch again.
+A wallet answers a record that is ahead of its own clock by more than 120 seconds `later`, with `retryAfter` the seconds until it is within 120, since the call happened and only the clocks differ.
+It answers `refused` as `not_yet_valid` only for a record more than 24 hours ahead, which no clock explains.
+The sender logs a line for a `not_yet_valid` it is told, since the server's clock is the operator's to set right.
+
+A wallet makes the checks of a request in this order: the form of each record; `unknown_grant`; a record already kept; the other faults, `wrong_agent`, `scope_not_granted` and the time; `server_not_on_web`; the signature; the server's count, which is `later`; and `too_many`.
+A server whose DID names the host `localhost`, with or without a port, is on somebody's own computer.
+The wallet cannot read its DID document, so it refuses its records as `server_not_on_web`, even for a grant it holds.
+A sender's rule is wider, a local name or a loopback or private address, so such a record is never sent.
+
+A server that replaces the key it signs records with publishes the new key before it signs with it, so that a record is never signed by a key a wallet's copy of the document does not list.
+A wallet answers a record its copy of the document does not verify, whether the `kid` is not listed or its key is another, `later` while a read of the document that could show the key is still owed, and `not_signed` after it.
+A read counts as late enough once it was made at least 120 seconds after the record's `iat`.
+The old key stays listed until the records signed with it have been sent, or for 24 hours, since a record waits in a sender's queue for up to 23, and a record whose key was taken out of the document cannot be checked and is refused as `not_signed`.
+
+`signCallRecord` writes a record and reads it back as a wallet will, so it throws a `TypeError` naming the member the format does not take.
+It is given the 32-byte secret the keys derive from, and takes the arguments as their canonical bytes (`canonicalArgumentsOf`), which a server takes before the tool runs, since a tool may change the object it was given.
+Arguments that cannot be canonicalized give no record.
+`verifyCallRecordSignature` is steps 1 to 5 of the signature: it reads the record, then the DID document of `iss`, with the same refusals as for a grant request.
+A `key_not_authorized` or an `invalid_proof` may come of a key the server has since replaced, so a wallet that keeps documents reads the document anew once, at a limited rate, before it refuses.
+The vectors are `conformance/call-record/vectors.json`, written by `npm run conformance:generate:call-record`.
 
 ## SPEC.md §6.5.3 The verifier's own denials
 

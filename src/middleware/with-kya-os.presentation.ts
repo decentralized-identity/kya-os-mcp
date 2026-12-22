@@ -271,6 +271,8 @@ export function createPresentationCheck(deps: PresentationDeps, reading: Present
           valid: false,
           reason: chain.reason ?? "Unknown delegation validation error",
           vc,
+          // The operator's list is asked of a chain that verified, root admitted, so whose the grant was is read as for a valid one.
+          ...(chain.operatorDenied ? { denied: { vc, rootIssuer: credentialIssuerDid(chain.evaluated?.[0] ?? vc)!, rootWallet: chain.rootWallet } } : {}),
           // The chain walk codes every chain it refuses.
           ...coded(chain.code ?? "delegation_invalid"),
         },

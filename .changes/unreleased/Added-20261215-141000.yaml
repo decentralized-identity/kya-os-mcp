@@ -1,0 +1,11 @@
+kind: Added
+body: |-
+    **A call record can be signed, and its signature checked.**
+    `signCallRecord` writes a record of a call or of a stop by the operator,
+    signed by the server's identity, with a keyed hash of the call's
+    arguments that only the server can check. `verifyCallRecordSignature`
+    reads the DID document of the signer and checks the signature, with the
+    refusals a grant request has. Both are exported from
+    `@kya-os/mcp/delegation`, and no server bundle carries them until a
+    server asks for call records. REFERENCE-IMPLEMENTATION.md has the format.
+time: 2026-12-15T14:10:00.000000-06:00

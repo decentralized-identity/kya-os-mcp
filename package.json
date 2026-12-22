@@ -37,6 +37,10 @@
       "types": "./dist/agent/index.d.ts",
       "default": "./dist/agent/index.js"
     },
+    "./agent/history": {
+      "types": "./dist/agent/usage-history.d.ts",
+      "default": "./dist/agent/usage-history.js"
+    },
     "./proof": {
       "types": "./dist/proof/index.d.ts",
       "default": "./dist/proof/index.js"
@@ -149,6 +153,7 @@
     "conformance": "tsx conformance/bin.ts",
     "conformance:differential": "tsx conformance/card-attestation-differential.ts",
     "conformance:generate": "tsx conformance/generate-vectors.ts",
+    "conformance:generate:call-record": "tsx conformance/call-record/generate.ts",
     "conformance:generate:card": "tsx conformance/card-vectors.ts",
     "conformance:generate:card-attestation": "tsx conformance/card-attestation-vectors.ts",
     "conformance:generate:key-relationship": "tsx conformance/key-relationship-vectors.ts",

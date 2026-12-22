@@ -18,24 +18,18 @@
  * signature ({@link verifyGrantRequestSignature}), since a stranger chose that address.
  */
 
-import { CompactSign, compactVerify, importJWK, type JWK } from 'jose';
+import { CompactSign } from 'jose';
 import { ed25519SigningKey } from '../proof/signing-key.js';
 import { base64urlEncodeFromBytes } from '../utils/base64.js';
 import { strictBase64urlBytes, strictBase64urlText } from '../utils/base64-reading.js';
 import { describeValue } from '../utils/describe-value.js';
-import { isSmallOrderEd25519CryptoKey } from '../utils/ed25519-public-key.js';
 import { isListOf, isName, isRecord } from '../utils/guards.js';
-import { OUTBOUND_READ_TIMEOUT_MS } from '../utils/outbound-read-limits.js';
-import { refusal, refusalCodeOf, type Checked } from '../utils/refusal.js';
+import { refusal, type Checked } from '../utils/refusal.js';
 import { parseStrictJson } from '../utils/strict-json.js';
-import { thrownReason } from '../utils/thrown-words.js';
 import { extractPublicKeyFromDidKey } from './did-key-decoding.js';
-import { resolveExplained, type ExplainedResolution } from './did-resolution-failure.js';
+import { verifyAssertionSignature, type AssertionSignatureOptions as GrantRequestSignatureOptions } from './assertion-signature.js';
 import { parseDidWeb } from './did-web-url.js';
 import { parseDidWebvh } from './did-webvh-url.js';
-import type { DIDResolver } from './vc-verifier.types.js';
-import { verificationMethodJwk } from './verification-method-key.js';
-import { assertionMethodRefusal, selectAssertionMethod } from './verification-relationship.js';
 
 /** The type a request's header names. */
 export const GRANT_REQUEST_TYPE = 'kya-grant-request+jwt';
@@ -163,6 +157,14 @@ export function didHost(did: string): string | undefined {
   return domain === undefined ? undefined : urlOf(`https://${domain}`)?.host;
 }
 
+/**
+ * Whether `value` is a list of 1 to 16 scopes ({@link isGrantScope}), in ascending order of their
+ * character codes, each once: the one rule for the scopes of a grant request and of a call record.
+ */
+export function isGrantScopeList(value: unknown): value is string[] {
+  return isListOf(value, isGrantScope) && value.length >= 1 && value.length <= GRANT_REQUEST_MAX_SCOPES && isAscending(value);
+}
+
 const isWholeFrom = (least: number, value: unknown): value is number => Number.isSafeInteger(value) && (value as number) >= least;
 const isWalletDid = (value: unknown): value is string => isName(value) && PLAIN_DID.test(value);
 const isAssurance = (value: unknown): value is string => typeof value === 'string' && ASSURANCE.test(value);
@@ -192,7 +194,7 @@ const PAYLOAD_RULES: {
   jti: (value) => typeof value === 'string' && REQUEST_ID.test(value),
   iat: (value) => isWholeFrom(0, value),
   exp: (value, { iat }) => isWholeFrom(1, value) && value > (iat as number) && value - (iat as number) <= GRANT_REQUEST_MAX_SECONDS,
-  scopes: (value) => isListOf(value, isGrantScope) && value.length >= 1 && value.length <= GRANT_REQUEST_MAX_SCOPES && isAscending(value),
+  scopes: isGrantScopeList,
   maxGrantSeconds: (value) => isWholeFrom(1, value),
   assurance: (value) => isListOf(value, isAssurance) && isOnce(value),
   rules: (value) => typeof value === 'string' && RULES_NAME.test(value),
@@ -323,15 +325,7 @@ export function grantRequestFault(request: GrantRequest, by: GrantRequestReader)
 }
 
 /** How {@link verifyGrantRequestSignature} reads the server's DID document. */
-export interface GrantRequestSignatureOptions {
-  /**
-   * Resolves the server's DID, which whoever brought the request chose: a resolver that holds each
-   * read to the private-network rule, as the library's own do by default.
-   */
-  readonly didResolver: DIDResolver;
-  /** How long the resolution may take, in milliseconds. Default 5,000. */
-  readonly timeoutMs?: number;
-}
+export type { GrantRequestSignatureOptions };
 
 /**
  * Whether `request`, a grant request as it travels, is signed by the key of the method its `kid` names,
@@ -345,39 +339,5 @@ export interface GrantRequestSignatureOptions {
 export async function verifyGrantRequestSignature(request: unknown, options: GrantRequestSignatureOptions): Promise<Checked> {
   const read = readGrantRequest(request);
   if (read === undefined) return refusal('invalid_proof', 'It is not a grant request in the format');
-  const unread = `The signature of the grant request could not be checked: could not resolve ${describeValue(read.iss)}`;
-  let resolved: ExplainedResolution;
-  try {
-    resolved = await resolveExplained(options.didResolver, read.iss, read.kid, options.timeoutMs ?? OUTBOUND_READ_TIMEOUT_MS);
-  } catch (error) {
-    // A resolver the host gave may throw its transport's words, which only the operator's log is told.
-    const reason = thrownReason(error, { withheld: unread, shown: (words) => `${unread}: ${words}`, tag: '[kya-os]' });
-    return refusal(refusalCodeOf(error, 'did_unavailable'), reason);
-  }
-  if (resolved.document === null) return refusal(resolved.code, `${unread}${resolved.why}`);
-
-  const selection = selectAssertionMethod(resolved.document, read.iss, read.kid);
-  if (!('method' in selection)) {
-    return refusal('key_not_authorized', assertionMethodRefusal(selection, 'Grant request kid', read.kid, read.iss));
-  }
-  const key = await publishedKey(verificationMethodJwk(selection.method));
-  if (key === undefined) return refusal('did_invalid', `Verification method ${describeValue(read.kid)} publishes no usable Ed25519 key`);
-  try {
-    await compactVerify(request as string, key, { algorithms: ['EdDSA'] });
-    return { valid: true };
-  } catch {
-    return refusal('invalid_proof', `The grant request is not signed by the key of ${describeValue(read.kid)}`);
-  }
-}
-
-/** The key `jwk` publishes, or `undefined` for none, for one that does not import, and for one of small order, under which one signature holds for every message. */
-async function publishedKey(jwk: ReturnType<typeof verificationMethodJwk>): Promise<Awaited<ReturnType<typeof importJWK>> | undefined> {
-  if (jwk === undefined) return undefined;
-  try {
-    // Imported extractable whatever the JWK's own `ext` member says, so the small-order check reads the key's bytes.
-    const key = await importJWK(jwk as JWK, 'EdDSA', { extractable: true });
-    return (await isSmallOrderEd25519CryptoKey(key)) ? undefined : key;
-  } catch {
-    return undefined;
-  }
+  return verifyAssertionSignature(request as string, { iss: read.iss, kid: read.kid, what: 'grant request' }, options);
 }

@@ -38,6 +38,8 @@ export interface ResolvedGrant extends DelegationRecords {
   grant: Grant;
   /** The scopes the re-verified credential grants (not the store's copy). */
   delegatedScopes: string[];
+  /** The credential the grant's delegation verified as just now. */
+  vc: DelegationCredential;
   /** The root issuer the grant's delegation verified to just now: the call's Responsible Party. */
   rootIssuer: string;
   /** The listed wallet whose entry note admitted that root just now, where one did. */
@@ -111,6 +113,7 @@ export function createGrantResolution(
     holderBindingMode,
     holderBindingVerifier,
     requestBindingMode,
+    callRecords,
   } = deps;
   const hash = (bytes: Uint8Array): Promise<string> => cryptoProvider.hash(bytes);
 
@@ -157,7 +160,11 @@ export function createGrantResolution(
     try {
       // The note the grant kept is checked again with it, its DIDs read anew.
       const check = await verifyEncodableDelegation(evidence, grant.credentialJwt === undefined ? undefined : grant.entryNote);
-      if (!check.valid) return undefined;
+      if (!check.valid) {
+        // The operator's list denied a grant that verified. Its stop is told where the agent's own proof found it, whether or not another grant then resolves.
+        if (byHolder && check.denied !== undefined) callRecords?.stopped(check.denied);
+        return undefined;
+      }
       if (check.rootWallet !== undefined && (!byHolder || claims === undefined || claims.statement.kind === "absent")) return undefined;
       const subject = check.vc.credentialSubject;
       if (
@@ -178,6 +185,7 @@ export function createGrantResolution(
       return {
         grant,
         delegatedScopes: getDelegationScopes(check.vc),
+        vc: check.vc,
         rootIssuer: check.rootIssuer,
         ...(check.rootWallet === undefined ? {} : { rootWallet: check.rootWallet }),
         evidence: check.evidence,

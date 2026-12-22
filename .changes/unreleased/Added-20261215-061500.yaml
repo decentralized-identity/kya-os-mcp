@@ -1,0 +1,7 @@
+kind: Added
+body: |-
+    **Filter conformance vectors by profile.**
+    Use `--profile` to check MCP Binding, Entity Card, Audit Integrity or
+    Workload Identity. Reports identify the selection and any skipped checks.
+    The 86 Core vectors, the full 667-vector suite and both claims are unchanged.
+time: 2026-12-15T06:15:00.000000-06:00

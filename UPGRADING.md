@@ -119,9 +119,10 @@ Give such a test a store of its own: `new WebvhVersionsSeen()`.
 
 ### A refusal says when the grant could not be checked
 
-The delegation gate's `delegation_invalid` answer has a new member, `unchecked: true`, where the server could not check the grant: a list or a DID document could not be read, a dependency of yours threw, or a deadline passed.
+The delegation gate's `delegation_invalid` answer has a new member, `unchecked: true`, where the server could not check the grant: a list or a DID document could not be read, a list had ended or was older than one the server had seen, a dependency of yours threw, or a deadline passed.
 It is left out of every other refusal, and `error` and `reason` are as they were.
-It stands where the reason already said so, by the ending `; the verifier's log says why` or by naming a deadline, so it tells a caller nothing new.
+It stands where the reason already said so, by the ending `; the verifier's log says why`, by naming a deadline, or by naming the time of the list, so it tells a caller nothing new.
+`RevocationStatus`, the answer of a `createRevocationChecker` checker, has the same optional member for a list that has ended or is older than one it has seen.
 
 | Your setup | What to do |
 | --- | --- |

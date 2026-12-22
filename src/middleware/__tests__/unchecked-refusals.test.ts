@@ -10,8 +10,11 @@
  */
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { AnsweringFetchProvider } from '../../__tests__/utils/adopter-providers.js';
-import { delegationRecord, signedCredential, signedJwt } from '../../__tests__/utils/delegation-credentials.js';
+import { listSignerOf, signedStatusList } from '../../__tests__/utils/adopter-issuers.js';
+import { delegationRecord, keyFromJwk, signedCredential, signedJwt } from '../../__tests__/utils/delegation-credentials.js';
 import { NodeCryptoProvider } from '../../__tests__/utils/node-crypto-provider.js';
+import { WebvhVersionsSeen, type WebvhVersionStore } from '../../delegation/did-webvh-seen.js';
+import { createWebvhLog, updateWebvhLog, webvhKey, webvhLogText } from '../../delegation/__tests__/helpers/webvh-logs.js';
 import type { DIDDocument } from '../../delegation/vc-verifier.types.js';
 import { logger } from '../../logging/index.js';
 import type { FetchProvider } from '../../providers/base.js';
@@ -156,6 +159,111 @@ describe('a grant the server could not check', () => {
     const reason = await refusedAs(true, presented());
     expect(reason).toMatch(/did not answer within /);
     expect(reason).not.toContain(WITHHELD_SUFFIX);
+  });
+
+  /** The same of a did:webvh log: what the library's own resolver finds of the newest version it has seen, or that the store of those failed. */
+  describe('by a DID log that says nothing of now', () => {
+    const [updateKey, documentKey] = [webvhKey('unchecked-update'), webvhKey('unchecked-document')];
+    /** The grant of an issuer whose log has two entries, with the first `served` of them served and the versions kept in `versionsSeen`. */
+    async function reading(served: number, versionsSeen: WebvhVersionStore): Promise<Case> {
+      const created = await createWebvhLog({ location: { host: 'issuer.example.com' }, updateKey, documentKey, created: '2026-01-01T00:00:00Z' });
+      const { did, log } = await updateWebvhLog(created, { signer: updateKey, updated: '2026-02-01T00:00:00Z' });
+      const fetchProvider = new AnsweringFetchProvider(() => new Response(webvhLogText(log.slice(0, served))));
+      const { x } = documentKey.publicJwk;
+      const key = keyFromJwk(did, `${did}#key-1`, { x, d: Buffer.from(documentKey.seedHex, 'hex').toString('base64url') });
+      const constraints = { scopes: ['orders:place'], audience: server.did, notAfter: Math.floor(Date.now() / 1000) + 3600 };
+      const object = await signedCredential(key, { record: delegationRecord(did, { subjectDid: agent.did, constraints }) });
+      if (served < log.length) await versionsSeen.admit(did, { versionIds: log.map((entry) => entry.versionId), deactivated: false });
+      return {
+        delegation: { trustedRootIssuers: [did], trustedRootWallets: undefined, didResolver: undefined, didWebvh: { versionsSeen }, fetchProvider },
+        presents: () => object, noted: false,
+      };
+    }
+
+    it('takes the grant under a whole log, so that each case below refuses for what it changes', async () => {
+      const { body, verdict } = await told(await reading(2, new WebvhVersionsSeen()));
+      expect([body, verdict.valid]).toEqual(['ran', true]);
+    });
+
+    it('says so of a log that ends before a version it has seen, as a copy that is behind serves', async () => {
+      expect(await refusedAs(true, await reading(1, new WebvhVersionsSeen()))).toMatch(new RegExp(`${WITHHELD_SUFFIX}$`));
+    });
+
+    it('says so where the store of the versions seen fails, and names no store', async () => {
+      const failed = await refusedAs(true, await reading(2, Object.assign(new WebvhVersionsSeen(), { admit: down })));
+      expect(failed).toMatch(new RegExp(`${WITHHELD_SUFFIX}$`));
+      expect(failed).not.toMatch(/store|seen/);
+    });
+  });
+
+  /**
+   * What the library's own reader finds wrong with a list the wallet signed: the list itself, or the store of the newest time of each
+   * list seen. Its words name the time or the store, and the grant may be as good as ever.
+   */
+  describe('by a list that says nothing of now', () => {
+    const iso = (fromNow: number): string => new Date(Date.now() + fromNow).toISOString();
+    /** A list the wallet signed, from and until so many milliseconds from now; the grant's own entry, 7, is set in it where the grant is `stopped`. */
+    const listFrom = async (from: number, until: number, stopped = false, by = wallet.key) =>
+      signedStatusList({ did: wallet.did, signer: await listSignerOf(by) }, LIST, stopped ? [7] : [], { validFrom: iso(from), validUntil: iso(until) });
+    /** The grant, with `list` served for its status and the times of lists kept in `versionsSeen`. */
+    const reading = (list: object, versionsSeen: WebvhVersionStore = new WebvhVersionsSeen()): Case => ({
+      delegation: {
+        statusListResolver: undefined, didWebvh: { versionsSeen },
+        fetchProvider: new AnsweringFetchProvider(() => (list instanceof Response ? list.clone() : Response.json(list))),
+      },
+    });
+    const COULD_NOT_READ = `the status list at "${LIST}" could not be read or checked${WITHHELD_SUFFIX}`;
+    const admitting = (admitStatusList: () => Promise<never>): WebvhVersionStore => Object.assign(new WebvhVersionsSeen(), { admitStatusList });
+
+    it('takes the grant under a list of now, so that each case below refuses for what it changes', async () => {
+      const { body, verdict } = await told(reading(await listFrom(-1_000, 300_000)));
+      expect([body, verdict.valid]).toEqual(['ran', true]);
+    });
+
+    it('says so of a list that has ended, as every list has where its wallet stops signing them', async () => {
+      expect(await refusedAs(true, reading(await listFrom(-900_000, -600_000)))).toMatch(/status list expired at /);
+    });
+
+    it('says so of a list that has not begun', async () => {
+      expect(await refusedAs(true, reading(await listFrom(600_000, 900_000)))).toMatch(/status list is not valid until /);
+    });
+
+    it('says so of a list older than one it has seen, as a copy that is behind serves', async () => {
+      const seen = new WebvhVersionsSeen();
+      await told(reading(await listFrom(-1_000, 300_000), seen));
+      expect(await refusedAs(true, reading(await listFrom(-60_000, 240_000), seen))).toMatch(/is older than one this verifier has seen/);
+    });
+
+    it('says so where the store of the times seen fails, in the words for a list that was not served, and names no store', async () => {
+      const failed = await refusedAs(true, reading(await listFrom(-1_000, 300_000), admitting(down)));
+      expect(failed).toContain(COULD_NOT_READ);
+      expect(failed).not.toMatch(/store|seen/);
+      expect(failed).toBe(await refusedAs(true, reading(new Response('', { status: 503 }))));
+    });
+
+    it('says so where that store does not answer in time', async () => {
+      const late = await refusedAs(true, reading(await listFrom(-1_000, 300_000), admitting(never)));
+      expect(late).toMatch(/did not answer within /);
+      expect(late).not.toMatch(/store|seen/);
+    });
+
+    it('does not say so of a grant the list says is stopped, nor where the store fails', async () => {
+      const stopped = await listFrom(-1_000, 300_000, true);
+      expect(await refusedAs(undefined, reading(stopped))).toMatch(/revoked/);
+      expect(await refusedAs(undefined, reading(stopped, admitting(down)))).toMatch(/revoked/);
+    });
+
+    it('does not say so of a list by another key than the wallet\'s, nor where the store fails', async () => {
+      const forged = await listFrom(-1_000, 300_000, false, (await walletAt(WALLET)).key);
+      for (const seen of [new WebvhVersionsSeen(), admitting(down)]) expect(await refusedAs(undefined, reading(forged, seen))).toMatch(/proof rejected/);
+    });
+
+    it.each([
+      ['a page', () => new Response('<html></html>')],
+      ['another document', () => Response.json({ id: LIST })],
+    ])('says of %s in the place of a list what it says of a host that is down, so a caller learns nothing of the host', async (_what, answer) => {
+      expect(await refusedAs(true, reading(answer()))).toBe(await refusedAs(true, reading(new Response('', { status: 503 }))));
+    });
   });
 
   it('says so of a credential object as of a VC-JWT', async () => {

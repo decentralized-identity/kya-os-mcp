@@ -38,9 +38,17 @@ export const WITHHELD_SUFFIX = "; the verifier's log says why";
  * reaches the refusal as a {@link RefusalError}'s does. Its words, a remedy among them, quote
  * members of the answer, which whoever chose the URL may have pointed at any document the verifier
  * can reach, so until the proof verifies they go to the operator's log alone, and the reason says
- * only what could not be done.
+ * only what could not be done. A store of the verifier's own that failed is refused with one too, since
+ * the presenter is told no more of it than of a host.
  */
 export class NetworkRefusalError extends RefusalError {}
+
+/**
+ * The library's refusal of a status list that its signer signed and that says nothing of now: one
+ * outside its window, or older than one the verifier has seen. Its words reach the presenter, and the
+ * refusal is `unchecked`, since nothing was learned against the credential.
+ */
+export class UndecidedRefusalError extends RefusalError {}
 
 /**
  * Whether `error`'s message may reach whoever presented the request: the library's own refusal, but
@@ -92,13 +100,13 @@ export function thrownReason(error: unknown, { withheld, shown = (words) => word
 /**
  * The refusal for the thrown `error`: its code, or `otherwise` ({@link refusalCodeOf}), the reason
  * {@link thrownReason} words, and `unchecked` where that reason ends by saying that the log has the
- * detail. A library step that withheld it says so in the `RefusalError` it throws, whose words come
- * last in the reason, so one test reads both.
+ * detail, or the error is an {@link UndecidedRefusalError}. A library step that withheld it says so in
+ * the `RefusalError` it throws, whose words come last in the reason, so one test reads both.
  */
 export function thrownRefusal(error: unknown, otherwise: RefusalCode, words: ThrownReason): Refusal & { readonly reason: string } {
   const code = refusalCodeOf(error, otherwise);
   const reason = thrownReason(error, words);
-  return { ...refusal(code, reason), ...uncheckedWhere(code, reason.endsWith(WITHHELD_SUFFIX)) };
+  return { ...refusal(code, reason), ...uncheckedWhere(code, reason.endsWith(WITHHELD_SUFFIX) || error instanceof UndecidedRefusalError) };
 }
 
 /**

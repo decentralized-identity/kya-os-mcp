@@ -10,8 +10,9 @@ import { buildDidResolverRegistry } from "../delegation/did-resolver-registry.js
 import { createDidWebResolver } from "../delegation/did-web-resolver.js";
 import { readDidWebvhPolicy } from "../delegation/did-webvh-policy.js";
 import { createDidWebvhResolver } from "../delegation/did-webvh-resolver.js";
-import { createStatusListReader } from "../delegation/status-list-reader.js";
+import { createStatusListReaders } from "../delegation/status-list-reader.js";
 import type { DIDResolver, StatusListResolver } from "../delegation/vc-verifier.types.js";
+import type { StatusListIssuers } from "../utils/statuslist-keeper.js";
 import { RuntimeFetchProvider } from "../providers/runtime-fetch.js";
 import type { KyaOsDelegationConfig } from "./with-kya-os.config-types.js";
 import { createGateDidResolver } from "./with-kya-os.did-resolver.js";
@@ -30,7 +31,13 @@ export interface ReaderSettings {
 export function delegationReaders(
   delegationConfig: KyaOsDelegationConfig | undefined,
   { development, dependencyTimeoutMs, didCacheTtlMs, statusLists }: ReaderSettings,
-): { readonly didResolver: DIDResolver; readonly statusListResolver: StatusListResolver | undefined; readonly builtInStatusList: boolean } {
+): {
+  readonly didResolver: DIDResolver;
+  readonly statusListResolver: StatusListResolver | undefined;
+  readonly builtInStatusList: boolean;
+  readonly forIssuers: (issuers: StatusListIssuers) => StatusListResolver;
+  readonly explicitSigners: boolean;
+} {
   // The operator names the roots it pins and the wallets whose notes it takes, so their did:web
   // documents and did:webvh logs are read wherever they are. A root a wallet's note admits is not
   // named, so it is not pinned.
@@ -69,9 +76,14 @@ export function delegationReaders(
     dependencyTimeoutMs,
   });
   const customStatus = delegationConfig?.statusListResolver;
-  const statusListResolver = customStatus ??
-    (statusLists !== undefined && fetchProvider !== undefined
-      ? createStatusListReader({ fetchProvider, didResolver, dependencyTimeoutMs, cacheTtlMs: statusLists.cacheTtlMs, development, versionsSeen: didWebvh.versionsSeen })
-      : undefined);
-  return { didResolver, statusListResolver, builtInStatusList: customStatus === undefined && statusListResolver !== undefined };
+  const issuers = delegationConfig?.statusListIssuers;
+  const builtIn = customStatus === undefined && (statusLists || issuers !== undefined) && fetchProvider
+    ? createStatusListReaders({ fetchProvider, didResolver, dependencyTimeoutMs, cacheTtlMs: statusLists?.cacheTtlMs ?? 0, development, versionsSeen: didWebvh.versionsSeen })
+    : undefined;
+  function forIssuers(assignments: StatusListIssuers): StatusListResolver {
+    if (!builtIn) throw new TypeError("statusListIssuers requires fetch and cannot be combined with statusListResolver");
+    return builtIn(assignments);
+  }
+  const statusListResolver = issuers === undefined ? customStatus ?? builtIn?.() : forIssuers(issuers);
+  return { didResolver, statusListResolver, builtInStatusList: !!builtIn, forIssuers, explicitSigners: issuers !== undefined };
 }

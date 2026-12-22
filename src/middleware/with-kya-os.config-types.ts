@@ -22,6 +22,7 @@ export interface KyaOsAuditTrail {
 import type { RefusalSuite } from "./person-grant-probe-kit.js";
 import type { GrantStore } from "../providers/grant-store.js";
 import type { SessionConfig } from "../session/manager.js";
+import type { StatusListIssuers } from "../utils/statuslist-keeper.js";
 import type { DIDResolver, StatusListResolver } from "../delegation/vc-verifier.js";
 import type { DIDResolverRegistry } from "../delegation/did-resolver-registry.js";
 import type { RevocationChecker } from "../delegation/chain-enforcement.js";
@@ -115,11 +116,17 @@ export interface KyaOsDelegationConfig {
   didWebvh?: DidWebvhPolicy;
   /**
    * Resolver for StatusList2021 checks. With none, credentials with
-   * credentialStatus are rejected, unless `trustedRootWallets` is set: the gate
+   * credentialStatus are rejected, unless `trustedRootWallets` or `statusListIssuers` is set: the gate
    * then reads each list itself for each call, through `fetchProvider`, and
    * checks the list's proof, since every grant a wallet admits names one.
    */
   statusListResolver?: StatusListResolver;
+  /**
+   * Built-in reader only. Map each status list signer's DID to its exact URLs or HTTPS origins
+   * (SPEC §6.6). When supplied, including {}, a wallet-admitted grant requires an explicit match
+   * for its wallet. Omit to retain the implicit wallet signer. Does not grant network access.
+   */
+  statusListIssuers?: StatusListIssuers;
   /**
    * Resolve ancestor credentials for a delegated chain. The returned array may
    * contain only ancestors (root -> parent) or the full chain (root -> leaf).

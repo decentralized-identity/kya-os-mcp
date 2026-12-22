@@ -6,7 +6,7 @@ import { describe, expect, it } from 'vitest';
 import type { FetchProvider } from '../../providers/base.js';
 import { documentsOf, signedStatusList, webParty } from '../../__tests__/utils/adopter-issuers.js';
 import type { WebvhVersionStore } from '../did-webvh-seen.js';
-import { createStatusListReader } from '../status-list-reader.js';
+import { createStatusListReaders } from '../status-list-reader.js';
 
 const iso = (ms: number): string => new Date(ms).toISOString();
 
@@ -25,7 +25,8 @@ describe('the status list reader, asked many times within the time it keeps a li
     } as unknown as FetchProvider;
     const asked: string[] = [];
     const versionsSeen: WebvhVersionStore = { admit: () => undefined, lastSeen: () => undefined, admitStatusList: (key) => (asked.push(key), undefined) };
-    const reader = createStatusListReader({ fetchProvider, didResolver: documentsOf(issuer), dependencyTimeoutMs: 5000, cacheTtlMs: 30_000, development: false, versionsSeen });
+    const readers = createStatusListReaders({ fetchProvider, didResolver: documentsOf(issuer), dependencyTimeoutMs: 5000, cacheTtlMs: 30_000, development: false, versionsSeen });
+    const reader = readers();
     const entry = (index: number) => ({ id: `${url}#${index}`, type: 'BitstringStatusListEntry', statusPurpose: 'revocation', statusListIndex: String(index), statusListCredential: url }) as never;
     const context = { credentialIssuer: issuer.did };
     const answers: boolean[] = [];

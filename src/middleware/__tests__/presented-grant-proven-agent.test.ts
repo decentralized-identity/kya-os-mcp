@@ -155,7 +155,8 @@ describe('one proof, whichever of the two questions is asked', () => {
       nonceCache: new MemoryNonceCacheProvider(),
       delegation: {
         holderBinding: 'enforce', requestBinding: 'prefer',
-        didResolver: { resolve: async (did) => documents.get(did) ?? null }, statusListResolver: { checkStatus: async () => false }, statusListIssuers: { [LIST]: [WALLET] },
+        didResolver: { resolve: async (did) => documents.get(did) ?? null },
+        statusListResolver: { checkStatus: async () => false },
       },
     });
     const ask = async (holderProof: DetachedProof) =>

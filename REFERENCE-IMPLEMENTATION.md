@@ -227,10 +227,20 @@ Each proof is taken once, so the middleware refuses to start with `trustedRootWa
 A grant the gate binds from a VC-JWT keeps the note as `Grant.entryNote`, and each reuse checks it again, reading both DID documents anew.
 A person's document that no longer names the wallet as its list signer ends the grant's reuse.
 
-The status list that the root's own status entry names, byte for byte, is kept by the note's wallet, which the person's DID document names as its list signer.
-SPEC.md §6.6 lists no such keeper: the library asks it after the pinned root and before the credential's own issuer.
-A list there that the wallet signed is read with no `statusListIssuers` entry, and must state that URL as its `id`; one that any other issuer signed, the person included, is refused.
-A `statusListIssuers` binding of that URL, or of its origin, to the same wallet changes nothing, and one to another issuer refuses the call as `configuration_error`.
+The entry note and the person's DID document identify the wallet. The server decides which lists that wallet may sign.
+The built-in reader accepts `delegation.statusListIssuers` at middleware creation, or `server.statusListIssuers` on each `check(call, server)` for a shared verifier.
+It copies the assignments before verification. Servers can share fetched documents while each applies its own policy.
+
+| Configuration | Rule for a root admitted by a wallet |
+| --- | --- |
+| Map omitted | The admitting wallet signs the list. This preserves the SDK extension that selects the wallet after a pinned root and before the credential issuer. SPEC.md §6.6 does not specify this fallback. |
+| Map supplied, including `{}` | Apply §6.6's exact URL binding first, then an HTTPS origin binding. A missing assignment or a different signer gives `configuration_error` before the list is fetched. |
+| Custom `statusListResolver` | The resolver implements its own signer policy. Combining it with the built-in reader's map is a configuration error. |
+
+In either built-in mode the list must identify the requested URL as its `id`, name the expected signer and pass proof, freshness and revocation checks.
+A refusal never retries another signer. Assignments confer no permission to access a private network.
+For a root admitted directly by `trustedRootIssuers`, the ordinary §6.6 rules still apply, including configured signers and the fallback for a pinned root.
+The deployment refusal suite uses its own wallet and lists. Test production assignments separately with known grants before enabling the map.
 
 `validateDelegationChain` takes the same list as `trustedRootWallets`, and the note as `entryNote`: the note as the call carried it, the VC-JWT as presented, and the resolver to read both documents with.
 

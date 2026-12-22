@@ -93,18 +93,19 @@ describe('once the person left one out', () => {
 });
 
 describe('what the agent tells the server', () => {
-  it('is that it takes less, with its proof, only while it holds no grant there and is not asking again', async () => {
+  it('is that it takes less, beside what it says with every call, only while it holds no grant there and is not asking again', async () => {
     const agent = world.agentWith();
     const outcome = await agent.request(SAVE);
     // Its first call is bare: it learns the server's DID, and proves itself in the second.
-    expect(said()).toEqual([undefined, 'narrower-grant']);
+    expect(said()).toEqual([undefined, 'narrower-grant, attestations']);
     await allows(outcome, ['notes:read']);
     const held = world.sent.length;
     await agent.request(READ);
     await agent.request(SAVE);
     await agent.request(SAVE, { askAgain: true });
     expect(said(held).length).toBeGreaterThan(3);
-    expect(said(held).every((word) => word === undefined)).toBe(true);
+    // A call that brings a grant says nothing, and one that brings none says the other word alone.
+    expect(new Set(said(held))).toEqual(new Set([undefined, 'attestations']));
   });
 
   it('is not said beside a request that calls no tool, which has nobody asked', async () => {
@@ -117,7 +118,7 @@ describe('what the agent tells the server', () => {
     expect(lists).toEqual([['org.kya-os/holder-proof']]);
   });
 
-  it.each([['knows', { serverDid: SHOP }, [undefined]], ['has yet to learn', {}, [undefined, undefined]]])('is not said where the host asks again, even with no grant, by an agent that %s the server\'s DID', async (_what, options, words) => {
+  it.each([['knows', { serverDid: SHOP }, ['attestations']], ['has yet to learn', {}, [undefined, 'attestations']]])('is not said where the host asks again, even with no grant, by an agent that %s the server\'s DID', async (_what, options, words) => {
     await world.agentWith(options).request(SAVE, { askAgain: true });
     expect(said()).toEqual(words);
     expect(asked()).toEqual([['notes:write']]);

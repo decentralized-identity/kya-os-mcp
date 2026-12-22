@@ -17,6 +17,7 @@ import { callRecordSink } from '../../delegation/call-record-tap.js';
 import type { CallRecordSink } from '../../delegation/call-record-sink.js';
 import type { CallRecordCall, CallRecordSigner, CallRecordStop } from '../../delegation/call-record-signing.js';
 import type { DIDDocument, DIDResolver, StatusListResolver } from '../../delegation/vc-verifier.types.js';
+import { logger } from '../../logging/index.js';
 import type { FetchProvider } from '../../providers/base.js';
 import { KYA_OS_ENTRY_NOTE_META_KEY, KYA_OS_HOLDER_PROOF_META_KEY } from '../request-meta.js';
 import type { KyaOsDelegationConfig } from '../with-kya-os.config-types.js';
@@ -272,6 +273,21 @@ describe('two grants the gate kept for one agent', () => {
       ['stopped', grant.payload.jti],
       ['record', second.payload.jti],
     ]);
+  });
+});
+
+describe('the refusal suite the server runs as it starts', () => {
+  it.each([['denies them', true], ['lets them through', false]])('tells the sink of none of its own grants, where the operator\'s list %s', async (_what, denied) => {
+    const { sink, told } = spySink();
+    const isDenied = vi.fn(async () => denied);
+    // A list that denies the suite's good grant leaves the run unexercised, which it logs.
+    vi.spyOn(logger, 'error').mockImplementation(() => undefined);
+    await delegationGate({
+      server,
+      config: { refusalSuite: 'warn', fetchProvider: nothingServed, didResolver: resolver, trustedRootWallets: [WALLET], operatorList: { isDenied }, ...gateConfig({ callRecords: sink }) },
+    });
+    expect(isDenied).toHaveBeenCalled();
+    expect(told).toEqual([]);
   });
 });
 

@@ -1,0 +1,16 @@
+kind: Added
+body: |-
+    **An agent takes a grant that gives less than was asked.** A person may
+    allow some of the scopes a server asks for and not the rest.
+    `createGrantAgent` refused such a grant whole. It now holds one with at
+    least one of the scopes asked and no other, and keeps the rest as
+    `HeldGrant.notAllowed`. A call that needs one of those gets the new
+    outcome `not-allowed`, with the scopes, and the person is not asked again
+    until the host passes `askAgain: true` to `request`, or that grant ends.
+    The agent also refuses a grant that lasts longer than the request's
+    `maxGrantSeconds`, or that has no end, which it did not check before. See
+    UPGRADING.md. The agent says that it takes such a grant in a header of
+    its post to the wallet, `KYA-OS-Agent-Accepts: narrower-grant`, which a
+    wallet reads with `agentAccepts` before it lets a person leave out a
+    scope. An agent on an earlier release sends no such header.
+time: 2026-12-22T01:00:00.000000-06:00

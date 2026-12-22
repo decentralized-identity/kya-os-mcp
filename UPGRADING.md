@@ -27,6 +27,18 @@ The optional `onIssuerChange({ server, wallet, was, now }, signal)` hook also ru
 The hook has five minutes by default. Set `issuerAnswerMs` to a positive integer up to 2,147,483,647 milliseconds. The signal aborts on timeout. The agent handles approvals one at a time and repeated calls to `collect` for the same request share a decision.
 If the server rejects the first grant before any call succeeds, the agent can forget that provisional issuer when its last grant is dropped.
 
+### Grants that give less than was asked
+
+A person may now allow a part of what a server asks. `createGrantAgent` holds a grant with one or more of the scopes asked, where before it refused any that was not exactly what was asked, as `grant_invalid`.
+
+| Your setup | What to do |
+| --- | --- |
+| A host that reads `outcome.state` | Handle `not-allowed`: the call needs `outcome.scopes`, which the person left out. Tell them, and call `agent.request(call, { askAgain: true })` only on their word. A TypeScript `switch` that covers every state needs the new one. |
+| A host that saves `agent.grants` | Save them whole. `HeldGrant.notAllowed` is new, and a copy without it has the person asked again. |
+| A wallet of your own | Give a grant an end, no more than the request's `maxGrantSeconds` after its `iat`. The agent now refuses one that lasts longer, or has no end, as `grant_invalid`. |
+
+An agent on an earlier release refuses a narrower grant whole. A wallet can tell which agents take one: see [the agent's two calls](REFERENCE-IMPLEMENTATION.md#the-agents-two-calls).
+
 ## Release history
 
 Each release has one section, newest first, and declares every change of behaviour against the release before it.

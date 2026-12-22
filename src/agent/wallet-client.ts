@@ -6,6 +6,7 @@
  * is refused at any other.
  */
 
+import { AGENT_ACCEPTS_HEADER, NARROWER_GRANT } from '../delegation/agent-accepts.js';
 import { resolveExplained } from '../delegation/did-resolution-failure.js';
 import { readGrantRequestService, type GrantRequestService } from '../delegation/grant-request-service.js';
 import { generateRequestProof } from '../delegation/holder-binding.js';
@@ -88,7 +89,7 @@ export async function handIn(
   caller: WalletCaller,
 ): Promise<TakenRequest> {
   const args = { request, ...said };
-  const { status, body } = await post(wallet, wallet.requests, 'agent-request', args, args, caller);
+  const { status, body } = await post(wallet, wallet.requests, 'agent-request', args, args, caller, { [AGENT_ACCEPTS_HEADER]: NARROWER_GRANT });
   if (status !== 201) throw refusedBy(wallet, status, body);
   const [id, url, expires] = [given(body, 'id'), given(body, 'url'), given(body, 'expires')];
   // The page is the one the wallet's own document names, whatever its answer says.
@@ -138,6 +139,7 @@ async function post(
   args: Record<string, unknown>,
   sent: Record<string, unknown>,
   { identity, crypto, fetchProvider, development, timeoutMs }: WalletCaller,
+  headers: Record<string, string> = {},
 ): Promise<{ status: number; body: unknown }> {
   const audience = `did:web:${encodeURIComponent(new URL(url).host)}`;
   const proof = await generateRequestProof({ identity, crypto, toolName, args, audience, delegation: 'none' });
@@ -146,7 +148,7 @@ async function post(
   const ask = async (): Promise<{ status: number; body: unknown }> => {
     const response = await transport.fetch(url, {
       method: 'POST',
-      headers: { 'content-type': 'application/json', accept: 'application/json' },
+      headers: { 'content-type': 'application/json', accept: 'application/json', ...headers },
       body: JSON.stringify({ ...sent, proof }),
       signal,
     });

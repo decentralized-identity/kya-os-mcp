@@ -393,6 +393,14 @@ The proof's audience is the did:web of the origin the agent sends to, so a proof
 `loopback` is `http://127.0.0.1:<port>/<path>` or `http://[::1]:<port>/<path>`, at most 512 characters, with no user, query or fragment.
 `url` is the wallet's page for this request: its `sheet`, then a fragment.
 
+Beside the first call the agent of this library sends the header `KYA-OS-Agent-Accepts: narrower-grant`: it holds a grant that gives fewer scopes than its request asks.
+The header is this library's own, and no specification names it.
+Its value is a list of words separated by commas, and a wallet ignores a word it does not know (`agentAccepts`).
+An agent that does not send it, as one on an earlier release does not, refuses such a grant whole, so a wallet lets a person leave out a scope only where the agent sent the word.
+A wallet reads it when it takes the request, and keeps what it said with the request.
+It is a header because a wallet may refuse a body with a member it does not know.
+The agent's proof does not cover it, and need not: a false word gets nobody more, only a grant that agent refuses.
+
 The wallet gives the grant only for a one-time code, which the person gets on the sheet after they approved: 8 characters of Crockford's base32, sent in upper case.
 The person types it into the agent, or the sheet sends their browser to `loopback` with `?request=<id>&code=<code>`.
 Nothing is sent there when the person declines: the agent learns of it at its next collect.
@@ -421,7 +429,14 @@ Text that a tool returns can be a stranger's, so an agent that skipped them coul
 2. The request is in the format, its `iss` is that DID, its `sub` is the agent, and it has not ended.
 3. The signature verifies by the server's DID document.
 4. The wallet is the first of `aud` that the agent may go to, and its address is the one its DID document names.
-5. The grant's subject is the agent, its audience is the request's `iss`, its scopes are exactly the request's, and its entry note names it and is by the wallet the agent asked.
+5. The grant's subject is the agent, its audience is the request's `iss`, its scopes are one or more of the request's and no other, it lasts no longer from its own `iat` than the request's `maxGrantSeconds`, and its entry note names it and is by the wallet the agent asked.
+
+A person may allow a part of what is asked, so a grant may give fewer scopes than its request, or a shorter time.
+The agent keeps what was left out beside the grant (`notAllowed`), so it lasts as long as the grant does and an agent that starts again with its saved grants knows it still.
+A call that needs a scope that was left out is made with the grant the agent holds, where that grant gives any of what the server asks, since a server may ask for more than one tool needs.
+Where that does not do, the agent answers its host `not-allowed` with the scopes, and hands in no request.
+The person is asked again where the host says so (`askAgain`), or once the grant has ended.
+The newest grant that was asked for a scope decides whether it was left out.
 
 A server whose transport refuses the call itself, such as a gateway that answers HTTP 401, carries the same members as `data.needs_authorization` of the JSON-RPC error, whose place says what it is, so it needs no `error` member.
 Its answer to a request that names no tool, such as `tools/list`, has no `signedRequest`, since it knows no scope yet.

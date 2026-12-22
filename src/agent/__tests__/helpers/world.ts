@@ -67,6 +67,7 @@ export interface Exchange {
   readonly method: string;
   readonly url: string;
   readonly body?: Record<string, unknown>;
+  readonly headers?: Headers;
 }
 
 const answerOf = (status: number, body: unknown): Response => Response.json(body, { status });
@@ -84,7 +85,7 @@ const proofVerifier = (): ProofVerifier =>
 export class WalletServer {
   readonly kept = new Map<string, Kept>();
   /** What a case has the wallet do to the grant it gives, before the note is made. */
-  grantFor: (request: GrantRequest) => Partial<{ audience: string; scopes: string[]; subject: string; seconds: number }> = () => ({});
+  grantFor: (request: GrantRequest) => Partial<{ audience: string; scopes: string[]; subject: string; seconds: number; endless: boolean }> = () => ({});
   /** What a case has the wallet do to its answer to a collected grant. */
   answer: (body: { grant: string; entryNote: string }) => unknown = (body) => body;
   /** What a case has the wallet answer in place of what it would, by the end of the URL's path. */
@@ -168,9 +169,9 @@ export class WalletServer {
   }
 
   private async grant(request: GrantRequest): Promise<Grant> {
-    const { audience = request.iss, scopes = [...request.scopes], subject = request.sub, seconds = 3600 } = this.grantFor(request);
+    const { audience = request.iss, scopes = [...request.scopes], subject = request.sub, seconds = 3600, endless = false } = this.grantFor(request);
     const id = `urn:uuid:${globalThis.crypto.randomUUID()}`;
-    const constraints = { scopes, notAfter: Math.floor(Date.now() / 1000) + seconds, audience };
+    const constraints = { scopes, audience, ...(endless ? {} : { notAfter: Math.floor(Date.now() / 1000) + seconds }) };
     const by = this.issuer(request);
     const record = delegationRecord(by.did, { vcId: id, subjectDid: subject, constraints });
     const jwt = await signedJwt(by.key, { record, credentialStatus: entryOn(LIST), kid: by.key.kid });
@@ -213,7 +214,7 @@ export async function aWorld(shopSets: Pick<KyaOsDelegationConfig, 'holderBindin
     async fetch(url: string, options: RequestInit = {}): Promise<Response> {
       const method = options.method ?? 'GET';
       const body = typeof options.body === 'string' ? (JSON.parse(options.body) as Record<string, unknown>) : undefined;
-      exchanges.push({ method, url, ...(body === undefined ? {} : { body }) });
+      exchanges.push({ method, url, ...(body === undefined ? {} : { body }), headers: new Headers(options.headers) });
       if (method === 'GET' && /^https?:\/\/(shop\.example|shop\.localhost:4433)\/\.well-known\/did\.json$/.test(url) && documents.has(SHOP)) {
         return answerOf(200, documents.get(SHOP));
       }

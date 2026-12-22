@@ -7,8 +7,8 @@ import { ResultSchema } from '@modelcontextprotocol/sdk/types.js';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { NodeCryptoProvider, generateIdentity } from '@kya-os/mcp';
 import { createGrantAgent, type AgentRequest } from '@kya-os/mcp/agent';
-import { startWalletAgent } from '../src/agent.js';
-import { whyNot } from '../src/terminal.js';
+import { startWalletAgent, type WalletAgent } from '../src/agent.js';
+import { runTerminal, whyNot } from '../src/terminal.js';
 import gateway401 from './fixtures/gateway-401.json' with { type: 'json' };
 import { SHEET } from '../../../src/agent/__tests__/helpers/world.js';
 import { aTerminal, aWorld, requestIn, type World } from './stand-in.js';
@@ -125,6 +125,58 @@ describe('a person approves', () => {
     else await fetch(`${kept.loopback}?request=${id}&code=${kept.code}`);
     await at.heard('add_note answered: Saved. Notes: 1');
   });
+});
+
+describe('a person allows a part of what is asked', () => {
+  /** A terminal whose agent was given a grant without `notes:write`, which `add_note` needs, until the person is asked again. The library's own cases hold the agent to that. */
+  async function narrowed(lines: readonly string[]) {
+    const said: string[] = [];
+    const asked: (boolean | undefined)[] = [];
+    const agent: WalletAgent = {
+      did: 'did:key:z6MkiTBz1ymuepAQ4HEHYSF1H8quG5GLVVQR3djdX3mDooWp',
+      questions: { attach: () => undefined, answer: () => false, close: () => undefined } as unknown as WalletAgent['questions'],
+      answerTo: () => Promise.reject(new Error('no link is shown')),
+      close: () => Promise.resolve(),
+      request: async ({ method, params }, options) => {
+        if (method === 'tools/list') return { state: 'answered', result: { tools: [{ name: 'add_note' }, { name: 'count_notes' }] } };
+        if (params.name !== 'add_note') return { state: 'answered', result: { content: [{ text: 'Notes: 0' }] } };
+        asked.push(options?.askAgain);
+        return options?.askAgain === true
+          ? { state: 'answered', result: { content: [{ text: `Saved ${JSON.stringify(params.arguments)}` }] } }
+          : { state: 'not-allowed', server: 'did:web:notes.example', scopes: ['notes:write'] };
+      },
+    };
+    await runTerminal(agent, { serverUrl: 'https://notes.example/mcp', lines: (async function* () { yield* lines; })(), say: (line) => said.push(line) });
+    return { said: said.slice(3), asked };
+  }
+  const NOT_ALLOWED = 'You did not allow notes:write, so add_note did not run. Type "ask again" to be asked for it once more.';
+
+  it('says what they did not allow, and asks again only when they type so', async () => {
+    const add = 'add_note {"text":"hello"}';
+    expect(await narrowed([add, add, 'count_notes', 'ask again'])).toEqual({
+      said: [NOT_ALLOWED, NOT_ALLOWED, 'count_notes answered: Notes: 0', 'add_note answered: Saved {"text":"hello"}'],
+      asked: [undefined, undefined, true],
+    });
+  });
+
+  it('has nothing to ask again where they left nothing out, or were asked already', async () => {
+    const nothing = 'There is nothing to ask again.';
+    expect((await narrowed(['ask again'])).said).toEqual([nothing]);
+    expect((await narrowed(['add_note', 'ask again', 'ask again'])).said.at(-1)).toBe(nothing);
+  });
+});
+
+it('takes "ask again" for no code, though its letters could be one', async () => {
+  const here = await world();
+  const at = await terminal(here);
+  at.type('add_note {"text":"hello"}');
+  const id = requestIn(await at.heard(SHEET));
+  here.wallet.approve(id);
+  at.type('ask again');
+  await at.heard('There is nothing to ask again.');
+  expect(here.wallet.kept.get(id)!.wrong).toBe(0);
+  await bring(here, id);
+  await at.heard('add_note answered: Saved. Notes: 1');
 });
 
 describe('nothing comes of it', () => {

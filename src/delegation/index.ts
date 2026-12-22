@@ -58,6 +58,7 @@ export type { EntryNoteCheck } from './wallet-admission.js';
 export * from './grant-request.js';
 export * from './grant-request-service.js';
 export * from './grant-request-offer.js';
+export * from './agent-accepts.js';
 export {
   delegationCredentialDigest,
   delegationChainDigest,

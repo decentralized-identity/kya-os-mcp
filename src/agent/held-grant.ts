@@ -19,6 +19,8 @@ export interface HeldGrant {
   readonly server: string;
   /** The scopes it grants. */
   readonly scopes: readonly string[];
+  /** The scopes that were asked with them and that the person did not allow. Absent where they allowed all that was asked. */
+  readonly notAllowed?: readonly string[];
   /** When it ends, in seconds since the epoch, where it says. */
   readonly expires?: number;
   /**
@@ -46,9 +48,10 @@ export function restoreGrant({ grant, issuer: saved, ...rest }: HeldGrant): Issu
 }
 
 /**
- * The grant and the note in `body`, a wallet's answer, as the grant `asked` for: for that agent, that
- * server and exactly those scopes, with the note of `wallet` that names this grant. Who signed them is
- * the server's to check, on every call.
+ * The grant and the note in `body`, a wallet's answer, as the grant `asked` for: for that agent and that
+ * server, with one or more of those scopes and no other, lasting no longer than was asked, and with the
+ * note of `wallet` that names this grant. The person may allow less than was asked, and what they left out
+ * is `notAllowed`. Who signed them is the server's to check, on every call.
  *
  * @throws {GrantAgentError} `grant_invalid`, naming the first thing that is not so.
  */
@@ -62,8 +65,17 @@ export async function heldGrantOf(body: unknown, asked: GrantRequest, wallet: st
   if (subjectDid !== asked.sub) throw invalid('it is for another agent');
   if (constraints.audience !== asked.iss) throw invalid('it is for another server');
   const scopes = getDelegationScopes(read.vc).sort();
-  if (scopes.join(' ') !== asked.scopes.join(' ')) throw invalid('it does not grant exactly what was asked');
+  const allowed = asked.scopes.filter((scope) => scopes.includes(scope));
+  if (scopes.length === 0 || scopes.join(' ') !== allowed.join(' ')) throw invalid('it does not grant what was asked, or a part of it');
+  const notAllowed = asked.scopes.filter((scope) => !scopes.includes(scope));
+  // From the grant's own time, not the agent's, whose clock may be behind the wallet's.
+  const { iat = Math.floor(Date.now() / 1000), exp = Infinity } = parseVCJWT(grant)!.payload;
+  if (Math.min(exp, constraints.notAfter ?? Infinity) - iat > asked.maxGrantSeconds) throw invalid('it lasts longer than was asked');
   const note = readEntryNote(entryNote);
   if (note?.wallet !== wallet || (await entryNoteMismatch(note, read.vc, grant)) !== undefined) throw invalid("its entry note is not the wallet's note of it");
-  return Object.freeze({ grant, entryNote, server: asked.iss, scopes, issuer: read.issuerDid, ...(constraints.notAfter === undefined ? {} : { expires: constraints.notAfter }) });
+  return Object.freeze({
+    grant, entryNote, server: asked.iss, scopes, issuer: read.issuerDid,
+    ...(notAllowed.length === 0 ? {} : { notAllowed }),
+    ...(constraints.notAfter === undefined ? {} : { expires: constraints.notAfter }),
+  });
 }

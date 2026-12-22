@@ -31,3 +31,4 @@ export {
 } from './audit-log.js';
 
 export { GrantStore, MemoryGrantStore, type Grant, type MemoryGrantStoreOptions } from './grant-store.js';
+export { MemoryApprovalRequestStore, type ApprovalRequestStore } from './approval-request-store.js';

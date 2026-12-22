@@ -188,7 +188,7 @@ export async function statusListOf(wallet: Wallet, stopped: readonly number[]) {
 }
 
 /** The world a case runs in. Its shop lists the wallet and sets nothing beside that, but for what `shopSets`. */
-export async function aWorld(shopSets: Pick<KyaOsDelegationConfig, 'holderBinding' | 'askTogether'> = {}) {
+export async function aWorld(shopSets: Pick<KyaOsDelegationConfig, 'holderBinding' | 'askTogether' | 'approvalPage' | 'trustedRootWallets'> = {}) {
   const [{ key: shopKey, document: shopDocument }, wallet, person, other, impostor, agent] = await Promise.all([
     serverAt(SHOP), walletAt(WALLET), personAt(PERSON), personAt(OTHER_PERSON), personAt(IMPOSTOR), agentKey(),
   ]);
@@ -230,8 +230,8 @@ export async function aWorld(shopSets: Pick<KyaOsDelegationConfig, 'holderBindin
       identity: shopKey,
       session: { sessionTtlMinutes: 60 },
       delegation: {
-        ...shopSets,
         trustedRootWallets: [WALLET],
+        ...shopSets,
         didResolver: { resolve: async (did) => documents.get(did) ?? null },
         statusListResolver: {
           checkStatus: async () => {
@@ -278,7 +278,7 @@ export async function aWorld(shopSets: Pick<KyaOsDelegationConfig, 'holderBindin
       proofVerifier: proofVerifier(),
     })).status;
 
-  return { crypto, network, binds, agent, shop, shopKey, wallet: walletServer, person, other, impostor, documents, exchanges, sent, ran, list, agentWith };
+  return { crypto, network, binds, agent, shop, shopKey, kyaos, wallet: walletServer, person, other, impostor, documents, exchanges, sent, ran, list, agentWith };
 }
 
 export type World = Awaited<ReturnType<typeof aWorld>>;

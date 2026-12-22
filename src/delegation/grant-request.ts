@@ -63,7 +63,7 @@ export const PERSON_GRANT_RULES = 'kya-person-grant-1';
 export const PASSKEY_ASSURANCE = 'passkey:webauthn';
 
 /** How far ahead of a wallet's clock a request's `iat` may be, in seconds. */
-const CLOCK_SKEW_SECONDS = 30;
+export const GRANT_REQUEST_CLOCK_SKEW_SECONDS = 30;
 
 /** The payload of a grant request. */
 export interface GrantRequest {
@@ -316,7 +316,7 @@ export type GrantRequestFault = 'for another wallet' | 'not yet valid' | 'expire
 export function grantRequestFault(request: GrantRequest, by: GrantRequestReader): GrantRequestFault | undefined {
   const now = by.now ?? Math.floor(Date.now() / 1000);
   if (!request.aud.includes(by.wallet)) return 'for another wallet';
-  if (request.iat > now + CLOCK_SKEW_SECONDS) return 'not yet valid';
+  if (request.iat > now + GRANT_REQUEST_CLOCK_SKEW_SECONDS) return 'not yet valid';
   if (request.exp <= now) return 'expired';
   if (request.rules !== PERSON_GRANT_RULES) return 'unknown rules';
   return request.assurance.every((word) => by.assurance.includes(word)) ? undefined : 'assurance not met';

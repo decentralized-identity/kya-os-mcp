@@ -52,6 +52,12 @@ A change to the selected wallet or signed approval terms can now produce a separ
 Track each pending approval by its own ID. Equivalent requests still share a prompt, and a partial grant still requires `askAgain` to request a declined scope again.
 This fix requires no migration of saved grants.
 
+### A link to the server's own page
+
+`approval.url` was always the wallet's page.
+At a server that sets `delegation.approvalPage` it is now a page on that server's host, which leads on to the wallet.
+Show it as before. If your agent calls it the wallet's page, or checks that it is on the wallet's host, use `approval.walletUrl`, which is always the wallet's.
+
 ### Restoring saved grants
 
 The agent reads the issuer from each saved credential, including grants saved before `HeldGrant.issuer` existed. The JWT issuer, credential issuer and delegation's `issuerDid` must agree. A missing or inconsistent issuer in the credential or a mismatch with the grant's saved `issuer` causes `createGrantAgent` to throw a `TypeError`. Restore a consistent copy or request a fresh grant.

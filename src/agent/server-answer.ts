@@ -17,6 +17,8 @@ export interface NeedsGrant {
   /** The scopes this call needs, which may be fewer than the signed request asks. */
   readonly scopes: readonly string[];
   readonly signedRequest?: unknown;
+  /** The server's own page for that request, where it has one. */
+  readonly approvalUrl?: unknown;
 }
 
 /** A server's refusal of the grant a call carried, in the server's words. */
@@ -69,12 +71,13 @@ function needsObjectIn(answer: Answer<unknown>): unknown {
 export function needsGrantIn(answer: Answer<unknown>): NeedsGrant | undefined {
   const said = needsObjectIn(answer);
   if (!isRecord(said)) return undefined;
-  const { audience, wallets, scopes, signedRequest } = said;
+  const { audience, wallets, scopes, signedRequest, approvalUrl } = said;
   return {
     ...(typeof audience === 'string' ? { audience } : {}),
     wallets: isStringList(wallets) ? wallets : [],
     scopes: isStringList(scopes) ? scopes : [],
     ...(signedRequest === undefined ? {} : { signedRequest }),
+    ...(approvalUrl === undefined ? {} : { approvalUrl }),
   };
 }
 

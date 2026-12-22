@@ -25,6 +25,8 @@ export {
   type KyaOsChallengeFormatter,
 } from './with-kya-os.js';
 
+export type { ApprovalPageSettings, ApprovalRequest } from './with-kya-os.approval-page.js';
+
 export {
   withKyaOs,
   generateIdentity,

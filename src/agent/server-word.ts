@@ -10,6 +10,7 @@ import { didHost, readGrantRequest, verifyGrantRequestSignature, type ReadGrantR
 import type { DIDResolver } from '../delegation/vc-verifier.types.js';
 import type { FetchProvider } from '../providers/base.js';
 import { describeValue } from '../utils/describe-value.js';
+import { isName } from '../utils/guards.js';
 import { ADDRESS_PINNING, type PrivateNetworkTransport } from '../utils/fetch-port.js';
 import { isPrivateHost } from '../utils/private-network-rule.js';
 import { GrantAgentError } from './grant-agent-error.js';
@@ -77,6 +78,25 @@ export async function checkedRequest(signedRequest: unknown, expected: RequestEx
   if (signed.valid) return request;
   if (signed.transient) throw new GrantAgentError('server_unavailable', signed.reason!);
   throw invalid(signed.reason!);
+}
+
+/**
+ * `approvalUrl`, the server's unsigned word, where it is that server's own page for `request`, which has been checked;
+ * else `undefined`. It is one address in the one spelling a URL has, on the host the server's DID names, with no user
+ * or password: over https, or over http where the agent calls that host so. Its fragment is the request's id and nothing
+ * more. So whoever wrote it, it shows a person a page of the server that signed the request, and for that request alone.
+ */
+export function serverPage(approvalUrl: unknown, { iss, jti }: ReadGrantRequest, dialled: URL): string | undefined {
+  if (!isName(approvalUrl)) return undefined;
+  let url: URL;
+  try {
+    url = new URL(approvalUrl);
+  } catch {
+    return undefined;
+  }
+  const safe = url.protocol === 'https:' || (url.protocol === 'http:' && dialled.protocol === 'http:' && dialled.host === url.host);
+  const own = url.host === didHost(iss) && url.username === '' && url.password === '';
+  return safe && own && url.hash === `#${jti}` && url.href === approvalUrl ? approvalUrl : undefined;
 }
 
 /**

@@ -15,6 +15,7 @@ import type { NeedsAuthorizationError } from "../types/protocol.js";
 import type { PolicyEngine } from "../policy/engine.js";
 import type { RiskClassifier } from "../policy/classifier.js";
 import type { ApprovalGrant } from "../policy/approval.js";
+import type { ApprovalRequest } from "./with-kya-os.approval-page.js";
 import type { KyaOsIdentityConfig } from "./with-kya-os.config-types.js";
 import type { AuthorizationEvidence, PartyRef } from "../audit/types.js";
 
@@ -270,7 +271,8 @@ export interface KyaOsDelegationGate {
       scopeId: string;
       /**
        * The page the challenge links to, where the server explains what it asks. May be left out
-       * where `delegation.trustedRootWallets` lists a wallet: the link is then the first one's sheet.
+       * where `delegation.trustedRootWallets` lists a wallet: the link is then `delegation.approvalPage`,
+       * or the first wallet's sheet on a server that sets none.
        */
       consentUrl?: string;
       /**
@@ -369,6 +371,17 @@ export interface KyaOsMiddleware
   // Optional for the same reason; the KyaOsOutcomeProver role requires it.
   // createKyaOsMiddleware and withKyaOs always provide it.
   proveOutcome?: KyaOsOutcomeProver["proveOutcome"];
+
+  /**
+   * What the server asks a person under `id`, for the server's own approval page
+   * (`delegation.approvalPage`), which has the id as its address's fragment. `undefined` for an id the
+   * server signed nothing under in the last ten minutes. All of it may be sent to the page: whoever
+   * has the link may know it. Ask again while the page waits, to learn that the agent has been let in.
+   *
+   * Rejects where the store fails, so say so and ask again, and on a server that sets no such page.
+   * Optional as `proveOutcome` is; createKyaOsMiddleware and withKyaOs always provide it.
+   */
+  approvalRequest?(id: string): Promise<ApprovalRequest | undefined>;
 }
 
 export interface PolicyGateOptions {

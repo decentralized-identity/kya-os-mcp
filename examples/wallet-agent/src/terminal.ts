@@ -6,12 +6,14 @@
  */
 import { createInterface } from 'node:readline';
 import { pathToFileURL } from 'node:url';
-import { GrantAgentError, readGrantCode, type CollectOutcome, type GrantApproval } from '@kya-os/mcp/agent';
+import { GrantAgentError, readGrantCode, type CollectOutcome, type GrantAgentRequestOptions, type GrantApproval } from '@kya-os/mcp/agent';
 import { startWalletAgent, type WalletAgent } from './agent.js';
 import { PORT } from './server.js';
 import { WALLET } from './wallet.js';
 
 const EXAMPLE_CALL = 'add_note {"text":"hello"}';
+/** What is typed to be asked once more for what was not allowed. */
+const ASK_AGAIN = 'ask again';
 const START_SERVER = 'npm run example:wallet-agent:server';
 
 export interface TerminalOptions {
@@ -35,14 +37,19 @@ export async function runTerminal(agent: WalletAgent, { serverUrl, lines, say }:
   /** The approval of the last link shown, which a typed code is for. */
   let asking: GrantApproval | undefined;
   const calls = new Set<Promise<void>>();
+  /** The last call that needed what you did not allow. */
+  let leftOut: { readonly tool: string; readonly args: Record<string, unknown> } | undefined;
 
-  async function call(tool: string, args: Record<string, unknown>): Promise<void> {
-    const outcome = await agent.request({ method: 'tools/call', params: { name: tool, arguments: args } });
+  async function call(tool: string, args: Record<string, unknown>, options?: GrantAgentRequestOptions): Promise<void> {
+    const outcome = await agent.request({ method: 'tools/call', params: { name: tool, arguments: args } }, options);
     if (outcome.state === 'answered') {
       say(`${tool} answered${isError(outcome.result) ? ' with an error' : ''}: ${textOf(outcome.result)}`);
     } else if (outcome.state === 'refused') {
       say(`The server refused the grant, so ${tool} did not run: ${outcome.reason ?? outcome.error}`);
       say('The grant may have been stopped, or the server could not check it just now. Type the line again. If the server refuses again, you get a new link.');
+    } else if (outcome.state === 'not-allowed') {
+      leftOut = { tool, args };
+      say(`You did not allow ${outcome.scopes.join(', ')}, so ${tool} did not run. Type "${ASK_AGAIN}" to be asked for it once more.`);
     } else if (outcome.state === 'approval-needed') {
       waitFor(outcome.approval, tool, args);
     }
@@ -93,6 +100,19 @@ export async function runTerminal(agent: WalletAgent, { serverUrl, lines, say }:
     if (typed === '') continue;
     // A question the agent has asked is answered first, by the next line, whatever it is.
     if (agent.questions.answer(typed)) continue;
+    // Before a code is looked for: these letters could be one.
+    if (typed === ASK_AGAIN) {
+      if (leftOut === undefined) {
+        say('There is nothing to ask again.');
+        continue;
+      }
+      const { tool, args } = leftOut;
+      leftOut = undefined;
+      const made = call(tool, args, { askAgain: true });
+      follow(tool, made);
+      await made.catch(() => undefined);
+      continue;
+    }
     const [tool = ''] = typed.split(/\s/, 1);
     const code = asking !== undefined && tools?.includes(tool) !== true && readGrantCode(typed) !== undefined;
     if (code) {

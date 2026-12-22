@@ -201,6 +201,7 @@ It comes back at once, with one of these:
 | `answered` | The server's own answer, a tool's error included. | Uses it. |
 | `approval-needed` | A person has to approve first. | Shows the link, waits, and makes the same call again. |
 | `tool-needed` | The server names its tools only to an agent that holds a grant. | Calls the tool it wants by name. |
+| `not-allowed` | The person was asked for this and left it out of the grant. Nobody is asked again. | Tells the person which scopes, and asks again only on their word, with `agent.request(call, { askAgain: true })`. |
 | `refused` | The server did not take the grant the agent holds. | Tells the person, and tries once more. If the server refuses again, the answer is `approval-needed`. |
 
 The agent checks that the server itself signed what it asks for before it goes to the wallet.

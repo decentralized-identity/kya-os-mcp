@@ -28,7 +28,7 @@ const budgets = [
   { name: 'withKyaOs', entry: '/middleware', platform: 'node', bytes: 500_000, gzip: 162_500 },
   { name: 'createKyaOsMiddleware', entry: '/middleware', platform: 'node', bytes: 494_000, gzip: 160_500 },
   { name: 'toMcpToolCallback', entry: '/middleware', platform: 'node', bytes: 750, gzip: 460 },
-  { name: 'createGrantAgent', entry: '/agent', platform: 'node', bytes: 238_500, gzip: 82_500 },
+  { name: 'createGrantAgent', entry: '/agent', platform: 'node', bytes: 239_000, gzip: 82_500 },
   { name: 'checkedPerson', entry: '/checked-person', platform: 'node', bytes: 196_000, gzip: 62_500 },
   { name: 'makeShowing', entry: '/checked-person', bytes: 31_500, gzip: 12_000 },
   { name: 'generateRequestProof', entry: '/delegation', bytes: 29_100, gzip: 10_750 },

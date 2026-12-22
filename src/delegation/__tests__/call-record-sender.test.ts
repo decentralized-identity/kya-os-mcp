@@ -86,7 +86,7 @@ describe('a record the sender is given', () => {
   it('is sent as JSON with no credentials, over a request that follows no redirect', async () => {
     await sender.record(call(), signer());
     await sender.flush();
-    expect(wallets.sent[0]!.init).toMatchObject({ method: 'POST', redirect: 'manual', headers: { 'content-type': 'application/json' } });
+    expect(wallets.sent[0]!.init).toMatchObject({ method: 'POST', redirect: 'manual', credentials: 'omit', referrerPolicy: 'no-referrer', headers: { 'content-type': 'application/json' } });
   });
 
   it('is signed once, and sent as the same text again when it stays queued', async () => {
@@ -108,6 +108,34 @@ describe('a record the sender is given', () => {
     await sender.flush();
     expect(wallets.sent).toHaveLength(1);
     expect(payloadOf(wallets.sent[0]!.records[0]!)).toMatchObject({ event: 'stopped' });
+  });
+
+  it('flushes a submission that is still being signed when the caller starts a flush', async () => {
+    const queued = sender.record(call(), signer());
+    expect(await sender.flush()).toBeUndefined();
+    expect(await queued).toBe(true);
+    expect(wallets.sent).toHaveLength(1);
+  });
+
+  it('deduplicates a stop independently per issuer, wallet and grant', async () => {
+    const stop = { wallet: WALLET, grant: call().grant, agent, at: NOW };
+    await sender.stopped(stop, signer());
+    await sender.stopped({ ...stop, wallet: OTHER_WALLET }, signer());
+    await sender.stopped(stop, signer(other));
+    await sender.flush();
+    expect(wallets.sent).toHaveLength(3);
+  });
+
+  it('can report a stop again once a missing service becomes available', async () => {
+    const stop = { wallet: WALLET, grant: call().grant, agent, at: NOW };
+    wallets.add(WALLET, { service: false });
+    await sender.stopped(stop, signer());
+    await sender.flush();
+    wallets.add(WALLET);
+    seconds(310);
+    await sender.stopped(stop, signer());
+    await sender.flush();
+    expect(wallets.sent).toHaveLength(1);
   });
 
   it('is never thrown into the call: a signer that throws, a record the format refuses and a store that fails', async () => {
@@ -207,12 +235,12 @@ describe('what the wallet answers', () => {
     const next = await fate(() => results({ status: 'kept' }, { status: 'refused', fault: 'unknown_grant' }, { status: 'later', retryAfter: 37 }));
     expect(next).toBe(NOW + 37);
     expect(dropped).toEqual([{ grant: grantN(1), why: 'refused' }]);
-    expect((await store.due(NOW + 37, 10)).map(({ key: k }) => k.slice(k.indexOf(' ') + 1))).toEqual([grantN(2)]);
+    expect((await store.due(NOW + 37, 10)).map(({ jws }) => payloadOf(jws).grant)).toEqual([grantN(2)]);
   });
 
   it('takes a status it does not know, and a result that is missing, as later', async () => {
     await fate(() => results({ status: 'kept' }, { status: 'maybe' }));
-    expect((await store.due(NOW + 99_999, 10)).map(({ key: k }) => k.slice(k.indexOf(' ') + 1))).toEqual([grantN(1), grantN(2)]);
+    expect((await store.due(NOW + 99_999, 10)).map(({ jws }) => payloadOf(jws).grant)).toEqual([grantN(1), grantN(2)]);
   });
 
   it.each([['seconds', '45', NOW + 45], ['a date', new Date((NOW + 90) * 1000).toUTCString(), NOW + 90]])('on 429 and 503 keeps every record and waits as Retry-After says, in %s', async (_what, header, at) => {
@@ -225,7 +253,38 @@ describe('what the wallet answers', () => {
     }
   });
 
-  it.each([400, 413, 415])('on %s splits the batch in half and tries each half, and drops a single record that still gets it, with one line', async (status) => {
+  it.each([400, 415])('on %s makes just one attempt and defers the endpoint', async (status) => {
+    expect(await fate(() => ({ status }), 100)).toBe(NOW + 30);
+    expect(wallets.sent).toHaveLength(1);
+    expect(await store.due(NOW + 30, 100)).toHaveLength(100);
+    expect(dropped).toEqual([]);
+  });
+
+  it('bounds the number of splits for persistent 413 responses', async () => {
+    expect(await fate(() => ({ status: 413 }), 100)).toBeGreaterThan(NOW);
+    expect(wallets.sent.length).toBeLessThanOrEqual(15);
+    expect((await store.due(NOW + 100, 100)).length + dropped.length).toBe(100);
+  });
+
+  it('preserves the wallet backoff across fresh rows from other issuers and sender restarts', async () => {
+    await fate(() => ({ status: 429, headers: { 'retry-after': '1800' } }));
+    seconds(1);
+    const restarted = makeSender();
+    await restarted.record(call(), signer(other));
+    await restarted.record(call({ wallet: OTHER_WALLET }), signer());
+    expect(await restarted.flush()).toBe(NOW + 1800);
+    expect(wallets.sent.map(({ url }) => url)).toEqual(['https://wallet.example/api/call-records', 'https://other-wallet.example/api/call-records']);
+    expect(await store.due(NOW + 1800, 10)).toHaveLength(4);
+  });
+
+  it('keeps private data out of logs even if a provider throws the body of a request', async () => {
+    await fate(({ records }) => new Error('sensitive ' + records.join(' ')));
+    expect(warn).toHaveBeenCalled();
+    expect(JSON.stringify(warn.mock.calls)).not.toContain('sensitive');
+  });
+
+  it('splits a 413 batch and drops a single record that is still too large, with one line', async () => {
+    const status = 413;
     const answer = (request: SentRequest): WalletAnswer => (request.records.some((jws) => payloadOf(jws).grant === grantN(2)) ? { status } : keepsAll(request));
     await fate(answer, 4);
     expect(wallets.sent.map(({ records }) => records.length)).toEqual([4, 2, 2, 1, 1]);
@@ -296,6 +355,13 @@ describe('the queue', () => {
     expect(dropped).toEqual([{ grant: grantN(1), why: 'queue_full' }]);
   });
 
+  it('returns false when a call itself was dropped to protect a queued stop', async () => {
+    const small = makeSender({ limit: 1 });
+    await small.stopped({ wallet: WALLET, grant: grantN(0), agent, at: NOW }, signer());
+    expect(await small.record(call(), signer())).toBe(false);
+    expect(dropped).toEqual([{ grant: call().grant, why: 'queue_full' }]);
+  });
+
   it('names a dropped record by its grant, even where the grant has spaces in it', async () => {
     const small = makeSender({ limit: 1 });
     await small.record(call({ grant: 'urn:example:a grant with spaces' }), signer());
@@ -309,6 +375,14 @@ describe('the queue', () => {
     for (let n = 1; n <= 4; n += 1) await small.record(call({ grant: grantN(n) }), signer());
     expect(dropped).toEqual([{ grant: grantN(1), why: 'queue_full' }, { grant: grantN(2), why: 'queue_full' }]);
     expect((await store.due(NOW, 10)).map(({ event }) => event)).toEqual(['stopped', 'call', 'call']);
+  });
+
+  it('includes a record submitted between two overlapping flushes', async () => {
+    const first = sender.flush();
+    const queued = sender.record(call(), signer());
+    await Promise.all([first, queued, sender.flush()]);
+    expect(wallets.sent).toHaveLength(1);
+    expect(await store.next()).toBeUndefined();
   });
 
   it('joins a second flush to the first, with one request', async () => {
@@ -380,7 +454,8 @@ describe('a pass of the sender', () => {
     await own.record(call(), signer());
     const next = await own.flush();
     expect(next).toBeGreaterThan(NOW);
-    expect(warn.mock.calls.some(([line]) => String(line).includes('disk gone'))).toBe(true);
+    expect(warn).toHaveBeenCalled();
+    expect(JSON.stringify(warn.mock.calls)).not.toContain('disk gone');
     expect(await own.flush()).toBeUndefined();
     expect(wallets.sent).toHaveLength(1);
   });
@@ -391,7 +466,8 @@ describe('a pass of the sender', () => {
     const own = makeSender({ store: broken });
     await own.record(call(), signer());
     await expect(own.flush()).resolves.toBeDefined();
-    expect(warn.mock.calls.some(([line]) => String(line).includes('store refused'))).toBe(true);
+    expect(warn).toHaveBeenCalled();
+    expect(JSON.stringify(warn.mock.calls)).not.toContain('store refused');
   });
 });
 

@@ -116,7 +116,7 @@ export interface GrantPayload {
     expirationDate?: unknown;
     readonly credentialSubject: {
       id?: unknown;
-      readonly delegation: { subjectDid?: unknown; readonly constraints: { audience?: unknown; notAfter?: unknown; scopes?: unknown } };
+      readonly delegation: { subjectDid?: unknown; metadata?: Record<string, unknown>; readonly constraints: { audience?: unknown; notAfter?: unknown; scopes?: unknown } };
     };
   };
 }

@@ -56,19 +56,25 @@ export * from './chain-enforcement.js';
 export type { OperatorList, OperatorListEntry } from './operator-list.js';
 export type { EntryNoteCheck } from './wallet-admission.js';
 export * from './grant-request.js';
-export * from './grant-request-service.js';
+export {
+  GRANT_REQUESTS_SERVICE,
+  GRANT_REQUESTS_SERVICE_TYPE,
+  grantRequestLink,
+  readGrantRequestService,
+  type GrantRequestService,
+  type GrantRequestServiceOptions,
+} from './grant-request-service.js';
 export * from './grant-request-offer.js';
 export * from './call-record.js';
 export * from './call-record-arguments.js';
 export * from './call-record-key.js';
 export * from './call-record-service.js';
 export * from './call-record-store.js';
-export * from './call-record-tap.js';
+export * from './call-record-consent.js';
 export * from './call-record-sender.js';
-export type * from './call-record-sink.js';
 export * from './call-record-faults.js';
 export * from './call-record-signing.js';
-export * from './assertion-signature.js';
+export type { AssertionSignatureOptions } from './assertion-signature.js';
 export {
   delegationCredentialDigest,
   delegationChainDigest,

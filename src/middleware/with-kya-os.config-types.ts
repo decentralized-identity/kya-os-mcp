@@ -156,17 +156,10 @@ export interface KyaOsDelegationConfig {
    */
   operatorList?: OperatorList;
   /**
-   * Where the server tells of the calls a person's grant covered, so that the person's wallet can show
-   * what an agent did and that the operator stopped it (REFERENCE-IMPLEMENTATION.md, "A call record a
-   * server signs"). Give `createCallRecordSender()`, imported from `@kya-os/mcp/delegation`, or
-   * `callRecordSink({ record, stopped })` of a sink of your own: a server that gives none carries none
-   * of their code and sends nothing to any wallet. The gate tells it after
-   * a call a listed wallet's grant allowed, and after one it refused for its scope where the agent's
-   * proof of the call verified, and does not wait for it; a grant `operatorList` denies is told as a
-   * stop, once. The grant requests the server signs then state `records: true`, unless its DID is not
-   * on the web. Agents and wallets on 1.30.0 and older refuse such a request, so upgrade them first.
-   * Creating the middleware throws a `TypeError` for a value that is neither, and for an identity that
-   * is a `CryptoKey` where the sender has no `secret`, since no record could be made of it.
+   * Optionally send signed activity to the admitting wallet. Configure
+   * `createCallRecordSender()` from `@kya-os/mcp/delegation`. Only a verified
+   * direct grant with the person's signed choice can produce a record.
+   * Delivery never gates a tool call. Omit to disable reporting.
    */
   callRecords?: CallRecordGate;
   /**

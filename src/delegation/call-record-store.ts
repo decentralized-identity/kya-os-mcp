@@ -9,9 +9,8 @@ import { base64urlDecodeToString } from '../utils/base64.js';
 /** One record waiting to be sent. */
 export interface CallRecordRow {
   /**
-   * The record's `jti`, a space, and the grant: one row for each, so a record put twice is held once.
-   * The `jti` is base64url, so the first space splits the key without doubt, and the key holds no
-   * zero character, which SQLite cuts a text at and Postgres refuses.
+   * Opaque JSON tuple [issuer, wallet, event, jti, grant]. No two servers or recipients share a
+   * deduplication key, even if they use the same grant id. No raw NUL character reaches SQL.
    */
   readonly key: string;
   /** What the record says: a `call`, or that the operator `stopped` the agent. A store drops a stop last. */
@@ -39,9 +38,7 @@ export interface CallRecordStore {
    * Adds `rows`, and gives back what it dropped to keep at most `limit` rows of each server (`iss`):
    * a gateway serves every organisation from one store, and one busy server must not push out
    * another's records. Of one server's rows it drops the oldest calls first, and a stop only when no
-   * call of its own is left. A stop is the one record whose loss the person cannot learn of,
-   * since the sender and the gate remember it as kept, so a busy agent and a wallet that is down for
-   * hours must not push it out. Only the store knows what is oldest.
+   * call of its own is left. A busy agent should not push a stop out of a wallet's queue.
    */
   put(rows: readonly CallRecordRow[], limit: number): Promise<readonly CallRecordRow[]>;
   /** At most `limit` rows due at `now`, oldest first. */
@@ -50,6 +47,11 @@ export interface CallRecordStore {
   done(keys: readonly string[]): Promise<void>;
   /** Keeps the rows for a later try, one more tried, due at `nextTry`. A key not held is ignored. */
   later(keys: readonly string[], nextTry: number): Promise<void>;
+  /**
+   * Defer the whole wallet up to this epoch second, across issuers and newly added rows.
+   * Keep any later deadline. Unsent rows retain their try count. Persist this with the queue.
+   */
+  defer(wallet: string, until: number): Promise<void>;
   /** When the next row is due, or `undefined` for none: what a runtime sets its next alarm by. */
   next(): Promise<number | undefined>;
 }
@@ -71,39 +73,60 @@ export function callRecordRow(jws: string, nextTry: number): CallRecordRow {
   if (typeof jti !== 'string' || typeof iat !== 'number' || typeof iss !== 'string' || typeof aud !== 'string' || typeof grant !== 'string' || (event !== 'call' && event !== 'stopped')) {
     throw new TypeError('[kya-os] A call record row is made of a signed record');
   }
-  return { key: `${jti} ${grant}`, event, iss, wallet: aud, jws, iat, tries: 0, nextTry };
+  return { key: JSON.stringify([iss, aud, event, jti, grant]), event, iss, wallet: aud, jws, iat, tries: 0, nextTry };
 }
 
 /** The store of a sender that is given none: rows in memory, which a restart empties. */
 export function createMemoryCallRecordStore(): CallRecordStore {
   const rows = new Map<string, CallRecordRow>();
+  // Issuer-local insertion order avoids scanning the entire queue on every new call.
+  const held = new Map<string, Record<CallRecordRow['event'], Set<string>>>();
+  const remove = (key: string): void => {
+    const row = rows.get(key);
+    if (!row) return;
+    rows.delete(key);
+    const byEvent = held.get(row.iss)!;
+    byEvent[row.event].delete(key);
+    if (!byEvent.call.size && !byEvent.stopped.size) held.delete(row.iss);
+  };
+  const deadlines = new Map<string, number>();
+  const dueAt = (row: CallRecordRow): number => Math.max(row.nextTry, deadlines.get(row.wallet) ?? 0);
   return {
     async put(added, limit) {
-      for (const row of added) if (!rows.has(row.key)) rows.set(row.key, row);
       const dropped: CallRecordRow[] = [];
-      // Each server over its share, named by the rows just added, loses its own oldest calls, and only then its oldest stops.
+      for (const row of added) {
+        if (rows.has(row.key)) continue;
+        const byEvent = held.get(row.iss) ?? { call: new Set<string>(), stopped: new Set<string>() };
+        byEvent[row.event].add(row.key);
+        held.set(row.iss, byEvent);
+        rows.set(row.key, row);
+      }
       for (const iss of new Set(added.map((row) => row.iss))) {
-        const held = [...rows].filter(([, one]) => one.iss === iss);
-        const over = held.length - limit;
+        const { call, stopped } = held.get(iss)!;
+        let over = call.size + stopped.size - limit;
         if (over <= 0) continue;
-        const order = [...held.filter(([, one]) => one.event === 'call'), ...held.filter(([, one]) => one.event === 'stopped')];
-        for (const [key, row] of order.slice(0, over)) {
-          rows.delete(key);
-          dropped.push(row);
+        for (const older of [call, stopped]) {
+          for (const key of older) {
+            if (over <= 0) break;
+            dropped.push(rows.get(key)!);
+            remove(key);
+            over--;
+          }
         }
       }
       return dropped;
     },
     async due(now, limit) {
+      for (const [wallet, until] of deadlines) if (until <= now) deadlines.delete(wallet);
       const due: CallRecordRow[] = [];
       for (const row of rows.values()) {
         if (due.length >= limit) break;
-        if (row.nextTry <= now) due.push(row);
+        if (dueAt(row) <= now) due.push(row);
       }
       return due;
     },
     async done(keys) {
-      for (const key of keys) rows.delete(key);
+      for (const key of keys) remove(key);
     },
     async later(keys, nextTry) {
       for (const key of keys) {
@@ -111,9 +134,12 @@ export function createMemoryCallRecordStore(): CallRecordStore {
         if (row !== undefined) rows.set(key, { ...row, tries: row.tries + 1, nextTry });
       }
     },
+    async defer(wallet, until) {
+      deadlines.set(wallet, Math.max(until, deadlines.get(wallet) ?? 0));
+    },
     async next() {
       let soonest: number | undefined;
-      for (const { nextTry } of rows.values()) soonest = soonest === undefined ? nextTry : Math.min(soonest, nextTry);
+      for (const row of rows.values()) soonest = Math.min(soonest ?? Infinity, dueAt(row));
       return soonest;
     },
   };

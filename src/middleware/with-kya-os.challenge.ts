@@ -85,7 +85,7 @@ function toChallengeResult(formatted: unknown): KyaOsToolResult | undefined {
 }
 
 export function createChallengeBuilder(deps: MiddlewareDeps, { didResolver, dependencyTimeoutMs }: WalletReads): ChallengeBuilder {
-  const { identity, cryptoProvider, delegationConfig, callRecords, development } = deps;
+  const { identity, cryptoProvider, delegationConfig, development } = deps;
   const wallets = delegationConfig?.trustedRootWallets ?? [];
   const [firstWallet] = wallets;
   const emptyList = delegationConfig?.trustedRootWallets !== undefined && wallets.length === 0;
@@ -156,7 +156,7 @@ export function createChallengeBuilder(deps: MiddlewareDeps, { didResolver, depe
           expiresAt: Math.floor(Date.now() / 1000) + 300,
           scopes: [scopeId],
         });
-        const authError = await offerGrantRequest(unoffered, { ...terms, records: callRecords?.sends, identity, wallets }, asksWallet ? provenAgent : undefined);
+        const authError = await offerGrantRequest(unoffered, { ...terms, identity, wallets }, asksWallet ? provenAgent : undefined);
 
         // formatChallenge lets a server render the challenge (e.g. a markdown
         // link for LLM clients, or an error result with structuredContent) BEFORE

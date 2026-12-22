@@ -17,6 +17,10 @@ describe('readCallRecordService', () => {
     expect(readCallRecordService(documentOf(service({ id: `${WALLET}#call-records` })), WALLET)).toEqual({ records: ADDRESS });
   });
 
+  it('rejects a document that identifies another wallet', () => {
+    expect(readCallRecordService({ ...documentOf(service()), id: 'did:web:elsewhere.example' }, WALLET)).toBeUndefined();
+  });
+
   it('reads it beside the service for grant requests, which it does not take for its own', () => {
     const requests = { id: '#grant-requests', type: 'KyaOsGrantRequests', serviceEndpoint: { requests: 'https://wallet.example/r', sheet: 'https://wallet.example/s' } };
     expect(readCallRecordService(documentOf(requests, service()), WALLET)).toEqual({ records: ADDRESS });

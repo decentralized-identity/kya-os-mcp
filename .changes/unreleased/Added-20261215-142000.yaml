@@ -1,11 +1,6 @@
 kind: Added
 body: |-
-    **A grant the operator's list denied comes back as a verified grant.**
-    `createPresentedGrantCheck` answers a denial by `delegation.operatorList`
-    with a `verified` member beside `claimed`: the grant's id, agent, root
-    issuer and wallet, as a valid answer has them, without `expiresAt`. The
-    list is asked only once the chain has verified, so the grant was real; a
-    refusal that comes before the list, or a list that cannot answer, carries
-    none. A server uses it to tell the person's wallet that its operator
-    stopped the agent.
+    **Operator stops for opted-in grants.** A verified grant denied by
+    the operator list can supply a stop record for its wallet. The optional
+    `verified` property on the denial is omitted from JSON serialization.
 time: 2026-12-15T14:20:00.000000-06:00

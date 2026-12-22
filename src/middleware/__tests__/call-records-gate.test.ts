@@ -3,7 +3,7 @@
  * `delegation.callRecords` set, a call a listed wallet's grant allowed is told to the sink once the
  * tool has answered, and a call it refused only where the agent's proof of that call verified. The
  * arguments are taken before the tool runs. A grant of no listed wallet, a sink that throws and one
- * that never answers change nothing for the call. An operator's denial is a stop, once, with the grant.
+ * that never answers change nothing for the call. The sender deduplicates stops after delivery.
  */
 
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
@@ -12,6 +12,8 @@ import {
   anAgent, entryNoteOf, entryOn, grantBy, listSignerService, personAt, proofBy, walletAt,
   type Agent, type Grant, type Person, type Wallet,
 } from './helpers/entry-notes.js';
+import { createCallRecordSender } from '../../delegation/call-record-sender.js';
+import { testWallets } from '../../delegation/__tests__/helpers/call-record-wallets.js';
 import { canonicalArgumentsOf } from '../../delegation/call-record-arguments.js';
 import { callRecordSink } from '../../delegation/call-record-tap.js';
 import type { CallRecordSink } from '../../delegation/call-record-sink.js';
@@ -42,7 +44,10 @@ const clear: StatusListResolver = { checkStatus: async () => false };
 
 beforeAll(async () => {
   [wallet, person, agent, server] = await Promise.all([walletAt(WALLET), personAt(PERSON), anAgent(), gateServer()]);
-  grant = await grantBy(person, agent.did, entryOn(LIST), server.did);
+  server = { ...server, did: "did:web:shop.example" };
+  grant = await grantBy(person, agent.did, entryOn(LIST), server.did, (payload) => {
+    payload.vc.credentialSubject.delegation.metadata = { callRecords: WALLET };
+  });
   note = await entryNoteOf(wallet, grant);
   for (const document of [wallet.document, person.document([listSignerService(WALLET)])]) documents.set(document.id, document);
 });
@@ -133,7 +138,7 @@ describe('a call a listed wallet\'s grant allowed', () => {
       process.on('unhandledRejection', unhandled);
       const { sink } = spySink(over);
       const { outcome } = await callUnder({ callRecords: sink });
-      await new Promise((resolve) => setTimeout(resolve, 20));
+      await new Promise<void>((resolve) => setImmediate(resolve));
       process.off('unhandledRejection', unhandled);
       expect(outcome).toBe('ran');
       expect(unhandled).not.toHaveBeenCalled();
@@ -218,14 +223,14 @@ describe('a grant the gate kept, which the agent calls under with no grant to pr
     ]);
   });
 
-  it('is told as a stop, once, when the operator\'s list denies it, though the agent presents nothing', async () => {
+  it('remains available to retry when the operator\'s list denies it, though the agent presents nothing', async () => {
     const { sink, told } = spySink();
     const { again, deny } = await remembered(sink);
     told.length = 0;
     deny.now = true;
     expect(await again()).toBe('needs_authorization');
     expect(await again()).toBe('needs_authorization');
-    expect(told.map(([kind]) => kind)).toEqual(['stopped']);
+    expect(told.map(([kind]) => kind)).toEqual(['stopped', 'stopped']);
     expect(told[0]![1]).toMatchObject({ wallet: WALLET, grant: grant.payload.jti, agent: agent.did });
   });
 });
@@ -237,6 +242,7 @@ describe('two grants the gate kept for one agent', () => {
   async function twoKept(sink: CallRecordSink) {
     // Other scopes, since the gate keeps one grant for an agent, a session and a set of scopes.
     const second = await grantBy(person, agent.did, entryOn(LIST), server.did, (payload) => {
+      payload.vc.credentialSubject.delegation.metadata = { callRecords: WALLET };
       payload.vc.credentialSubject.delegation.constraints.scopes = ['orders:place', 'orders:cancel'];
     });
     const deny = { all: false, ids: new Set<string>() };
@@ -251,7 +257,7 @@ describe('two grants the gate kept for one agent', () => {
     return { second, deny, again: async (named: Grant) => gate.callWith(undefined, { args: ARGS, ...(await metaFor(named.jwt)) }, session) };
   }
 
-  it('are both told as stops when the operator stops the agent, each once', async () => {
+  it('offer both stops on retry until delivery is acknowledged', async () => {
     const { sink, told } = spySink();
     const { second, deny, again } = await twoKept(sink);
     told.length = 0;
@@ -259,8 +265,8 @@ describe('two grants the gate kept for one agent', () => {
     expect(await again(second)).toBe('needs_authorization');
     expect(await again(second)).toBe('needs_authorization');
     expect(told.map(([kind, stop]) => [kind, (stop as CallRecordStop).grant]).sort()).toEqual([
-      ['stopped', grant.payload.jti],
-      ['stopped', second.payload.jti],
+      ['stopped', grant.payload.jti], ['stopped', grant.payload.jti],
+      ['stopped', second.payload.jti], ['stopped', second.payload.jti],
     ].sort());
   });
 
@@ -293,8 +299,77 @@ describe('the refusal suite a server runs as it starts', () => {
 });
 
 describe('a sink the gate is given', () => {
-  it('is refused as the middleware is made unless it is what createCallRecordSender or callRecordSink gives', async () => {
-    const { sink } = spySink();
-    await expect(delegationGate({ server, config: { callRecords: sink as never } })).rejects.toThrow(/callRecordSink/);
+  it('is refused as the middleware is made unless made by the SDK', async () => {
+    const fake = { forServer: vi.fn() };
+    await expect(delegationGate({ server, config: { callRecords: fake as never } })).rejects.toThrow(/createCallRecordSender/);
+    expect(fake.forServer).not.toHaveBeenCalled();
+  });
+});
+
+describe('signed reporting consent for one wallet and one grant', () => {
+  async function reporting(enabled = true, denied = false) {
+    const wallets = testWallets();
+    wallets.add(WALLET);
+    const sender = createCallRecordSender({ fetchProvider: wallets.provider, autoFlush: false });
+    const gate = await delegationGate({
+      server,
+      config: {
+        statusListResolver: clear, fetchProvider: nothingServed, didResolver: resolver,
+        trustedRootWallets: [WALLET], operatorList: { isDenied: async () => denied },
+        ...(enabled ? { callRecords: sender } : {}),
+      },
+    });
+    const present = async (named: Grant) => gate.logged(named.jwt, {
+      args: ARGS,
+      requestMeta: {
+        [KYA_OS_ENTRY_NOTE_META_KEY]: await entryNoteOf(wallet, named),
+        [KYA_OS_HOLDER_PROOF_META_KEY]: await proofBy(agent, { toolName: 'orders.place', args: ARGS, audience: server.did, grant: named.jwt }),
+      },
+    });
+    return { wallets, sender, present };
+  }
+
+  it('never contacts the recipient on old, wrong-wallet or omitted consent, including stops', async () => {
+    const old = await grantBy(person, agent.did, entryOn(LIST), server.did);
+    const wrong = await grantBy(person, agent.did, entryOn(LIST), server.did, (payload) => {
+      payload.vc.credentialSubject.delegation.metadata = { callRecords: 'did:web:other.example' };
+    });
+    for (const denied of [false, true]) {
+      const { present, sender, wallets } = await reporting(true, denied);
+      for (const named of [old, wrong]) {
+        expect((await present(named)) === 'ran').toBe(!denied);
+      }
+      await sender.flush();
+      expect(wallets.resolved).toEqual([]);
+      expect(wallets.sent).toEqual([]);
+    }
+  });
+
+  it('requires the server opt-in and batches only after responses, excluding tool inputs and keys', async () => {
+    const off = await reporting(false);
+    expect(await off.present(grant)).toBe('ran');
+    await off.sender.flush();
+    expect(off.wallets.resolved).toEqual([]);
+    const { present, sender, wallets } = await reporting();
+    expect(await present(grant)).toBe('ran');
+    expect(await present(grant)).toBe('ran');
+    expect(wallets.resolved).toEqual([]);
+    await sender.flush();
+    expect(wallets.sent).toHaveLength(1);
+    expect(wallets.sent[0]!.records).toHaveLength(2);
+    for (const token of wallets.sent[0]!.records) {
+      const text = Buffer.from(token.split('.')[1]!, 'base64url').toString();
+      expect(JSON.parse(text)).toMatchObject({ aud: WALLET, iss: server.did, grant: grant.payload.jti, outcome: 'allowed' });
+      for (const secret of ['orders.place', 'quantity', 'tea', grant.jwt, note]) expect(text).not.toContain(secret);
+    }
+  });
+
+  it('delivers one stop even when the grant is presented again after acknowledgement', async () => {
+    const { present, sender, wallets } = await reporting(true, true);
+    for (let i = 0; i < 2; i++) {
+      expect(await present(grant)).not.toBe('ran');
+      await sender.flush();
+    }
+    expect(wallets.sent.flatMap(({ records }) => records)).toHaveLength(1);
   });
 });

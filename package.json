@@ -37,6 +37,10 @@
       "types": "./dist/agent/index.d.ts",
       "default": "./dist/agent/index.js"
     },
+    "./agent/history": {
+      "types": "./dist/agent/usage-history.d.ts",
+      "default": "./dist/agent/usage-history.js"
+    },
     "./proof": {
       "types": "./dist/proof/index.d.ts",
       "default": "./dist/proof/index.js"

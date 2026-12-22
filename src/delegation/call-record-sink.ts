@@ -1,16 +1,5 @@
-/**
- * What a server tells of a call, for a call record (./call-record.ts), and what its gate calls. A
- * server that sends no records carries none of the code behind either: the gate calls a
- * {@link ServerCallRecords} only where the author gave a sink, and the sink they import makes it.
- *
- * Two interfaces, so that the work that only a server with a sink needs is behind the import:
- * - {@link CallRecordSink} is what an author writes, or `createCallRecordSender()` is: it is given a
- *   record's facts and signs and sends them;
- * - {@link CallRecordGate} is what `delegation.callRecords` is, which the middleware asks for the
- *   records of its server. `callRecordSink(sink)` makes one of a sink, and `createCallRecordSender()`
- *   returns one already.
- */
-
+/** Internal signing boundary. Only the SDK's sender receives a signer and argument bytes.
+ * External stores receive compact signed records. */
 import type { CallRecordReason } from './call-record.js';
 import type { CallRecordCall, CallRecordSigner, CallRecordStop } from './call-record-signing.js';
 import type { DelegationCredential } from '../types/protocol.js';
@@ -26,11 +15,7 @@ export type { CallRecordCall, CallRecordSigner, CallRecordStop } from './call-re
  * until it is; the record's `jti` makes a stop told twice harmless.
  */
 export interface CallRecordSink {
-  /**
-   * Asked as the middleware is made, where the sink has it: throws a `TypeError` that says what to give
-   * for a server it could make no record of. Such a server would state `records: true` in its grant
-   * requests, and a person would be told of records that never come.
-   */
+  /** Check the server key configuration once at startup. */
   assertSigner?(signer: CallRecordSigner): void;
   /** A call the server took: allowed, or refused where the agent's proof of it verified. */
   record(call: CallRecordCall, signer: CallRecordSigner): void | boolean | Promise<void | boolean>;
@@ -67,7 +52,7 @@ export interface CallRecordGate {
 
 /** What the gate of one server calls. Nothing here throws of itself, and nothing waits for a sink. */
 export interface ServerCallRecords {
-  /** Whether a wallet can check the server's records, so that its grant requests state `records: true`. */
+  /** Whether a wallet can check the server's records. */
   readonly sends: boolean;
   /** Runs `tool` for a call the gate allowed, and tells the sink of the call once the tool has answered, or failed with its own error. */
   allowed<Answer>(call: RecordedCall, tool: () => Promise<Answer>): Promise<Answer>;
@@ -75,4 +60,19 @@ export interface ServerCallRecords {
   refused(call: RecordedCall, reason: CallRecordReason): void;
   /** The operator's list denies a grant that verified: told until the sink has kept it, and not again after. */
   stopped(grant: RecordedGrant): void;
+}
+
+// Only SDK factories may see a signing key. Keep the factory private to the package.
+const factories = new WeakSet<CallRecordGate['forServer']>();
+
+export function registerSender(gate: CallRecordGate): CallRecordGate {
+  factories.add(gate.forServer);
+  return gate;
+}
+
+export function serverRecords(gate: CallRecordGate | undefined, signer: CallRecordSigner): ServerCallRecords | undefined {
+  if (gate === undefined) return undefined;
+  const factory = gate?.forServer;
+  if (!factories.has(factory)) throw new TypeError('[kya-os] delegation.callRecords must be createCallRecordSender()');
+  return factory(signer);
 }

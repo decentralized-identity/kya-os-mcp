@@ -107,4 +107,3 @@ export async function verifyCallRecordSignature(record: unknown, options: Assert
   if (!reading.read) return refusal('invalid_proof', 'It is not a call record in the format');
   return verifyAssertionSignature(record as string, { iss: reading.record.iss, kid: reading.record.kid, what: 'call record' }, options);
 }
-

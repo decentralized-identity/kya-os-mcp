@@ -204,6 +204,26 @@ An agent on the person's own machine can take the code with `openLoopback`, and 
 Nothing comes there when the person declines, so call `collect()` with no code now and then while you wait: it says what the request has come to.
 The format, the wallet's side and every check are in [REFERENCE-IMPLEMENTATION.md](./REFERENCE-IMPLEMENTATION.md#a-grant-request-a-server-signs), which is non-normative.
 
+### Let people see their agent’s activity
+
+An agent can keep working while its wallet is closed. For optional activity history, add
+`callRecords: createCallRecordSender()` to the server's existing `delegation` settings.
+Import the factory from `@kya-os/mcp/delegation`. Leave the setting out to disable reporting.
+
+A person opts in when approving a new grant. Older grants stay private. The server sends signed
+decisions in background batches to the wallet that admitted the grant. The activity can reveal
+who used a grant, when, the scopes involved and whether access was allowed. It excludes tool names,
+raw arguments and results. An allowed call can still fail, and history can have gaps.
+
+The default queue lives in memory. For restarts and short-lived workers, use a durable
+[store and delivery schedule](./REFERENCE-IMPLEMENTATION.md#sending-records).
+
+For a local view on the agent’s device, a host can import `createUsageHistory` separately from
+`@kya-os/mcp/agent/history`. It verifies bound responses using the server key the host already trusts.
+The host wraps its existing transport with `history.wrap(send)`, reads `await history.entries()` and
+can discard the history with `history.clear()`. This optional memory buffer never sends records or
+asks for a signing key. Wallet activity works independently of it.
+
 ### Check which delegation a call was decided under
 
 From a source checkout, run `pnpm test:adopters delegated-call` for a complete walkthrough against the packed SDK, from key generation to checking exported evidence. Follow the numbered blocks in `adopters/fixtures/delegated-call.ts`.

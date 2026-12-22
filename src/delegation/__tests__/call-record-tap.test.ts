@@ -1,22 +1,24 @@
 /**
  * What the gate of a server calls is what `callRecordSink` makes of a sink (`delegation.callRecords`): it
  * takes a call's arguments as canonical bytes before the tool runs, keeps a call no wallet admitted or
- * whose proof did not verify out of the sink, tells one stop for a grant, never lets a sink fail a call,
+ * whose proof did not verify out of the sink, reports operator stops, never lets a sink fail a call,
  * and says whether a wallet can check the server's records.
  */
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { logger } from '../../logging/index.js';
 import type { DelegationCredential } from '../../types/protocol.js';
-import { callRecordSink, type CallRecordCall, type CallRecordSigner, type CallRecordSink, type CallRecordStop, type RecordedGrant } from '../index.js';
+import { callRecordSink } from '../call-record-tap.js';
+import type { CallRecordCall, CallRecordSigner, CallRecordSink, CallRecordStop, RecordedGrant } from '../call-record-sink.js';
+import { isCallRecordGrant } from '../index.js';
 
 const SIGNER: CallRecordSigner = { did: 'did:web:shop.example', kid: 'did:web:shop.example#key-1', privateKey: 'k' };
 const WALLET = 'did:web:wallet.example';
 const AGENT = 'did:key:z6Mk';
 /** A grant with the id `id`, whose root {@link WALLET} admitted. */
-const grantOf = (id: string): RecordedGrant => ({ vc: { id, credentialSubject: { id: AGENT, delegation: { id: 'del-1' } } } as unknown as DelegationCredential, rootWallet: WALLET });
+const grantOf = (id: string): RecordedGrant => ({ vc: { id, credentialSubject: { id: AGENT, delegation: { id: 'del-1', metadata: { callRecords: WALLET } } } } as unknown as DelegationCredential, rootWallet: WALLET });
 const CALL = { grant: grantOf('urn:uuid:g'), bound: true, scopeId: 'notes:write', args: { note: 'milk' } };
 const answers = async (): Promise<string> => 'saved';
-const tick = (): Promise<void> => new Promise((resolve) => setTimeout(resolve, 5));
+const tick = (): Promise<void> => new Promise((resolve) => setImmediate(resolve));
 /** What the gate of the server {@link SIGNER} calls. */
 const serverOf = (sink: CallRecordSink) => callRecordSink(sink).forServer(SIGNER);
 
@@ -77,30 +79,33 @@ describe('callRecordSink', () => {
     expect(warn.mock.calls.filter(([line]) => String(line).includes('canonicalized'))).toHaveLength(1);
   });
 
-  it('tells one stop for a grant once the sink has kept it, whatever number of calls find it, and none without a wallet', async () => {
+  it('leaves deduplication to the sender, which can distinguish queued from delivered stops', () => {
     const { sink, stops } = spy();
     const server = serverOf(sink);
     server.stopped(CALL.grant);
-    await tick();
     server.stopped(CALL.grant);
-    server.stopped(grantOf('urn:uuid:other'));
-    server.stopped({ ...grantOf('urn:uuid:third'), rootWallet: undefined });
-    await tick();
-    server.stopped(CALL.grant);
-    expect(stops.map(({ grant, agent, wallet }) => [grant, agent, wallet])).toEqual([['urn:uuid:g', AGENT, WALLET], ['urn:uuid:other', AGENT, WALLET]]);
+    server.stopped({ ...CALL.grant, rootWallet: undefined });
+    expect(stops.map(({ grant }) => grant)).toEqual(['urn:uuid:g', 'urn:uuid:g']);
   });
 
-  it('tells a stop again, at the next call, until the sink has kept it: not after a throw, a rejection or a false', async () => {
-    vi.spyOn(logger, 'warn').mockImplementation(() => undefined);
-    for (const failing of [() => { throw new Error('down'); }, () => Promise.reject(new Error('down')), () => false, () => Promise.resolve(false)]) {
-      let tried = 0;
-      const server = serverOf({ record: () => undefined, stopped: () => (tried += 1) === 1 ? failing() : undefined });
-      for (let call = 0; call < 3; call += 1) {
-        server.stopped(CALL.grant);
-        await tick();
-      }
-      expect(tried).toBe(2);
-    }
+  it.each([
+    ['old grant', { metadata: undefined }],
+    ['different recipient', { metadata: { callRecords: 'did:web:elsewhere.example' } }],
+    ['bare flag', { metadata: { callRecords: true } }],
+    ['inherited field', { metadata: Object.create({ callRecords: WALLET }) as Record<string, unknown> }],
+    ['delegated grant', { parentId: 'parent' }],
+    ['parent digest', { parentCredentialDigest: 'parent' }],
+  ] as const)('skips every kind of reporting for %s', async (_, changed) => {
+    const grant = grantOf('urn:uuid:g');
+    Object.assign(grant.vc.credentialSubject.delegation, changed);
+    expect(isCallRecordGrant(grant.vc, WALLET)).toBe(false);
+    const { sink, calls, stops } = spy();
+    const server = serverOf(sink);
+    const call = { ...CALL, grant };
+    await expect(server.allowed(call, answers)).resolves.toEqual('saved');
+    server.refused(call, 'insufficient_scope');
+    server.stopped(grant);
+    expect([...calls, ...stops]).toEqual([]);
   });
 
   it('never fails a call nor holds it up: a sink that throws, rejects or never answers', async () => {

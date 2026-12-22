@@ -105,13 +105,13 @@ describe("a needs_authorization answer of a server that lists wallets", () => {
     expect(answer.authorizationUrl).toBe(`${CONSENT}#request=${answer.signedRequest}`);
   });
 
-  it('states that the server sends call records only where it has a sink for them', async () => {
+  it('keeps the signed grant request unchanged even when reporting is configured', async () => {
     const didResolver: DIDResolver = { resolve: async (did) => (did === WALLET ? WALLET_DOCUMENT : null) };
     const sink = { record: () => undefined, stopped: () => undefined };
     const without = await (await shop()).call({ note: 1 }, await proof());
     const withSink = await (await shop({ delegation: { trustedRootWallets: [WALLET], didResolver, callRecords: callRecordSink(sink) } })).call({ note: 1 }, await proof());
     expect(readGrantRequest(without.answer.signedRequest)).not.toHaveProperty('records');
-    expect(readGrantRequest(withSink.answer.signedRequest)).toMatchObject({ records: true });
+    expect(readGrantRequest(withSink.answer.signedRequest)).not.toHaveProperty('records');
   });
 
   it.each(['did:web:localhost%3A4444', 'did:web:127.0.0.1', 'did:web:10.0.0.5'])('states none of a server at %s, whose records no wallet could check', async (did) => {
@@ -125,7 +125,7 @@ describe("a needs_authorization answer of a server that lists wallets", () => {
 
   it('refuses a sink that is no sink as the middleware is made', async () => {
     const didResolver: DIDResolver = { resolve: async () => null };
-    await expect(shop({ delegation: { trustedRootWallets: [WALLET], didResolver, callRecords: { record: () => undefined } as never } })).rejects.toThrow(/callRecordSink/);
+    await expect(shop({ delegation: { trustedRootWallets: [WALLET], didResolver, callRecords: { record: () => undefined } as never } })).rejects.toThrow(/createCallRecordSender/);
   });
 
   describe('of a server that signs with a CryptoKey, from which no record key can be derived', () => {
@@ -143,10 +143,11 @@ describe("a needs_authorization answer of a server that lists wallets", () => {
       await expect(made).rejects.toThrow(/createCallRecordSender\(\{ secret \}\).*32/);
     });
 
-    it('states that it sends them where its sender has a secret', async () => {
+    it('keeps the request compatible when the sender has a secret', async () => {
       const { call } = await shop({ identity: await handled(), delegation: sending({ secret: new Uint8Array(32).fill(7) }) });
       const { answer } = await call({ note: 1 }, await proof());
-      expect(readGrantRequest(answer.signedRequest)).toMatchObject({ iss: SHOP, records: true });
+      expect(readGrantRequest(answer.signedRequest)).toMatchObject({ iss: SHOP });
+      expect(readGrantRequest(answer.signedRequest)).not.toHaveProperty('records');
     });
   });
 

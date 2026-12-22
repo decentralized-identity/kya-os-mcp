@@ -10,7 +10,7 @@
  * - the Ed25519 signature of `header.payload` by the key of `kid`, which the server's DID document
  *   lists under `assertionMethod`.
  * A member the format does not name refuses the request, because a wallet shows the person everything
- * the server signed. The optional `records` member keeps this `typ`, so upgrade wallet readers first.
+ * the server signed: a later version that adds one has a `typ` of its own.
  *
  * The server signs with {@link signGrantRequest}. The agent and the wallet read one with
  * {@link readGrantRequest}, which fetches nothing. A wallet then holds it to its own clock and what it
@@ -27,7 +27,7 @@ import { isListOf, isName, isRecord } from '../utils/guards.js';
 import { refusal, type Checked } from '../utils/refusal.js';
 import { parseStrictJson } from '../utils/strict-json.js';
 import { extractPublicKeyFromDidKey } from './did-key-decoding.js';
-import { verifyAssertionSignature, type AssertionSignatureOptions } from './assertion-signature.js';
+import { verifyAssertionSignature, type AssertionSignatureOptions as GrantRequestSignatureOptions } from './assertion-signature.js';
 import { parseDidWeb } from './did-web-url.js';
 import { parseDidWebvh } from './did-webvh-url.js';
 
@@ -83,8 +83,6 @@ export interface GrantRequest {
   readonly rules: string;
   /** Where the wallet sends the person's browser once they answered: an https address on the host `iss` names. */
   readonly returnTo?: string;
-  /** Present, and `true`, only where the server sends call records for the grant; absent for none. */
-  readonly records?: true;
 }
 
 /** A request read from its JWS: its payload, and the method of the server's DID its header names. */
@@ -100,8 +98,6 @@ export interface GrantRequestTerms {
   readonly assurance?: readonly string[];
   /** Where the wallet sends the person's browser once they answered: an https address on the host the server's DID names. */
   readonly returnTo?: string;
-  /** Whether the server sends call records for the grant, which the request then states. Default `false`: it says nothing of them. */
-  readonly records?: boolean;
 }
 
 /** What {@link signGrantRequest} signs, and with which key. */
@@ -203,7 +199,6 @@ const PAYLOAD_RULES: {
   assurance: (value) => isListOf(value, isAssurance) && isOnce(value),
   rules: (value) => typeof value === 'string' && RULES_NAME.test(value),
   returnTo: (value, { iss }) => value === undefined || isReturnTo(value, iss as string),
-  records: (value) => value === undefined || value === true,
 };
 
 /** The first member of `payload` the format does not take as it is, or `undefined` when it takes the payload. */
@@ -217,20 +212,14 @@ function spelled(returnTo: string): string {
   return urlOf(returnTo)?.href ?? returnTo;
 }
 
-/** Omit an explicit opt-out. Leave other values for the same payload rule used by readers. */
-function recordsMember(records: boolean | undefined): Pick<GrantRequest, 'records'> {
-  return records === undefined || records === false ? {} : { records };
-}
-
 /**
  * Check the terms a server sets, as it starts, for the requests `server`, its DID, will sign.
  *
  * @throws {TypeError} naming the first the format does not take.
  */
 export function assertGrantRequestTerms(server: string, terms: GrantRequestTerms): void {
-  const { records, returnTo, ...rest } = terms;
-  const payload = { ...rest, returnTo: returnTo === undefined ? undefined : spelled(returnTo), ...recordsMember(records) };
-  for (const [term, value] of Object.entries(payload)) {
+  const returnTo = terms.returnTo === undefined ? undefined : spelled(terms.returnTo);
+  for (const [term, value] of Object.entries({ ...terms, returnTo })) {
     if (value !== undefined && !PAYLOAD_RULES[term as keyof GrantRequestTerms](value, { iss: server })) {
       throw new TypeError(`[kya-os] ${term} is ${describeValue(value)}, which a grant request by ${describeValue(server)} does not take`);
     }
@@ -266,7 +255,6 @@ export async function signGrantRequest(input: GrantRequestInput): Promise<string
     assurance: input.assurance ?? [],
     rules: PERSON_GRANT_RULES,
     ...(returnTo === undefined ? {} : { returnTo: spelled(returnTo) }),
-    ...recordsMember(input.records),
   };
   const refuse = (what: string): TypeError => new TypeError(`[kya-os] A grant request cannot be signed: ${what}`);
   if (!isMethodOf(identity.did, identity.kid)) throw refuse(`its kid, ${describeValue(identity.kid)}, is no method of ${describeValue(identity.did)}`);
@@ -337,7 +325,7 @@ export function grantRequestFault(request: GrantRequest, by: GrantRequestReader)
 }
 
 /** How {@link verifyGrantRequestSignature} reads the server's DID document. */
-export type GrantRequestSignatureOptions = AssertionSignatureOptions;
+export type { GrantRequestSignatureOptions };
 
 /**
  * Whether `request`, a grant request as it travels, is signed by the key of the method its `kid` names,

@@ -87,6 +87,20 @@ describe('createMemoryCallRecordStore', () => {
     expect(await store.next()).toBe(70);
   });
 
+  it('applies a wallet deadline to both held and new rows, preserving any later deadlines', async () => {
+    const store = createMemoryCallRecordStore();
+    await store.put([row(1), row(2, { nextTry: 1000 })], 10);
+    await store.defer(row(1).wallet, 100);
+    await store.defer(row(1).wallet, 80);
+    await store.put([row(3), row(4, { wallet: 'other' })], 10);
+    expect(await store.due(99, 10)).toEqual([row(4, { wallet: 'other' })]);
+    await store.done([row(4).key]);
+    expect(await store.next()).toBe(100);
+    expect((await store.due(100, 10)).map(({ tries }) => tries)).toEqual([0, 0]);
+    await store.done([row(1).key, row(3).key]);
+    expect(await store.next()).toBe(1000);
+  });
+
   it('answers for a key it does not hold', async () => {
     const store = createMemoryCallRecordStore();
     await expect(store.done(['nothing'])).resolves.toBeUndefined();
@@ -104,7 +118,7 @@ describe('callRecordRow', () => {
     const call = await signCallRecord({ wallet: WALLET, grant, agent, scopes: ['notes:read'], outcome: 'allowed', arguments: new TextEncoder().encode('{}'), at: NOW }, signer, secret);
     const stop = await signCallRecord({ wallet: WALLET, grant, agent, at: NOW }, signer, secret);
     expect(callRecordRow(call, 99)).toMatchObject({ iss: SHOP, wallet: WALLET, iat: NOW, event: 'call', tries: 0, nextTry: 99, jws: call });
-    expect(callRecordRow(call, 99).key).toMatch(/^[A-Za-z0-9_-]{24} urn:uuid:3f2b8c64-5d1e-4a7b-9c0d-1e2f3a4b5c6d$/);
+    expect(JSON.parse(callRecordRow(call, 99).key)).toEqual([SHOP, WALLET, 'call', expect.stringMatching(/^[A-Za-z0-9_-]{24}$/), grant]);
     expect(callRecordRow(call, 99).key).not.toContain('\u0000');
     expect(callRecordRow(stop, 99)).toMatchObject({ event: 'stopped' });
   });

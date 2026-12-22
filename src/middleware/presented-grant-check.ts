@@ -16,6 +16,7 @@
  * the tool needs lets any grant run any tool. See {@link PresentedGrantVerdict}.
  */
 
+import { isCallRecordGrant } from "../delegation/call-record-consent.js";
 import { getDelegationScopes } from "../delegation/chain-enforcement.js";
 import { credentialIssuerDid } from "../delegation/credential-issuer.js";
 import { assertOperatorList, grantIdOf, type OperatorList } from "../delegation/operator-list.js";
@@ -190,7 +191,7 @@ export type PresentedGrantVerdict =
       stage: "grant";
       claimed: ClaimedGrant;
       /**
-       * Only where the server's `operatorList` denied the grant. The list is asked once everything else
+       * Only for a reporting opt-in denied by the server's `operatorList`. Non-enumerable for log safety. The list is asked once everything else
        * held, every signature, the root, the audience and the status, so this grant was real, and is
        * verified as a `valid` answer's is, but for its `expiresAt`, which the walk reports only for a chain
        * that passed. No other refusal carries it.
@@ -294,14 +295,20 @@ function verifiedBy(check: Pick<Extract<DelegationCheck, { valid: true }>, "vc" 
 }
 
 /** The refusal of a grant, its reason as long as an operator reads one. */
-const refusedGrant = (code: RefusalCode, reason: string, claimed: ClaimedGrant = {}, verified?: VerifiedGrant): PresentedGrantVerdict => ({
-  valid: false,
-  stage: "grant",
-  reason: sanitizeForMessage(reason, OPERATOR_REASON_LENGTH),
-  ...coded(code),
-  claimed,
-  ...(verified === undefined ? {} : { verified }),
-});
+function refusedGrant(code: RefusalCode, reason: string, claimed: ClaimedGrant = {}, verified?: VerifiedGrant): PresentedGrantVerdict {
+  const refusal = {
+    valid: false,
+    stage: "grant",
+    reason: sanitizeForMessage(reason, OPERATOR_REASON_LENGTH),
+    ...coded(code),
+    claimed,
+  } as const;
+  // A host may need to sign a stop. Never serialize a full credential into a refusal log.
+  if (verified && isCallRecordGrant(verified.credential, verified.wallet)) {
+    Object.defineProperty(refusal, "verified", { value: verified });
+  }
+  return refusal;
+}
 
 /**
  * Build the check of presented grants that `options` describe.

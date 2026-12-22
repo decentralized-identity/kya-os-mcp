@@ -36,7 +36,9 @@ const clear: StatusListResolver = { checkStatus: async () => false };
 
 beforeAll(async () => {
   [wallet, person, agent, server] = await Promise.all([walletAt(WALLET), personAt(PERSON), anAgent(), gateServer()]);
-  grant = await grantBy(person, agent.did, entryOn(LIST), server.did);
+  grant = await grantBy(person, agent.did, entryOn(LIST), server.did, (payload) => {
+    payload.vc.credentialSubject.delegation.metadata = { callRecords: WALLET };
+  });
   note = await entryNoteOf(wallet, grant);
   for (const document of [wallet.document, person.document([listSignerService(WALLET)])]) documents.set(document.id, document);
 });
@@ -69,6 +71,7 @@ describe('a grant the operator denies', () => {
     const denied = await verdict();
     expect(denied).toMatchObject({ valid: false, stage: 'grant', code: 'delegation_revoked', verified: held });
     expect(asked.length).toBeGreaterThan(0);
+    expect(JSON.parse(JSON.stringify(denied))).not.toHaveProperty('verified');
   });
 
   it('is the same grant whether the list denies it by its id or by its agent', async () => {

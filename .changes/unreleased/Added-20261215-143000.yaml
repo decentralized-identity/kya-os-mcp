@@ -1,18 +1,9 @@
 kind: Added
 body: |-
-    **A server can send call records to a person's wallet.** Give
-    `delegation.callRecords: createCallRecordSender()`, imported from
-    `@kya-os/mcp/delegation` (or `callRecordSink(sink)` of a sink of your own),
-    and the server signs a short record of each call a listed wallet's grant
-    allowed, of a call it refused for its scope, and of a stop by its operator,
-    and sends them in batches to the address the wallet's DID document names as
-    `#call-records`. A server that gives none carries none of this code and
-    sends nothing. The records hold no tool name, no argument and no result,
-    only a keyed hash of the arguments that only the server can check. A server
-    whose DID is not on the web sends none. A server that signs with a
-    `CryptoKey` gives `createCallRecordSender({ secret })` 32 bytes of its own,
-    and does not start without them. The grant requests of a server that sends
-    say so: agents and wallets on 1.30.0 and older refuse such a request, so
-    upgrade them first. REFERENCE-IMPLEMENTATION.md has the format, the sender's
-    rules and the wallet's.
+    **Optional activity for agent grants.** Enable `delegation.callRecords`
+    with `createCallRecordSender()` from `@kya-os/mcp/delegation`. Only direct
+    grants with a signed choice naming the admitting wallet are eligible.
+    The server sends decisions in background batches. Existing grants stay
+    private, and the signed request format is unchanged. A separate
+    opt-in agent helper can keep verified decisions in memory.
 time: 2026-12-15T14:30:00.000000-06:00

@@ -15,6 +15,7 @@
  * low-level `Server` API or custom request handler patterns.
  */
 
+import { serverRecords } from "../delegation/call-record-sink.js";
 import { type CryptoProvider, type NonceCacheProvider } from "../providers/base.js";
 import { RuntimeFetchProvider, NoopFetchProvider } from "../providers/runtime-fetch.js";
 import { NoopAuditLogProvider } from "../providers/audit-log.js";
@@ -216,12 +217,6 @@ export function createKyaOsMiddleware(
   // Refused at startup: a mistyped mode is never read as the default.
   const requestBinding = requestBindingMode(delegationConfig?.requestBinding, "delegation.requestBinding");
 
-  // Refused at startup too: a call record sink that is none, and a server whose records it cannot make.
-  const recordsGiven = delegationConfig?.callRecords;
-  if (recordsGiven !== undefined && typeof recordsGiven.forServer !== "function") {
-    throw new TypeError("[kya-os] delegation.callRecords must be createCallRecordSender() or callRecordSink(sink)");
-  }
-
   // The constructed collaborators, threaded into each sub-factory.
   const deps: MiddlewareDeps = {
     identity,
@@ -233,7 +228,7 @@ export function createKyaOsMiddleware(
     audit,
     grantStore,
     delegationConfig,
-    callRecords: recordsGiven?.forServer(identity),
+    callRecords: serverRecords(delegationConfig?.callRecords, identity),
     holderBindingMode,
     holderBindingVerifier,
     requestBindingMode: requestBinding,

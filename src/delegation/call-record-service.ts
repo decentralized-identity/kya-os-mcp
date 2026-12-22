@@ -36,6 +36,7 @@ export interface CallRecordServiceOptions {
  * fragment. A member of the endpoint beside it is not read.
  */
 export function readCallRecordService(document: DIDDocument, wallet: string, { development = false }: CallRecordServiceOptions = {}): CallRecordService | undefined {
+  if (document.id !== wallet) return undefined;
   const endpoint = onlyServiceEndpoint(document, wallet, CALL_RECORDS_SERVICE, CALL_RECORDS_SERVICE_TYPE);
   const records = endpoint === undefined ? undefined : serviceAddress(endpoint.records, development);
   return records === undefined ? undefined : { records: records.href };

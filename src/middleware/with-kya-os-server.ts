@@ -26,6 +26,7 @@ import {
   type KyaOsMiddleware,
 } from "./with-kya-os.js";
 import { createKyaOsTransport, type Transport } from "./kya-os-transport.js";
+import { probeStartupOf } from "./person-grant-probe-kit.js";
 import { logger } from "../logging/index.js";
 import * as z from "zod";
 
@@ -233,6 +234,11 @@ export async function withKyaOs(
     options.crypto,
   );
 
+  const startup = probeStartupOf(kyaos);
+  if (startup && alreadyConnected) {
+    throw new Error("[kya-os] Configure refusal checks before server.connect()");
+  }
+
   if ((options.handshakeExposure ?? "tool") === "tool") {
     // Register the unified _kyaos tool for protocol operations.
     server.registerTool(
@@ -293,6 +299,13 @@ export async function withKyaOs(
 
     server.connect = (transport: Transport) =>
       originalConnect(createKyaOsTransport(transport, kyaos, exclude));
+  } else if (startup) {
+    // Disabling response proofs leaves the original transport intact and still honors an explicit check.
+    const connect = server.connect.bind(server);
+    server.connect = async (transport: Transport) => {
+      await startup.start(kyaos);
+      return connect(transport);
+    };
   }
 
   return kyaos;

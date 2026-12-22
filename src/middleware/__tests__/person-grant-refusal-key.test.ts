@@ -8,7 +8,8 @@ import { NodeCryptoProvider } from '../../__tests__/utils/node-crypto-provider.j
 import { didKeyFragment, generateDidKeyFromBase64 } from '../../utils/did-helpers.js';
 import { logger } from '../../logging/index.js';
 import type { StatusListResolver } from '../../delegation/vc-verifier.types.js';
-import { settingsKey } from '../person-grant-probe-kit.js';
+import { settingsKey } from '../person-grant-settings.js';
+import { personGrantRefusals } from '../testing/index.js';
 import { serveInProcess } from '../serve-in-process.js';
 import { createKyaOsMiddleware } from '../with-kya-os.js';
 
@@ -22,7 +23,7 @@ async function serverOf(delegation: Record<string, unknown> = {}) {
   const identity = { did, kid: `${did}#${didKeyFragment(did)}`, ...keys };
   // Copied by descriptor, so that a getter stays a getter and is not called here.
   const merged = (over: Record<string, unknown>): Record<string, unknown> =>
-    Object.defineProperties({ trustedRootWallets: [WALLET], refusalSuite: 'warn' }, { ...Object.getOwnPropertyDescriptors(delegation), ...Object.getOwnPropertyDescriptors(over) });
+    Object.defineProperties({ trustedRootWallets: [WALLET], refusalSuite: personGrantRefusals('warn') }, { ...Object.getOwnPropertyDescriptors(delegation), ...Object.getOwnPropertyDescriptors(over) });
   return (over: Record<string, unknown> = {}) => createKyaOsMiddleware({ identity, session: { sessionTtlMinutes: 60 }, delegation: merged(over) as never }, crypto);
 }
 const quietly = () => vi.spyOn(logger, 'error').mockImplementation(() => undefined);
@@ -67,7 +68,7 @@ describe('once for a server and its settings, whatever state a hook has', () => 
   });
 
   it('checks a replacement resolver at startup even when the server DID and plain settings match', async () => {
-    const make = await serverOf({ refusalSuite: 'enforce' });
+    const make = await serverOf({ refusalSuite: personGrantRefusals('enforce') });
     const blocked = make({ statusListResolver: { checkStatus: async () => true } });
     const clear = make({ statusListResolver: { checkStatus: async () => false } });
     const error = quietly();

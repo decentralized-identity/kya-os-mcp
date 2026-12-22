@@ -10,7 +10,8 @@ import { performance } from 'node:perf_hooks';
 import { version } from 'node:process';
 import { setTimeout as delay } from 'node:timers/promises';
 import { parseArgs } from 'node:util';
-import { NodeCryptoProvider, createKyaOsMiddleware, createKyaOsTransport, logger } from '../dist/index.js';
+import { NodeCryptoProvider, createKyaOsMiddleware, createKyaOsTransport, logger } from '@kya-os/mcp';
+import { personGrantRefusals } from '@kya-os/mcp/middleware/testing';
 
 const { values } = parseArgs({ options: { 'slow-hook': { type: 'boolean' } } });
 const trials = 35;
@@ -20,7 +21,7 @@ const keys = await provider.generateKeyPair();
 const wallets = { trustedRootWallets: ['did:web:wallet.example'] };
 logger.configure({ level: 'error' });
 
-async function measure(name, { freshDid, freshProvider, noWallet, hookMs } = {}) {
+async function measure(name, { freshDid, freshProvider, noWallet, optIn, hookMs }) {
   let calls = 0;
   const revocationChecker = {
     async isRevoked() {
@@ -30,6 +31,7 @@ async function measure(name, { freshDid, freshProvider, noWallet, hookMs } = {})
     },
   };
   const delegation = noWallet ? { trustedRootIssuers: ['did:web:issuer.example'] } : { ...wallets };
+  if (optIn) delegation.refusalSuite = personGrantRefusals('strict');
   if (hookMs !== undefined) delegation.revocationChecker = revocationChecker;
   const samples = [];
   let previous;
@@ -48,15 +50,18 @@ async function measure(name, { freshDid, freshProvider, noWallet, hookMs } = {})
     await transport.close();
 
     const report = middleware.refusalReport();
-    if (noWallet) assert.equal(report, undefined);
-    else {
+    if (!optIn) {
+      assert.equal(report, undefined);
+      assert.equal(calls, 0);
+    } else {
       assert.equal(report.status, 'passed');
       assert.equal(report.control, 'admitted');
       assert.equal(report.cases.length, 22);
-      if (previous) assert.equal(report === previous, !freshDid && !freshProvider, name);
+      const cached = previous !== undefined && !freshDid && !freshProvider;
+      assert.equal(report === previous, cached, name);
+      if (hookMs !== undefined) assert.equal(calls > 0, !cached, name);
       previous = report;
     }
-    if (hookMs !== undefined) assert.ok(calls > 0);
     if (i >= 0) {
       samples.push(elapsed);
       hookCalls += calls;
@@ -69,8 +74,9 @@ async function measure(name, { freshDid, freshProvider, noWallet, hookMs } = {})
 
 log(`Node ${version} · ${trials} starts per case after ${warmups} warmups`);
 await measure('no-wallet', { noWallet: true });
-await measure('uncached', { freshDid: true });
-await measure('cached');
-await measure('new-provider', { freshProvider: true });
-await measure('local-hook', { freshDid: true, hookMs: 0 });
-if (values['slow-hook']) await measure('slow-hook', { freshDid: true, hookMs: 10 });
+await measure('wallet-default', { freshDid: true, hookMs: 0 });
+await measure('strict-uncached', { optIn: true, freshDid: true });
+await measure('strict-cached', { optIn: true, hookMs: 0 });
+await measure('strict-provider', { optIn: true, freshProvider: true });
+await measure('strict-local', { optIn: true, freshDid: true, hookMs: 0 });
+if (values['slow-hook']) await measure('strict-slow', { optIn: true, freshDid: true, hookMs: 10 });

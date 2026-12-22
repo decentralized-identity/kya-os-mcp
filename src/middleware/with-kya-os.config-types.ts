@@ -19,7 +19,7 @@ export interface KyaOsAuditTrail {
   /** Opt in to recording bounded tool names; omitted by the privacy-minimal default. */
   includeToolNames?: boolean;
 }
-import type { RefusalSuiteMode } from "./person-grant-probe-kit.js";
+import type { RefusalSuite } from "./person-grant-probe-kit.js";
 import type { GrantStore } from "../providers/grant-store.js";
 import type { SessionConfig } from "../session/manager.js";
 import type { DIDResolver, StatusListResolver } from "../delegation/vc-verifier.js";
@@ -221,12 +221,12 @@ export interface KyaOsDelegationConfig {
    */
   allowAnyRootIssuer?: boolean;
   /**
-   * With `trustedRootWallets`, check grants at transport startup (up to 15 seconds including host hooks).
-   * Default `enforce` blocks a known bad admission. `strict` requires a pass, `warn` logs and `off` skips.
-   * Reuse the server DID, settings and hook instances to share a run. Low-level hosts can call
-   * `runPersonGrantRefusals` directly. See UPGRADING.md for deployment and failure handling.
+   * Optional transport startup check for servers with `trustedRootWallets`. Off by default.
+   * Import `personGrantRefusals` from `@kya-os/mcp/middleware/testing` and set
+   * `refusalSuite: personGrantRefusals("strict")` to require a pass before serving.
+   * Prefer running `runPersonGrantRefusals` at deployment. See UPGRADING.md.
    */
-  refusalSuite?: RefusalSuiteMode;
+  refusalSuite?: "off" | RefusalSuite;
   /**
    * Local cost limit: the most credentials this server will verify in one
    * delegation chain, root to leaf inclusive, checked once the chain is

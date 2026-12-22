@@ -335,8 +335,8 @@ export interface KyaOsMiddleware
     KyaOsProofAttacher,
     KyaOsDelegationGate {
   /**
-   * What the refusal suite of `kya-person-grant-1` found when this server started (`delegation.refusalSuite`), or `undefined` before it ran or
-   * where it does not run. See `runPersonGrantRefusals`.
+   * Report from an opt-in startup check, or `undefined` until one completes.
+   * A deployment check returns its own report and leaves this value unchanged.
    */
   refusalReport?(): PersonGrantRefusalReport | undefined;
 

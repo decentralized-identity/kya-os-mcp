@@ -224,8 +224,6 @@ export async function aWorld(shopSets: Pick<KyaOsDelegationConfig, 'holderBindin
       delegation: {
         ...shopSets,
         trustedRootWallets: [WALLET],
-        // The status resolver below is a stub the cases drive, which clears or stops every entry as they say: the refusal suite is for a resolver that answers for a list.
-        refusalSuite: 'off',
         didResolver: { resolve: async (did) => documents.get(did) ?? null },
         statusListResolver: {
           checkStatus: async () => {

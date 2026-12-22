@@ -58,15 +58,6 @@ export {
 } from './presented-grant-check.js';
 
 export {
-  runPersonGrantRefusals,
-  PersonGrantRefusalError,
-  type PersonGrantRefusalCase,
-  type PersonGrantRefusalOptions,
-  type PersonGrantRefusalOutcome,
-  type PersonGrantRefusalReport,
-} from './person-grant-refusals.js';
-
-export {
   createKyaOsTransport,
   type Transport,
   type JSONRPCMessage,

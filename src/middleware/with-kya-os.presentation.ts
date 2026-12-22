@@ -38,8 +38,7 @@ import { createDelegationDescriber } from "./with-kya-os.delegation-records.js";
 import type { MiddlewareDeps } from "./with-kya-os.deps.js";
 import { sanitizeForMessage } from "./with-kya-os.helpers.js";
 import { delegationReaders } from "./with-kya-os.readers.js";
-import { createStatusListReader } from "../delegation/status-list-reader.js";
-import { frontedBy, probeKitOf, type ProbeKit } from "./person-grant-probe-kit.js";
+import { probeKitOf } from "./person-grant-probe-kit.js";
 
 /** Whose authority a call is held to: the server it is to, and the roots and the denials that server has. */
 export interface CallTrust {
@@ -84,7 +83,7 @@ export function createPresentationCheck(deps: PresentationDeps, reading: Present
   // Refused at startup, before anything that waits is built.
   const dependencyTimeoutMs = dependencyTimeout(delegationConfig?.dependencyTimeoutMs, "delegation.");
   const totalTimeoutMs = totalTimeout(delegationConfig?.totalTimeoutMs, "delegation.");
-  const { didResolver, statusListResolver } = delegationReaders(delegationConfig, { development, dependencyTimeoutMs, ...reading });
+  const { didResolver, statusListResolver, builtInStatusList } = delegationReaders(delegationConfig, { development, dependencyTimeoutMs, ...reading });
 
   // Checked here, so a refusal names the option as the middleware takes it.
   const cacheTtl = cacheTtlOption(delegationConfig?.verificationCache?.ttlMs, "delegation.verificationCache.ttlMs");
@@ -98,29 +97,8 @@ export function createPresentationCheck(deps: PresentationDeps, reading: Present
       maxCacheSize,
       dependencyTimeoutMs,
     });
-  const verifier = verifierOver(didResolver, statusListResolver, true);
-
-  /**
-   * What reads for a call: the server's own, or, for a probe of the refusal suite, the same settings with the probe's own DIDs and lists in front.
-   * A host's own status list resolver is asked as it is, for the probe's entries too, so a resolver that clears everything is caught; only the
-   * package's own reader is given the probe's lists. No cache is kept for a probe, and none is read.
-   */
-  const probeParts = new WeakMap<ProbeKit, { verifier: DelegationCredentialVerifier; didResolver: DIDResolver; statusListConfigured: boolean }>();
-  const partsFor = (trust: CallTrust): { verifier: DelegationCredentialVerifier; didResolver: DIDResolver; statusListConfigured: boolean } => {
-    const kit = probeKitOf(trust);
-    if (kit === undefined) return { verifier, didResolver, statusListConfigured: statusListResolver !== undefined };
-    let parts = probeParts.get(kit);
-    if (parts === undefined) {
-      const front = frontedBy(kit, didResolver);
-      const statuses =
-        delegationConfig?.statusListResolver !== undefined || statusListResolver === undefined
-          ? statusListResolver
-          : createStatusListReader({ fetchProvider: kit.listFetch, didResolver: front, dependencyTimeoutMs, cacheTtlMs: 0, development, reportFailures: false });
-      parts = { verifier: verifierOver(front, statuses, false), didResolver: front, statusListConfigured: statuses !== undefined };
-      probeParts.set(kit, parts);
-    }
-    return parts;
-  };
+  const readers = { verifier: verifierOver(didResolver, statusListResolver, true), didResolver };
+  const statusListConfigured = statusListResolver !== undefined;
 
   // Refused at startup: a bad value would otherwise boot cleanly and then deny
   // every delegated call, echoing the config detail back to the caller.
@@ -163,8 +141,10 @@ export function createPresentationCheck(deps: PresentationDeps, reading: Present
   ): Promise<{ chain: ChainValidationResult; examined: readonly unknown[]; unreadAncestor?: true }> => {
     let unreadAncestor = false;
     const { serverDid, operatorList, trustedRootIssuers, trustedRootWallets } = trust;
-    const reading = partsFor(trust);
-    const { verifier, didResolver } = reading;
+    // Only private probe trusts can select isolated readers. Ordinary calls reuse the server's readers.
+    const { verifier, didResolver } = probeKitOf(trust)?.readers({
+      didResolver: readers.didResolver, statusListResolver, useFixtureList: builtInStatusList, dependencyTimeoutMs, development, verifierOver,
+    }) ?? readers;
     const snapshotAncestor = (ancestor: DelegationCredential): DelegationCredential => {
       const read = readOnce(ancestor);
       if ("copy" in read) return read.copy as DelegationCredential;
@@ -198,7 +178,7 @@ export function createPresentationCheck(deps: PresentationDeps, reading: Present
         },
         ...(resolveDelegationChain !== undefined ? { resolveDelegationChain } : {}),
         snapshotAncestor,
-        statusListConfigured: reading.statusListConfigured,
+        statusListConfigured,
         revocationChecker: delegationConfig?.revocationChecker,
         ...(operatorList !== undefined ? { operatorList } : {}),
         ...(trustedRootIssuers !== undefined ? { trustedRootIssuers } : {}),

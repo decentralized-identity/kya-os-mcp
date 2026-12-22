@@ -43,7 +43,6 @@ import { sanitizeForMessage } from "./with-kya-os.helpers.js";
 import { assertAtomicNonces, checkHolder, proveBareCall } from "./with-kya-os.holder.js";
 import { createPresentationCheck, type CallTrust } from "./with-kya-os.presentation.js";
 import { registerProbeHost } from "./person-grant-probe-kit.js";
-import { MemoryNonceCacheProvider } from "../providers/memory.js";
 
 /** What {@link createPresentedGrantCheck} is built from: how grants are read, and nothing of whose roots are taken. */
 export interface PresentedGrantCheckOptions {
@@ -382,7 +381,6 @@ export function createPresentedGrantCheck(options: PresentedGrantCheckOptions): 
       trust,
       presentation,
       holderRule: (serverDid, nonces) => ({ serverDid, holderBinding, requestBinding, proofVerifier: proofVerifierFor(serverDid, nonces), hash }),
-      throwawayNonces: () => new MemoryNonceCacheProvider(),
     };
   });
   return checker;

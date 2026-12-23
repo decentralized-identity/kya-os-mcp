@@ -36,8 +36,8 @@ export interface WalletReach {
 
 /** The most of an answer that is read, in bytes: a grant and its note are a few thousand. */
 const MOST_BYTES = 262_144;
-/** The code of a refusal, as it may be told. */
-const CODE = /^[a-z0-9_]{1,64}$/;
+/** The code of a refusal, as it may be told: letters, digits and underscores, as RFC 8935 registers one (section 7.1.1). */
+const CODE = /^\w{1,64}$/;
 
 /**
  * How wallets are reached by `options`, those of `name`, as an error calls them.

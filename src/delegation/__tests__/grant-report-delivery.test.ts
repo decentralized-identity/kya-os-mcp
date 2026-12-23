@@ -197,7 +197,7 @@ describe('reportGrant', () => {
     }
   });
 
-  it.each(['invalid_request', 'invalid_key', 'invalid_issuer', 'invalid_audience', 'authentication_failed', 'access_denied', 'one_of_its_own'])(
+  it.each(['invalid_request', 'invalid_key', 'invalid_issuer', 'invalid_audience', 'authentication_failed', 'access_denied', 'Its_Own2'])(
     'says that the wallet refused, with its code %s', async (err) => {
       const wallet = aWallet({ answer: () => Response.json({ err, description: 'Call 555 0100' }, { status: 400 }) });
       expect(await wallet.report()).toEqual({ state: 'refused', code: err });
@@ -210,6 +210,7 @@ describe('reportGrant', () => {
     ['words for a code', () => Response.json({ err: 'Call 555 0100' }, { status: 400 })],
     ['a code longer than one is', () => Response.json({ err: 'a'.repeat(65) }, { status: 400 })],
     ['a code that is no text', () => Response.json({ err: { toString: 'x' } }, { status: 400 })],
+    ['a code with a line of its own', () => Response.json({ err: 'invalid_key\n' }, { status: 400 })],
     ['a list', () => Response.json(['invalid_key'], { status: 400 })],
     ['what is no JSON', () => new Response('<html>Call 555 0100</html>', { status: 400 })],
     ['nothing', () => new Response(null, { status: 400 })],

@@ -1,26 +1,36 @@
 /**
  * How a wallet is reached, by the agent that hands it a request (../agent/wallet-client.ts) and by the
- * server that reports a grant to it (./report-grant.ts): its DID document names its addresses, and one
- * of them is sent a POST. So nothing here names a wallet.
+ * server that reports a grant to it (./grant-report-delivery.ts): its DID document names its addresses,
+ * and one of them is sent a POST. So nothing here names a wallet.
  *
  * What the network said of a wallet that could not be reached is told to the operator's log alone.
  */
 
 import { logger } from '../logging/index.js';
 import type { FetchProvider } from '../providers/base.js';
+import { RuntimeFetchProvider } from '../providers/runtime-fetch.js';
 import { decodeUtf8, readCappedBody } from '../utils/bounded-read.js';
-import { answerWithinDeadline } from '../utils/deadline.js';
+import { answerWithinDeadline, dependencyTimeout } from '../utils/deadline.js';
+import { developmentMode } from '../utils/development-mode.js';
 import { admittingPrivateHosts, underPrivateNetworkRule } from '../utils/private-network-rule.js';
 import { loggedWords } from '../utils/thrown-words.js';
 import { resolveExplained } from './did-resolution-failure.js';
 import { readGrantRequestService, type GrantRequestService } from './grant-request-service.js';
 
-/** What a wallet is reached through. */
+/** What whoever calls a wallet may set of how it is reached. */
+export interface WalletReachOptions {
+  /** How DID documents are read and the wallet is called. Default the runtime's network. */
+  readonly fetchProvider?: FetchProvider;
+  /** Take a wallet on a private or local host, as a local demo has one. Refused while `NODE_ENV` is `production`. */
+  readonly development?: boolean;
+  /** How long one read, or one call of the wallet, may take, in milliseconds. Default 5,000. */
+  readonly dependencyTimeoutMs?: number;
+}
+
+/** What {@link walletReach} makes of them. */
 export interface WalletReach {
   readonly fetchProvider: FetchProvider;
-  /** Take a wallet on a private or local host. */
   readonly development: boolean;
-  /** How long the reading of its document may take, and how long a POST with its answer, in milliseconds. */
   readonly timeoutMs: number;
 }
 
@@ -28,6 +38,17 @@ export interface WalletReach {
 const MOST_BYTES = 262_144;
 /** The code of a refusal, as it may be told. */
 const CODE = /^[a-z0-9_]{1,64}$/;
+
+/**
+ * How wallets are reached by `options`, those of `name`, as an error calls them.
+ *
+ * @throws {TypeError} for an option that cannot be used, and an `Error` for `development` in production.
+ */
+export function walletReach(options: WalletReachOptions, name: string): WalletReach {
+  const development = developmentMode(options.development, `${name}.development`);
+  const timeoutMs = dependencyTimeout(options.dependencyTimeoutMs, `${name}.`);
+  return { fetchProvider: options.fetchProvider ?? new RuntimeFetchProvider({ development, dependencyTimeoutMs: timeoutMs }), development, timeoutMs };
+}
 
 /** Where `wallet`, a DID, is called; `undefined` where its DID document does not say, and `null` where that could not be read. */
 export async function walletService(wallet: string, reach: WalletReach): Promise<GrantRequestService | undefined | null> {

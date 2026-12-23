@@ -14,7 +14,7 @@ import { RuntimeFetchProvider } from '../../providers/runtime-fetch.js';
 import { closeLoopback, listenOnLoopback } from '../../__tests__/utils/loopback-server.js';
 import { NodeCryptoProvider } from '../../__tests__/utils/node-crypto-provider.js';
 import { GRANT_REPORT_REASONS, readGrantReport, verifyGrantReportSignature, type GrantReportReason } from '../grant-report.js';
-import { reportGrant, type ReportedGrant, type ReportGrantOptions } from '../report-grant.js';
+import { reportGrant, type ReportedGrant, type ReportGrantOptions } from '../grant-report-delivery.js';
 import type { DIDDocument } from '../vc-verifier.types.js';
 import { GRANT, PERSON } from './helpers/grant-reports.js';
 import { NOW, serverAt, SHOP, WALLET } from './helpers/grant-requests.js';
@@ -157,6 +157,7 @@ describe('reportGrant', () => {
     const wallet = aWallet({ read: async () => null });
     expect(await wallet.report()).toEqual({ state: 'unavailable' });
     expect(wallet.sent).toEqual([]);
+    expect(logged.at(-1)).toMatch(/^\[kya-os\] A grant report is not sent: the DID document of the wallet "did:webvh:.+ could not be read$/);
   });
 
   it.each<[string, Parameters<typeof aWallet>[0]]>([
@@ -171,7 +172,7 @@ describe('reportGrant', () => {
     const wallet = aWallet(network);
     expect(await wallet.report({ dependencyTimeoutMs: 40 })).toEqual({ state: 'unavailable' });
     expect(wallet.sent).toHaveLength(network?.read === undefined ? 1 : 0);
-    expect(logged.at(-1)).toMatch(/^\[kya-os\] (?:The DID document of a wallet could not be read|A wallet could not be asked at \S+): \S/);
+    expect(logged).toContainEqual(expect.stringMatching(/^\[kya-os\] (?:The DID document of a wallet could not be read|A wallet could not be asked at \S+): \S/));
   });
 
   it('gives up on a wallet that does not answer once its time is over', async () => {

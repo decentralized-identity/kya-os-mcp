@@ -16,16 +16,14 @@
 
 import type { ReadGrantRequest } from '../delegation/grant-request.js';
 import { generateRequestProof } from '../delegation/holder-binding.js';
+import { walletReach, type WalletReachOptions } from '../delegation/wallet-calls.js';
 import { ATTESTATIONS, NARROWER_GRANT } from '../delegation/agent-accepts.js';
 import {
   KYA_OS_AGENT_ACCEPTS_META_KEY, KYA_OS_DELEGATION_META_KEY, KYA_OS_ENTRY_NOTE_META_KEY, KYA_OS_HOLDER_PROOF_META_KEY, KYA_OS_SHOWING_META_KEY,
 } from '../middleware/request-meta.js';
 import type { ProofAgentIdentity } from '../proof/generator.js';
-import type { CryptoProvider, FetchProvider } from '../providers/base.js';
-import { RuntimeFetchProvider } from '../providers/runtime-fetch.js';
-import { dependencyTimeout } from '../utils/deadline.js';
+import type { CryptoProvider } from '../providers/base.js';
 import { describeValue } from '../utils/describe-value.js';
-import { developmentMode } from '../utils/development-mode.js';
 import { isName, isRecord } from '../utils/guards.js';
 import { sanitizeForMessage } from '../utils/message-text.js';
 import { wholeNumberOption } from '../utils/whole-number-option.js';
@@ -49,7 +47,7 @@ export interface AgentRequest {
 }
 
 /** How {@link createGrantAgent} makes an agent. */
-export interface GrantAgentOptions<Result> {
+export interface GrantAgentOptions<Result> extends WalletReachOptions {
   /** The agent's identity, an Ed25519 did:key: a grant is made out to it, so a new key is a new agent. */
   readonly identity: ProofAgentIdentity;
   readonly crypto: CryptoProvider;
@@ -88,12 +86,6 @@ export interface GrantAgentOptions<Result> {
   readonly onIssuerChange?: (change: IssuerChange, signal: AbortSignal) => boolean | Promise<boolean>;
   /** How long `onIssuerChange` has to answer, in milliseconds, before it counts as a no: a whole number greater than 0. Default 300,000. */
   readonly issuerAnswerMs?: number;
-  /** How DID documents are read and the wallet is called. Default the runtime's network. */
-  readonly fetchProvider?: FetchProvider;
-  /** Take a wallet on a private or local host, as a local demo has one. Refused while `NODE_ENV` is `production`. */
-  readonly development?: boolean;
-  /** How long one read, or one call of the wallet, may take, in milliseconds. Default 5,000. */
-  readonly dependencyTimeoutMs?: number;
 }
 
 /** What an approval has come to. */
@@ -237,10 +229,7 @@ export function createGrantAgent<Result>(options: GrantAgentOptions<Result>): Gr
   if (loopback !== undefined && (loopback.length > LOOPBACK_MAX_LENGTH || !LOOPBACK.test(loopback))) {
     throw new TypeError(`[kya-os] loopback is ${describeValue(loopback)}: it must be http://127.0.0.1:<port>/<path> or http://[::1]:<port>/<path>`);
   }
-  const development = developmentMode(options.development, 'GrantAgentOptions.development');
-  const timeoutMs = dependencyTimeout(options.dependencyTimeoutMs);
-  const fetchProvider = options.fetchProvider ?? new RuntimeFetchProvider({ development, dependencyTimeoutMs: timeoutMs });
-  const caller: WalletCaller = { identity, crypto, fetchProvider, development, timeoutMs };
+  const caller: WalletCaller = { identity, crypto, ...walletReach(options, 'GrantAgentOptions') };
   const name = asAgentName(options.name);
   const said = { ...(name === undefined ? {} : { name }), ...(loopback === undefined ? {} : { loopback }) };
 
@@ -526,7 +515,7 @@ export function createGrantAgent<Result>(options: GrantAgentOptions<Result>): Gr
       const why = refusal?.reason === undefined ? 'Its own log says why' : `It says: ${sanitizeForMessage(refusal.reason)}`;
       throw new GrantAgentError('request_missing', `The server at ${dialled.host} needs a grant, and signed no request for this agent. ${why}`);
     }
-    const asked = await checkedRequest(needed.signedRequest, { server: asking, agentDid: identity.did, dialled, fetchProvider, timeoutMs });
+    const asked = await checkedRequest(needed.signedRequest, { server: asking, agentDid: identity.did, dialled, fetchProvider: caller.fetchProvider, timeoutMs: caller.timeoutMs });
     // What the call needs is the server's unsigned word, taken only as a part of what it signed that it asks.
     const need = needed.scopes.length > 0 && needed.scopes.every((scope) => asked.scopes.includes(scope)) ? needed.scopes : asked.scopes;
     needs.set(named, need);

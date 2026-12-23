@@ -5,17 +5,18 @@
  */
 
 import { logger } from '../logging/index.js';
-import type { FetchProvider } from '../providers/base.js';
-import { RuntimeFetchProvider } from '../providers/runtime-fetch.js';
 import { cancelQuietly } from '../utils/bounded-read.js';
-import { dependencyTimeout } from '../utils/deadline.js';
-import { developmentMode } from '../utils/development-mode.js';
+import { describeValue } from '../utils/describe-value.js';
 import { given } from '../utils/guards.js';
 import type { GrantJwsSigner } from './grant-jws.js';
 import { GRANT_REPORT_TYPE, signGrantReport, type GrantReportReason } from './grant-report.js';
-import { jsonIn, postToWallet, toldCode, walletService } from './wallet-calls.js';
+import { jsonIn, postToWallet, toldCode, walletReach, walletService, type WalletReachOptions } from './wallet-calls.js';
 
-/** The grant a report is of: what `createPresentedGrantCheck` tells of one it verified, as `verdict.grant`. */
+/**
+ * The grant a report is of, as `createPresentedGrantCheck` tells it of one it verified (`verdict.grant`).
+ * A tool behind the gate has the three in its context: `authorization.delegationRef`,
+ * `principal.responsibleParty` and `principal.wallet`.
+ */
 export interface ReportedGrant {
   /** The grant's id. */
   readonly grantId: string;
@@ -26,18 +27,12 @@ export interface ReportedGrant {
 }
 
 /** How {@link reportGrant} signs a report and reaches the wallet. */
-export interface ReportGrantOptions {
+export interface ReportGrantOptions extends WalletReachOptions {
   /**
    * The server's identity, which it signs its grant requests with: the grant names its DID as the
    * audience, and its key is one its DID document lists under `assertionMethod` as `kid`.
    */
   readonly identity: GrantJwsSigner;
-  /** How the wallet's DID document is read and the wallet is called. Default the runtime's network. */
-  readonly fetchProvider?: FetchProvider;
-  /** Take a wallet on a private or local host, as a local demo has one. Refused while `NODE_ENV` is `production`. */
-  readonly development?: boolean;
-  /** How long the reading of the document may take, and how long the call of the wallet, in milliseconds. Default 5,000. */
-  readonly dependencyTimeoutMs?: number;
   /** The time, in whole seconds since the epoch. Default the clock's. */
   readonly now?: number;
 }
@@ -73,15 +68,15 @@ const PASSING: readonly number[] = [408, 429];
 export async function reportGrant(grant: ReportedGrant, reason: GrantReportReason, options: ReportGrantOptions): Promise<GrantReportOutcome> {
   const { grantId, rootIssuer: person, wallet } = grant;
   const { identity, now } = options;
-  const development = developmentMode(options.development, 'ReportGrantOptions.development');
-  const timeoutMs = dependencyTimeout(options.dependencyTimeoutMs, 'ReportGrantOptions.');
+  const reach = walletReach(options, 'ReportGrantOptions');
   if (wallet === undefined) return { state: 'no-address' };
   const report = await signGrantReport({ identity, wallet, person, grantId, reason, now });
 
-  const fetchProvider = options.fetchProvider ?? new RuntimeFetchProvider({ development, dependencyTimeoutMs: timeoutMs });
-  const reach = { fetchProvider, development, timeoutMs };
   const service = await walletService(wallet, reach);
-  if (service === null) return { state: 'unavailable' };
+  if (service === null) {
+    logger.warn(`[kya-os] A grant report is not sent: the DID document of the wallet ${describeValue(wallet)} could not be read`);
+    return { state: 'unavailable' };
+  }
   const address = service?.reports;
   if (address === undefined) return { state: 'no-address' };
   const headers = { 'content-type': `application/${GRANT_REPORT_TYPE}`, accept: 'application/json' };

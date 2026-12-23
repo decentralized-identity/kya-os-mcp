@@ -10,7 +10,7 @@ export function segmentObject(segment: string): Record<string, unknown> | undefi
   if (text === undefined) return undefined;
   try {
     const value = parseStrictJson(text);
-    return isRecord(value) && !Array.isArray(value) ? value : undefined;
+    return isRecord(value) ? value : undefined;
   } catch {
     return undefined;
   }

@@ -24,6 +24,7 @@ import { given, MAX_NAME_LENGTH } from "../utils/guards.js";
 import { isPrivateHost } from "../utils/private-network-rule.js";
 import { loggedWords } from "../utils/thrown-words.js";
 import { BoundedCache } from "../utils/ttl-cache.js";
+import { includesCredentials, urlOf } from "../utils/url.js";
 import type { MiddlewareDeps } from "./with-kya-os.deps.js";
 import { readSheet, type WalletReads } from "./with-kya-os.wallet-sheet.js";
 
@@ -90,19 +91,15 @@ function checkedSettings(setting: unknown, serverDid: string, wallets: readonly 
   const host = didHost(serverDid);
   if (host === undefined) throw refuse(`needs a server whose DID names its host, a did:web or a did:webvh, and this one is ${describeValue(serverDid)}`);
   const address = typeof setting === "string" ? setting : given(setting, "url");
-  let url: URL;
-  try {
-    url = new URL(address as string);
-  } catch {
-    throw refuse(`must be the page's full address, or { url, store } (got url ${describeValue(address)})`);
-  }
+  const url = urlOf(address as string);
+  if (url === undefined) throw refuse(`must be the page's full address, or { url, store } (got url ${describeValue(address)})`);
   if (url.protocol !== "https:" && !(url.protocol === "http:" && isPrivateHost(url.hostname))) {
     throw refuse(`must be an https address, or http on a local host (got ${describeValue(address)})`);
   }
   if (url.host !== host) {
     throw refuse(`is on ${describeValue(url.host)}, and must be on ${describeValue(host)}, the host the server's DID names, or no agent shows it. For a page on another host, redirect there from one on this`);
   }
-  if (url.username !== "" || url.password !== "") throw refuse("must have no user or password in it");
+  if (includesCredentials(url)) throw refuse("must have no user or password in it");
   if (url.href.includes("#")) throw refuse("must have no fragment: the request's id goes there");
   if (url.href.length + 1 + REQUEST_ID_LENGTH > MAX_NAME_LENGTH) throw refuse(`is too long: with a request's id an agent shows at most ${MAX_NAME_LENGTH} characters`);
   const store = typeof setting === "string" ? undefined : given(setting, "store");

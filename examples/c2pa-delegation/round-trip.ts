@@ -163,6 +163,8 @@ async function inspect(file: string, pins: Pins) {
   assert.equal(evidence.requestProof.did, key(pins.agentKey).did);
   console.log('Verified JPEG, pinned test certificate, crop action, grant, request and service signatures.');
   console.log('Agent CAWG endorsement verified. Historical authority undetermined.');
+  // The profile has no field for a publication decision. Absence is not a refusal.
+  console.log('Publication authorization not evaluated.');
   return assertion;
 }
 

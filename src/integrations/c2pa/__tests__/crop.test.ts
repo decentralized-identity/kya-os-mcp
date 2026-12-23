@@ -21,7 +21,7 @@ const manifest: CropManifest = {
   actions: [{ action: 'c2pa.opened' }, { action: 'c2pa.cropped' }],
 };
 
-async function fixture(requestedStory = story) {
+async function fixture(requestedStory = story, allowedAction = ['newsroom.crop']) {
   const server = await makeIdentity();
   const service = server.did;
   const newsroom = identity();
@@ -38,7 +38,7 @@ async function fixture(requestedStory = story) {
 
   const root = hop({
     issuer: newsroom, invoker: DID, id: 'urn:zcap:crop', parentCapability: service,
-    invocationTarget: service, allowedAction: ['newsroom.crop'], validUntil: '2099-01-01T00:00:00Z',
+    invocationTarget: service, allowedAction, validUntil: '2099-01-01T00:00:00Z',
   });
   const { proof: _proof, ...unsigned } = root;
   const issue = (validUntil: string) => DelegationCredentialSchema.parse(
@@ -130,6 +130,21 @@ describe('SPEC-C2PA crop evidence', () => {
       { result: { ...evidence.result, isError: true } }, { result: { ...evidence.result, _meta: {} } },
       { request: { ...evidence.request, params: { ...evidence.request.params, _meta: {} } } },
     ]) expect(() => parseCropEvidence({ ...evidence, ...patch })).toThrow();
+  });
+
+  it('matches an authorized crop without carrying a publication decision', async () => {
+    // Even a grant that also allows publishing only evidences the crop that was requested.
+    const { evidence, policy } = await fixture(story, ['newsroom.crop', 'newsroom.publish']);
+    expect(await findCropBindingMismatch(evidence, manifest, policy)).toBeUndefined();
+    const assertion = createCropAssertion(evidence);
+    expect(assertion.operation).toBe('newsroom.crop');
+
+    const { result } = evidence;
+    const publication = 'approved';
+    const structuredContent = { ...result.structuredContent, publication };
+    expect(() => parseCropEvidence({ ...evidence, publication })).toThrow(/publication/);
+    expect(() => parseCropEvidence({ ...evidence, result: { ...result, structuredContent } })).toThrow(/publication/);
+    expect(() => parseCropAssertion({ ...assertion, publication })).toThrow(/publication/);
   });
 
   it('rejects invalid output digests and non-crop selectors before signing', () => {

@@ -88,7 +88,9 @@ These local pins do not establish public trust or a real-world identity.
 General viewers may report untrusted credentials. The request check uses the
 recorded local observation time and an isolated nonce cache. There is no
 trusted timestamp or live status service. Historical authority remains
-undetermined. Regenerate the fixture after its certificate expires.
+undetermined. The profile carries no publication decision, so the verifier
+reports publication authorization as not evaluated. Regenerate the fixture
+after its certificate expires.
 
 The adapter handles the JPEG layout it produces, with one APP11 segment after
 the JFIF header and a 16 KiB JSON assertion reservation. It reads the SDK's

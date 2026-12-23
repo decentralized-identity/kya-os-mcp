@@ -74,9 +74,10 @@ export async function makeShowing({ request, grant, person, credentials, now }: 
     pad: '',
   };
   const encoder = new TextEncoder();
-  const over = encoder.encode(JSON.stringify(unpadded)).length % PRESENTATION_STEP;
-  const payload: Presentation = { ...unpadded, pad: '0'.repeat(over === 0 ? 0 : PRESENTATION_STEP - over) };
-  const segment = (value: object): string => base64urlEncodeFromBytes(encoder.encode(JSON.stringify(value)));
+  const json = (value: object): Uint8Array => encoder.encode(JSON.stringify(value));
+  const segment = (value: object): string => base64urlEncodeFromBytes(json(value));
+  const lacks = PRESENTATION_STEP - (json(unpadded).length % PRESENTATION_STEP);
+  const payload: Presentation = { ...unpadded, pad: '0'.repeat(lacks % PRESENTATION_STEP) };
   const signed = `${segment({ alg: 'EdDSA', typ: PRESENTATION_TYPE, kid: `${person.did}${PRESENTATION_METHOD}` })}.${segment(payload)}`;
   const data = encoder.encode(signed);
   const signature = person.sign === undefined

@@ -683,7 +683,7 @@ Its payload has the members of [version one](#the-format), unchanged, and these 
 
 | Member | Value |
 | --- | --- |
-| `attestations` | 1 to 4 entries, each of another `type`. An entry has exactly `type`, `issuers`, `purpose` and, for a `KYCCredential` alone, an optional `minLevel` and `maxAgeSeconds`, as in the table above |
+| `attestations` | 1 to 4 entries, each of another `type`. An entry has exactly `type`, `issuers`, `purpose` and an optional `minLevel` and `maxAgeSeconds`, as in the table above. A reader takes the two for a `type` it doesn't know too, so that an agent can carry a request for a kind defined later |
 | `encryptTo` | The key the wallet encrypts its answer to, made for this request: exactly `{ "kty": "EC", "crv": "P-256", "x", "y" }` |
 
 Both are always there in version two and never in version one.

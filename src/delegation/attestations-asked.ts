@@ -27,9 +27,9 @@ export interface AttestationAsked {
   readonly type: string;
   /** The issuers whose credential the server takes, 1 to 8 DIDs, each once. */
   readonly issuers: readonly string[];
-  /** The lowest `verificationLevel` the server takes, for a `KYCCredential` alone. */
+  /** The lowest `verificationLevel` the server takes, for a kind whose credential states one, as a `KYCCredential` does. */
   readonly minLevel?: IdentityAssuranceLevel;
-  /** The oldest check the server takes, in whole seconds since the credential's own issue date, for a `KYCCredential` alone. */
+  /** The oldest check the server takes, in whole seconds since the credential's own issue date. */
   readonly maxAgeSeconds?: number;
   /**
    * Why the server asks: one line of 1 to 140 code points, with no white space at either end, no
@@ -123,7 +123,7 @@ export interface AttestationCheck {
 const PLAIN_DID = /^did:[a-z0-9]+:[^/?#\s]+$/;
 /** The name of a kind of credential. */
 const KIND = /^[A-Z][A-Za-z0-9]{0,63}$/;
-/** A level a `KYCCredential` states: `IDENTITY_ASSURANCE_LEVELS` of the Card, written out so that a reader of requests needs no schema. */
+/** A level a credential states: `IDENTITY_ASSURANCE_LEVELS` of the Card, written out so that a reader of requests needs no schema. */
 const LEVEL = /^IAL[1-3]$/;
 /** Whether `value` is an age a server can ask a check to be under: a whole number of seconds, 1 or more. */
 export const isAge = (value: unknown): value is number => Number.isSafeInteger(value) && (value as number) > 0;
@@ -165,13 +165,17 @@ export function isPurpose(value: unknown): value is string {
 /** Whether `object` has no member but `names`. */
 const hasOnly = (object: Record<string, unknown>, names: readonly string[]): boolean => Object.keys(object).every((name) => names.includes(name));
 
+/**
+ * An entry of any kind may state a level and an age. An agent reads the request it carries by this, and refuses what it cannot read, so a rule that held the
+ * two to the one kind this version defines would close every agent of this release to a later kind. A wallet refuses a kind it does not show.
+ */
 function isAsked(value: unknown): value is AttestationAsked {
   if (!isRecord(value) || !hasOnly(value, ['type', 'issuers', 'minLevel', 'maxAgeSeconds', 'purpose'])) return false;
   const { type, issuers, minLevel, maxAgeSeconds, purpose } = value;
   return (
     typeof type === 'string' && KIND.test(type) && isDidList(issuers, MAX_ATTESTATION_ISSUERS) && isPurpose(purpose) &&
-    (minLevel === undefined || (type === 'KYCCredential' && typeof minLevel === 'string' && LEVEL.test(minLevel))) &&
-    (maxAgeSeconds === undefined || (type === 'KYCCredential' && isAge(maxAgeSeconds)))
+    (minLevel === undefined || (typeof minLevel === 'string' && LEVEL.test(minLevel))) &&
+    (maxAgeSeconds === undefined || isAge(maxAgeSeconds))
   );
 }
 

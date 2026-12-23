@@ -155,7 +155,7 @@ Until the working groups select an interoperable credential profile for this lin
 
 At invocation apply all live KYA-OS checks. Later, a publisher can recompute signature and content checks even after the short request lifetime has elapsed. This archival inspection does not confer live authentication. A verifier unable to separate these checks must report the unavailable result.
 
-Report at least asset integrity, manifest signer trust, agent and service proof validity, delegation linkage, scope, output match, agent endorsement, current credential status and authority at execution. For each include the evidence or reason behind the result. Distinguish a contradiction from missing evidence.
+Report at least asset integrity, manifest signer trust, agent and service proof validity, delegation linkage, scope, output match, agent endorsement, current credential status and authority at execution. For each include the evidence or reason behind the result. Distinguish a contradiction from missing evidence. This profile carries no publication decision, so report publication authorization as not evaluated.
 
 | Observation | Conclusion |
 |---|---|
@@ -189,6 +189,7 @@ Generate the call evidence in TypeScript, assemble the manifest with Rust and ve
 | Sign a request for another story and return success under the original grant | Resource scope fails under the example policy |
 | Supply a valid CAWG signature from an unrelated party | No agent endorsement |
 | Verify after request expiry with only a saved status list | No live authentication or positive historical decision |
+| Valid authorized crop, no publication decision supplied | Content, interaction and scope match, historical authority undetermined, publication authorization not evaluated. Do not report it as pending, refused or approved |
 
 ## 10. Questions for joint review
 

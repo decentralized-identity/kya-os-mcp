@@ -150,9 +150,12 @@ const NOT_IN_A_PURPOSE: readonly (readonly [first: number, last: number])[] = [
 /** Whether each of `words` is there once. */
 export const isOnce = (words: readonly string[]): boolean => new Set(words).size === words.length;
 
+/** Whether `value` is a DID, with no path, query or fragment. */
+export const isPlainDid = (value: unknown): value is string => isName(value) && PLAIN_DID.test(value);
+
 /** Whether `value` is a list of 1 to `most` DIDs, each once, with no path, query or fragment. */
 export function isDidList(value: unknown, most: number): value is string[] {
-  return isListOf(value, (did): did is string => isName(did) && PLAIN_DID.test(did)) && value.length >= 1 && value.length <= most && isOnce(value);
+  return isListOf(value, isPlainDid) && value.length >= 1 && value.length <= most && isOnce(value);
 }
 
 /** Whether `value` is a purpose a wallet can show as the server wrote it, on one line. See {@link AttestationAsked.purpose}. */

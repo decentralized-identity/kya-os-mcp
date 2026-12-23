@@ -26,9 +26,9 @@ import { RuntimeFetchProvider } from '../providers/runtime-fetch.js';
 import { dependencyTimeout } from '../utils/deadline.js';
 import { describeValue } from '../utils/describe-value.js';
 import { developmentMode } from '../utils/development-mode.js';
-import { wholeNumberOption } from '../utils/whole-number-option.js';
-import { isRecord } from '../utils/guards.js';
+import { isName, isRecord } from '../utils/guards.js';
 import { sanitizeForMessage } from '../utils/message-text.js';
+import { wholeNumberOption } from '../utils/whole-number-option.js';
 import { asAgentName } from './agent-name.js';
 import { readGrantCode } from './grant-code.js';
 import { GrantAgentError } from './grant-agent-error.js';
@@ -245,7 +245,7 @@ export function createGrantAgent<Result>(options: GrantAgentOptions<Result>): Gr
   const said = { ...(name === undefined ? {} : { name }), ...(loopback === undefined ? {} : { loopback }) };
 
   const { onIssuerChange } = options;
-  if (options.issuer !== undefined && (typeof options.issuer !== 'string' || options.issuer === '' || options.issuer.length > 2048)) {
+  if (options.issuer !== undefined && !isName(options.issuer)) {
     throw new TypeError(`[kya-os] GrantAgentOptions.issuer requires a 1-2048 character DID (got ${describeValue(options.issuer)})`);
   }
   if (onIssuerChange !== undefined && typeof onIssuerChange !== 'function') {

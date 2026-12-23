@@ -4,31 +4,33 @@ import { buildCardProof, requireProof } from '../../../card/index.js';
 import { DID, NONCE, PROOF_KEY, deps, keypair } from '../../../card/__tests__/proof-helpers.js';
 import { hop, identity, signEddsaJcs2022 } from '../../../card/__tests__/signed-chain-helpers.js';
 import { createDelegationProofVerifier } from '../../../card/delegation-proof.js';
-import { DelegationCredentialSchema } from '../../../card/delegation.js';
+import { DelegationCredentialSchema, type Caveat } from '../../../card/delegation.js';
 import { createDidKeyResolver } from '../../../delegation/did-key-resolver.js';
 import { ProofGenerator } from '../../../proof/generator.js';
 import { jwkFor, makeIdentity, makeVerifier } from '../../../proof/__tests__/helpers/chain-bound-proofs.js';
 import {
-  CROP_PROFILE, createCropAssertion, parseCropAssertion, createCropResult, cropProofOptions, findCropBindingMismatch, parseCropEvidence,
+  CROP_PROFILE, CROP_RECTANGLE_PARAMETER, createCropAssertion, parseCropAssertion, createCropResult, cropProofOptions, findCropBindingMismatch, parseCropEvidence,
   type CropManifest,
 } from '@kya-os/mcp/c2pa';
 
 const source = 'urn:example:photo:17';
 const story = 'urn:example:story:42';
+const rectangle = { x: 20, y: 10, width: 640, height: 480 };
+const cropped = (value: unknown) => ({ action: 'c2pa.cropped', parameters: { [CROP_RECTANGLE_PARAMETER]: value } });
 const manifest: CropManifest = {
   dataHash: 'sha256:' + '1'.repeat(64),
   actionsDigest: 'sha256:' + '2'.repeat(64),
-  actions: [{ action: 'c2pa.opened' }, { action: 'c2pa.cropped' }],
+  actions: [{ action: 'c2pa.opened' }, cropped(rectangle)],
 };
 
-async function fixture(requestedStory = story, allowedAction = ['newsroom.crop']) {
+async function fixture(requestedStory = story, allowedAction = ['newsroom.crop'], limits: { validFrom?: string; validUntil?: string; caveats?: Caveat[] } = {}) {
   const server = await makeIdentity();
   const service = server.did;
   const newsroom = identity();
   const { signer, publicJwk } = await keypair();
   const request = {
     method: 'tools/call',
-    params: { name: 'newsroom.crop', arguments: { source, story: requestedStory, x: 20, y: 10, width: 640, height: 480 } },
+    params: { name: 'newsroom.crop', arguments: { source, story: requestedStory, ...rectangle } },
   };
   const makeRequest = async (nonce: string) => buildCardProof(request, signer, { audience: service, nonce });
   const carrier = await makeRequest(NONCE);
@@ -41,10 +43,12 @@ async function fixture(requestedStory = story, allowedAction = ['newsroom.crop']
     invocationTarget: service, allowedAction, validUntil: '2099-01-01T00:00:00Z',
   });
   const { proof: _proof, ...unsigned } = root;
+  const { caveats, ...window } = limits;
+  const credentialSubject = { ...unsigned.credentialSubject, ...(caveats && { caveats }) };
   const issue = (validUntil: string) => DelegationCredentialSchema.parse(
-    signEddsaJcs2022({ ...unsigned, id: 'urn:example:grant:1', validUntil }, newsroom),
+    signEddsaJcs2022({ ...unsigned, ...window, credentialSubject, id: 'urn:example:grant:1', validUntil }, newsroom),
   );
-  const grant = issue('2099-01-01T00:00:00Z');
+  const grant = issue(limits.validUntil ?? '2099-01-01T00:00:00Z');
   const options = await cropProofOptions(requestProof, grant);
   const result = createCropResult(manifest, 1);
   const responseProof = await new ProofGenerator(server, nodeCrypto).generateProof(
@@ -121,6 +125,36 @@ describe('SPEC-C2PA crop evidence', () => {
     const { evidence, policy } = await fixture('urn:example:story:43');
     expect(await findCropBindingMismatch(evidence, manifest, policy)).toBe('scope');
     expect(await findCropBindingMismatch(evidence, manifest, { ...policy, issuer: DID })).toBe('parties');
+  });
+
+  it('refuses a grant whose window or caveats do not cover the time the service states', async () => {
+    const check = async (limits: Parameters<typeof fixture>[2]) => {
+      const { evidence, policy } = await fixture(story, undefined, limits);
+      return findCropBindingMismatch(evidence, manifest, policy);
+    };
+    const past = '2020-01-01T00:00:00Z';
+    const future = '2098-01-01T00:00:00Z';
+    expect(await check({ validUntil: past })).toBe('grant-window');
+    expect(await check({ validFrom: future })).toBe('grant-window');
+    expect(await check({ caveats: [{ type: 'ValidUntil', date: past }] })).toBe('grant-window');
+    expect(await check({ caveats: [{ type: 'ValidUntil', date: future }] })).toBeUndefined();
+    expect(await check({ caveats: [{ type: 'OnlyStory', story }] })).toBe('grant-caveats');
+    expect(await check({ caveats: [{ type: 'MaxAmount', amount: '5', currency: 'USD' }] })).toBe('grant-caveats');
+  });
+
+  it('requires the selected action to record the requested rectangle', async () => {
+    const { evidence, policy } = await fixture();
+    const compare = (action: CropManifest['actions'][number]) =>
+      findCropBindingMismatch(evidence, { ...manifest, actions: [manifest.actions[0]!, action] }, policy);
+    for (const member of ['x', 'y', 'width', 'height'] as const) {
+      expect(await compare(cropped({ ...rectangle, [member]: rectangle[member] + 1 }))).toBe('rectangle');
+    }
+    const { height: _height, ...partial } = rectangle;
+    for (const value of [undefined, partial, { ...rectangle, unit: 'percent' }]) {
+      expect(await compare(cropped(value))).toBe('rectangle');
+      expect(() => createCropResult({ ...manifest, actions: [cropped(value)] }, 0)).toThrow(TypeError);
+    }
+    expect(await compare({ action: 'c2pa.cropped' })).toBe('rectangle');
   });
 
   it('rejects unknown profiles, hidden metadata, extra grants and failed results', async () => {

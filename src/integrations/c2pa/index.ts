@@ -1,6 +1,6 @@
 /** Experimental SPEC-C2PA §§3–5. No JPEG parser, trust store or live authorization here. */
 import * as z from 'zod';
-import { DelegationCredentialSchema, issuerDid, type DelegationCredential } from '../../card/delegation.js';
+import { DelegationCredentialSchema, issuerDid, validateDelegationChain, type DelegationCredential } from '../../card/delegation.js';
 import { computeRequestHash } from '../../card/proof/canonical.js';
 import { CardProofMetaSchema, PROOF_PROFILE_V1, type CardProofMeta } from '../../card/proof/types.js';
 import { digestDelegationChain } from '../../delegation/chain-digest.js';
@@ -17,8 +17,13 @@ export const DELEGATION_ASSERTION_LABEL = 'org.example.delegation';
 export const CAWG_CROP_PROFILE = 'kya-os-card-crop-v1';
 const TOOL = 'newsroom.crop';
 const ACTION = 'c2pa.cropped';
+/** The c2pa.cropped parameter that records the requested rectangle, in pixels of the oriented input. */
+export const CROP_RECTANGLE_PARAMETER = 'org.kya-os.crop';
 const digest = z.string().refine(isDigest);
 const index = z.number().int().nonnegative();
+const size = z.number().int().positive();
+const rectangle = { x: index, y: index, width: size, height: size };
+const rectangleSchema = z.object(rectangle).strict();
 
 /**
  * Supply independently validated values from the active JPEG claim. dataHash
@@ -28,7 +33,7 @@ const index = z.number().int().nonnegative();
 export interface CropManifest {
   dataHash: string;
   actionsDigest: string;
-  actions: readonly { action: string }[];
+  actions: readonly { action: string; parameters?: Readonly<Record<string, unknown>> }[];
 }
 
 const resultSchema = z.object({
@@ -47,7 +52,7 @@ const requestSchema = z.object({
     name: z.literal(TOOL),
     arguments: z.object({
       source: z.string().min(1), story: z.string().min(1),
-      x: index, y: index, width: z.number().int().positive(), height: z.number().int().positive(),
+      ...rectangle,
     }).strict(),
   }).strict(),
 }).strict();
@@ -104,7 +109,11 @@ export function createCropAssertion(evidence: CropEvidence): CropAssertion {
 /** Prepare the complete MCP result before the service signs the envelope. */
 export function createCropResult(manifest: CropManifest, actionIndex: number): CropEvidence['result'] {
   index.parse(actionIndex);
-  if (manifest.actions[actionIndex]?.action !== ACTION) throw new RangeError('Expected a crop action at this index');
+  const selected = manifest.actions[actionIndex];
+  if (selected?.action !== ACTION) throw new RangeError('Expected a crop action at this index');
+  if (!rectangleSchema.safeParse(selected.parameters?.[CROP_RECTANGLE_PARAMETER]).success) {
+    throw new TypeError(`Expected the crop rectangle in the ${CROP_RECTANGLE_PARAMETER} parameter`);
+  }
   return resultSchema.parse({
     content: [],
     isError: false,
@@ -145,12 +154,15 @@ export interface CropPolicy {
 }
 
 export type CropMismatch = ProofBindingMismatch['binding'] | 'profile' | 'parties' | 'scope'
-  | 'card-request' | 'output' | 'actions' | 'action-index';
+  | 'grant-window' | 'grant-caveats' | 'card-request' | 'output' | 'actions' | 'action-index' | 'rectangle';
 
 /**
  * Compare parsed evidence with independent expectations. As with findBindingMismatch,
  * undefined means only that the values match. It establishes NO signature validity,
  * issuer trust, live authorization, historical authority or CAWG endorsement.
+ * The grant window is held to the time the service states in its proof, with the
+ * default clock tolerance. That time is self-reported, so a match is consistency only.
+ * A caveat other than ValidUntil is refused: this profile has no way to evaluate it.
  * Malformed signed forms may throw. Never treat an exception as a match.
  */
 export async function findCropBindingMismatch(
@@ -179,9 +191,18 @@ export async function findCropBindingMismatch(
     || meta.delegationChainDigest !== policy.delegationChainDigest
     || args.source !== policy.source || args.story !== policy.story) return 'scope';
 
+  // Everything else this validates is compared above, so a refusal here is the grant's time limits.
+  const limits = validateDelegationChain(chain, { now: () => meta.ts * 1000 });
+  if (cap.caveats?.some(caveat => caveat.type !== 'ValidUntil') || limits.unknownCaveats?.length) return 'grant-caveats';
+  if (!limits.ok) return 'grant-window';
+
   const { output, edit } = result.structuredContent;
   if (output.dataHash !== manifest.dataHash) return 'output';
   if (edit.actionsDigest !== manifest.actionsDigest) return 'actions';
-  if (manifest.actions[edit.index]?.action !== edit.action) return 'action-index';
+  const selected = manifest.actions[edit.index];
+  if (selected?.action !== edit.action) return 'action-index';
+  const recorded = rectangleSchema.safeParse(selected.parameters?.[CROP_RECTANGLE_PARAMETER]);
+  if (!recorded.success || recorded.data.x !== args.x || recorded.data.y !== args.y
+    || recorded.data.width !== args.width || recorded.data.height !== args.height) return 'rectangle';
   return undefined;
 }

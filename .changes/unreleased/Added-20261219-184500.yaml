@@ -3,4 +3,4 @@ body: |-
     **Compare a delegated crop with a validated C2PA manifest.**
     The experimental @kya-os/mcp/c2pa export prepares the signed result
     and checks the evidence against independently supplied JPEG digests,
-    actions and policy. Applications provide C2PA and signature validation.
+    actions, crop rectangle, grant limits and policy. Applications provide C2PA and signature validation.

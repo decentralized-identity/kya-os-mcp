@@ -34,7 +34,8 @@ would let that presenter choose the trust policy.
 1. TypeScript creates ephemeral Ed25519 identities, issues a one-hour grant
    and signs the crop request. The agent keeps its private key in TypeScript.
 2. Rust crops the SDK's Apollo 17 fixture to 320 × 240, records the source as
-   a parent and adds the crop to the opening action's assertion. The SDK's
+   a parent and adds the crop to the opening action's assertion. The crop
+   action records the requested rectangle in its `org.kya-os.crop` parameter. The SDK's
    dynamic assertion callback supplies the salted actions digest. Rust sends
    that and the included JPEG digest back before signing the claim.
 3. The service signs the result. TypeScript wraps the evidence in the shared
@@ -45,7 +46,8 @@ would let that presenter choose the trust policy.
    ES256 test key.
 4. A fresh reader checks the claim signature, manifest signer certificate,
    assertion references, included JPEG bytes and CAWG endorsement. TypeScript
-   verifies the grant, request and service signatures and checks local policy.
+   verifies the grant, request and service signatures and checks the
+   rectangle, the grant's time limits and local policy.
 5. The run must reject changed JPEG bytes, changed evidence, the wrong story,
    an unrelated endorser and a substituted certificate pin.
 
@@ -88,7 +90,8 @@ These local pins do not establish public trust or a real-world identity.
 General viewers may report untrusted credentials. The request check uses the
 recorded local observation time and an isolated nonce cache. There is no
 trusted timestamp or live status service. Historical authority remains
-undetermined. The profile carries no publication decision, so the verifier
+undetermined. The example reports the endorsement as verified under a local
+pin and requires one, although the profile makes it optional. The profile carries no publication decision, so the verifier
 reports publication authorization as not evaluated. Regenerate the fixture
 after its certificate expires.
 
@@ -106,6 +109,7 @@ with synthetic manifest values run `pnpm exec vitest run src/integrations/c2pa`.
 After the live guard verifies the agent, delegation, resource policy and status,
 prepare the output and freeze the actions assertion. Supply the values described
 in §4.2 as `manifest`. Use the same action order as the final JPEG.
+The crop action must record the requested rectangle in `CROP_RECTANGLE_PARAMETER`.
 
 ```ts
 import {
@@ -154,7 +158,9 @@ Treat parsing exceptions as failures. Never derive these expectations from the
 JPEG being inspected.
 
 These steps compare bindings and check the retained **service** signature.
-They leave the agent signature, grant signature and caveats, historical status,
+They hold the grant's time limits to the service's stated time and refuse any
+caveat other than `ValidUntil`.
+They leave the agent signature, grant signature, historical status,
 manifest signer trust and any CAWG endorsement to separate checks. Never use a
 match to authorize a live call. Without trusted execution and status evidence,
 historical authority remains undetermined.

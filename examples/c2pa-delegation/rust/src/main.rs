@@ -17,6 +17,7 @@ use std::{
 
 const LABEL: &str = "org.example.delegation";
 const ACTIONS: &str = "c2pa.actions.v2";
+const RECTANGLE: &str = "org.kya-os.crop";
 const SPACE: usize = 16384;
 
 fn one<'a>(refs: impl Iterator<Item = &'a HashedUri>, label: &str) -> Result<&'a HashedUri> {
@@ -121,7 +122,10 @@ fn sign(fixtures: &Path, dest: &Path) -> Result<()> {
         "assertions": [{
             "label": ACTIONS,
             "created": true,
-            "data": { "actions": [{"action": "c2pa.cropped"}] }
+            "data": { "actions": [{
+                "action": "c2pa.cropped",
+                "parameters": { RECTANGLE: {"x": x, "y": y, "width": w, "height": h} }
+            }] }
         }]
     });
     let mut b = Builder::default().with_definition(definition.to_string())?;

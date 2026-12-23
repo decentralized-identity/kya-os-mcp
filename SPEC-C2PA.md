@@ -91,6 +91,8 @@ The following JSON shows the covered request. The fixture uses synthetic identif
 
 Use a [Card delegation credential](./schemas/card-delegation-credential.json) with a top-level `id` so that Core §7.8 defines a `delegationRef`. The root capability names the editing service DID as both `invocationTarget` and `parentCapability`, the agent DID as `invoker`, and `["newsroom.crop"]` as `allowedAction`. For this fixture the newsroom owns that service resource. The verifier pins the newsroom issuer and maps the grant's verified chain digest to the permitted source and story in its local policy. This mapping is an input to the test, not a new credential caveat.
 
+The grant may bound its lifetime with `validFrom`, `validUntil` or a `ValidUntil` caveat. This version defines no evaluation for any other caveat, so a verifier refuses a grant that states one instead of ignoring it.
+
 The agent signs the request for the editing service. The service verifies the caller and grant at invocation, including time, audience, nonce, capability, status and applicable resource limits. The example policy requires the exact tool, source and story. A tool name alone cannot establish a restriction to story 42. If the credential and trusted resource policy cannot establish that restriction, report it as undetermined. A source identifier alone does not prove the bytes of the input photograph.
 
 ### 4.2 Service result
@@ -120,6 +122,7 @@ For this version require exactly one claim-referenced `c2pa.hash.data` and one c
 
 - **Output.** Encode the validated data hash assertion's binary `hash` value as lowercase hex with the prefix `sha256:`. This is the digest of the included JPEG bytes. The claim's hash of the data hash assertion is a different value.
 - **Action.** Set `actionsDigest` to the claim's hashed reference digest for the entire actions assertion, in the same text format. Use the C2PA hashed reference calculation, including any salt. Do not hash a JSON rendering of the actions. The zero-based `index` selects one entry in its `actions` array. Require the selected entry's `action` to equal both the signed value and the mapping for the requested tool, here `newsroom.crop` to `c2pa.cropped`. In this example entry 0 opens the source and entry 1 records the crop.
+- **Rectangle.** The selected `c2pa.cropped` entry carries the experimental parameter `org.kya-os.crop`, an object with exactly the integer members `x`, `y`, `width` and `height`. They have the meaning and values of the request arguments in §4.1. The signed `actionsDigest` covers them. A missing parameter or a different value is a mismatch. The match shows that the request, the service and the manifest state the same rectangle. It does not prove which pixels the service kept.
 
 The service signs the complete result excluding top-level `_meta` using `prf` set to `org.kya-os/response-proof.envelope`. Require signed `requestProofDigest`, `delegationRef`, `delegationChainDigest`, `requestHash` and `responseHash`. Follow Entity Card §8.9 for the service audience and sessionless proof. Only a successful result qualifies. A denial, challenge, step-up or tool error cannot establish an edit.
 
@@ -139,8 +142,8 @@ Apply local size and parsing limits before processing untrusted evidence. Record
 1. **Asset.** Validate the active claim, signature, referenced assertions and hard binding against the received JPEG with a C2PA validator. Report signer trust separately. Resolve §3 and §4 references only in that claim. Evidence from an ingredient cannot authorize the active asset.
 2. **Parties.** Establish the expected service and permissible grant issuers from local policy. Apply Entity Card §§10.5 and 11, including root admission, key purposes, issuer authority and the terminal delegate's match to the request signer. Follow the prescribed resolution order and SafeFetch rules. Never fall back to a different chain when the carried one fails.
 3. **Call.** Verify both signatures and recompute the request hashes from the same request using each profile's own encoding. The Card uses `sha-256=:…:` and Core uses `sha256:…`. Check the request audience against the service signer and the response audience against Entity Card §8.9. If `clientDid` is signed, require it to equal the request signer DID. Recompute `delegationRef`, `delegationChainDigest` and `requestProofDigest` under Core §7.8 from the presented proof and grant. A matching credential ID alone is insufficient.
-4. **Decision.** Verify the envelope profile, result hash and successful outcome under Core §7. Check the requested operation and resources against the grant and policy independently of the server's decision.
-5. **Output.** Recompute both comparisons in §4.2. Reject a missing, non-integer, negative or out-of-range index. The service signature must cover all selectors. Report endorsement separately under §6.
+4. **Decision.** Verify the envelope profile, result hash and successful outcome under Core §7. Check the requested operation and resources against the grant and policy independently of the server's decision. Require the grant window to cover the response proof's `ts`, and refuse a caveat that cannot be evaluated (§4.1). That time is the service's own statement, so this check can expose a contradiction but cannot establish historical authority.
+5. **Output.** Recompute the output, action and rectangle comparisons in §4.2. Reject a missing, non-integer, negative or out-of-range index. The service signature must cover all selectors. Report endorsement separately under §6.
 6. **Time.** Apply §7. Preserve unknowns in the report. Never turn an archived proof into a fresh tool invocation or record it in a live nonce cache.
 
 ## 6. What did the agent sign?
@@ -149,7 +152,14 @@ The request precedes the edit. Its signature cannot establish that the agent saw
 
 For a separate endorsement experiment, have the agent sign a CAWG Identity Assertion whose signer payload references the active hard binding, the selected actions assertion and the evidence assertion. Verify all three hashed references and the CAWG signature. Require a verified link from the signing identity to the terminal delegate. A manifest creator signing with its own certificate cannot supply that link by naming the agent.
 
-Until the working groups select an interoperable credential profile for this link, report endorsement as absent, unverified or invalid as applicable. Do not infer it from the base example. No new CAWG signature type or assertion label is defined here.
+Report endorsement as one of the following. Do not infer it from the base example.
+
+- **Absent.** The active manifest has no identity assertion covering the three references.
+- **Invalid.** A reference or the CAWG signature fails, or the signing key is known to differ from the terminal delegate's.
+- **Unverified.** The signature holds, but the verifier has no trusted link from the signing identity to the terminal delegate.
+- **Verified under a local pin.** The signature and references hold, the verifier obtained the exact signing certificate outside the JPEG, and that certificate's key is the terminal delegate's request key.
+
+A local pin is the verifier's own configuration. It establishes neither public trust nor a real-world identity, and another verifier may report the same assertion as unverified. The working groups have yet to select an interoperable credential profile for this link. Endorsement is optional in this profile. A verifier may require it by local policy, as the accompanying JPEG example does. No new CAWG signature type or assertion label is defined here.
 
 ## 7. Time, status and relying-party decisions
 
@@ -163,6 +173,7 @@ Report at least asset integrity, manifest signer trust, agent and service proof 
 | Only a signed clear status snapshot is available | The issuer made a status statement. Its currency at execution is unknown. |
 | A trusted timestamp covers the claim | The signed claim existed by that time. This alone does not date execution or establish revocation status. |
 | A grant is revoked today | Report current revocation. Determine earlier authority separately using effective times and historical evidence. |
+| The service's signed time is outside the grant window | The evidence contradicts itself. Scope fails without any trusted time. |
 | Trusted evidence places execution outside the grant window | Authority at execution fails. |
 
 The base fixture supplies no historical authorization policy. A positive historical decision requires an independently trusted execution time or bounded interval, applicable key and grant validity, status evidence covering that interval, and evidence for any required live checks. Self-reported times alone cannot satisfy this rule. Never use an undetermined result to grant permission.
@@ -187,6 +198,9 @@ Generate the call evidence in TypeScript, assemble the manifest with Rust and ve
 | Substitute a second signed request for the same arguments with a fresh nonce | Request proof digest mismatch |
 | Supply a body-only response proof | Unsupported coverage for the output statement |
 | Sign a request for another story and return success under the original grant | Resource scope fails under the example policy |
+| State a service time outside the grant window, or add a caveat other than `ValidUntil` to the grant | Grant limits fail |
+| Omit the recorded rectangle, or record one that differs from the request | Rectangle mismatch |
+| Add the requesting agent's CAWG endorsement, with its certificate pinned by the verifier | Endorsement verified under a local pin |
 | Supply a valid CAWG signature from an unrelated party | No agent endorsement |
 | Verify after request expiry with only a saved status list | No live authentication or positive historical decision |
 | Valid authorized crop, no publication decision supplied | Content, interaction and scope match, historical authority undetermined, publication authorization not evaluated. Do not report it as pending, refused or approved |

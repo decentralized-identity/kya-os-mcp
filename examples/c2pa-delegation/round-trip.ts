@@ -13,7 +13,7 @@ import {
   signDelegationCredential, verifyCardProof, ZCAP_CONTEXT,
 } from '@kya-os/mcp/card';
 import {
-  CROP_PROFILE, createCropAssertion, parseCropAssertion, createCropResult, cropProofOptions, findCropBindingMismatch, parseCropEvidence,
+  CROP_PROFILE, CROP_RECTANGLE_PARAMETER, createCropAssertion, parseCropAssertion, createCropResult, cropProofOptions, findCropBindingMismatch, parseCropEvidence,
   type CropManifest, type CropPolicy,
 } from '@kya-os/mcp/c2pa';
 import { ProofGenerator, ProofVerifier } from '@kya-os/mcp/proof';
@@ -27,6 +27,7 @@ const binary = resolve('examples/c2pa-delegation/rust/target/debug/kya-crop');
 const source = 'urn:example:earth-apollo17';
 const story = 'urn:example:story:42';
 const args = { source, story, x: 20, y: 10, width: 320, height: 240 };
+const rectangle = { x: args.x, y: args.y, width: args.width, height: args.height };
 const request = { method: 'tools/call', params: { name: 'newsroom.crop', arguments: args } };
 
 function key(publicKey: string) {
@@ -105,7 +106,10 @@ async function issue(file: string, otherEndorser?: Awaited<ReturnType<typeof par
     const line = await messages.next();
     assert(!line.done, 'No signing challenge from Rust');
     const hashes = JSON.parse(line.value);
-    const result = createCropResult({ ...hashes, actions: [{ action: 'c2pa.opened' }, { action: 'c2pa.cropped' }] }, 1);
+    const result = createCropResult({ ...hashes, actions: [
+      { action: 'c2pa.opened' },
+      { action: 'c2pa.cropped', parameters: { [CROP_RECTANGLE_PARAMETER]: rectangle } },
+    ] }, 1);
     const responseProof = await new ProofGenerator(server, crypto).generateProof(
       request, { data: result }, { audience: server.did }, options,
     );
@@ -161,8 +165,9 @@ async function inspect(file: string, pins: Pins) {
   // Independently require its public key to be the Card proof signer's.
   checkAgentCertificate(pins.agentCertificate, pins.agentKey);
   assert.equal(evidence.requestProof.did, key(pins.agentKey).did);
-  console.log('Verified JPEG, pinned test certificate, crop action, grant, request and service signatures.');
-  console.log('Agent CAWG endorsement verified. Historical authority undetermined.');
+  console.log('Verified JPEG, pinned test certificate, crop action and rectangle, grant, request and service signatures.');
+  console.log("The grant window covers the service's stated time. Current credential status not checked.");
+  console.log('Agent CAWG endorsement verified under a local pin. Historical authority undetermined.');
   // The profile has no field for a publication decision. Absence is not a refusal.
   console.log('Publication authorization not evaluated.');
   return assertion;

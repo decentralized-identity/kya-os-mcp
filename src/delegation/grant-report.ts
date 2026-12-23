@@ -11,17 +11,20 @@
  * message of their wallet's would be a way to deceive them.
  *
  * A reader passes over a member it does not know, as RFC 7519 and RFC 8417 ask, where a grant request
- * with one is refused: nobody is shown a report as it was signed. An `exp` refuses it, since a report
- * says what has happened, which does not come to an end.
+ * with one is refused: nobody is shown a report as it was signed. It reads a reason it does not know as
+ * `other` and gives nobody the text of it, so a later release can add one and a wallet that has not
+ * learned it still ends the grant: the event is what counts, and the reason only says more. An `exp`
+ * refuses a report, since it says what has happened, which does not come to an end.
  *
- * The server sends one with `reportGrant` (./report-grant.ts), which signs it with
+ * The server sends one with `reportGrant` (./grant-report-delivery.ts), which signs it with
  * {@link signGrantReport}. The wallet reads it with {@link readGrantReport}, holds it to its own DID and
  * clock ({@link grantReportFault}), and only then reads the server's DID document for the signature
  * ({@link verifyGrantReportSignature}). Any server can sign a report of any grant, so the wallet then ends
  * the grant only where that grant is the person's own and names the report's `iss` as its audience.
  */
 
-import { given, isListOf, isName, isOneOf, isRecord, isWholeFrom } from '../utils/guards.js';
+import { describeValue } from '../utils/describe-value.js';
+import { given, isListOf, isName, isOneOf, isRecord, isTextWithin, isWholeFrom } from '../utils/guards.js';
 import type { Checked } from '../utils/refusal.js';
 import { isPlainDid } from './attestations-asked.js';
 import {
@@ -55,6 +58,8 @@ export const GRANT_REPORT_REASONS = ['too_many_calls', 'not_allowed', 'key_at_ri
 /** One of {@link GRANT_REPORT_REASONS}. */
 export type GrantReportReason = (typeof GRANT_REPORT_REASONS)[number];
 
+/** The longest reason a reader takes, in characters. */
+const MAX_REASON_LENGTH = 64;
 /** The form of a subject that is a JWT, by its issuer and its id (OpenID Shared Signals Framework 1.0, section 3.5.1). */
 const GRANT_SUBJECT = 'jwt_id';
 
@@ -87,6 +92,7 @@ export interface ReadGrantReport {
   readonly person: string;
   /** The id of the grant. */
   readonly grantId: string;
+  /** Why the server reports it: `other` for a reason this release does not know. */
   readonly reason: GrantReportReason;
   /** The method of the server's DID the header names. */
   readonly kid: string;
@@ -99,8 +105,11 @@ interface ReportPayload {
   readonly jti: string;
   readonly iat: number;
   readonly sub_id: { readonly format: typeof GRANT_SUBJECT; readonly iss: string; readonly jti: string };
-  readonly events: { readonly [GRANT_REPORTED_EVENT]: { readonly reason: GrantReportReason } };
+  readonly events: { readonly [GRANT_REPORTED_EVENT]: { readonly reason: string } };
 }
+
+/** The reason `events` states for our event, as it came, or `undefined` where it has none. */
+const reasonIn = (events: unknown): unknown => given(given(events, GRANT_REPORTED_EVENT), 'reason');
 
 /** What a payload's members are held to, in the order they are asked. One that is not here is passed over. */
 const PAYLOAD_RULES = {
@@ -113,7 +122,10 @@ const PAYLOAD_RULES = {
   // RFC 9493 lets a subject have no member that its form does not describe.
   sub_id: (value) =>
     isRecord(value) && Object.keys(value).length === 3 && value.format === GRANT_SUBJECT && isPlainDid(value.iss) && isName(value.jti),
-  events: (value) => isOneOf(GRANT_REPORT_REASONS, given(given(value, GRANT_REPORTED_EVENT), 'reason')),
+  events: (value) => {
+    const reason = reasonIn(value);
+    return isTextWithin(reason, MAX_REASON_LENGTH) && reason !== '';
+  },
 } satisfies Readonly<Record<keyof ReportPayload | 'exp', PayloadRules[string]>>;
 
 const FORMAT: GrantJwsFormat = {
@@ -125,11 +137,15 @@ const FORMAT: GrantJwsFormat = {
 /**
  * Sign a report of the grant `grantId`, which `person` gave through `wallet`, as a compact JWS.
  *
- * @throws {TypeError} naming the member the format does not take, such as `iss` for a server whose DID
- *   names no host, `aud` for a wallet that is no DID, `sub_id` for a person who is none, and `events` for
- *   a reason that is not one of {@link GRANT_REPORT_REASONS}.
+ * @throws {TypeError} for a reason that is not one of {@link GRANT_REPORT_REASONS}, and naming the member
+ *   the format does not take, such as `iss` for a server whose DID names no host, `aud` for a wallet that
+ *   is no DID, and `sub_id` for a person who is none.
  */
 export async function signGrantReport({ identity, wallet, person, grantId, reason, now }: GrantReportInput): Promise<string> {
+  // A reader takes more, so that a later release can add a reason. A server signs only one of these.
+  if (!isOneOf(GRANT_REPORT_REASONS, reason)) {
+    throw new TypeError(`[kya-os] A grant report cannot be signed: its reason, ${describeValue(reason)}, is not one of ${GRANT_REPORT_REASONS.join(', ')}`);
+  }
   const payload: ReportPayload = {
     iss: identity.did,
     aud: wallet,
@@ -150,6 +166,7 @@ export function readGrantReport(report: unknown): ReadGrantReport | undefined {
   const read = readGrantJws(FORMAT, report) as (ReportPayload & { readonly kid: string }) | undefined;
   if (read === undefined) return undefined;
   const { iss, aud, jti, iat, sub_id: grant, events, kid } = read;
+  const reason = reasonIn(events);
   return {
     iss,
     aud: typeof aud === 'string' ? [aud] : aud,
@@ -157,7 +174,7 @@ export function readGrantReport(report: unknown): ReadGrantReport | undefined {
     iat,
     person: grant.iss,
     grantId: grant.jti,
-    reason: events[GRANT_REPORTED_EVENT].reason,
+    reason: isOneOf(GRANT_REPORT_REASONS, reason) ? reason : 'other',
     kid,
   };
 }

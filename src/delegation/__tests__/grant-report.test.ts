@@ -71,7 +71,7 @@ describe('signGrantReport', () => {
     ['a wallet that is no DID', () => ({ wallet: 'https://wallet.example' }), /aud/],
     ['a person who is no DID', () => ({ person: 'person@example.com' }), /sub_id/],
     ['a grant with no id', () => ({ grantId: '' }), /sub_id/],
-    ['a reason of its own', () => ({ reason: 'The agent was rude' as 'other' }), /events/],
+    ['a reason of its own', () => ({ reason: 'The agent was rude' as 'other' }), /reason/],
     ['a time that is no whole number', () => ({ now: NOW + 0.5 }), /iat/],
     ['more characters than a reader takes', () => ({ person: `did:web:${'a'.repeat(2000)}`, grantId: 'a'.repeat(2000) }), /4096/],
   ])('throws, naming what is wrong, for %s', async (_what, changed, member) => {
@@ -98,6 +98,14 @@ describe('readGrantReport', () => {
     ['a member of the event it does not know', { events: { [EVENT]: { reason: 'too_many_calls', count: 7 } } }],
   ])('passes over %s', async (_what, changed) => {
     expect(await readOf(changed)).toEqual(READ);
+  });
+
+  it('takes a reason of a later release as another, and gives nobody the text of it', async () => {
+    for (const reason of ['sent_too_much', 'Call 555 0100', 'constructor', 'OTHER', 'a'.repeat(64)]) {
+      const read = await readOf({ events: { [EVENT]: { reason } } });
+      expect(read).toEqual({ ...READ, reason: 'other' });
+      expect(JSON.stringify(read)).not.toContain(reason);
+    }
   });
 
   it.each<[string, Record<string, unknown>]>([
@@ -141,9 +149,10 @@ describe('readGrantReport', () => {
     ['another event alone', { events: { 'https://other.example/event': { reason: 'other' } } }],
     ['an event that is text', { events: { [EVENT]: 'other' } }],
     ['no reason', { events: { [EVENT]: {} } }],
-    ['a reason it does not know', { events: { [EVENT]: { reason: 'rude' } } }],
+    ['an empty reason', { events: { [EVENT]: { reason: '' } } }],
+    ['a reason longer than one is', { events: { [EVENT]: { reason: 'a'.repeat(65) } } }],
     ['a list for a reason', { events: { [EVENT]: { reason: ['other'] } } }],
-    ['the name of a member every object has for a reason', { events: { [EVENT]: { reason: 'constructor' } } }],
+    ['a reason that is nothing', { events: { [EVENT]: { reason: null } } }],
   ])('refuses a payload with %s', async (_what, changed) => {
     expect(await readOf(changed)).toBeUndefined();
   });
@@ -223,6 +232,11 @@ describe('verifyGrantReportSignature', () => {
     asked.length = 0;
     expect(await verifyGrantReportSignature(await report(), { didResolver: resolving(document) })).toEqual({ valid: true });
     expect(asked).toEqual([SHOP]);
+  });
+
+  it('holds for a report with a reason of a later release, so that a wallet of this one still acts on it', async () => {
+    const later = await signedBy(key, reportHeader(key), reportPayload({ events: { [EVENT]: { reason: 'sent_too_much' } } }));
+    expect(await verifyGrantReportSignature(later, { didResolver: resolving(document) })).toEqual({ valid: true });
   });
 
   it('refuses a report another key signed, and one changed after it was signed', async () => {

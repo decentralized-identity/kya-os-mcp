@@ -243,7 +243,7 @@ describe('reportGrant', () => {
   });
 
   it.each<[string, () => { options?: Partial<ReportGrantOptions>; grant?: ReportedGrant; reason?: GrantReportReason }, RegExp]>([
-    ['a reason of its own', () => ({ reason: 'The agent was rude' as 'other' }), /events/],
+    ['a reason of its own', () => ({ reason: 'The agent was rude' as 'other' }), /reason/],
     ['a server whose DID names no host', () => ({ options: { identity: { ...key, did: 'did:key:z6Mk', kid: 'did:key:z6Mk#z6Mk' } } }), /iss/],
     ['a wallet that is no DID', () => ({ grant: { ...GIVEN, wallet: 'https://wallet.example' } }), /aud/],
     ['a time that is none', () => ({ options: { now: 1.5 } }), /iat/],

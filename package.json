@@ -124,6 +124,8 @@
     "CHANGELOG.md",
     "AUDITABILITY.md",
     "CONFORMANCE.md",
+    "conformance/PROFILES.md",
+    "conformance/profile-map.json",
     "SPEC.md",
     "SPEC-*.md",
     "REFERENCE-IMPLEMENTATION.md",

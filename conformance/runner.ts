@@ -16,9 +16,8 @@
  * normative suite and the reference suite"). An `agent-deployment` or
  * `workload-identity` vector (suite 1.18.0 or later) needs the adapter's `code`
  * and `transient`, and what it states of a credential it verified, to match the
- * vector's `expectedReport`; the runner skips such a vector, and counts it as
- * skipped, for an adapter that has no method for its category, as the profile
- * is optional.
+ * vector's `expectedReport`. Missing methods prevent a complete pass. A missing
+ * method for a declared workload role is a failure.
  *
  * The runner is implementation-agnostic: it never imports `@kya-os/mcp`. To run
  * the reference implementation, pass {@link ./reference-adapter}; a third party
@@ -28,24 +27,15 @@
 import type {
   AdapterResult,
   AgentDeploymentInput,
-  AuditIntegrityInput,
-  CardProofInput,
   ConformanceAdapter,
   ConformanceVector,
-  DelegationChainInput,
-  DidResolutionInput,
-  DidWebvhResolutionInput,
   EntityCardExpectation,
   EntityCardInput,
   EntityCardReport,
   ExpectedCode,
   ExpectedOutcome,
-  NegotiationInput,
-  SignedProofInput,
-  SignedProofKeyInput,
-  StatusListInput,
+  PartialConformanceAdapter,
   WorkloadExpectation,
-  WorkloadIdentityInput,
   WorkloadRole,
 } from './types.js';
 
@@ -54,7 +44,7 @@ export interface VectorRunResult {
   category: ConformanceVector['category'];
   description: string;
   expected: ExpectedOutcome;
-  /** The adapter's outcome; `error` when it threw, and `skipped` when it has no method for the vector's category. */
+  /** Missing methods are skipped unless the adapter's workload roles require a failure. */
   actual: ExpectedOutcome | 'error' | 'skipped';
   ok: boolean;
   detail?: string;
@@ -65,10 +55,7 @@ export interface ConformanceReport {
   total: number;
   passed: number;
   failed: number;
-  /**
-   * The vectors of an optional category the adapter has no method for (suite 1.18.0 or later: an
-   * `agent-deployment` or `workload-identity` vector), which it neither passed nor failed.
-   */
+  /** Checks omitted by the adapter, counted separately from passes and failures. */
   skipped: number;
   /** Checks with an actual verdict or an adapter error. */
   executed: number;
@@ -77,7 +64,7 @@ export interface ConformanceReport {
   declaredRoles: WorkloadRole[];
   /**
    * How the adapter's `roles` is not a list of roles, when it is not: an entry that is no role, a
-   * value that is no list, or a `roles` that threw when read. A vector of an optional category whose
+   * value that is no list, or a `roles` that threw when read. A vector of a workload category whose
    * method is missing then fails rather than being skipped.
    */
   rolesError?: string;
@@ -127,16 +114,30 @@ function servedDeploymentInput(input: AgentDeploymentInput, resolutions: { count
   };
 }
 
-type OptionalMethod = 'verifyAgentDeployment' | 'verifyWorkloadIdentity';
+type AdapterMethod = Exclude<keyof ConformanceAdapter, 'name' | 'roles'>;
 
-/** The optional categories, each with the role it holds and the adapter method that role needs. */
-const OPTIONAL_CATEGORIES: Partial<Record<ConformanceVector['category'], { role: WorkloadRole; method: OptionalMethod }>> = {
-  'agent-deployment': { role: 'deployment-verifier', method: 'verifyAgentDeployment' },
-  'workload-identity': { role: 'workload-verifier', method: 'verifyWorkloadIdentity' },
+const METHODS = {
+  'signed-proof': 'verifySignedProof',
+  'delegation-chain': 'verifyDelegationChain',
+  'status-list': 'verifyStatusList',
+  'did-key-resolution': 'resolveDidKey',
+  'did-web-resolution': 'resolveDidWeb',
+  'did-webvh-resolution': 'resolveDidWebvh',
+  'card-proof': 'verifyCardProof',
+  'entity-card': 'verifyEntityCard',
+  'audit-integrity': 'verifyAuditIntegrity',
+  negotiation: 'evaluateNegotiation',
+  'agent-deployment': 'verifyAgentDeployment',
+  'workload-identity': 'verifyWorkloadIdentity',
+} as const satisfies Record<ConformanceVector['category'], AdapterMethod>;
+
+const ROLE_BY_METHOD: Partial<Record<AdapterMethod, WorkloadRole>> = {
+  verifyAgentDeployment: 'deployment-verifier',
+  verifyWorkloadIdentity: 'workload-verifier',
 };
 
 /** The roles `ConformanceAdapter.roles` may hold. */
-const WORKLOAD_ROLES: readonly WorkloadRole[] = ['deployment-verifier', 'workload-verifier'];
+const WORKLOAD_ROLES: readonly WorkloadRole[] = Object.values(ROLE_BY_METHOD);
 
 /** `value` in words for a report, whatever it is. */
 function shown(value: unknown): string {
@@ -153,7 +154,7 @@ function shown(value: unknown): string {
  * `roles` is anything but a list of {@link WORKLOAD_ROLES}, an `error` that says how. A `roles` left
  * out, or given as `null`, declares none. Never throws: a `roles` that throws when read is an `error`.
  */
-function readRoles(adapter: ConformanceAdapter): { declared: WorkloadRole[]; error?: string } {
+function readRoles(adapter: PartialConformanceAdapter): { declared: WorkloadRole[]; error?: string } {
   const expected = `expected a list of ${WORKLOAD_ROLES.join(', ')}`;
   try {
     const stated: unknown = adapter.roles;
@@ -168,61 +169,23 @@ function readRoles(adapter: ConformanceAdapter): { declared: WorkloadRole[]; err
   }
 }
 
-/**
- * Why a vector of an optional category whose method the adapter lacks did not run, and whether that
- * fails it. It fails for a declared role, and for a `roles` that is not valid, as the runner cannot
- * then tell which roles the adapter claims; it is skipped where the adapter validly declares no such role.
- */
-function missingMethod(optional: { role: WorkloadRole; method: OptionalMethod }, roles: { declared: WorkloadRole[]; error?: string }): { fails: boolean; why: string } {
-  if (roles.declared.includes(optional.role)) return { fails: true, why: `the adapter declares the role ${optional.role} and has no ${optional.method}` };
-  if (roles.error !== undefined) return { fails: true, why: `no ${optional.method}, and the adapter's roles do not say whether it claims ${optional.role}: ${roles.error}` };
-  return { fails: false, why: `no ${optional.method}, and the adapter declares no ${optional.role} role` };
+function missingMethod(method: AdapterMethod, roles: ReturnType<typeof readRoles>): { fails: boolean; why: string } {
+  const role = ROLE_BY_METHOD[method];
+  if (!role) return { fails: false, why: `no ${method} on the adapter` };
+  if (roles.declared.includes(role)) return { fails: true, why: `the adapter declares the role ${role} and has no ${method}` };
+  if (roles.error !== undefined) return { fails: true, why: `no ${method}, and the adapter's roles do not say whether it claims ${role}: ${roles.error}` };
+  return { fails: false, why: `no ${method}, and the adapter declares no ${role} role` };
 }
 
-/**
- * Dispatch a single vector to the adapter method for its category; for an `entity-card` or
- * `agent-deployment` vector, counting in `resolutions` each DID the adapter resolves. A vector of an
- * optional category goes to `optional`, the method the runner read from the adapter for it.
- */
-async function dispatch(
-  adapter: ConformanceAdapter,
-  vector: ConformanceVector,
-  resolutions: { count: number },
-  optional: unknown,
-): Promise<AdapterResult> {
-  const callOptional = (name: OptionalMethod, input: unknown): Promise<AdapterResult> => {
-    if (typeof optional !== 'function') throw new TypeError(`${name} is not a function`);
-    return Reflect.apply(optional, adapter, [input]) as Promise<AdapterResult>;
-  };
+/** Only the two DID-backed categories receive a resolver in place of their fixture documents. */
+function adapterInput(vector: ConformanceVector, resolutions: { count: number }): unknown {
   switch (vector.category) {
-    case 'signed-proof':
-      return adapter.verifySignedProof(vector.input as SignedProofInput | SignedProofKeyInput);
-    case 'delegation-chain':
-      return adapter.verifyDelegationChain(vector.input as DelegationChainInput);
-    case 'status-list':
-      return adapter.verifyStatusList(vector.input as StatusListInput);
-    case 'did-key-resolution':
-      return adapter.resolveDidKey(vector.input as DidResolutionInput);
-    case 'did-web-resolution':
-      return adapter.resolveDidWeb(vector.input as DidResolutionInput);
-    case 'did-webvh-resolution':
-      return adapter.resolveDidWebvh(vector.input as DidWebvhResolutionInput);
-    case 'card-proof':
-      return adapter.verifyCardProof(vector.input as CardProofInput);
     case 'entity-card':
-      return adapter.verifyEntityCard(servedEntityCardInput(vector.input as EntityCardInput, resolutions));
-    case 'audit-integrity':
-      return adapter.verifyAuditIntegrity(vector.input as AuditIntegrityInput);
-    case 'negotiation':
-      return adapter.evaluateNegotiation(vector.input as NegotiationInput);
+      return servedEntityCardInput(vector.input as EntityCardInput, resolutions);
     case 'agent-deployment':
-      return callOptional('verifyAgentDeployment', servedDeploymentInput(vector.input as AgentDeploymentInput, resolutions));
-    case 'workload-identity':
-      return callOptional('verifyWorkloadIdentity', vector.input as WorkloadIdentityInput);
-    default: {
-      const exhaustive: never = vector.category;
-      throw new Error(`Unknown vector category: ${String(exhaustive)}`);
-    }
+      return servedDeploymentInput(vector.input as AgentDeploymentInput, resolutions);
+    default:
+      return vector.input;
   }
 }
 
@@ -396,22 +359,22 @@ function reportMismatch(vector: ConformanceVector, result: AdapterResult, resolu
  *
  * A thrown error from an adapter method is recorded as `actual: 'error'` and
  * counts as a mismatch — adapters are required to be fail-closed and return
- * `{ outcome: 'fail' }` rather than throw. A vector of an optional category the
- * adapter has no method for is recorded as `actual: 'skipped'`, and counted in
- * `skipped`, neither passed nor failed. The adapter's `roles` and its two optional methods are
+ * `{ outcome: 'fail' }` rather than throw. A missing method counts as a skip unless a
+ * declared or invalid role requires a failure. The adapter's `roles` and its two workload methods are
  * each read once: a `roles` that is not valid is reported in `rolesError`, and an optional method
  * that throws when read is an `error` for each vector of its category, as a method that throws is.
  */
 export async function runConformance(
-  adapter: ConformanceAdapter,
+  adapter: PartialConformanceAdapter,
   vectors: ConformanceVector[],
 ): Promise<ConformanceReport> {
   const results: VectorRunResult[] = [];
   const roles = readRoles(adapter);
-  // Each optional method is read from the adapter once, at the first vector that needs it, and what
+  // Each workload method is read from the adapter once, at the first vector that needs it, and what
   // reading it gave or threw is kept, so every vector of the category is held to the same reading.
-  const read = new Map<OptionalMethod, { method: unknown } | { threw: unknown }>();
-  const optionalMethod = (name: OptionalMethod): unknown => {
+  const read = new Map<AdapterMethod, { method: unknown } | { threw: unknown }>();
+  const readMethod = (name: AdapterMethod): unknown => {
+    if (!ROLE_BY_METHOD[name]) return adapter[name];
     let reading = read.get(name);
     if (reading === undefined) {
       try {
@@ -431,19 +394,24 @@ export async function runConformance(
     let detail: string | undefined;
     const resolutions = { count: 0 };
     try {
-      const optional = OPTIONAL_CATEGORIES[vector.category];
-      const method = optional === undefined ? undefined : optionalMethod(optional.method);
-      if (optional !== undefined && method === undefined) {
-        // A declared role whose method did not land fails; an undeclared one is skipped, with the reason.
-        const missing = missingMethod(optional, roles);
+      if (!Object.hasOwn(METHODS, vector.category)) throw new Error(`Unknown vector category: ${vector.category}`);
+      const name = METHODS[vector.category];
+      const method = readMethod(name);
+      if (method === undefined) {
+        const missing = missingMethod(name, roles);
         results.push({
           id: vector.id, category: vector.category, description: vector.description, expected: vector.expected,
           actual: missing.fails ? 'error' : 'skipped', ok: false, detail: missing.why,
         });
         continue;
       }
-      result = await dispatch(adapter, vector, resolutions, method);
-      actual = result.outcome;
+      if (typeof method !== 'function') throw new TypeError(`${name} is not a function`);
+      result = await Reflect.apply(method, adapter, [adapterInput(vector, resolutions)]) as AdapterResult;
+      const outcome = result?.outcome;
+      if (outcome !== 'pass' && outcome !== 'fail') {
+        throw new TypeError(`${name} must return a pass or fail outcome`);
+      }
+      actual = outcome;
       detail = result.detail;
     } catch (error) {
       actual = 'error';

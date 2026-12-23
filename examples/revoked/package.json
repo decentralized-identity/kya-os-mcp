@@ -32,7 +32,7 @@
     "@modelcontextprotocol/sdk": "^1.32.2",
     "@simplewebauthn/server": "^14.0.3",
     "dotenv": "^18.0.1",
-    "hono": "^5.0.2"
+    "hono": "^5.0.3"
   },
   "devDependencies": {
     "@types/node": "^26.6.12",

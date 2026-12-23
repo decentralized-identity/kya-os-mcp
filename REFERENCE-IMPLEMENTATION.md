@@ -187,7 +187,7 @@ Its payload has exactly these members:
 | --- | --- |
 | `iss` | The wallet's DID, which `trustedRootWallets` lists, compared whole |
 | `sub` | The `jti` of the presented VC-JWT |
-| `iat` | When the wallet gave the note: a whole number of seconds since the epoch, 0 or more, which no check reads further |
+| `iat` | When the wallet gave the note: a whole number of seconds since the epoch, 0 or more, which a check reads further only for a person who moved to another wallet |
 | `grantIssuer` | The VC-JWT's `iss`, which is its credential's `issuer` |
 | `grantSha256` | The SHA-256 of the VC-JWT exactly as presented, in base64url |
 | `credentialStatus` | The credential's status entry, member for member: the two are equal in the canonical form of RFC 8785 |
@@ -212,7 +212,32 @@ Before them, as for every root, it refuses as `chain_invalid` a credential whose
    A key of small order verifies no note.
 3. The person's DID document, the root issuer's, resolves, and holds exactly one service whose `id` is `#list-signer`, relative or under the person's DID.
    That service is of type `KyaOsStatusListSigner`, and its `serviceEndpoint` is the wallet's DID.
+   Where it names another wallet, the document may name this one as the wallet before a move, under the rule below.
    The person is no party the server named, so the document is read under the private-network rule ([SPEC.md §4.4.2 Resource limits](#specmd-442-resource-limits)), and one on a private or local host is refused outside development.
+
+A person who moves to another wallet keeps the grants they gave before the move, whose status lists the wallet before goes on signing.
+Their DID document then names the new wallet as `#list-signer`, and the wallet before in a second service:
+
+```json
+{
+  "id": "#list-signer-before",
+  "type": "KyaOsStatusListSigner",
+  "serviceEndpoint": "<the DID of the wallet before>",
+  "until": "2027-01-05T10:00:00Z"
+}
+```
+
+`until` is the moment of the move, an RFC 3339 date-time with a zone.
+A note of that wallet, which must be listed as any other, passes the third check when all of these hold:
+
+- The document holds exactly one service with that `id`, relative or under the person's DID, of that type, and its `serviceEndpoint` is the wallet's DID.
+- The note's `iat` and the credential's `issuanceDate` are both before `until`.
+- `until` has passed, less the 120 seconds that a verifier's clock may be behind.
+- Fewer than 30 days have passed since `until`.
+
+So a grant from before a move is refused 30 days after it at the latest, and what the wallet before says from the move on admits nothing.
+The wallet that `#list-signer` names is held to none of these times.
+The `wallet` that a tool handler is given as `context.principal.wallet` is the one whose note admitted the root, so for such a grant it is the wallet before.
 
 A note that fails a check is refused as `untrusted_root`.
 One that cannot be checked because a DID document does not resolve is refused with the code of the resolution, `did_unavailable` or `deadline_exceeded` among them, each resolution within `dependencyTimeoutMs`.
@@ -225,7 +250,7 @@ A call without one is refused as `holder_binding_failed`, and a grant the gate k
 Each proof is taken once, so the middleware refuses to start with `trustedRootWallets` and a `nonceCache` that has no atomic `consume()`.
 
 A grant the gate binds from a VC-JWT keeps the note as `Grant.entryNote`, and each reuse checks it again, reading both DID documents anew.
-A person's document that no longer names the wallet as its list signer ends the grant's reuse.
+A person's document that no longer names the wallet, as its list signer or as the one before a move, ends the grant's reuse.
 
 The entry note and the person's DID document identify the wallet. The server decides which lists that wallet may sign.
 The built-in reader accepts `delegation.statusListIssuers` at middleware creation, or `server.statusListIssuers` on each `check(call, server)` for a shared verifier.

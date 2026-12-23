@@ -207,7 +207,9 @@ export interface KyaOsDelegationConfig {
    * `statusListIssuers` binding of it to another signer is a `configuration_error`. Each entry is a
    * DID, as `trustedRootIssuers` takes one; creating the middleware with any other value throws a
    * `TypeError`. It pins no root: it admits any person whose DID document names a listed
-   * wallet as its list signer. It does meet the gate's rule that a server names whose roots it takes,
+   * wallet as its list signer, and, for 30 days after a person moved to another wallet, the grants
+   * they gave before the move, where the document names the wallet before too and that one is listed.
+   * It does meet the gate's rule that a server names whose roots it takes,
    * so `wrapWithDelegation` needs no `trustedRootIssuers` beside it, and `allowAnyRootIssuer: true`
    * beside it throws a `TypeError`. An empty list admits no one, and creating the middleware with one
    * logs a warning. A note says that the grant is that person's own, made in that

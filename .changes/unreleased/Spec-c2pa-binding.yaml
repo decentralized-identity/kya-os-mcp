@@ -1,0 +1,6 @@
+kind: Spec
+body: |-
+    **A draft describes how to verify a delegated edit from a JPEG.**
+    SPEC-C2PA.md links existing KYA-OS proofs to the output and a specific
+    C2PA action. The proposal adds no Core requirements.
+    The experimental @kya-os/mcp/c2pa export implements its comparisons.

@@ -683,7 +683,7 @@ Its payload has these members:
 
 A server signs one of these four and has no member for words of its own: the wallet tells the person of a report, and a stranger's text in a message of their wallet's could deceive them.
 A reader takes any other text of 1 to 64 characters as `other`, so that a later release can add a reason, and gives that text to nobody, so a wallet never has it to show.
-It passes over a member it does not know, and another event beside this one, as RFC 7519 and RFC 8417 ask.
+It passes over a member it does not know, as RFC 7519 asks, and another event beside this one, as RFC 8417 lets a format do.
 It refuses a report with an `exp`, with more in `sub_id` or in the header than is written here, without the event, or whose event has no such text as its `reason`.
 
 #### What the wallet does with it
@@ -695,7 +695,7 @@ It refuses a report with an `exp`, with more in `sub_id` or in the header than i
 
 Anyone with a DID can sign a report of any grant, so the third step is what keeps each server to the grants made for it.
 A wallet answers 202 where that step fails too, or a server could learn which grants there are.
-It answers a report that fails one of the first two with 400 and `{ "err", "description" }`, where `err` is a code of RFC 8935, section 2.4.
+It answers a report that fails one of the first two as RFC 8935, section 2.3, says: with 400 and `{ "err", "description" }`, where `err` is a code of its section 2.4.
 Where the server's document could not be read just now it answers 503, and the server reports the grant again.
 
 ### Asking for a checked person

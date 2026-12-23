@@ -10,11 +10,12 @@
  * It has no words of the server's: a wallet tells the person of a report, and a stranger's text in a
  * message of their wallet's would be a way to deceive them.
  *
- * A reader passes over a member it does not know, as RFC 7519 and RFC 8417 ask, where a grant request
- * with one is refused: nobody is shown a report as it was signed. It reads a reason it does not know as
- * `other` and gives nobody the text of it, so a later release can add one and a wallet that has not
- * learned it still ends the grant: the event is what counts, and the reason only says more. An `exp`
- * refuses a report, since it says what has happened, which does not come to an end.
+ * A reader passes over a member it does not know, as RFC 7519 asks, and an event beside this one, as RFC
+ * 8417 lets a format do, where a grant request with a member more is refused: nobody is shown a report as
+ * it was signed. It reads a reason it does not know as `other` and gives nobody the text of it, so a later
+ * release can add one and a wallet that has not learned it still ends the grant: the event is what counts,
+ * and the reason only says more. An `exp` refuses a report, since it says what has happened, which does
+ * not come to an end.
  *
  * The server sends one with `reportGrant` (./grant-report-delivery.ts), which signs it with
  * {@link signGrantReport}. The wallet reads it with {@link readGrantReport}, holds it to its own DID and
@@ -84,7 +85,7 @@ export interface ReadGrantReport {
   readonly iss: string;
   /** Whom the report is for: the wallet, alone or among others. */
   readonly aud: readonly string[];
-  /** The report's id: 18 random bytes in base64url. A wallet acts on each `iss` and `jti` once. */
+  /** The report's id, by which a wallet can tell one it has had: 18 random bytes in base64url. */
   readonly jti: string;
   /** When the server signed, in whole seconds since the epoch. */
   readonly iat: number;

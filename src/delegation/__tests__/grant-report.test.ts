@@ -138,6 +138,8 @@ describe('readGrantReport', () => {
     ['no subject', { sub_id: undefined }],
     ['a subject that is text', { sub_id: GRANT }],
     ['a subject of another form', { sub_id: { format: 'iss_sub', iss: PERSON, sub: GRANT } }],
+    ['a subject that names another form than it has', { sub_id: { format: 'iss_sub', iss: PERSON, jti: GRANT } }],
+    ['a subject that names no form', { sub_id: { id: 'a', iss: PERSON, jti: GRANT } }],
     ['a subject with no person', { sub_id: { format: 'jwt_id', jti: GRANT } }],
     ['a subject with a person who is no DID', { sub_id: { format: 'jwt_id', iss: 'https://people.example/7', jti: GRANT } }],
     ['a subject with no grant', { sub_id: { format: 'jwt_id', iss: PERSON } }],

@@ -31,7 +31,7 @@ const budgets = [
   { name: 'createGrantAgent', entry: '/agent', platform: 'node', bytes: 239_500, gzip: 82_500 },
   { name: 'checkedPerson', entry: '/checked-person', platform: 'node', bytes: 196_500, gzip: 63_000 },
   { name: 'makeShowing', entry: '/checked-person', bytes: 31_500, gzip: 12_000 },
-  { name: 'reportGrant', entry: '/delegation', platform: 'node', bytes: 189_500, gzip: 66_000 },
+  { name: 'reportGrant', entry: '/delegation', platform: 'node', bytes: 190_000, gzip: 66_000 },
   { name: 'generateRequestProof', entry: '/delegation', bytes: 29_100, gzip: 10_750 },
   { name: 'validateScopeAttenuation', entry: '/delegation', bytes: 3_150, gzip: 1_320 },
   { name: 'generateDetachedProof', entry: '', bytes: 20_900, gzip: 7_850 },

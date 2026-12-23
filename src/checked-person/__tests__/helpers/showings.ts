@@ -103,6 +103,7 @@ export function presentationBy(shown: Omit<Shown, 'encryptTo'>, changes: Showing
       iat: now,
       exp: now + 3600,
       vp: { '@context': ['https://www.w3.org/2018/credentials/v1'], type: ['VerifiablePresentation'], verifiableCredential: shown.credentials },
+      pad: '',
       ...changes.payload,
     },
   );

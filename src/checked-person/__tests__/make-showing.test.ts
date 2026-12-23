@@ -45,6 +45,11 @@ const signerOf = (key: AgentIdentity) => async (data: Uint8Array): Promise<Uint8
 const signedIn = async (showing: string): Promise<string> =>
   Buffer.from((await compactDecrypt(showing, await openingKey(server, request.jti))).plaintext).toString('utf8');
 const jsonOf = (part: string): unknown => JSON.parse(Buffer.from(part, 'base64url').toString('utf8'));
+/** The payload the person signed in `showing`: its length in bytes, and its members. */
+const payloadIn = async (showing: string): Promise<{ bytes: number; members: Record<string, unknown> & { pad: string } }> => {
+  const part = (await signedIn(showing)).split('.')[1]!;
+  return { bytes: Buffer.from(part, 'base64url').length, members: jsonOf(part) as Record<string, unknown> & { pad: string } };
+};
 
 describe('makeShowing', () => {
   it('makes exactly what the format states', async () => {
@@ -57,9 +62,35 @@ describe('makeShowing', () => {
     expect(jsonOf(payload)).toEqual({
       iss: person.did, aud: SHOP, nonce: request.jti, grantSha256: sha256Of(GRANT), iat: NOW, exp: NOW + 3600,
       vp: { '@context': ['https://www.w3.org/2018/credentials/v1'], type: ['VerifiablePresentation'], verifiableCredential: [credential] },
+      pad: expect.stringMatching(/^0+$/),
     });
     const key = await crypto.subtle.importKey('raw', Buffer.from(person.presentation.publicKey, 'base64'), 'Ed25519', false, ['verify']);
     expect(await crypto.subtle.verify('Ed25519', key, Buffer.from(signature, 'base64url'), Buffer.from(`${header}.${payload}`))).toBe(true);
+  });
+
+  it('has one length, whoever checked the person, however strongly, and however long the credential is', async () => {
+    const LONG = 'did:web:checks-of-a-company-with-a-longer-name.example';
+    const credentials = [
+      credential,
+      checkedIdentity(issuerAt(LONG).issuer, person.did, { level: 'IAL1' }),
+      checkedIdentity(issuerAt().issuer, person.did, { members: { name: 'Gepr\u00fcfte Identit\u00e4t' } }),
+      `${'a'.repeat(3_498)}.b`,
+    ];
+    expect(new Set(credentials.map(({ length }) => length)).size).toBe(4);
+    const showings = await Promise.all(credentials.map((one) => make({ credentials: { KYCCredential: one } })));
+    expect(new Set(showings.map(({ length }) => length)).size).toBe(1);
+    for (const showing of showings) expect(await payloadIn(showing)).toMatchObject({ bytes: 4_096, members: { pad: expect.stringMatching(/^0+$/) } });
+  });
+
+  it('goes to the next length where the credential does not fit the first, which a server takes too', async () => {
+    // A credential given as an object is written into the payload as JSON, whose letters may take more than a byte.
+    const { bytes, members } = await payloadIn(await make({ credentials: { KYCCredential: { name: '' } } }));
+    const room = bytes - Buffer.byteLength(JSON.stringify({ ...members, pad: '' }));
+    const fits = await payloadIn(await make({ credentials: { KYCCredential: { name: `\u00fc${'a'.repeat(room - 2)}` } } }));
+    expect([fits.bytes, fits.members.pad]).toEqual([4_096, '']);
+    const over = await make({ credentials: { KYCCredential: { name: `\u00fc${'a'.repeat(room - 1)}` } } });
+    expect(await payloadIn(over)).toMatchObject({ bytes: 8_192, members: { pad: '0'.repeat(4_095) } });
+    expect(isShowing(over)).toBe(true);
   });
 
   it("signs with the wallet's own signer just what it signs with the key", async () => {

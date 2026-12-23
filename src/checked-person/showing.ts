@@ -11,7 +11,8 @@
  *   `assertionMethod`.
  *
  * The person signs for one server and one grant, so a showing is no use with another of either, and
- * only that server can open it: the agent that carries it learns nothing of the person.
+ * only that server can open it: the agent that carries it learns nothing of the person. The payload's
+ * `pad` keeps its length from saying who checked them, or how strongly.
  */
 
 import { base64urlEncodeFromBytes } from '../utils/base64.js';
@@ -24,6 +25,11 @@ export const PRESENTATION_METHOD = '#presentation';
 /** How a showing is encrypted: straight to the key both sides agree on, which no other key wraps. */
 export const SHOWING_ALGORITHM = 'ECDH-ES';
 export const SHOWING_CIPHER = 'A256GCM';
+/**
+ * A wallet pads a presentation's payload to a multiple of this many bytes, as JSON in UTF-8. One
+ * credential of up to 3,500 characters fits the first, and a server takes a showing of two.
+ */
+export const PRESENTATION_STEP = 4_096;
 
 /** The payload of the JWT in a showing. */
 export interface Presentation {
@@ -41,6 +47,8 @@ export interface Presentation {
   readonly exp: number;
   /** A W3C Verifiable Presentation whose `verifiableCredential` has one credential of each kind the request asks for, in any order. */
   readonly vp: Readonly<Record<string, unknown>>;
+  /** Zeros, or nothing: what a wallet fills the payload up with. A server reads nothing from it. */
+  readonly pad: string;
 }
 
 /** The {@link Presentation.grantSha256} of `grant`. */

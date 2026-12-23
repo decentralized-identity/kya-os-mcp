@@ -136,7 +136,7 @@ function refused(asked: AttestationAsked, code: RefusalCode, why: string, undeci
 
 const ENVELOPE_MEMBERS = ['alg', 'cty', 'enc', 'epk', 'kid'];
 const HEADER_MEMBERS = ['alg', 'kid', 'typ'];
-const PAYLOAD_MEMBERS = ['aud', 'exp', 'grantSha256', 'iat', 'iss', 'nonce', 'vp'];
+const PAYLOAD_MEMBERS = ['aud', 'exp', 'grantSha256', 'iat', 'iss', 'nonce', 'pad', 'vp'];
 
 /** Whether `object` has exactly the members `names`, which are in order. */
 function hasExactly(object: Record<string, unknown> | undefined, names: readonly string[]): object is Record<string, unknown> {
@@ -184,11 +184,12 @@ async function opened(asked: AttestationAsked, showing: unknown, shownWith: Show
     return no('attestation_malformed', 'the showing holds no presentation in the format');
   }
   if (!hasExactly(payload, PAYLOAD_MEMBERS)) return no('attestation_malformed', "the presentation's payload has not exactly the members of the format");
-  const { iss, aud, nonce, grantSha256: named, iat, exp, vp } = payload as { [Member in keyof Presentation]: unknown };
+  const { iss, aud, nonce, grantSha256: named, iat, exp, vp, pad } = payload as { [Member in keyof Presentation]: unknown };
   const credentials = credentialsOf(vp);
   if (credentials === undefined || !Number.isSafeInteger(iat) || !Number.isSafeInteger(exp)) {
     return no('attestation_malformed', "the presentation's vp, iat or exp is not of the format");
   }
+  if (typeof pad !== 'string' || !/^0*$/.test(pad)) return no('attestation_malformed', "the presentation's pad holds something else than zeros");
   if (nonce !== envelope.kid) return no('attestation_malformed', 'the presentation names another request than the showing was encrypted for');
 
   if (iss !== person) return no('attestation_subject_mismatch', `the presentation is by ${describeValue(iss)}, and the grant's chain begins with ${describeValue(person)}`);

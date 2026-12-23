@@ -8,7 +8,7 @@ import { base64urlEncodeFromBytes } from '../utils/base64.js';
 import { describeOptionValue, describeValue } from '../utils/describe-value.js';
 import { ED25519_SIGNATURE_LENGTH } from '../utils/eddsa-jcs-2022.js';
 import { segmentObject } from '../utils/json-segment.js';
-import { grantSha256, PRESENTATION_METHOD, PRESENTATION_TYPE, SHOWING_ALGORITHM, SHOWING_CIPHER, type Presentation } from './showing.js';
+import { grantSha256, PRESENTATION_METHOD, PRESENTATION_STEP, PRESENTATION_TYPE, SHOWING_ALGORITHM, SHOWING_CIPHER, type Presentation } from './showing.js';
 
 /**
  * How the key of a person's `#presentation` method signs, in one of two ways: the key itself, as raw
@@ -43,7 +43,8 @@ export interface ShowingInput {
 
 /**
  * Make the showing that goes with `grant`, for the agent to carry beside it: the wallet returns it to the
- * agent as `showing`, and the agent sends it with each call as `_meta["org.kya-os/showing"]`.
+ * agent as `showing`, and the agent sends it with each call as `_meta["org.kya-os/showing"]`. It is
+ * padded, so that its length does not say which credential is in it.
  *
  * @throws {TypeError} for a request that asks for no credential, a kind the person has none of, a grant
  *   that states no end, a person with both a key and a signer or with neither, a signer that answers no
@@ -58,7 +59,7 @@ export async function makeShowing({ request, grant, person, credentials, now }: 
   if (missing !== undefined) throw refuse(`the request asks for a ${describeValue(missing.type)}, and the person has none`);
   const exp = segmentObject(grant.split('.')[1] ?? '')?.exp;
   if (!Number.isSafeInteger(exp)) throw refuse("the grant is no VC-JWT that states its end as 'exp'");
-  const payload: Presentation = {
+  const unpadded: Presentation = {
     iss: person.did,
     aud: request.iss,
     nonce: request.jti,
@@ -70,8 +71,11 @@ export async function makeShowing({ request, grant, person, credentials, now }: 
       type: ['VerifiablePresentation'],
       verifiableCredential: attestations.map(({ type }) => credentials[type]),
     },
+    pad: '',
   };
   const encoder = new TextEncoder();
+  const over = encoder.encode(JSON.stringify(unpadded)).length % PRESENTATION_STEP;
+  const payload: Presentation = { ...unpadded, pad: '0'.repeat(over === 0 ? 0 : PRESENTATION_STEP - over) };
   const segment = (value: object): string => base64urlEncodeFromBytes(encoder.encode(JSON.stringify(value)));
   const signed = `${segment({ alg: 'EdDSA', typ: PRESENTATION_TYPE, kid: `${person.did}${PRESENTATION_METHOD}` })}.${segment(payload)}`;
   const data = encoder.encode(signed);

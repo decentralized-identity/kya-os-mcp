@@ -725,7 +725,10 @@ The person's DID document lists that method under `assertionMethod`, and its pay
 | `grantSha256` | The SHA-256 of the grant's VC-JWT as it travels, in base64url |
 | `iat`, `exp` | When it was made, and when it ends: when the grant does |
 | `vp` | A W3C Verifiable Presentation, whose `verifiableCredential` has one credential of each kind asked for, in any order |
+| `pad` | Zeros (`0`), or an empty string: as many as make the payload's JSON, in UTF-8, a multiple of 4,096 bytes long |
 
+`pad` is there because encryption hides what a showing says and not how long it is, and the length alone could tell whoever stores or carries it which issuer checked the person.
+The server takes a `pad` of any length and refuses one that holds anything but zeros.
 Each credential is of data model 1.1 or 2.0, as its issuer signed it: a VC-JWT, or an object with a Data Integrity proof (`eddsa-jcs-2022`).
 The agent carries the showing with every call under the grant, in `params._meta["org.kya-os/showing"]`, and cannot read it.
 It travels nowhere else: it is too large for a header, so none of the `KYA-OS-*` headers carries it.

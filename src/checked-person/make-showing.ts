@@ -1,12 +1,23 @@
 /** What a wallet makes of a person's credentials for a server that asked for them (./showing.ts). */
 
-import { CompactEncrypt, CompactSign, importJWK } from 'jose';
+import { CompactEncrypt, importJWK } from 'jose';
 import { SHOWING_MAX_LENGTH } from '../delegation/attestations-asked.js';
 import type { GrantRequest } from '../delegation/grant-request.js';
 import { ed25519SigningKey } from '../proof/signing-key.js';
-import { describeValue } from '../utils/describe-value.js';
+import { base64urlEncodeFromBytes } from '../utils/base64.js';
+import { describeOptionValue, describeValue } from '../utils/describe-value.js';
+import { ED25519_SIGNATURE_LENGTH } from '../utils/eddsa-jcs-2022.js';
 import { segmentObject } from '../utils/json-segment.js';
 import { grantSha256, PRESENTATION_METHOD, PRESENTATION_TYPE, SHOWING_ALGORITHM, SHOWING_CIPHER, type Presentation } from './showing.js';
+
+/**
+ * How the key of a person's `#presentation` method signs, in one of two ways: the key itself, as raw
+ * bytes in base64 or a `CryptoKey`, or a function that answers the 64 bytes of its Ed25519 signature over
+ * `data`. With the function, a wallet hands out no key, and the browser needs no Ed25519 of its own.
+ */
+export type PresentationKey =
+  | { readonly privateKey: string | CryptoKey; readonly sign?: never }
+  | { readonly sign: (data: Uint8Array) => Promise<Uint8Array>; readonly privateKey?: never };
 
 /** What {@link makeShowing} shows, to whom, and who signs it. */
 export interface ShowingInput {
@@ -19,7 +30,7 @@ export interface ShowingInput {
    * under a delegation of theirs; and the key of their `#presentation` method, which their DID document
    * lists under `assertionMethod`.
    */
-  readonly person: { readonly did: string; readonly privateKey: string | CryptoKey };
+  readonly person: { readonly did: string } & PresentationKey;
   /**
    * The person's credentials by their type, each as its issuer signed it. Only those the request asks for
    * are shown. That one is from an issuer the request names, and of the level it asks, is for the wallet
@@ -35,12 +46,14 @@ export interface ShowingInput {
  * agent as `showing`, and the agent sends it with each call as `_meta["org.kya-os/showing"]`.
  *
  * @throws {TypeError} for a request that asks for no credential, a kind the person has none of, a grant
- *   that states no end, and a showing longer than a server takes.
+ *   that states no end, a person with both a key and a signer or with neither, a signer that answers no
+ *   Ed25519 signature, and a showing longer than a server takes. What the signer throws is passed on.
  */
 export async function makeShowing({ request, grant, person, credentials, now }: ShowingInput): Promise<string> {
   const refuse = (what: string): TypeError => new TypeError(`[kya-os] A showing cannot be made: ${what}`);
   const { attestations, encryptTo } = request;
   if (attestations === undefined || encryptTo === undefined) throw refuse('the request asks for no credential');
+  if ((person.privateKey === undefined) === (person.sign === undefined)) throw refuse("the person needs one of 'privateKey' and 'sign', and not both");
   const missing = attestations.find(({ type }) => !Object.hasOwn(credentials, type));
   if (missing !== undefined) throw refuse(`the request asks for a ${describeValue(missing.type)}, and the person has none`);
   const exp = segmentObject(grant.split('.')[1] ?? '')?.exp;
@@ -59,9 +72,17 @@ export async function makeShowing({ request, grant, person, credentials, now }: 
     },
   };
   const encoder = new TextEncoder();
-  const jws = await new CompactSign(encoder.encode(JSON.stringify(payload)))
-    .setProtectedHeader({ alg: 'EdDSA', typ: PRESENTATION_TYPE, kid: `${person.did}${PRESENTATION_METHOD}` })
-    .sign(await ed25519SigningKey(person.privateKey));
+  const segment = (value: object): string => base64urlEncodeFromBytes(encoder.encode(JSON.stringify(value)));
+  const signed = `${segment({ alg: 'EdDSA', typ: PRESENTATION_TYPE, kid: `${person.did}${PRESENTATION_METHOD}` })}.${segment(payload)}`;
+  const data = encoder.encode(signed);
+  const signature = person.sign === undefined
+    ? new Uint8Array(await crypto.subtle.sign('Ed25519', await ed25519SigningKey(person.privateKey), data))
+    : await person.sign(data);
+  if (!(signature instanceof Uint8Array) || signature.length !== ED25519_SIGNATURE_LENGTH) {
+    const answered = signature instanceof Uint8Array ? `${signature.length} bytes` : describeOptionValue(signature);
+    throw refuse(`'sign' answered ${answered}, and an Ed25519 signature is a Uint8Array of ${ED25519_SIGNATURE_LENGTH}`);
+  }
+  const jws = `${signed}.${base64urlEncodeFromBytes(signature)}`;
   const showing = await new CompactEncrypt(encoder.encode(jws))
     .setProtectedHeader({ alg: SHOWING_ALGORITHM, enc: SHOWING_CIPHER, kid: request.jti, cty: 'JWT' })
     .encrypt(await importJWK({ ...encryptTo }, SHOWING_ALGORITHM));

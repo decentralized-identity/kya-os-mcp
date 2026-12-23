@@ -696,8 +696,24 @@ Without them a request of version two is `attestation not shown`, so a wallet th
 
 #### The showing
 
-The wallet's answer to the collect call then has `showing` beside `grant` and `entryNote`, which `makeShowing` makes.
-It is a compact JWE of at most 16,384 characters, with the header exactly `{ "alg": "ECDH-ES", "enc": "A256GCM", "kid", "cty": "JWT", "epk" }`, where `kid` is the request's `jti`.
+The wallet's answer to the collect call then has `showing` beside `grant` and `entryNote`, which `makeShowing` makes:
+
+```typescript
+import { makeShowing } from '@kya-os/mcp/checked-person';
+
+const showing = await makeShowing({
+  request, // as readGrantRequest read it
+  grant: grantJwt,
+  person: { did, sign: (data) => signWithPresentationKey(data) },
+  credentials: { KYCCredential: credentialJwt },
+});
+```
+
+`sign` answers the 64 bytes of the Ed25519 signature over `data` by the person's `#presentation` key.
+So the wallet hands out no key, and its page works in a browser with no Ed25519 of its own.
+A wallet that has the key as base64 or as a `CryptoKey` gives `privateKey` in place of `sign`. With both, or with neither, it throws a `TypeError`.
+
+The showing is a compact JWE of at most 16,384 characters, with the header exactly `{ "alg": "ECDH-ES", "enc": "A256GCM", "kid", "cty": "JWT", "epk" }`, where `kid` is the request's `jti`.
 In it is a compact JWS with the header exactly `{ "alg": "EdDSA", "typ": "kya-presentation+jwt", "kid" }`, where `kid` is the method `#presentation` of the person's DID.
 The person's DID document lists that method under `assertionMethod`, and its payload has exactly these members:
 

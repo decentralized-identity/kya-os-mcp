@@ -4,7 +4,7 @@
  * (REFERENCE-IMPLEMENTATION.md, "Asking for a checked person").
  */
 export { checkedPerson, type CheckedPersonOptions } from './checked-person.js';
-export { makeShowing, type ShowingInput } from './make-showing.js';
+export { makeShowing, type PresentationKey, type ShowingInput } from './make-showing.js';
 export type { Presentation } from './showing.js';
 export type {
   AttestationAsked, AttestationCheck, PersonAttestation, ShowingKey, ShowingReads, ShowingServer, ShowingVerdict, ShownWith,

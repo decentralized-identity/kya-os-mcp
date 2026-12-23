@@ -4,7 +4,7 @@
  * makes the grant, its entry note and the showing, and the agent brings all three with its next call.
  */
 import { randomUUID } from 'node:crypto';
-import { checkedPerson, makeShowing, type CheckedPersonOptions } from '../../../checked-person/index.js';
+import { checkedPerson, makeShowing, type CheckedPersonOptions, type ShowingInput } from '../../../checked-person/index.js';
 import { checkedIdentity, checkedPersonAt, ISSUER, issuerAt, PERSON, type CheckedPerson, type CredentialChanges } from '../../../checked-person/__tests__/helpers/showings.js';
 import type { TestIdentity } from '../../../card/__tests__/signed-chain-helpers.js';
 import { serverAt, SHOP } from '../../../delegation/__tests__/helpers/grant-requests.js';
@@ -164,14 +164,15 @@ export function requestIn(answer: 'ran' | NeedsAuthorizationError): GrantRequest
   return request;
 }
 
-/** What a case changes of what the wallet gives: the credential shown, and who the grant's root is. */
+/** What a case changes of what the wallet gives: the credential shown, who signs the showing, and who the grant's root is. */
 export interface GivenChanges extends CredentialChanges {
+  readonly shownBy?: ShowingInput['person'];
   readonly credential?: string;
   readonly scopes?: readonly string[];
 }
 
 /** The wallet's half: the person approves `request`, and their wallet makes the grant, its note and, where it asks for one, the showing. */
-export async function approve({ wallet, person, issuer }: World, request: GrantRequest, { credential, scopes = request.scopes, ...changes }: GivenChanges = {}): Promise<Given> {
+export async function approve({ wallet, person, issuer }: World, request: GrantRequest, { credential, shownBy, scopes = request.scopes, ...changes }: GivenChanges = {}): Promise<Given> {
   const grant = await grantBy(person, request.sub, entryOn(GRANT_LIST), request.iss, ({ vc: { credentialSubject: { delegation } } }) => {
     Object.assign(delegation, { scopes: [...scopes] });
     delegation.constraints.scopes = [...scopes];
@@ -179,6 +180,6 @@ export async function approve({ wallet, person, issuer }: World, request: GrantR
   const entryNote = await entryNoteOf(wallet, grant);
   if (request.attestations === undefined) return { grant, entryNote };
   const KYCCredential = credential ?? checkedIdentity(issuer.issuer, person.did, { ...changes, members: { id: `urn:uuid:${randomUUID()}`, credentialStatus: checkEntry(), ...changes.members } });
-  const showing = await makeShowing({ request, grant: grant.jwt, person: { did: person.did, privateKey: person.presentation.privateKey }, credentials: { KYCCredential } });
+  const showing = await makeShowing({ request, grant: grant.jwt, person: shownBy ?? { did: person.did, privateKey: person.presentation.privateKey }, credentials: { KYCCredential } });
   return { grant, entryNote, showing };
 }

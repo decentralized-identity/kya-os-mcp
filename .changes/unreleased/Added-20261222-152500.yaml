@@ -10,8 +10,9 @@ body: |-
     is refused with the new error `attestation_required`. The tool is told the
     kind, the issuer, the level and the date, as
     `context.principal.attestations`, and nothing else of the person. A wallet
-    makes its answer with `makeShowing`, and names the kinds it shows in its DID
-    document. `createGrantAgent` needs no change of yours. A server that asks
-    for nothing signs the same requests as before. See
-    REFERENCE-IMPLEMENTATION.md, "Asking for a checked person", and UPGRADING.md.
+    makes its answer with `makeShowing`, by a key or by a signer of its own, and
+    names the kinds it shows in its DID document. `createGrantAgent` needs no
+    change of yours. A server that asks for nothing signs the same requests as
+    before. See REFERENCE-IMPLEMENTATION.md, "Asking for a checked person", and
+    UPGRADING.md.
 time: 2026-12-22T15:25:00.000000-06:00

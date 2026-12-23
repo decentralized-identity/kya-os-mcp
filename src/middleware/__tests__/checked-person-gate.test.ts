@@ -11,7 +11,8 @@ import { checkedIdentity, issuerAt } from '../../checked-person/__tests__/helper
 import { delegationRecord, signedCredential, signedJwt } from '../../__tests__/utils/delegation-credentials.js';
 import { signedStatusList, listSignerOf } from '../../__tests__/utils/adopter-issuers.js';
 import { logger } from '../../logging/index.js';
-import type { FetchProvider } from '../../providers/base.js';
+import { ed25519SigningKey } from '../../proof/signing-key.js';
+import type { AgentIdentity, FetchProvider } from '../../providers/base.js';
 import { MemoryGrantStore } from '../../providers/grant-store.js';
 import { approve, ASKS, aWorld, CHECK_LIST, GRANT_LIST, ISSUER, PERSON, requestIn, SCOPE, SHOP, shopOf, TOOL, WALLET, type Given, type Shop, type World } from './helpers/checked-person-shop.js';
 import { anAgent } from './helpers/entry-notes.js';
@@ -76,6 +77,27 @@ describe('a call that brings a grant and what the person showed', () => {
   it('needs no session: the request was signed by one instance, and another takes the answer', async () => {
     const made = await given(await shopOf(world));
     expect(await (await shopOf(world)).bring(made)).toBe('ran');
+  });
+});
+
+describe("a showing signed by the wallet's own signer, which hands out no key", () => {
+  /** The person, their showing signed by `key` alone. */
+  const signedWith = (key: AgentIdentity) => ({
+    did: PERSON,
+    sign: async (data: Uint8Array) => new Uint8Array(await crypto.subtle.sign('Ed25519', await ed25519SigningKey(key.privateKey), new Uint8Array(data))),
+  });
+
+  it("runs the tool as one signed with the key does, where it signs with the person's #presentation key", async () => {
+    const shop = await shopOf(world);
+    expect(await shop.bring(await given(shop, { ...CHECKED, shownBy: signedWith(world.person.presentation) }))).toBe('ran');
+    expect(shop.ran[0]!.context?.principal).toMatchObject({ responsibleParty: PERSON, attestations: [SHOWN] });
+  });
+
+  it('is refused where it signs with another key', async () => {
+    const shop = await shopOf(world);
+    expect(await shop.bring(await given(shop, { ...CHECKED, shownBy: signedWith(world.person.key) }))).toMatchObject(REFUSED);
+    expect(codes()).toContain('invalid_proof');
+    expect(shop.ran).toEqual([]);
   });
 });
 

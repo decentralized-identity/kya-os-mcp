@@ -9,6 +9,7 @@ import type { GrantRequest } from '../../delegation/grant-request.js';
 import { anAgent, payloadFor, SHOP } from '../../delegation/__tests__/helpers/grant-requests.js';
 import { keyOf } from '../../__tests__/utils/delegation-credentials.js';
 import type { AgentIdentity } from '../../providers/base.js';
+import { ed25519SigningKey } from '../../proof/signing-key.js';
 import { makeShowing } from '../index.js';
 import { openingKey, showingKey } from '../showing-key.js';
 import { checkedIdentity, checkedPersonAt, grantEnding, ISSUER, issuerAt, sha256Of, type CheckedPerson } from './helpers/showings.js';
@@ -35,6 +36,14 @@ const make = (changed: Partial<Parameters<typeof makeShowing>[0]> = {}) =>
   makeShowing({
     request, grant: GRANT, person: { did: person.did, privateKey: person.presentation.privateKey }, credentials: { KYCCredential: credential }, now: NOW, ...changed,
   });
+/** What the person's wallet signs with where it hands out no key: `key`'s signature over what it is given. */
+const signerOf = (key: AgentIdentity) => async (data: Uint8Array): Promise<Uint8Array> => {
+  const signing = await ed25519SigningKey(key.privateKey);
+  return new Uint8Array(await crypto.subtle.sign('Ed25519', signing, new Uint8Array(data)));
+};
+/** The JWS in `showing`, which its server alone opens. */
+const signedIn = async (showing: string): Promise<string> =>
+  Buffer.from((await compactDecrypt(showing, await openingKey(server, request.jti))).plaintext).toString('utf8');
 const jsonOf = (part: string): unknown => JSON.parse(Buffer.from(part, 'base64url').toString('utf8'));
 
 describe('makeShowing', () => {
@@ -51,6 +60,38 @@ describe('makeShowing', () => {
     });
     const key = await crypto.subtle.importKey('raw', Buffer.from(person.presentation.publicKey, 'base64'), 'Ed25519', false, ['verify']);
     expect(await crypto.subtle.verify('Ed25519', key, Buffer.from(signature, 'base64url'), Buffer.from(`${header}.${payload}`))).toBe(true);
+  });
+
+  it("signs with the wallet's own signer just what it signs with the key", async () => {
+    const asked: Uint8Array[] = [];
+    const sign = signerOf(person.presentation);
+    const showing = await make({ person: { did: person.did, sign: (data) => (asked.push(data), sign(data)) } });
+    const jws = await signedIn(showing);
+    expect(jws).toBe(await signedIn(await make()));
+    expect(asked.map((data) => Buffer.from(data).toString('utf8'))).toEqual([jws.slice(0, jws.lastIndexOf('.'))]);
+  });
+
+  it.each<[string, () => Record<string, unknown>]>([
+    ['both a key and a signer', () => ({ privateKey: person.presentation.privateKey, sign: signerOf(person.presentation) })],
+    ['neither', () => ({})],
+  ])('throws for %s', async (_what, has) => {
+    const made = make({ person: { did: person.did, ...has() } as unknown as Parameters<typeof makeShowing>[0]['person'] });
+    await expect(made).rejects.toThrow(new TypeError("[kya-os] A showing cannot be made: the person needs one of 'privateKey' and 'sign', and not both"));
+  });
+
+  it.each<[string, unknown, string]>([
+    ['63 bytes', new Uint8Array(63), '63 bytes'],
+    ['65 bytes', new Uint8Array(65), '65 bytes'],
+    ['an ArrayBuffer', new ArrayBuffer(64), 'a value of type object'],
+    ['nothing', undefined, 'a value of type undefined'],
+  ])('throws for a signer that answers %s', async (_what, answer, said) => {
+    const made = make({ person: { did: person.did, sign: async () => answer as Uint8Array } });
+    await expect(made).rejects.toThrow(new TypeError(`[kya-os] A showing cannot be made: 'sign' answered ${said}, and an Ed25519 signature is a Uint8Array of 64`));
+  });
+
+  it("passes on what the signer throws", async () => {
+    const closed = new Error('the wallet is closed');
+    await expect(make({ person: { did: person.did, sign: () => Promise.reject(closed) } })).rejects.toBe(closed);
   });
 
   it('shows nothing the request does not ask for', async () => {

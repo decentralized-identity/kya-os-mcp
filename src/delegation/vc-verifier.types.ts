@@ -21,6 +21,12 @@ export interface RefusalCoding {
   code?: RefusalCode;
   /** Whether the verifier could not decide because a dependency failed, so the same request may succeed later. */
   transient?: boolean;
+  /**
+   * Set where the `reason` says only that the check could not be made: it ends by saying that the
+   * verifier's log has the detail, or a deadline passed. A presenter may be told it, since it says no
+   * more than the reason does; `transient` is for the operator.
+   */
+  unchecked?: true;
 }
 
 /**
@@ -113,6 +119,18 @@ export interface DIDResolver {
    * `methods: inner.methods`, or the middleware resolves did:webvh DIDs with its own resolver.
    */
   readonly methods?: readonly string[];
+  /**
+   * The DID document of `did` as it is now, past any this resolver keeps, or `null` when it finds
+   * none. Optional: when a proof fails under the document `resolve` gave, the verifiers ask this
+   * once and check the proof again under what it answers, since the DID may have changed its key
+   * while the document was kept. A resolver without it is asked nothing more, and the proof is
+   * refused. Whoever sends a proof chooses the DID it names, so a resolver that has it bounds how
+   * often it reads: `DidWebResolver`, `DidWebvhResolver` and the resolver the delegation middleware
+   * builds read a DID at most once in 30 seconds for this, counting every read of the process, and
+   * answer the document they keep in between. A read that fails leaves the document kept in place.
+   * A resolver that wraps another passes this on where the other has it.
+   */
+  resolveAnew?(did: string): Promise<DIDDocument | null>;
   /**
    * Why this resolver's last resolution of `did` found no document, or `undefined` when it found
    * one, was never asked, or cannot say. Optional: the verifier reads a resolver without it as

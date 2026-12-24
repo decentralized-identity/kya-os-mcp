@@ -158,6 +158,7 @@ describe.each(DEADLINES)('%s', (_label, option, ms, stated) => {
         reason: `Failed to resolve delegation chain: the chain resolver did not answer within ${stated}`,
         code: 'deadline_exceeded',
         transient: true,
+        unchecked: true,
       });
     });
 
@@ -171,6 +172,7 @@ describe.each(DEADLINES)('%s', (_label, option, ms, stated) => {
         reason: `Failed to resolve delegation chain: the chain resolver failed${WITHHELD_SUFFIX}`,
         code: 'runtime_error',
         transient: true,
+        unchecked: true,
       });
       expect(vi.getTimerCount()).toBe(0);
     });
@@ -182,6 +184,7 @@ describe.each(DEADLINES)('%s', (_label, option, ms, stated) => {
         reason: `Revocation check failed for delegation "del-leaf": the revocation checker did not answer within ${stated}`,
         code: 'deadline_exceeded',
         transient: true,
+        unchecked: true,
         evaluated: [leaf],
       });
     });

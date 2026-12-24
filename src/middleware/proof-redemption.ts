@@ -43,6 +43,11 @@ type ToolResult = KyaOsToolResult;
 /** `proofError` on a result whose proof was left to the transport and could not be made. */
 export const UNPROVEN_PROOF_ERROR = "Proof generation failed — response is unproven";
 
+/** Tells the operator why the session a proof of `tool` is made under could not be read. The caller is not told. */
+export function logUnreadSession(tool: string, error: unknown): void {
+  logger.error("[kya-os] Proof session lookup failed", { tool, error: error instanceof Error ? error.message : String(error) });
+}
+
 /** What the outer layer (the withKyaOs transport) does with a middleware's results. */
 export interface OuterProofLayer {
   /**
@@ -450,7 +455,8 @@ export function createProofRedemption(ctx: ProofRedemptionDeps): ProofRedemption
 
   /**
    * A result sent without the proof left for it: its session is gone
-   * (`PROOF_SESSION_NOT_FOUND`), or it carries the middleware's private
+   * (`PROOF_SESSION_NOT_FOUND`) or could not be read
+   * (`PROOF_SESSION_UNAVAILABLE`), or it carries the middleware's private
    * members where they cannot be removed (`PRIVATE_MEMBER_IN_RESULT`). The
    * result goes out unproven and says so, and the audit trail records why,
    * closing an allowed call as a wrapper does when its session is missing.
@@ -458,7 +464,7 @@ export function createProofRedemption(ctx: ProofRedemptionDeps): ProofRedemption
   async function unprovenAtSend(
     response: ToolResult,
     pending: PendingProof,
-    verificationCode: 'PROOF_SESSION_NOT_FOUND' | 'PRIVATE_MEMBER_IN_RESULT',
+    verificationCode: 'PROOF_SESSION_NOT_FOUND' | 'PROOF_SESSION_UNAVAILABLE' | 'PRIVATE_MEMBER_IN_RESULT',
   ): Promise<ToolResult> {
     const unproven = markUnproven(response);
     const { toolName } = pending;
@@ -552,11 +558,8 @@ export function createProofRedemption(ctx: ProofRedemptionDeps): ProofRedemption
     try {
       session = await sessionManager.getSession(pending.sessionId);
     } catch (error) {
-      logger.error("[kya-os] Proof session lookup failed", {
-        tool: pending.toolName,
-        error: error instanceof Error ? error.message : String(error),
-      });
-      session = null;
+      logUnreadSession(pending.toolName, error);
+      return unprovenAtSend(sent, pending, 'PROOF_SESSION_UNAVAILABLE');
     }
     if (!session) return unprovenAtSend(sent, pending, 'PROOF_SESSION_NOT_FOUND');
     return pending.kind === 'allowed'

@@ -5,8 +5,9 @@
  * as `DELEGATION_CHAIN_VALID` does for one that passed; the event's own `reason.code` stays
  * `DELEGATION_VERIFICATION_FAILED`, and the event has no member it did not have, so it still
  * validates against the published audit event schema. The gate's log line carries the code, and
- * the full reason up to the length a checker's reason may have. What the client receives is
- * unchanged: the same `error`, the same reason cut where it was, and no new member.
+ * the full reason up to the length a checker's reason may have. The client receives the same
+ * `error`, the same reason cut where it was, and one member more: `unchecked`, where that reason says
+ * no more than that the check could not be made.
  */
 
 import { readFileSync } from 'node:fs';
@@ -15,6 +16,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { isTransientRefusal, type RefusalCode } from '../../refusal-codes.js';
 import { logger } from '../../logging/index.js';
 import { WRAPPED_REASON_LENGTH } from '../../utils/revocation-answer.js';
+import { WITHHELD_SUFFIX } from '../../utils/thrown-words.js';
 import type { DelegationCredential } from '../../types/protocol.js';
 import type { KyaOsDelegationConfig } from '../with-kya-os.js';
 import type { KyaOsCallContext } from '../with-kya-os.types.js';
@@ -151,11 +153,11 @@ describe('a delegation the gate refuses', () => {
     ],
     ['that its revocation checker answers revoked', { revocationChecker: { isRevoked: async () => ({ revoked: true }) } }, granted, 'delegation_revoked'],
     ['whose revocation checker throws', { revocationChecker: { isRevoked: async () => { throw new Error('graph down'); } } }, granted, 'status_unavailable'],
-  ])('%s, coded for the operator and as before for the client', async (_name, delegation, presented, code) => {
+  ])('%s, coded for the operator and not for the client', async (_name, delegation, presented, code) => {
     const { body, rejected, logged } = await presentedTo(delegation, presented);
 
-    expect(Object.keys(body).sort()).toEqual(['error', 'reason']);
-    expect(body.error).toBe('delegation_invalid');
+    const couldNotCheck = String(body.reason).endsWith(WITHHELD_SUFFIX) || code === 'deadline_exceeded';
+    expect(body).toEqual({ error: 'delegation_invalid', reason: expect.any(String), ...(couldNotCheck ? { unchecked: true } : {}) });
     expect(rejected?.reason).toEqual({ code: 'DELEGATION_VERIFICATION_FAILED' });
     expect(rejected?.authorization).toMatchObject({ source: 'delegation', decision: 'denied', verificationCode: code });
     const stored = await built(rejected!);

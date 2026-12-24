@@ -250,6 +250,7 @@ describe("refusal reasons quote what the credential chose as describeValue does"
       reason: `Status check error: the status list at "https://status.example/1" could not be read or checked${WITHHELD_SUFFIX}`,
       code: "status_unavailable",
       transient: true,
+      unchecked: true,
       durationMs: expect.any(Number),
     });
     expect(warn).toHaveBeenCalledWith('[kya-os] the status list at "https://status.example/1" could not be read or checked: connect ECONNREFUSED 10.1.2.3:443');

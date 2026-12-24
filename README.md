@@ -168,6 +168,7 @@ server.registerTool(
 ```
 
 No `consentUrl` is needed: the link is the wallet's own page.
+To have people start at a page of yours, which offers the wallet beside your other ways to approve, set `delegation.approvalPage` to its address: the agent then shows a short link to it, and [your page asks your server](./REFERENCE-IMPLEMENTATION.md#a-page-of-the-servers-own) what to show.
 For each call under a grant the server reads the wallet's status list, so a grant the person stops is refused from then on; to keep lists for a while, give a `delegation.statusListResolver` of your own.
 A person can be asked for a scope written `resource:action`, where each half may be any tool's name, such as `save_note:execute`.
 Beside `scopeId` you may set `maxGrantSeconds`, the longest grant you ask for (30 days by default), `assurance: ['passkey:webauthn']` to ask for a passkey touch, and `returnTo`, a page of yours the person goes back to.
@@ -201,9 +202,13 @@ if (outcome.state === 'approval-needed') {
 if (outcome.state === 'not-allowed') {
   show(`You did not allow ${outcome.scopes.join(', ')}.`); // ask again only on the person's word: agent.request(save, { askAgain: true })
 }
+if (outcome.state === 'refused') {
+  show(outcome.unchecked ? 'The server could not check the call just now. Try again in a moment.' : 'The server refused your grant. It may have been stopped.');
+}
 ```
 
 `request` never waits for the person, so a harness can show the link and go on.
+The agent keeps a grant the server could not check, and has the person asked for another only after five minutes of that.
 An agent on the person's own machine can take the code with `openLoopback`, and then nothing is typed.
 Nothing comes there when the person declines, so call `collect()` with no code now and then while you wait: it says what the request has come to.
 The format, the wallet's side and every check are in [REFERENCE-IMPLEMENTATION.md](./REFERENCE-IMPLEMENTATION.md#a-grant-request-a-server-signs), which is non-normative.
@@ -476,6 +481,9 @@ implementation for **every** runtime-state seam — the nonce cache
 `PendingFlowStore`, `SessionStore`) — so replay protection, grants, pending OAuth
 flows, and sessions are shared across instances and survive restarts.
 
+A `SessionStore` that is down costs a result its proof, and never the caller the result: see [a result without its proof](REFERENCE-IMPLEMENTATION.md#specmd-75-a-result-without-its-proof).
+While a `GrantStore` is down, a call that brings its grant runs as before. One that relies on a kept grant is refused with `unchecked: true`, and nobody is asked for a new one: see [a grant the server refuses](REFERENCE-IMPLEMENTATION.md#a-grant-the-server-refuses).
+
 Delegation grants must retain their original signed evidence: `credentialJwt` for VC-JWTs, or `delegationCredential` for object VCs.
 `wrapWithDelegation` revalidates that evidence with the same verifier as a directly presented credential on every reuse, including chain resolution, audience, scope, expiry, and the configured status, revocation and operator's list checks.
 Store providers must preserve these fields and return only active grants; cache availability alone does not authorize a request.
@@ -559,6 +567,7 @@ const covered =
 Run the tool only where `covered` is `true`.
 `scopeSatisfies` answers with an object, so read its `satisfied`: the object itself is never falsy.
 `verdict.stage` says whether the `grant` or its `holder-proof` was refused, and `verdict.reason` is fit to show the caller.
+Tell the caller `verdict.unchecked` too where it is set, as `data.unchecked` beside `data.reason`: you could not check the grant, and an agent then keeps it and tries again.
 
 For a call that carries no grant, `grants.provenAgent({ toolName, args, holderProof }, { serverDid })` gives the DID of the agent that proved it made the call, or `undefined`.
 Give it to `offerGrantRequest`, so your answer holds a request signed for that agent ([what the answer holds](./REFERENCE-IMPLEMENTATION.md#a-grant-request-a-server-signs)).
@@ -578,6 +587,7 @@ Given no `nonceCache`, every middleware and `SessionManager` of a process shares
 `consume` is optional: a provider without it keeps working by falling back to `has` then `add`, which cannot stop concurrent duplicates of one signed request, and a warning is logged once.
 Set `requireAtomicNonce: true` on the middleware, `ProofVerifier`, `SessionManager` or `consumeFromNonceCacheProvider` to refuse that fallback; each then throws at construction for a provider without `consume`.
 Any result other than literal `true`, or a storage failure, denies admission.
+A holder proof or a handshake whose nonce the provider does not take within `dependencyTimeoutMs`, 5 seconds by default, is refused as on a storage failure.
 `withKyaOs` takes the same `nonceCache` and `requireAtomicNonce` options (and `responseProofProfile`) and passes them to the middleware.
 
 Providers must honor the requested retention duration.

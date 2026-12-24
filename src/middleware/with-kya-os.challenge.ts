@@ -10,19 +10,19 @@
  * without a request is told to the operator once.
  */
 
-import { resolveExplained } from "../delegation/did-resolution-failure.js";
-import { readGrantRequestService } from "../delegation/grant-request-service.js";
+import { grantRequestLink } from "../delegation/grant-request-service.js";
 import { offerGrantRequest, strictestTerms, type GrantTerms } from "../delegation/grant-request-offer.js";
 import { assertGrantRequestTerms, didHost, GRANT_REQUEST_MAX_SCOPES, isGrantScope, type GrantRequestTerms } from "../delegation/grant-request.js";
-import type { DIDResolver } from "../delegation/vc-verifier.types.js";
 import { logger } from "../logging/index.js";
 import { createNeedsAuthorizationError } from "../types/protocol.js";
 import { describeValue } from "../utils/describe-value.js";
 import { isRecord } from "../utils/guards.js";
-import { loggedWords } from "../utils/thrown-words.js";
+import type { ApprovalPage } from "./with-kya-os.approval-page.js";
 import type { MiddlewareDeps } from "./with-kya-os.deps.js";
+import type { GrantLookup } from "./with-kya-os.grants.js";
 import { withoutOutcomeMeta } from "./with-kya-os.session.js";
 import type { KyaOsChallengeFormatter, KyaOsToolResult } from "./with-kya-os.types.js";
+import { readSheet, type WalletReads } from "./with-kya-os.wallet-sheet.js";
 
 /** What a tool wrapped with `wrapWithDelegation` needs, and how its challenge is written. */
 export interface DelegationGateConfig extends GrantRequestTerms {
@@ -45,18 +45,13 @@ export interface ChallengeBuilder {
    * to the default JSON challenge if it throws or returns neither content nor a challenge result).
    * Give it the DID of the agent whose holder proof over the call verified, if one did, and what the
    * call says that agent accepts, which decides whether it is asked for `delegation.askTogether`.
+   * With `keptUnchecked`, what is said where a grant kept for the call could not be checked just now,
+   * the challenge says it too, so that a client can try again before it has the person asked.
    *
    * @throws {TypeError} for a term of a grant request that no wallet would take, for one on a server
    *   that lists no wallet, and for a tool with no `consentUrl` where no wallet's address can stand in.
    */
-  forTool(toolName: string, config: DelegationGateConfig): (provenAgent?: string, accepts?: unknown) => Promise<Challenge>;
-}
-
-/** How the challenge finds a wallet's sheet. */
-export interface WalletReads {
-  /** The gate's resolver, which reads the documents of the wallets the operator lists wherever they are. */
-  readonly didResolver: DIDResolver;
-  readonly dependencyTimeoutMs: number;
+  forTool(toolName: string, config: DelegationGateConfig): (provenAgent?: string, accepts?: unknown, keptUnchecked?: GrantLookup["keptUnchecked"]) => Promise<Challenge>;
 }
 
 /** The terms a tool sets, of those a grant request has. */
@@ -100,7 +95,7 @@ function checkedAskTogether(list: readonly string[] | undefined, wallets: readon
   return [...list];
 }
 
-export function createChallengeBuilder(deps: MiddlewareDeps, { didResolver, dependencyTimeoutMs }: WalletReads): ChallengeBuilder {
+export function createChallengeBuilder(deps: MiddlewareDeps, reads: WalletReads, approvalPage?: ApprovalPage): ChallengeBuilder {
   const { identity, cryptoProvider, delegationConfig, development } = deps;
   const wallets = delegationConfig?.trustedRootWallets ?? [];
   const [firstWallet] = wallets;
@@ -127,16 +122,9 @@ export function createChallengeBuilder(deps: MiddlewareDeps, { didResolver, depe
 
   /** The address of `wallet`'s sheet, or of its host, with a warning, where its DID document names none just now. */
   async function sheetOf(wallet: string): Promise<string> {
-    let why = "its DID document names no KyaOsGrantRequests service";
-    try {
-      const resolved = await resolveExplained(didResolver, wallet, undefined, dependencyTimeoutMs);
-      const service = resolved.document === null ? undefined : readGrantRequestService(resolved.document, wallet, { development });
-      if (service !== undefined) return service.sheet;
-      if (resolved.document === null) why = `its DID document could not be read${resolved.why}`;
-    } catch (error) {
-      why = `its DID document could not be read: ${loggedWords(error)}`;
-    }
-    logger.warn(`[kya-os] A grant request links to the host of wallet ${describeValue(wallet)}, not to its sheet: ${why}`);
+    const read = await readSheet(wallet, reads, development);
+    if ("sheet" in read) return read.sheet;
+    logger.warn(`[kya-os] A grant request links to the host of wallet ${describeValue(wallet)}, not to its sheet: ${read.why}`);
     return `https://${didHost(wallet)}/`;
   }
 
@@ -171,7 +159,7 @@ export function createChallengeBuilder(deps: MiddlewareDeps, { didResolver, depe
         together.set(scopeId, strictestTerms([terms, ...(together.has(scopeId) ? [together.get(scopeId)!] : [])]));
       }
 
-      return async (provenAgent, accepts) => {
+      return async (provenAgent, accepts, keptUnchecked) => {
         const unused = askTogether.filter((scope) => !together.has(scope));
         if (unused.length > 0 && !toldUnused) {
           toldUnused = true;
@@ -180,14 +168,22 @@ export function createChallengeBuilder(deps: MiddlewareDeps, { didResolver, depe
         const message = `Tool "${toolName}" requires delegation with scope: ${scopeId}`;
         const unoffered = createNeedsAuthorizationError({
           message,
-          authorizationUrl: consentUrl ?? (await sheetOf(firstWallet!)),
+          authorizationUrl: consentUrl ?? approvalPage?.url ?? (await sheetOf(firstWallet!)),
           resumeToken: await resumeToken(),
           expiresAt: Math.floor(Date.now() / 1000) + 300,
           scopes: [scopeId],
+          ...keptUnchecked,
         });
-        const authError = await offerGrantRequest(
-          unoffered, { ...terms, identity, wallets, askTogether: Object.fromEntries(together) }, asksWallet ? provenAgent : undefined, accepts,
+        let authError = await offerGrantRequest(
+          unoffered,
+          { ...terms, identity, wallets, askTogether: Object.fromEntries(together), ...(approvalPage === undefined ? {} : { approvalPage: approvalPage.offer }) },
+          asksWallet ? provenAgent : undefined,
+          accepts,
         );
+        // The server's page reads a request by its id, so one it could not keep goes to the wallet's page, which reads it from the link.
+        if (consentUrl === undefined && approvalPage !== undefined && authError.signedRequest !== undefined) {
+          authError = { ...authError, authorizationUrl: authError.approvalUrl ?? grantRequestLink(await sheetOf(firstWallet!), authError.signedRequest) };
+        }
 
         // formatChallenge lets a server render the challenge (e.g. a markdown
         // link for LLM clients, or an error result with structuredContent) BEFORE

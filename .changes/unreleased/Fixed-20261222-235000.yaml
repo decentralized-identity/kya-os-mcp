@@ -1,0 +1,11 @@
+kind: Fixed
+body: |-
+    **A session store that is down no longer costs a caller the result of a
+    tool that ran.** The session is read to prove a result, after the tool has
+    run. Where a host's own `sessionStore` failed there, the caller of a
+    wrapped tool got an error with the store's own words, and where it did not
+    answer, the caller got nothing. A caller that tried again had the tool run
+    twice. The result now goes out without a proof and with
+    `_meta.proofError`. Each read gets `dependencyTimeoutMs`, 5 seconds by
+    default, and only the log has what the store said. See UPGRADING.md.
+time: 2026-12-22T23:50:00.000000+00:00

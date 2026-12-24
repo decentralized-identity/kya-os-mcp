@@ -2,12 +2,14 @@
  * The agent's host: a terminal, where a chat with a model would be. You type the calls a model would
  * make, and read what a person would be told.
  *
- * Run it: `npm run example:wallet-agent`, from the root of the repository.
+ * Run it: `npm run example:wallet-agent`, from the root of the repository. With `-- --forget` it
+ * deletes the agent's key and grants instead.
  */
 import { createInterface } from 'node:readline';
 import { pathToFileURL } from 'node:url';
 import { GrantAgentError, readGrantCode, type CollectOutcome, type GrantAgentRequestOptions, type GrantApproval } from '@kya-os/mcp/agent';
 import { startWalletAgent, type WalletAgent } from './agent.js';
+import { KeystoreError, forget, systemKeystore } from './keystore.js';
 import { PORT } from './server.js';
 import { WALLET } from './wallet.js';
 
@@ -15,6 +17,14 @@ const EXAMPLE_CALL = 'add_note {"text":"hello"}';
 /** What is typed to be asked once more for what was not allowed. */
 const ASK_AGAIN = 'ask again';
 const START_SERVER = 'npm run example:wallet-agent:server';
+const FORGET = 'npm run example:wallet-agent -- --forget';
+
+/** Where the agent's key is, after its name. */
+const KEY_IS: Readonly<Record<WalletAgent['key'], string>> = {
+  new: ". Its key is new, and is kept in this computer's keystore.",
+  'as before': ", the same as last time. Its key is in this computer's keystore.",
+  'in memory': '. This computer has no keystore the agent can use, so its key is gone when you stop it.',
+};
 
 export interface TerminalOptions {
   readonly serverUrl: string;
@@ -28,7 +38,7 @@ export interface TerminalOptions {
 export async function runTerminal(agent: WalletAgent, { serverUrl, lines, say }: TerminalOptions): Promise<void> {
   agent.questions.attach(say);
   const tools = await toolsOf(agent);
-  say(`Your agent is ${agent.did}. The key is new, and is gone when you stop the agent.`);
+  say(`Your agent is ${agent.did}${KEY_IS[agent.key]}`);
   say(`The server at ${serverUrl} ${tools === undefined ? 'names its tools only to an agent that holds a grant. Call one you know' : `has these tools: ${tools.join(', ')}`}.`);
   say(`Type a tool's name, then its arguments as JSON: ${EXAMPLE_CALL}`);
 
@@ -44,9 +54,12 @@ export async function runTerminal(agent: WalletAgent, { serverUrl, lines, say }:
     const outcome = await agent.request({ method: 'tools/call', params: { name: tool, arguments: args } }, options);
     if (outcome.state === 'answered') {
       say(`${tool} answered${isError(outcome.result) ? ' with an error' : ''}: ${textOf(outcome.result)}`);
+    } else if (outcome.state === 'refused' && outcome.unchecked) {
+      say(`The server could not check the call just now, so ${tool} did not run: ${outcome.reason ?? outcome.error}`);
+      say('Any grant you gave is kept. Type the line again in a moment.');
     } else if (outcome.state === 'refused') {
       say(`The server refused the grant, so ${tool} did not run: ${outcome.reason ?? outcome.error}`);
-      say('The grant may have been stopped, or the server could not check it just now. Type the line again. If the server refuses again, you get a new link.');
+      say('The grant may have been stopped, or have ended. Type the line again. If the server still refuses it, you get a new link.');
     } else if (outcome.state === 'not-allowed') {
       leftOut = { tool, args };
       say(`You did not allow ${outcome.scopes.join(', ')}, so ${tool} did not run. Type "${ASK_AGAIN}" to be asked for it once more.`);
@@ -193,21 +206,39 @@ const NEXT: Readonly<Record<GrantAgentError['fault'], string>> = {
 /** Who could not do what, and what to do next, for a call of `tool` that came to nothing. */
 export function whyNot(error: unknown, tool: string, serverUrl: string): string[] {
   if (error instanceof GrantAgentError) return [`${tool} did not run. ${error.message}.`.replace(/\.\.$/, '.'), NEXT[error.fault]];
+  if (error instanceof KeystoreError) return [`${error.message}.`, `Delete it with: ${FORGET}. The next start then makes a new agent.`];
   if (error instanceof TypeError && error.message === 'fetch failed') {
     return [`No server answers at ${serverUrl}.`, `Check the address. The example's own server is started in another terminal, with: ${START_SERVER}`];
   }
   return [`The server at ${serverUrl} answered ${tool} with an error: ${error instanceof Error ? error.message : String(error)}`];
 }
 
+/** Deletes what the agent keeps, and says what came of it. */
+async function forgetAgent(): Promise<string> {
+  try {
+    const keystore = await systemKeystore();
+    if (keystore === undefined) return 'This computer has no keystore the agent can use, so there is nothing to delete.';
+    await forget(keystore);
+    return "The agent's key and grants are deleted from this computer's keystore. The next start makes a new agent.";
+  } catch (error) {
+    process.exitCode = 1;
+    return `This computer's keystore did not delete the agent's key: ${error instanceof Error ? error.message : String(error)}`;
+  }
+}
+
 if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) {
   const [serverUrl = `http://localhost:${PORT}/mcp`] = process.argv.slice(2);
   const say = (line: string): void => console.log(line);
-  try {
-    const agent = await startWalletAgent({ serverUrl, wallet: WALLET });
-    await runTerminal(agent, { serverUrl, lines: typedLines(), say });
-    await agent.close();
-  } catch (error) {
-    whyNot(error, 'the agent', serverUrl).forEach(say);
-    process.exitCode = 1;
+  if (serverUrl === '--forget') {
+    say(await forgetAgent());
+  } else {
+    try {
+      const agent = await startWalletAgent({ serverUrl, wallet: WALLET, keystore: await systemKeystore() });
+      await runTerminal(agent, { serverUrl, lines: typedLines(), say });
+      await agent.close();
+    } catch (error) {
+      whyNot(error, 'the agent', serverUrl).forEach(say);
+      process.exitCode = 1;
+    }
   }
 }

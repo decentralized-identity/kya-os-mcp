@@ -11,6 +11,30 @@ To opt in, first deploy a reader that understands the setting. Older versions ca
 2. Set `delegation.statusListIssuers` on the middleware or pass `statusListIssuers` with the server on each standalone check. Use a map such as `{ 'did:web:wallet.example': ['https://lists.example/status/1'] }`. A custom `statusListResolver` must enforce the policy itself.
 3. Check a valid grant and a revoked grant for each server. Verify that an unassigned wallet list fails with `configuration_error`. An empty map refuses every root relying on an entry note. To restore the previous behavior, omit the option.
 
+## Key changes under a kept DID document
+
+A verifier on 1.30.0 refuses a signature by a DID's new key until the document it keeps ends, up to `cacheTtl` after it was read.
+It now checks a signature that fails once more, under the document read anew, within the same `dependencyTimeoutMs`.
+This holds for grants, entry notes, status lists, grant requests, the credentials a Card carries and deployment credentials.
+
+| Your setup | What to do |
+| --- | --- |
+| The library's own did:web and did:webvh resolvers | Nothing. For a failed signature they read a DID at most once in 30 seconds, counting every read the process makes of it. |
+| Your own `DIDResolver` that keeps documents | Add `resolveAnew(did)`: read the document past your copy, answer it or `null`, and keep your copy when the read fails. Bound how often it reads one DID, since whoever sends a signature chooses the DID it names. |
+| Your own `DIDResolver` that wraps another | Pass `resolveAnew` on where the other has it. |
+
+A resolver without `resolveAnew`, the did:cheqd resolver among them, is asked nothing more, and the signature is refused as before.
+A key taken out of a DID is still accepted under a kept document for up to `cacheTtl`: set a shorter `cacheTtl` if that is too long for you.
+
+## A did:webvh log that ends before a version seen
+
+A verifier refuses a DID whose log ends before a version it has seen, as a host put back from an older copy serves it.
+It now refuses it as `did_unavailable`, which is transient, where 1.30.0 said `did_invalid`: the same grant is taken once the log is whole again, up to 30 seconds after.
+A log that holds another entry at a version seen, and one that ends before a deactivation seen, are still `did_invalid`.
+
+If you act on the code, in your operator log, an audit event or an answer of `createPresentedGrantCheck`, tell your caller to try again later on `transient`, and ask nobody for a new approval.
+A `WebvhVersionStore` of your own needs no change: the library asks its `lastSeen` which of the two a refusal is.
+
 ## Upgrading grant agents from 1.30.0
 
 `createGrantAgent` remembers which issuer first granted the agent access at its server. A later grant from another issuer requires explicit approval. The server still checks the signature on each call.
@@ -27,6 +51,12 @@ To opt in, first deploy a reader that understands the setting. Older versions ca
 A change to the selected wallet or signed approval terms can now produce a separate prompt for the same scopes.
 Track each pending approval by its own ID. Equivalent requests still share a prompt, and a partial grant still requires `askAgain` to request a declined scope again.
 This fix requires no migration of saved grants.
+
+### A link to the server's own page
+
+`approval.url` was always the wallet's page.
+At a server that sets `delegation.approvalPage` it is now a page on that server's host, which leads on to the wallet.
+Show it as before. If your agent calls it the wallet's page, or checks that it is on the wallet's host, use `approval.walletUrl`, which is always the wallet's.
 
 ### Restoring saved grants
 
@@ -54,6 +84,16 @@ A person may now allow a part of what a server asks. `createGrantAgent` holds a 
 
 An agent on an earlier release refuses a narrower grant whole. A wallet can tell which agents take one: see [the agent's two calls](REFERENCE-IMPLEMENTATION.md#the-agents-two-calls).
 
+### Grants the server could not check
+
+An outage no longer costs a person their grant. The agent keeps a grant the server could not check, and the outcome `refused` then holds `unchecked: true`.
+
+| Your setup | What to do |
+| --- | --- |
+| A host that shows `refused` | Where `outcome.unchecked` is set, say that the server could not check the call, and to try again in a moment. It also comes for a call without a grant, where [the server's store of used proofs](#a-store-of-used-proofs-that-fails) or [its grant store](#a-grant-store-that-fails) is down, or where the server [could not check a grant it keeps](#a-kept-grant-that-cannot-be-checked-just-now). Otherwise the grant may have been stopped. |
+| A host that counts on a new link at the second refusal | A stopped grant that the server had taken before still brings one. A new grant the server never took brings one after half a minute, and a grant the server could not check after five minutes. `agent.request(call, { askAgain: true })` brings it sooner. |
+| A server on an earlier release, or a gateway that does not send `unchecked` | Upgrade the server, or [send the member](#a-refusal-says-when-the-grant-could-not-be-checked). Until then the agent takes each refusal as one of a grant that was checked. |
+
 ## Release history
 
 Each release has one section, newest first, and declares every change of behaviour against the release before it.
@@ -76,6 +116,97 @@ A store of your own adds `admitStatusList`, which `createWebvhVersionStore` has 
 
 A list whose time goes backwards for one signer and URL, such as a test that serves lists of 2030 and then of today at one URL in one process, is refused.
 Give such a test a store of its own: `new WebvhVersionsSeen()`.
+
+### A refusal says when the grant could not be checked
+
+The delegation gate's `delegation_invalid` answer has a new member, `unchecked: true`, where the server could not check the grant: a list or a DID document could not be read, a list had ended or was older than one the server had seen, a dependency of yours threw, or a deadline passed.
+It is left out of every other refusal, and `error` and `reason` are as they were.
+It stands where the reason already said so, by the ending `; the verifier's log says why`, by naming a deadline, or by naming the time of the list, so it tells a caller nothing new.
+`RevocationStatus`, the answer of a `createRevocationChecker` checker, has the same optional member for a list that has ended or is older than one it has seen.
+
+| Your setup | What to do |
+| --- | --- |
+| `withKyaOs` or `wrapWithDelegation` | Nothing. A client that compares the whole answer has to allow the new member. |
+| A gateway that calls `createPresentedGrantCheck` | Pass `verdict.unchecked` on as `data.unchecked`, beside `data.reason`. Keep `verdict.transient` in your own log: it can tell a caller whether a host it chose was down. |
+
+### A store of used proofs that fails
+
+A holder proof is taken once, so the last check of a call asks your `nonceCache` whether the proof was used.
+Where that store fails, the call is refused as before, but no longer as one whose proof is not bound: `holder_binding_failed` then holds `unchecked: true`, and an agent keeps its grant and tries again.
+A store that does not answer held the call open for good.
+It now gets `dependencyTimeoutMs`, 5 seconds by default, as every other dependency does, and the call is then refused in the same words.
+
+A call that brings a proof and no grant was answered `needs_authorization` while the store was down, also where the server had kept a grant for that agent.
+It is now refused as above, so nobody is asked for a grant the server could not take.
+
+A handshake asks the same store, and then the session store.
+Where either fails or does not answer in time, the handshake is refused as `handshake_failed`, in words that no longer say what the store answered.
+
+| Your setup | What to do |
+| --- | --- |
+| A `nonceCache` or a session store that can take longer than 5 seconds | Raise `delegation.dependencyTimeoutMs`, or `dependencyTimeoutMs` of a `ProofVerifier` or `SessionManager` you build. |
+| Anything that reads `Handshake validation failed: ...` in a handshake's answer | The answer now says `The handshake could not be checked; the verifier's log says why`. What the store said is in the log line that begins `[SessionManager] The handshake could not be checked:`. |
+| Alerts on the log line of a proof that did not bind | Where the store failed, the line now begins `[kya-os] Holder binding unchecked for`, has what the store said, and has the code `runtime_error` or `deadline_exceeded`. |
+| A gateway that calls `createPresentedGrantCheck` | Pass `verdict.unchecked` on for the stage `holder-proof` too. `verdict.code` is then `runtime_error` or `deadline_exceeded`, so tell a refused proof by `verdict.stage`. |
+| `ProofVerifier`, `assertHolderBinding` or `verifyDelegatedCallProof`, called yourself | Nothing. Their result has `unchecked: true` and `error` in this case. Log `error`, and do not show it to the caller. |
+
+### A session store that fails after the handshake
+
+A tool's result is proved under a session, which is read after the tool has run.
+Where a session store of your own failed at that point, the caller of a tool you wrap with `wrapWithProof` got an error with the store's own words, and where it did not answer, the caller of any tool got nothing.
+A caller that tried again had the tool run twice.
+The caller now gets the tool's result, without a proof and with `_meta.proofError`, after `dependencyTimeoutMs` at most for each read.
+
+| Your setup | What to do |
+| --- | --- |
+| The library's own session store, in memory | Nothing. |
+| A session store that can take longer than 5 seconds | Raise `delegation.dependencyTimeoutMs`. |
+| `SessionManager.getSession`, called yourself | Expect it to reject once `dependencyTimeoutMs` of the `SessionManager` has passed. It waited for good before. |
+| Alerts on the audit code `PROOF_SESSION_NOT_FOUND` | Watch `PROOF_SESSION_UNAVAILABLE` too: a session that could not be read as the result was sent now has that code. |
+| A client that requires a proof | Do not call the tool again for the proof alone. See [a result without its proof](REFERENCE-IMPLEMENTATION.md#specmd-75-a-result-without-its-proof). |
+
+A refusal whose session could not be read now has `_meta.proofError` as well.
+
+### A grant store that fails
+
+A call that carries no grant has the server look for one it kept, in your `grantStore`.
+Where that store failed, the caller got an error with the store's own words, and where it did not answer, the caller got nothing.
+The tool did not run in either case.
+The call is now refused as `delegation_invalid` with `unchecked: true`, after `dependencyTimeoutMs` at most for each read, and the log has what the store said.
+Nobody is asked for a grant meanwhile, since the server cannot tell whether the agent has one.
+
+A call that brings its grant runs, also where the store cannot keep that grant.
+A store that did not answer held up such a call for good.
+It now waits `dependencyTimeoutMs`, and the log line `[kya-os] Grant bind failed` says why the grant was not kept.
+
+| Your setup | What to do |
+| --- | --- |
+| No `grantStore`, so grants are kept in memory | Nothing. |
+| A `grantStore` that can take longer than 5 seconds | Raise `delegation.dependencyTimeoutMs`. |
+| Alerts on a store that is down | Watch for the log line that begins `[kya-os] The grants kept for`. Its code is `runtime_error` or `deadline_exceeded`. |
+
+### A kept grant that cannot be checked just now
+
+The server verifies a grant it kept again for each call that uses it.
+Where a status list or a DID document could not be read then, the call was answered `needs_authorization`, and the person was asked for a grant they had already given.
+The request still comes, since a list may never come back and the person must be able to approve again.
+The answer now says why: `unchecked: true`, and the `reason` a call that brings that grant is refused with.
+The kept grant stays, and is used again once it can be checked.
+
+`createGrantAgent` waits five minutes before it has the person asked, and answers its host `refused` with `unchecked: true` until then.
+It asks at once with `askAgain`, and where a grant it held itself has just had its five minutes.
+An approval that is already open is given to the host as before.
+
+A kept grant that has ended, was revoked or is for another server adds neither member.
+Where the server keeps several grants for the call and one of them is good, the call runs.
+
+| Your setup | What to do |
+| --- | --- |
+| `withKyaOs` or `wrapWithDelegation` | Nothing. |
+| A host that shows `refused` of `createGrantAgent` | Where `outcome.unchecked` is set, say that the server could not check the call, and to try again in a moment. |
+| A client of your own that reads `needs_authorization` | Nothing has to change. To spare the person, try the call again for a while where the answer has `unchecked: true`, and ask them after that. |
+| A `formatChallenge` that builds an answer of its own | Pass `unchecked` and `reason` on. |
+| Alerts on lists and DID documents that cannot be read | Watch for the log line that begins `[kya-os] The grant kept for`, whose code says what failed. |
 
 ### Check wallet grants before deployment
 

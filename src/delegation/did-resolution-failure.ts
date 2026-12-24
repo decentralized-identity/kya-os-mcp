@@ -28,6 +28,7 @@ import { getDidMethod } from '../utils/did-helpers.js';
 import { isRecord } from '../utils/guards.js';
 import { sanitizeForMessage } from '../utils/message-text.js';
 import { readFailureKind } from '../utils/read-failure.js';
+import { uncheckedWhere, type MaybeUnchecked } from '../utils/refusal.js';
 import { presentable, WITHHELD_SUFFIX } from '../utils/thrown-words.js';
 import type { DIDDocument, DIDResolver, DidResolutionFailure, DidResolutionFailureCause } from './vc-verifier.types.js';
 import { resolveWithinLimits, type ResolutionDeadline } from './did-resource-limits.js';
@@ -227,7 +228,7 @@ function refusalEnding(did: string, failure: DidResolutionFailure | undefined): 
  */
 export type ExplainedResolution =
   | { readonly document: DIDDocument }
-  | { readonly document: null; readonly why: string; readonly code: RefusalCode };
+  | ({ readonly document: null; readonly why: string; readonly code: RefusalCode } & MaybeUnchecked);
 
 /**
  * Resolve `did` through `resolver` within the limits, as `resolveBoundedDid` does, and when no
@@ -246,14 +247,19 @@ export async function resolveExplained(
   resolver: DIDResolver, did: string, key?: unknown, within?: ResolutionDeadline | number,
 ): Promise<ExplainedResolution> {
   if (did.startsWith('did:key:') && !decodesToEd25519Key(did)) {
-    const undecodable = invalidDid(UNDECODABLE_DID_KEY);
-    return { document: null, why: refusalEnding(did, undecodable), code: unresolvedCode(undecodable) };
+    return unresolved(did, invalidDid(UNDECODABLE_DID_KEY));
   }
   const resolution = await resolveWithinLimits(resolver, did, key, within);
   if (resolution.status === 'found') return { document: resolution.document };
   if (resolution.status === 'refused') return { document: null, why: '', code: 'did_invalid' };
-  const failure = reportedFailure(resolver, did);
-  return { document: null, why: refusalEnding(did, failure), code: unresolvedCode(failure) };
+  return unresolved(did, reportedFailure(resolver, did));
+}
+
+/** What `resolveExplained` answers for a `did` with no document, `failure` being what is known of why. */
+function unresolved(did: string, failure: DidResolutionFailure | undefined): ExplainedResolution {
+  const why = refusalEnding(did, failure);
+  const code = unresolvedCode(failure);
+  return { document: null, why, code, ...uncheckedWhere(code, why === WITHHELD_SUFFIX) };
 }
 
 /**

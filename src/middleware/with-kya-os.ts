@@ -32,6 +32,7 @@ import { requestBindingMode } from "../delegation/stated-delegation.js";
 import { SystemClockProvider } from "../providers/system-clock.js";
 import { ServerNonces, defaultNonceStore } from "../providers/server-nonces.js";
 import { logger } from "../logging/index.js";
+import { dependencyTimeout } from "../utils/deadline.js";
 import { developmentMode } from "../utils/development-mode.js";
 import { describeValue } from "../utils/describe-value.js";
 import {
@@ -42,6 +43,7 @@ import type { MiddlewareDeps } from "./with-kya-os.deps.js";
 import { createDelegationVerification } from "./with-kya-os.delegation-verify.js";
 import { createChallengeBuilder } from "./with-kya-os.challenge.js";
 import { createGrantResolution } from "./with-kya-os.grants.js";
+import { createApprovalPage } from "./with-kya-os.approval-page.js";
 import { createPolicyGate } from "./with-kya-os.policy-gate.js";
 import { assertAtomicNonces } from "./with-kya-os.holder.js";
 import { createDelegationGate } from "./with-kya-os.delegation-gate.js";
@@ -142,12 +144,14 @@ export function createKyaOsMiddleware(
   const walletsListed = config.delegation?.trustedRootWallets !== undefined;
   if (walletsListed) assertAtomicNonces(nonceCache, "delegation.trustedRootWallets is set and");
 
+  const dependencyTimeoutMs = dependencyTimeout(config.delegation?.dependencyTimeoutMs, "delegation.");
   const sessionManager = new SessionManager(cryptoProvider, {
     ...config.session,
     serverDid: identity.did,
     // Given none, it reads the same default store under the same DID, and warns that it is in memory.
     nonceCache: config.nonceCache,
     requireAtomicNonce,
+    dependencyTimeoutMs,
   });
 
   const proofGenerator = new ProofGenerator(identity, cryptoProvider);
@@ -205,6 +209,7 @@ export function createKyaOsMiddleware(
       clockProvider: new SystemClockProvider(),
       nonceCacheProvider: nonces,
       requireAtomicNonce,
+      dependencyTimeoutMs,
       fetchProvider:
         delegationConfig?.fetchProvider ??
         (typeof globalThis.fetch === "function"
@@ -222,6 +227,7 @@ export function createKyaOsMiddleware(
     config,
     cryptoProvider,
     sessionManager,
+    dependencyTimeoutMs,
     proofGenerator,
     auditLog,
     audit,
@@ -252,12 +258,15 @@ export function createKyaOsMiddleware(
   const { resolveExistingGrant, bindGrantOnSuccess } =
     createGrantResolution(deps, delegationVerification.verifyEncodableDelegation);
 
+  const approvalPage = createApprovalPage(deps, delegationVerification);
+
   // The gate is the only way a delegation, or a grant minted from one, is accepted, so a tool is
   // wrapped only once the server has said whose authority it trusts.
   const { wrapWithDelegation } = requiringRootIssuers(
     createDelegationGate(deps, {
       delegationVerification,
-      challenges: createChallengeBuilder(deps, delegationVerification),
+      challenges: createChallengeBuilder(deps, delegationVerification, approvalPage),
+      approvalPage,
       attachOutcomeProof: session.attachOutcomeProof,
       requireProofLayer: session.requireProofLayer,
       resolveExistingGrant,
@@ -299,6 +308,10 @@ export function createKyaOsMiddleware(
     wrapWithDelegation,
     withPolicyGate,
     proveOutcome,
+    approvalRequest: async (id) => {
+      if (approvalPage === undefined) throw new Error("[kya-os] approvalRequest needs delegation.approvalPage, the page that asks it");
+      return approvalPage.read(id);
+    },
     refusalReport: () => startup?.report,
   };
 

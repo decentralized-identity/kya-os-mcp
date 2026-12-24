@@ -19,6 +19,12 @@ export interface ProofVerificationResult {
   reason?: string;
   error?: Error;
   errorCode?: ProofVerificationErrorCode;
+  /**
+   * Set where every check of the proof itself held, and the nonce cache failed or did not answer in
+   * time, so nothing says whether the proof was used before. Refuse the call: `error` says why, for
+   * the operator's log alone. A new proof may pass later.
+   */
+  unchecked?: true;
   /** For `CONTENT_BINDING_MISMATCH`, `OUTCOME_MISMATCH` and `DELEGATION_BINDING_MISMATCH`, a `ProofBindingMismatch`. */
   details?: Record<string, unknown>;
 }
@@ -48,8 +54,9 @@ export interface ProofVerifierConfig {
    */
   requireAtomicNonce?: boolean;
   /**
-   * How long, in milliseconds, `fetchProvider.resolveDID` may take to answer: a number greater than
-   * 0 and at most 2,147,483,647. Default 5,000. Any other value throws a `TypeError` naming the option.
+   * How long, in milliseconds, `fetchProvider.resolveDID` may take to answer, and the nonce cache to
+   * take a nonce: a number greater than 0 and at most 2,147,483,647. Default 5,000. Any other value
+   * throws a `TypeError` naming the option.
    */
   dependencyTimeoutMs?: number;
 }

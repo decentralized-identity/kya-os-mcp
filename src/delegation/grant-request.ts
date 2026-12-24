@@ -30,7 +30,7 @@ import { refusal, refusalCodeOf, type Checked } from '../utils/refusal.js';
 import { parseStrictJson } from '../utils/strict-json.js';
 import { thrownReason } from '../utils/thrown-words.js';
 import { extractPublicKeyFromDidKey } from './did-key-decoding.js';
-import { resolveExplained, type ExplainedResolution } from './did-resolution-failure.js';
+import { checkUnderDocument } from './check-under-document.js';
 import { parseDidWeb } from './did-web-url.js';
 import { parseDidWebvh } from './did-webvh-url.js';
 import type { DIDResolver } from './vc-verifier.types.js';
@@ -43,8 +43,8 @@ export const GRANT_REQUEST_TYPE = 'kya-grant-request+jwt';
 export const GRANT_REQUEST_MAX_LENGTH = 8_192;
 /** The longest a request may be open, in seconds. */
 export const GRANT_REQUEST_MAX_SECONDS = 600;
-/** How long a request {@link signGrantRequest} signs is open, in seconds. */
-export const GRANT_REQUEST_SECONDS = 300;
+/** How long a request {@link signGrantRequest} signs is open, in seconds: the longest, since a person may make their wallet on the way. */
+export const GRANT_REQUEST_SECONDS = GRANT_REQUEST_MAX_SECONDS;
 /** The most scopes one request asks. */
 export const GRANT_REQUEST_MAX_SCOPES = 16;
 /** The most wallets one request names. */
@@ -63,7 +63,7 @@ export const PERSON_GRANT_RULES = 'kya-person-grant-1';
 export const PASSKEY_ASSURANCE = 'passkey:webauthn';
 
 /** How far ahead of a wallet's clock a request's `iat` may be, in seconds. */
-const CLOCK_SKEW_SECONDS = 30;
+export const GRANT_REQUEST_CLOCK_SKEW_SECONDS = 30;
 
 /** The payload of a grant request. */
 export interface GrantRequest {
@@ -316,7 +316,7 @@ export type GrantRequestFault = 'for another wallet' | 'not yet valid' | 'expire
 export function grantRequestFault(request: GrantRequest, by: GrantRequestReader): GrantRequestFault | undefined {
   const now = by.now ?? Math.floor(Date.now() / 1000);
   if (!request.aud.includes(by.wallet)) return 'for another wallet';
-  if (request.iat > now + CLOCK_SKEW_SECONDS) return 'not yet valid';
+  if (request.iat > now + GRANT_REQUEST_CLOCK_SKEW_SECONDS) return 'not yet valid';
   if (request.exp <= now) return 'expired';
   if (request.rules !== PERSON_GRANT_RULES) return 'unknown rules';
   return request.assurance.every((word) => by.assurance.includes(word)) ? undefined : 'assurance not met';
@@ -338,36 +338,35 @@ export interface GrantRequestSignatureOptions {
  * which the DID document of its `iss` lists under `assertionMethod`.
  *
  * A refusal has the code of what failed. One that is `transient`, such as `did_unavailable`, says that
- * the document could not be read, and the same request may verify later. Where the resolver keeps
- * documents, a refusal that is not may come of a key the server has since replaced, so ask once more
- * with the document read anew. Never throws.
+ * the document could not be read, and the same request may verify later. A server may have replaced
+ * its key while the resolver kept its document, so the signature is checked once more under one read
+ * anew, where the resolver has `resolveAnew`; with one that keeps documents and has not, ask once
+ * more with the document read anew. Never throws.
  */
 export async function verifyGrantRequestSignature(request: unknown, options: GrantRequestSignatureOptions): Promise<Checked> {
   const read = readGrantRequest(request);
   if (read === undefined) return refusal('invalid_proof', 'It is not a grant request in the format');
   const unread = `The signature of the grant request could not be checked: could not resolve ${describeValue(read.iss)}`;
-  let resolved: ExplainedResolution;
-  try {
-    resolved = await resolveExplained(options.didResolver, read.iss, read.kid, options.timeoutMs ?? OUTBOUND_READ_TIMEOUT_MS);
-  } catch (error) {
+  const outcome = await checkUnderDocument(options.didResolver, read.iss, read.kid, options.timeoutMs ?? OUTBOUND_READ_TIMEOUT_MS, async (document): Promise<Checked> => {
+    const selection = selectAssertionMethod(document, read.iss, read.kid);
+    if (!('method' in selection)) {
+      return refusal('key_not_authorized', assertionMethodRefusal(selection, 'Grant request kid', read.kid, read.iss));
+    }
+    const key = await publishedKey(verificationMethodJwk(selection.method));
+    if (key === undefined) return refusal('did_invalid', `Verification method ${describeValue(read.kid)} publishes no usable Ed25519 key`);
+    try {
+      await compactVerify(request as string, key, { algorithms: ['EdDSA'] });
+      return { valid: true };
+    } catch {
+      return refusal('invalid_proof', `The grant request is not signed by the key of ${describeValue(read.kid)}`);
+    }
+  });
+  if ('threw' in outcome) {
     // A resolver the host gave may throw its transport's words, which only the operator's log is told.
-    const reason = thrownReason(error, { withheld: unread, shown: (words) => `${unread}: ${words}`, tag: '[kya-os]' });
-    return refusal(refusalCodeOf(error, 'did_unavailable'), reason);
+    const reason = thrownReason(outcome.threw, { withheld: unread, shown: (words) => `${unread}: ${words}`, tag: '[kya-os]' });
+    return refusal(refusalCodeOf(outcome.threw, 'did_unavailable'), reason);
   }
-  if (resolved.document === null) return refusal(resolved.code, `${unread}${resolved.why}`);
-
-  const selection = selectAssertionMethod(resolved.document, read.iss, read.kid);
-  if (!('method' in selection)) {
-    return refusal('key_not_authorized', assertionMethodRefusal(selection, 'Grant request kid', read.kid, read.iss));
-  }
-  const key = await publishedKey(verificationMethodJwk(selection.method));
-  if (key === undefined) return refusal('did_invalid', `Verification method ${describeValue(read.kid)} publishes no usable Ed25519 key`);
-  try {
-    await compactVerify(request as string, key, { algorithms: ['EdDSA'] });
-    return { valid: true };
-  } catch {
-    return refusal('invalid_proof', `The grant request is not signed by the key of ${describeValue(read.kid)}`);
-  }
+  return 'why' in outcome ? refusal(outcome.code, `${unread}${outcome.why}`) : outcome.checked;
 }
 
 /** The key `jwk` publishes, or `undefined` for none, for one that does not import, and for one of small order, under which one signature holds for every message. */

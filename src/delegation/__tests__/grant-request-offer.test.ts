@@ -61,6 +61,44 @@ describe('scopes asked together', () => {
   });
 });
 
+describe("the server's own page for a request", () => {
+  const PAGE = 'https://shop.example/approve';
+  const pageFor = (signedRequest: string): string => `${PAGE}#${readGrantRequest(signedRequest)!.jti}`;
+
+  it('is in the answer once the page was handed the request as it travels, and changes no other member', async () => {
+    const approvalPage = vi.fn(async (signedRequest: string): Promise<string | undefined> => pageFor(signedRequest));
+    const made = await offerGrantRequest(answer(), offer({ approvalPage }), agent);
+    expect(approvalPage.mock.calls).toEqual([[made.signedRequest]]);
+    expect(made).toEqual({
+      ...answer(), audience: SHOP, wallets: [WALLET], signedRequest: made.signedRequest, approvalUrl: pageFor(made.signedRequest!),
+      authorizationUrl: `${CONSENT}#request=${made.signedRequest}`,
+    });
+  });
+
+  it('is asked for nothing where no request is signed', async () => {
+    vi.spyOn(logger, 'warn').mockImplementation(() => undefined);
+    const approvalPage = vi.fn(async () => PAGE);
+    await offerGrantRequest(answer(), offer({ approvalPage }));
+    await offerGrantRequest(answer({ scopes: ['notes:*'] }), offer({ approvalPage }), agent);
+    await offerGrantRequest(answer(), offer({ approvalPage, wallets: [] }), agent);
+    expect(approvalPage).not.toHaveBeenCalled();
+  });
+
+  it('is left out where it has no address for the request, and where it fails, which the operator is told', async () => {
+    const warn = vi.spyOn(logger, 'warn').mockImplementation(() => undefined);
+    const without = async (approvalPage: () => Promise<undefined>) => {
+      const made = await offerGrantRequest(answer(), offer({ approvalPage }), agent);
+      expect(made).not.toHaveProperty('approvalUrl');
+      expect(readGrantRequest(made.signedRequest)).toBeDefined();
+    };
+    await without(async () => undefined);
+    expect(warn).not.toHaveBeenCalled();
+    await without(async () => Promise.reject(new Error('the store is down')));
+    await without(() => { throw new Error('the store is down'); });
+    expect(warn.mock.calls.map(([line]) => String(line))).toEqual([1, 2].map(() => expect.stringMatching(/approvalUrl.*the store is down/)));
+  });
+});
+
 describe('offerGrantRequest', () => {
   it("adds the server's DID, its wallets, and the request it signed for the agent, which the link carries too", async () => {
     const made = await offerGrantRequest(answer(), offer(), agent);

@@ -44,7 +44,7 @@ You run this one yourself, so you can go on.
 This is the whole of it, with two calls typed: `count_notes`, which needs no grant, and `add_note {"text":"hello"}`.
 
 ```text
-Your agent is did:key:z6Mk.... The key is new, and is gone when you stop the agent.
+Your agent is did:key:z6Mk.... Its key is new, and is kept in this computer's keystore.
 The server at http://localhost:3005/mcp has these tools: count_notes, add_note.
 Type a tool's name, then its arguments as JSON: add_note {"text":"hello"}
 count_notes answered: Notes: 0
@@ -59,9 +59,25 @@ add_note answered: Saved. Notes: 1
 
 - `did:key:z6Mk...` is your agent's own name, which the wallet shows you. A grant is made out to it, so a copy of the grant is of no use to another agent.
 - `notes:write` is the scope the server asks for. The wallet asks you for that scope and nothing more.
-- The link is open for five minutes. You can type other calls while the agent waits.
+- The link is open for ten minutes. You can type other calls while the agent waits.
 - The agent shows who the grant says it is issued by, and takes later grants only of that issuer. Compare it with your wallet's name for you.
 - The next `add_note` runs at once, under the same grant.
+
+### The next start
+
+The agent keeps its key and its grants in your computer's own keystore: the login keychain on macOS, the Credential Manager on Windows, and GNOME Keyring or KWallet on Linux.
+When you start it again it is the same agent to your wallet, and a grant you gave still works until it ends.
+
+A Linux computer without a desktop keeps them in the kernel's keyring, which is empty again after the computer restarts.
+If the agent can use no keystore at all, it says so, and its key is gone when you stop it.
+
+To make it a new agent, have it delete both:
+
+```bash
+npm run example:wallet-agent -- --forget
+```
+
+Your wallet lists the old agent's grants until you stop them or they end, but nobody can use one without the key.
 
 ### The code
 
@@ -75,7 +91,7 @@ A line that cannot be a code is not sent, so it costs no try.
 
 ### A grant of someone else
 
-The agent keeps the DID of the first grant it takes, for as long as it runs, and takes later grants of that DID only.
+The agent keeps the DID of the first grant it takes, from one start to the next, and takes later grants of that DID only.
 A grant of another DID is put to you at the terminal, with both DIDs, the wallet and the server, and is taken only if you type `yes`.
 Anything else is no, and so is no answer within five minutes, when the terminal says that the question ran out and the next line you type is a call again.
 If you changed wallet or recovered one, so that your DID is new, type `yes` once, and the agent takes grants of the new DID from then on.
@@ -135,24 +151,43 @@ npm run example:wallet-agent -- https://notes.example.com/mcp
 ## An agent of your own
 
 ```bash
-npm install @kya-os/mcp @modelcontextprotocol/sdk
+npm install @kya-os/mcp @modelcontextprotocol/sdk @napi-rs/keyring
 ```
 
-You need `@kya-os/mcp` 1.29.0 or later.
-Copy [src/agent.ts](src/agent.ts), which is all of the code below, and write your own host in place of [src/terminal.ts](src/terminal.ts).
+You need `@kya-os/mcp` 1.31.0 or later, which has `onIssuerChange`.
+Copy [src/agent.ts](src/agent.ts), [src/keystore.ts](src/keystore.ts) and [src/issuer-question.ts](src/issuer-question.ts), which hold the code below, and write your own host in place of [src/terminal.ts](src/terminal.ts).
 
 ### 1. The agent's key
 
 ```ts
 const crypto = new NodeCryptoProvider();
-const identity = await generateIdentity(crypto);
+const kept = await openKept(crypto, keystore);
 ```
 
 Keep the key for as long as the agent should be one agent to the person.
 A new key is a new agent, and the person has to approve it again.
 
-This example keeps it in memory, so it is gone when the agent stops.
-An agent that lives longer keeps it in the system's keychain, or in a file that only its own user can read.
+[src/keystore.ts](src/keystore.ts) keeps it in the operating system's keystore, by way of [`@napi-rs/keyring`](https://www.npmjs.com/package/@napi-rs/keyring):
+
+```ts
+/** The agent's key from the keystore, or a new one that the keystore then keeps, with the grants made out to it. */
+export async function openKept(crypto: CryptoProvider, keystore: Keystore | undefined): Promise<Kept> {
+  try {
+    if (keystore !== undefined) {
+      const before = await keystore('key').getPassword();
+      const identity = before === null ? await newKeyIn(keystore, crypto) : identityIn(before);
+      return { identity, key: before === null ? 'new' : 'as before', ...(await grantsOf(keystore, identity.did)) };
+    }
+  } catch (error) {
+    if (error instanceof KeystoreError) throw error;
+  }
+  // There is no keystore, or it is locked. The key stays in memory: a file is no place for it.
+  return { identity: await generateIdentity(crypto), key: 'in memory', grants: [], keep: async () => undefined };
+}
+```
+
+Never keep the key in a file or an environment variable, where a backup, a commit or a program that reads files finds it.
+A keystore does not protect it from a program that runs as you and asks for it.
 
 ### 2. The connection
 
@@ -173,7 +208,9 @@ const loopback = await openLoopback().catch(() => undefined);
 // A grant of another issuer than the first is put to the person at the terminal, and is not taken on any answer but yes.
 const questions = createIssuerQuestions();
 const agent = createGrantAgent({
-  identity,
+  identity: kept.identity,
+  grants: kept.grants,
+  issuer: kept.issuer,
   crypto,
   serverUrl,
   wallets: [wallet],
@@ -189,7 +226,7 @@ const agent = createGrantAgent({
 - `name` is the agent's word for itself, which the wallet shows beside the agent's DID. Characters a wallet refuses are left out for you.
 - `loopback` is where the wallet's page brings the code.
 - `onIssuerChange` is asked when a grant is of another issuer than the first this agent took, and for the first grant too, with `was` then `undefined`. It gets the server, the wallet and both DIDs. Answer true only on the person's word, and make no the default. A throw, a late answer (`issuerAnswerMs`, five minutes, at most 2147483647) and anything but true are no. It gets a second argument, an `AbortSignal` that fires when the time is up, so that a question put to the person can be taken back. Without it, a grant of another issuer is refused, and the first grant is taken.
-- `agent.issuer` is the DID of the person whose grants the agent takes. It is what a grant says: the server checks the signature on every call, and refuses a grant that names someone it was not issued by. Keep it with `agent.grants`, and give both back as `issuer` and `grants` when you build the agent again with the same key.
+- `agent.issuer` is the DID of the person whose grants the agent takes. It is what a grant says: the server checks the signature on every call, and refuses a grant that names someone it was not issued by. Keep it with `agent.grants`, and give both back as `issuer` and `grants` when you build the agent again with the same key, as `kept` does here.
 
 ### 4. A call
 
@@ -202,7 +239,8 @@ It comes back at once, with one of these:
 | `approval-needed` | A person has to approve first. | Shows the link, waits, and makes the same call again. |
 | `tool-needed` | The server names its tools only to an agent that holds a grant. | Calls the tool it wants by name. |
 | `not-allowed` | The person was asked for this and left it out of the grant. Nobody is asked again. | Tells the person which scopes, and asks again only on their word, with `agent.request(call, { askAgain: true })`. |
-| `refused` | The server did not take the grant the agent holds. | Tells the person, and tries once more. If the server refuses again, the answer is `approval-needed`. |
+| `refused` | The server did not take the grant the agent holds: it was stopped, has ended or does not hold. | Tells the person, and tries again. If the server refuses it again, the answer is `approval-needed`. A new grant, which the server never took, is first tried for half a minute. |
+| `refused`, with `unchecked: true` | The server could not check the call just then, with a grant or without. A grant the agent holds may be good, and the agent keeps it. | Says so, and tries again in a moment. Where the server could not check the grant for five minutes, the answer is `approval-needed`. To have the person asked sooner, on their word, make the call with `{ askAgain: true }`. Where it could not check the proof beside the grant, nobody is asked. |
 
 The agent checks that the server itself signed what it asks for before it goes to the wallet.
 It adds the grant and a new proof to each call in `params._meta`, so a model that writes the arguments sees neither.
@@ -210,8 +248,9 @@ It adds the grant and a new proof to each call in `params._meta`, so a model tha
 ### 5. The link
 
 Show `approval.url` whole, with the scopes in `approval.scopes`, where the person already talks to your agent.
+It is a page of the server's own where the server has one, which leads on to the wallet, and the wallet's page otherwise. `approval.walletUrl` is always the wallet's.
 Do not shorten it or wrap it in another address.
-A server's answer can hold a link of its own, `authorizationUrl`: do not show that one.
+A server's answer can hold links of its own, `authorizationUrl` and `approvalUrl`: do not take one from there. The agent has checked the one in `approval.url`.
 
 ### 6. The wait
 
@@ -277,7 +316,7 @@ A call that only a newer grant of another issuer covers asks the person again, a
 
 ## Rules for your agent
 
-- Never open the wallet's page in a browser your agent drives, and never approve for the person.
+- Never open either page in a browser your agent drives, and never approve for the person.
 - Never ask for a passkey, a password or a recovery code. The one code to ask for is the one the wallet's page shows after the approval.
 - Never print the key, a grant or a proof in a log, or in anything the model reads.
 - Never make calls in a loop with a grant the server refused.
@@ -296,4 +335,5 @@ A call that only a newer grant of another issuer covers asks the person again, a
 | `cannot be asked: it could not be reached` | The wallet did not answer. | Type the line again in a moment. |
 | `is not a JSON object` | The arguments were not JSON, so nothing was called. | Type them as in `add_note {"text":"hello"}`. |
 | `was not accepted, or not in time` | The grant is of another issuer than the first this agent took, and the person did not say yes, or there was no one to ask. | Check that the issuer is you. If it is, type the line again for a new link, answer yes, or build the agent anew with `issuer`. If it is not, someone else answered the request. |
-| `The server refused the grant` | The grant was stopped or has ended, or the server could not check it just then. | Type the line again. If the server refuses again, you get a new link. |
+| `The server refused the grant` | The grant was stopped or has ended. | Type the line again. If the server still refuses it, you get a new link. |
+| `The server could not check the call just now` | The server could not read the wallet's list or a DID document, or look up whether the call was made before. Its own log says why. | Type the line again in a moment. Any grant you gave is kept. |

@@ -13,13 +13,13 @@
 import { logger } from "../logging/index.js";
 import { describeValue } from "../utils/describe-value.js";
 import { sanitizeForMessage } from "../utils/message-text.js";
-import { refusal, type Refusal } from "../utils/refusal.js";
+import { refusal, uncheckedWhere, type Refusal, type RefusalCode } from "../utils/refusal.js";
 import { OPERATOR_REASON_LENGTH, readRevocationAnswer, WRAPPED_REASON_LENGTH } from "../utils/revocation-answer.js";
-import { thrownReason, WITHHELD_SUFFIX } from "../utils/thrown-words.js";
+import { thrownRefusal, WITHHELD_SUFFIX } from "../utils/thrown-words.js";
 
-/** `opening`, then the words of `error` where they may be shown, or else `failed`, with the words logged. */
-function thrownByHost(error: unknown, opening: string, failed: string): string {
-  return thrownReason(error, { withheld: `${opening}: ${failed}`, shown: (words) => `${opening}: ${words}`, tag: "[kya-os]" });
+/** The refusal for `error`, of its code or `otherwise`: `opening`, then its words where they may be shown, or else `failed`, with the words logged. */
+function thrownByHost(error: unknown, otherwise: RefusalCode, opening: string, failed: string): Refusal {
+  return thrownRefusal(error, otherwise, { withheld: `${opening}: ${failed}`, shown: (words) => `${opening}: ${words}`, tag: "[kya-os]" });
 }
 
 /**
@@ -28,15 +28,18 @@ function thrownByHost(error: unknown, opening: string, failed: string): string {
  * reason that names what the chain resolver answered. Both halves of the line hold text the
  * presenter wrote before any signature was checked, so the line is written through
  * `sanitizeForMessage`, free of any character that would rewrite the log.
+ *
+ * A refusal with this reason is not `unchecked`: the chain was read and does not hold, which `said`
+ * already tells the presenter, and only which credential breaks it is withheld.
  */
 export function presentedReason(said: string, withheld: string): string {
   logger.warn(`[kya-os] ${sanitizeForMessage(said)}: ${sanitizeForMessage(withheld, OPERATOR_REASON_LENGTH)}`);
   return `${said}${WITHHELD_SUFFIX}`;
 }
 
-/** Why a chain is refused when its resolver threw `error`. */
-export function chainResolutionFailure(error: unknown): string {
-  return thrownByHost(error, "Failed to resolve delegation chain", "the chain resolver failed");
+/** The refusal of a chain whose resolver threw `error`. */
+export function chainResolutionFailure(error: unknown): Refusal {
+  return thrownByHost(error, "runtime_error", "Failed to resolve delegation chain", "the chain resolver failed");
 }
 
 /** Why a chain is refused when its resolver answered `answer`, which is not a list. */
@@ -44,14 +47,14 @@ export function unreadableChainAnswer(answer: unknown): string {
   return `The chain resolver answered a value ${describeValue(answer)}, not a list of credentials`;
 }
 
-/** Why a chain is refused when the credential verifier threw `error` verifying the delegation `delegationId`. */
-export function credentialVerificationFailure(delegationId: unknown, error: unknown): string {
-  return thrownByHost(error, `Delegation ${describeValue(delegationId)} could not be verified`, "the credential verifier failed");
+/** The refusal of a chain when the credential verifier threw `error` verifying the delegation `delegationId`. */
+export function credentialVerificationFailure(delegationId: unknown, error: unknown): Refusal {
+  return thrownByHost(error, "runtime_error", `Delegation ${describeValue(delegationId)} could not be verified`, "the credential verifier failed");
 }
 
-/** Why a chain is refused when the revocation checker threw `error` checking `delegationId`. */
-export function revocationCheckFailure(delegationId: string, error: unknown): string {
-  return thrownByHost(error, `Revocation check failed for delegation ${describeValue(delegationId)}`, "the revocation checker failed");
+/** The refusal of a chain when the revocation checker threw `error` checking `delegationId`. */
+export function revocationCheckFailure(delegationId: string, error: unknown): Refusal {
+  return thrownByHost(error, "status_unavailable", `Revocation check failed for delegation ${describeValue(delegationId)}`, "the revocation checker failed");
 }
 
 /**
@@ -60,7 +63,8 @@ export function revocationCheckFailure(delegationId: string, error: unknown): st
  * is read by the reader every revocation check shares ({@link readRevocationAnswer}): it passes
  * only on an object whose `revoked` is the literal `false`, and is revoked only on the literal
  * `true`, through the ancestor the answer names, or `delegationId` when that is not the leaf, with
- * the code the answer names, else `delegation_revoked`. Any other answer, one with a member whose getter throws included, is a
+ * the code the answer names, else `delegation_revoked`; a library checker answers so for a status it
+ * could not read, and the refusal is then `unchecked` where the answer or the reason it gave says so. Any other answer, one with a member whose getter throws included, is a
  * status that could not be read, `status_unavailable`, so no answer makes this throw.
  */
 export function revocationRefusal(leafId: string, delegationId: string, answer: unknown): Refusal | undefined {
@@ -73,7 +77,9 @@ export function revocationRefusal(leafId: string, delegationId: string, answer: 
     );
   }
   const revokedAncestor = read.revokedAncestor ?? (delegationId === leafId ? undefined : delegationId);
-  return refusal(read.code ?? "delegation_revoked", revokedReason(leafId, revokedAncestor, read.reason));
+  const code = read.code ?? "delegation_revoked";
+  const reason = revokedReason(leafId, revokedAncestor, read.reason);
+  return { ...refusal(code, reason), ...uncheckedWhere(code, read.unchecked === true || reason.endsWith(WITHHELD_SUFFIX)) };
 }
 
 /**

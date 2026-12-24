@@ -9,7 +9,7 @@ import { signGrantRequest, type GrantRequestTerms } from '../../delegation/grant
 import { logger } from '../../logging/index.js';
 import { GrantAgentError } from '../grant-agent-error.js';
 import type { AgentRequest, GrantAgent, GrantAgentOptions, GrantAgentOutcome, GrantApproval, HeldGrant } from '../index.js';
-import { aWorld, callOf, carries, REQUESTS, SHOP, WALLET, type ToolResult, type World } from './helpers/world.js';
+import { aWorld, callOf, carries, NEXT_LIST, REQUESTS, SHOP, WALLET, type ToolResult, type World } from './helpers/world.js';
 
 let world: World;
 /** The signed terms and, separately, what this particular tool needs. */
@@ -135,6 +135,32 @@ describe('a grant of some of what was asked', () => {
     expect(agent.grants).toHaveLength(1);
     expect(agent.grants[0]).not.toHaveProperty('notAllowed');
   });
+});
+
+it('ends the wait for a grant the server keeps, where a part of what the server asks runs the call', async () => {
+  world = await aWorld({ holderBinding: 'enforce' });
+  asks = { scopes: ['notes:read', 'notes:write'], needs: ['notes:read', 'notes:write'] };
+  const before = agentWith();
+  await allows(await before.request(READ), ['notes:read', 'notes:write']);
+  expect((await before.request(READ)).state).toBe('answered');
+  world.list.state = 'down';
+
+  const agent = agentWith();
+  const refused = { state: 'refused', error: 'needs_authorization', unchecked: true };
+  expect(await agent.request(READ)).toMatchObject(refused);
+  const again = await agent.request(READ, { askAgain: true });
+  world.wallet.list = NEXT_LIST;
+  world.wallet.grantFor = () => ({ scopes: ['notes:read'], seconds: 600 });
+  const approval = approvalOf(again);
+  expect(await approval.collect(world.wallet.approve(approval.id))).toEqual({ state: 'held' });
+  expect((await agent.request(READ)).state).toBe('answered');
+
+  vi.useFakeTimers({ toFake: ['Date'], now: Date.now() + 601_000 });
+  try {
+    expect(await agent.request(READ)).toMatchObject(refused);
+  } finally {
+    vi.useRealTimers();
+  }
 });
 
 describe('a call that needs what the person did not allow', () => {

@@ -20,6 +20,7 @@ export interface KyaOsAuditTrail {
   includeToolNames?: boolean;
 }
 import type { RefusalSuite } from "./person-grant-probe-kit.js";
+import type { ApprovalPageSettings } from "./with-kya-os.approval-page.js";
 import type { GrantStore } from "../providers/grant-store.js";
 import type { SessionConfig } from "../session/manager.js";
 import type { StatusListIssuers } from "../utils/statuslist-keeper.js";
@@ -233,6 +234,23 @@ export interface KyaOsDelegationConfig {
    */
   askTogether?: readonly string[];
   /**
+   * Your own page where a person approves, so that an agent shows them a short link on your host and not
+   * a wallet's: the page's address, or `{ url, store }`. It needs `trustedRootWallets`.
+   *
+   * An agent is given `<the page>#<the request's id>`, as the answer's `approvalUrl`. The page asks your
+   * server for that id, and your server asks the middleware's `approvalRequest(id)`, which says what is
+   * asked and until when, gives the wallet's link to open, and says when the agent has been let in.
+   *
+   * The address is https on the host the server's DID names, or http on a local host, since an agent
+   * shows no other; for a page elsewhere, redirect from one there. Creating the middleware throws a
+   * `TypeError` for any other.
+   *
+   * What the page asks for is kept for a quarter of an hour in the `store`, which every instance of the server
+   * must read. Without one it is kept in memory, for a server of one instance, with a warning. While the
+   * store fails, agents show the wallet's page, as on a server that sets none.
+   */
+  approvalPage?: string | ApprovalPageSettings;
+  /**
    * Accept a delegation from any issuer, by name: the opt-out from
    * `trustedRootIssuers` for a server that gates a tool on a delegation
    * outside development, such as one whose trust decision is made by its
@@ -267,7 +285,10 @@ export interface KyaOsDelegationConfig {
    * How long, in milliseconds, the delegation gate waits for each dependency it
    * asks: a DID resolution, a did:web or status-list read through the default
    * `fetchProvider`, `statusListResolver`, `resolveDelegationChain`,
-   * `revocationChecker` and `operatorList`. A number greater than 0 and at most 2,147,483,647.
+   * `revocationChecker`, `operatorList`, and the `nonceCache` that a holder proof's nonce is taken
+   * in. A handshake waits as long for the `nonceCache` and the session store, a result for the
+   * session it is proved under, and the gate for each read and write of the `grantStore`. A number
+   * greater than 0 and at most 2,147,483,647.
    * Default 5,000. Any other value is refused at startup with a `TypeError`.
    * A `fetchProvider`, `didResolver` or `statusListResolver` built by the host
    * takes its own `dependencyTimeoutMs`.
@@ -358,7 +379,7 @@ export interface KyaOsConfig {
   /** Agent identity (DID + key material) */
   identity: KyaOsIdentityConfig;
   /** Session configuration overrides */
-  session?: Omit<SessionConfig, "nonceCache">;
+  session?: Omit<SessionConfig, "nonceCache" | "dependencyTimeoutMs">;
   /**
    * Replay-protection store, shared by the session handshake AND inbound holder
    * binding so both draw on one nonce namespace. Defaults to the one in-memory
@@ -408,6 +429,11 @@ export interface KyaOsConfig {
    * be unresolvable — holder binding `'off'` with no threaded `sessionId` — is
    * NOT bound (it would only orphan a store row); such flows achieve durability
    * by re-presenting the delegation instead.
+   *
+   * While the store cannot be read, a call that carries no grant is refused as `unchecked`, and nobody
+   * is asked for one. Where a kept grant cannot be verified again just now, and no other authorizes the
+   * call, the `needs_authorization` answer says so with `unchecked: true` and a `reason`. A call that
+   * brings a grant needs no store, and runs where the grant cannot be kept.
    */
   grantStore?: GrantStore;
   /**

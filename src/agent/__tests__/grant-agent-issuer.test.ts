@@ -6,6 +6,7 @@
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { logger } from '../../logging/index.js';
+import { entryNoteOf } from '../../middleware/__tests__/helpers/entry-notes.js';
 import { GrantAgentError } from '../grant-agent-error.js';
 import type { AgentRequest, GrantAgent, GrantAgentOptions, GrantApproval, HeldGrant, IssuerChange } from '../grant-agent.js';
 import { aWorld, callOf, carries, IMPOSTOR, OTHER_PERSON, PERSON, WALLET, SHOP, type ToolResult, type World } from './helpers/world.js';
@@ -176,8 +177,10 @@ describe('a grant that names a false issuer', () => {
     const agent = agentWith();
     await collected(agent, SAVE);
     expect(agent.issuer).toBe(IMPOSTOR);
-    expect((await agent.request(SAVE)).state).toBe('refused');
-    // Refused a second time, the grant is dropped and the person is asked anew: the first issuer is no one's, so the right person is taken.
+    // The DID the grant names has no document, so the server says that it could not check the grant. The agent keeps to it for five minutes.
+    expect(await agent.request(SAVE)).toMatchObject({ state: 'refused', unchecked: true });
+    vi.useFakeTimers({ toFake: ['Date'], now: Date.now() + 300_000 });
+    // Then the grant is dropped and the person is asked anew: the first issuer is no one's, so the right person is taken.
     const asked = await agent.request(SAVE);
     expect(asked.state).toBe('approval-needed');
     expect(agent.grants).toEqual([]);
@@ -186,6 +189,66 @@ describe('a grant that names a false issuer', () => {
     const approval = approvalOf(asked);
     expect(await approval.collect(world.wallet.approve(approval.id))).toEqual({ state: 'held' });
     expect(agent.issuer).toBe(PERSON);
+  });
+
+  it('lets the right person in at once where the host says to ask again', async () => {
+    world.wallet.issuer = () => world.impostor;
+    const agent = agentWith();
+    await collected(agent, SAVE);
+    world.wallet.issuer = () => world.person;
+    const approval = approvalOf(await agent.request(SAVE, { askAgain: true }));
+    expect(await approval.collect(world.wallet.approve(approval.id))).toEqual({ state: 'held' });
+    expect(agent.issuer).toBe(PERSON);
+    expect(await agent.request(SAVE)).toMatchObject({ state: 'answered' });
+  });
+
+  it.each<[string, () => void]>([
+    ['cannot be reached', () => undefined],
+    ['has ended that request, and takes no other', () => world.wallet.instead.set('collect', () => new Response(null, { status: 410 }))],
+  ])('keeps a grant the server cannot check where a request for the next one was open already, and the wallet %s', async (_how, answers) => {
+    world = await aWorld({ askTogether: ['notes:read', 'notes:write'] });
+    const agent = agentWith();
+    // The person leaves the request for all the tools open, and allows one for reading alone.
+    approvalOf(await agent.request(SAVE));
+    const reading = approvalOf(await agent.request(READ, { askAgain: true }));
+    await reading.collect(world.wallet.approve(reading.id));
+    const [grant] = agent.grants;
+    expect(grant!.scopes).toEqual(['notes:read']);
+    world.list.state = 'down';
+    expect(await agent.request(READ)).toMatchObject({ state: 'refused', unchecked: true });
+    vi.useFakeTimers({ toFake: ['Date'], now: Date.now() + 300_000 });
+    world.wallet.instead.set('collect', () => new Response(null, { status: 503 })).set('ask', () => new Response(null, { status: 503 }));
+    answers();
+    expect(await faultOf(agent.request(READ))).toBe('wallet_unavailable');
+    expect(agent.grants).toEqual([grant]);
+    world.wallet.instead.clear();
+    world.list.state = 'clear';
+    expect(await agent.request(READ)).toMatchObject({ state: 'answered' });
+  });
+
+  it('gives up the false issuer before it looks at what the wallet gave for a request that was open already', async () => {
+    world = await aWorld({ askTogether: ['notes:read', 'notes:write'] });
+    const agent = agentWith();
+    // At the first meeting the server asks for all its tools at once. The person leaves that request open, and allows one for reading alone.
+    const all = approvalOf(await agent.request(SAVE));
+    world.wallet.issuer = () => world.impostor;
+    const reading = approvalOf(await agent.request(READ, { askAgain: true }));
+    expect(reading.scopes).not.toEqual(all.scopes);
+    expect(await reading.collect(world.wallet.approve(reading.id))).toEqual({ state: 'held' });
+    expect(await agent.request(READ)).toMatchObject({ state: 'refused', unchecked: true });
+    vi.useFakeTimers({ toFake: ['Date'], now: Date.now() + 300_000 });
+    // The right person has approved the open request meanwhile, and their wallet wants no code for it.
+    world.wallet.issuer = () => world.person;
+    world.wallet.instead.set('collect', async () => {
+      const grant = await world.wallet['grant'](world.wallet.kept.get(all.id)!.request);
+      return Response.json({ grant: grant.jwt, entryNote: await entryNoteOf(world.wallet.noteBy, grant) });
+    });
+    // A call does not wait while the grant is taken, so it is given the open request, and the grant is held by then.
+    const open = approvalOf(await agent.request(READ));
+    expect(open.id).toBe(all.id);
+    expect(await open.collect()).toEqual({ state: 'held' });
+    expect(agent.issuer).toBe(PERSON);
+    expect(await agent.request(READ)).toMatchObject({ state: 'answered' });
   });
 });
 
@@ -492,8 +555,9 @@ describe('an answer that comes late', () => {
     expect(agent.issuer).toBe(IMPOSTOR);
     release();
     expect(await late).toMatchObject({ state: 'answered' });
-    // The server refuses the false grant twice. No call has taken it, so it leaves no first issuer behind and the right person is taken.
+    // The server cannot check the false grant for five minutes. No call has taken it, so it leaves no first issuer behind and the right person is taken.
     expect((await agent.request(SAVE)).state).toBe('refused');
+    vi.useFakeTimers({ toFake: ['Date'], now: Date.now() + 300_000 });
     expect((await agent.request(SAVE)).state).toBe('approval-needed');
     expect(agent.issuer).toBeUndefined();
   });

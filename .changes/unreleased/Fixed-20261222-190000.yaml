@@ -1,0 +1,13 @@
+kind: Fixed
+body: |-
+    **An outage no longer costs a person their grant.** `createGrantAgent`
+    dropped a grant at the second refusal in a row, also where the server
+    could not read a status list or a DID document, or where the list had
+    ended or was older than one the server had seen. A refusal by the
+    delegation gate now says so with `unchecked: true`, as does a verdict of
+    `createPresentedGrantCheck`, and the agent then keeps the grant. It has
+    the person asked for another after five minutes of that, or at once with
+    `askAgain`. A new grant is tried for half a minute before the person is
+    asked again, and a refused grant is let go only once the wallet has taken
+    the request for the next one. See UPGRADING.md.
+time: 2026-12-22T19:00:00.000000+00:00

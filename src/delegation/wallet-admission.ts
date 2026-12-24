@@ -21,9 +21,9 @@ import type { Ask } from '../utils/deadline.js';
 import { describeValue } from '../utils/describe-value.js';
 import { isSmallOrderEd25519CryptoKey } from '../utils/ed25519-public-key.js';
 import { isRecord } from '../utils/guards.js';
-import { refusal, refusalCodeOf, type Refusal } from '../utils/refusal.js';
-import { thrownReason } from '../utils/thrown-words.js';
-import { resolveExplained, type ExplainedResolution } from './did-resolution-failure.js';
+import { refusal, uncheckedWhere, type Refusal } from '../utils/refusal.js';
+import { thrownRefusal } from '../utils/thrown-words.js';
+import { checkUnderDocument, type UnderDocument } from './check-under-document.js';
 import { entryNoteMismatch, readEntryNote, type EntryNote, type EntryNoteMismatch } from './entry-note.js';
 import { parseVCJWT } from './utils.js';
 import type { DIDDocument, DIDResolver } from './vc-verifier.types.js';
@@ -89,29 +89,26 @@ export async function walletAdmission(
   if (unstated.length > 0) return untrusted(`it states no ${unstated.join(' and no ')}, which a root an entry note admits must`);
 
   const unread = (did: string): string => `The entry note of root delegation ${id} could not be checked: could not resolve ${describeValue(did)}`;
-  // A document is wrapped, never told from a refusal by its own members, which its DID's author wrote.
-  const documentOf = async (did: string, key?: string): Promise<{ readonly document: DIDDocument } | { readonly refused: Refusal }> => {
-    let resolved: ExplainedResolution;
+  /** The refusal of the note where `holds` does not hold of `did`'s document, for `why`, or where there is none; `undefined` where it holds. */
+  const heldUnder = async (did: string, key: string | undefined, holds: (document: DIDDocument) => Promise<boolean> | boolean, why: string): Promise<Refusal | undefined> => {
+    let outcome: UnderDocument<{ readonly valid: boolean }>;
     try {
-      resolved = await ask('the DID resolver', () => resolveExplained(check.didResolver, did, key, timeoutMs));
+      outcome = await ask('the DID resolver', () => checkUnderDocument(check.didResolver, did, key, timeoutMs, async (document) => ({ valid: await holds(document) })));
+      if ('threw' in outcome) throw outcome.threw;
     } catch (error) {
       // A resolver the host gave may throw its transport's words, which only the operator's log is told.
-      const reason = thrownReason(error, { withheld: unread(did), shown: (words) => `${unread(did)}: ${words}`, tag: '[kya-os]' });
-      return { refused: refusal(refusalCodeOf(error, 'did_unavailable'), reason) };
+      return thrownRefusal(error, 'did_unavailable', { withheld: unread(did), shown: (words) => `${unread(did)}: ${words}`, tag: '[kya-os]' });
     }
-    return resolved.document === null ? { refused: refusal(resolved.code, `${unread(did)}${resolved.why}`) } : { document: resolved.document };
+    if ('why' in outcome) return { ...refusal(outcome.code, `${unread(did)}${outcome.why}`), ...uncheckedWhere(outcome.code, outcome.unchecked) };
+    return outcome.checked.valid ? undefined : untrusted(why);
   };
 
-  const walletDocument = await documentOf(note.wallet, note.kid);
-  if ('refused' in walletDocument) return walletDocument.refused;
-  if (!(await signedByEntryNoteKey(check.note as string, note, walletDocument.document))) {
-    return untrusted(`its entry note is not signed by the key of ${describeValue(note.kid)}, listed under assertionMethod`);
-  }
-  const personDocument = await documentOf(issuer);
-  if ('refused' in personDocument) return personDocument.refused;
-  if (!namesListSigner(personDocument.document, issuer, note.wallet)) {
-    return untrusted(`its DID document does not name ${describeValue(note.wallet)} as its one list signer`);
-  }
+  const refused =
+    (await heldUnder(note.wallet, note.kid, (document) => signedByEntryNoteKey(check.note as string, note, document),
+      `its entry note is not signed by the key of ${describeValue(note.kid)}, listed under assertionMethod`)) ??
+    (await heldUnder(issuer, undefined, (document) => namesListSigner(document, issuer, note.wallet),
+      `its DID document does not name ${describeValue(note.wallet)} as its one list signer`));
+  if (refused !== undefined) return refused;
   const statusList = root.credentialStatus?.statusListCredential;
   return { wallet: note.wallet, ...(typeof statusList === 'string' ? { list: statusList } : {}) };
 }

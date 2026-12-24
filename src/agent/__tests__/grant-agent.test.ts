@@ -13,7 +13,7 @@ import { RuntimeFetchProvider } from '../../providers/runtime-fetch.js';
 import { ADDRESS_PINNING } from '../../utils/fetch-port.js';
 import { GrantAgentError } from '../grant-agent-error.js';
 import type { AgentRequest, GrantAgent, GrantAgentOptions, GrantAgentOutcome, GrantApproval } from '../grant-agent.js';
-import { agentKey, aWorld, callOf, carries, PERSON, REQUESTS, SHEET, SHOP, WALLET, type ToolResult, type World } from './helpers/world.js';
+import { agentKey, aWorld, callOf, carries, NEXT_LIST, PERSON, REQUESTS, SHEET, SHOP, WALLET, WALLET_SERVICE, type ToolResult, type World } from './helpers/world.js';
 
 let world: World;
 beforeEach(async () => {
@@ -21,10 +21,17 @@ beforeEach(async () => {
   vi.spyOn(logger, 'error').mockImplementation(() => undefined);
   world = await aWorld();
 });
-afterEach(() => vi.restoreAllMocks());
+afterEach(() => {
+  vi.useRealTimers();
+  vi.restoreAllMocks();
+});
 
 const SAVE = callOf('save_note');
 const RAN = { state: 'answered', result: { content: [{ type: 'text', text: 'save_note ran' }] } };
+/** The outcome of a call whose proof the server could not look up among the used ones, with a grant or without. */
+const PROOF_UNCHECKED = { state: 'refused', error: 'holder_binding_failed', reason: "The request proof could not be checked; the verifier's log says why", unchecked: true };
+/** The outcome of a call without a grant, where the server could not read whether it keeps one. */
+const GRANTS_UNREAD = { state: 'refused', error: 'delegation_invalid', reason: "The grants kept for this call could not be read; the verifier's log says why", unchecked: true };
 
 /** The approval an outcome asks for. */
 function approvalOf(outcome: GrantAgentOutcome<ToolResult>): GrantApproval {
@@ -36,6 +43,11 @@ async function approved(agent: GrantAgent<ToolResult>, request: AgentRequest = S
   const approval = approvalOf(await agent.request(request));
   expect(await approval.collect(world.wallet.approve(approval.id))).toEqual({ state: 'held' });
   return approval;
+}
+/** Stop the clock that `Date` reads, and give what moves it on, or back. Timers and the network go on as they do. */
+function stoppedClock(): (ms: number) => void {
+  vi.useFakeTimers({ toFake: ['Date'], now: Date.now() });
+  return (ms) => vi.setSystemTime(Date.now() + ms);
 }
 /** The fault an agent's call ends with. */
 const faultOf = (work: Promise<unknown>) =>
@@ -60,7 +72,7 @@ describe('an agent with no grant', () => {
     expect(request).toMatchObject({ iss: SHOP, aud: [WALLET], sub: world.agent.did, scopes: ['notes:write'] });
     expect(approval).toMatchObject({
       id: [...world.wallet.kept.keys()][0], url: `${SHEET}#${approval.id}`,
-      wallet: WALLET, server: SHOP, scopes: ['notes:write'], expires: request.iat + 300,
+      wallet: WALLET, server: SHOP, scopes: ['notes:write'], expires: request.iat + 600,
     });
     // Called bare, to learn the server's DID, then with a proof, which the server signs the request for.
     expect(world.sent.map(carries)).toEqual([[], ['agent-accepts', 'holder-proof']]);
@@ -270,9 +282,10 @@ describe('an agent that holds a grant', () => {
     }
   });
 
-  it('says what the server said when it refuses the grant, tries it once more, and only then asks anew', async () => {
+  it('says what the server said when it refuses a grant it took before, tries it once more, and only then asks anew', async () => {
     const agent = world.agentWith();
     await approved(agent);
+    expect(await agent.request(SAVE)).toMatchObject(RAN);
     world.list.state = 'stopped';
     expect(await agent.request(SAVE)).toEqual({ state: 'refused', error: 'delegation_invalid', reason: expect.stringMatching(/revoked/i) });
     expect(agent.grants).toHaveLength(1);
@@ -307,6 +320,197 @@ describe('an agent that holds a grant', () => {
     expect(posts()).toHaveLength(asked);
   });
 
+  it('keeps a grant through two calls in a row that the server could not check, asks nobody, and says that it was not checked', async () => {
+    const agent = world.agentWith();
+    await approved(agent);
+    const asked = posts().length;
+    world.list.state = 'down';
+    const unchecked = { state: 'refused', error: 'delegation_invalid', reason: expect.stringMatching(/could not be read or checked/), unchecked: true };
+    expect(await agent.request(SAVE)).toEqual(unchecked);
+    expect(await agent.request(SAVE)).toEqual(unchecked);
+    expect(agent.grants).toHaveLength(1);
+    expect(posts()).toHaveLength(asked);
+    world.list.state = 'clear';
+    expect(await agent.request(SAVE)).toMatchObject(RAN);
+  });
+
+  it('keeps a grant through two calls in a row whose proof the server could not look up among the used ones', async () => {
+    const agent = world.agentWith();
+    await approved(agent);
+    expect(await agent.request(SAVE)).toMatchObject(RAN);
+    const asked = posts().length;
+    world.usedProofs.down = true;
+    expect(await agent.request(SAVE)).toEqual(PROOF_UNCHECKED);
+    expect(await agent.request(SAVE)).toEqual(PROOF_UNCHECKED);
+    expect(agent.grants).toHaveLength(1);
+    expect(posts()).toHaveLength(asked);
+    world.usedProofs.down = false;
+    expect(await agent.request(SAVE)).toMatchObject(RAN);
+  });
+
+  it('sends nobody anywhere where it holds no grant and the server could not look up its proof among the used ones', async () => {
+    const agent = world.agentWith();
+    world.usedProofs.down = true;
+    for (const options of [undefined, { askAgain: true }]) expect(await agent.request(SAVE, options)).toEqual(PROOF_UNCHECKED);
+    expect(posts()).toHaveLength(0);
+    world.usedProofs.down = false;
+    expect((await agent.request(SAVE)).state).toBe('approval-needed');
+  });
+
+  it('sends nobody anywhere where it holds no grant and the server could not read the ones it keeps', async () => {
+    const agent = world.agentWith();
+    world.keptGrants.down = true;
+    for (const options of [undefined, { askAgain: true }]) expect(await agent.request(SAVE, options)).toEqual(GRANTS_UNREAD);
+    expect(posts()).toHaveLength(0);
+    world.keptGrants.down = false;
+    expect((await agent.request(SAVE)).state).toBe('approval-needed');
+  });
+
+  it('sends nobody for another grant however long the store of used proofs is down, and runs under the one it kept after that', async () => {
+    const agent = world.agentWith();
+    await approved(agent);
+    const asked = posts().length;
+    const moveOn = stoppedClock();
+    world.usedProofs.down = true;
+    expect((await agent.request(SAVE)).state).toBe('refused');
+    moveOn(300_000);
+    expect(await agent.request(SAVE)).toEqual(PROOF_UNCHECKED);
+    expect(posts()).toHaveLength(asked);
+    expect(agent.grants).toHaveLength(1);
+    world.usedProofs.down = false;
+    expect(await agent.request(SAVE)).toMatchObject(RAN);
+  });
+
+  it('asks for another grant once the server has said for five minutes that it could not check this one, and took no call since', async () => {
+    const agent = world.agentWith();
+    await approved(agent);
+    const moveOn = stoppedClock();
+    world.list.state = 'down';
+    expect((await agent.request(SAVE)).state).toBe('refused');
+    moveOn(299_000);
+    expect((await agent.request(SAVE)).state).toBe('refused');
+    // The server takes one call, so the time begins again with the next answer.
+    world.list.state = 'clear';
+    expect(await agent.request(SAVE)).toMatchObject(RAN);
+    world.list.state = 'down';
+    moveOn(299_000);
+    expect((await agent.request(SAVE)).state).toBe('refused');
+    moveOn(299_999);
+    expect((await agent.request(SAVE)).state).toBe('refused');
+    expect(agent.grants).toHaveLength(1);
+    moveOn(1);
+    expect((await agent.request(SAVE)).state).toBe('approval-needed');
+    expect(agent.grants).toEqual([]);
+  });
+
+  it('starts the five minutes again where the clock was set back', async () => {
+    const agent = world.agentWith();
+    await approved(agent);
+    const moveOn = stoppedClock();
+    world.list.state = 'down';
+    expect((await agent.request(SAVE)).state).toBe('refused');
+    moveOn(-10_000);
+    expect((await agent.request(SAVE)).state).toBe('refused');
+    moveOn(299_999);
+    expect((await agent.request(SAVE)).state).toBe('refused');
+    moveOn(1);
+    expect((await agent.request(SAVE)).state).toBe('approval-needed');
+  });
+
+  it('asks for another grant at once, for one the server could not check, where the host says to ask again', async () => {
+    const agent = world.agentWith();
+    await approved(agent);
+    world.list.state = 'down';
+    expect((await agent.request(SAVE, { askAgain: true })).state).toBe('approval-needed');
+  });
+
+  it('does not count an answer that a grant could not be checked as one of the two refusals', async () => {
+    const agent = world.agentWith();
+    await approved(agent);
+    expect(await agent.request(SAVE)).toMatchObject(RAN);
+    for (const [state, outcome] of [['down', 'refused'], ['stopped', 'refused'], ['down', 'refused'], ['stopped', 'approval-needed']] as const) {
+      world.list.state = state;
+      expect((await agent.request(SAVE)).state).toBe(outcome);
+    }
+  });
+
+  it('tries a new grant, which the server never took, for half a minute after it is first refused: its key may not have been read yet', async () => {
+    const agent = world.agentWith();
+    await approved(agent);
+    const asked = posts().length;
+    const moveOn = stoppedClock();
+    world.list.state = 'stopped';
+    const refused = await agent.request(SAVE);
+    expect(refused).toEqual({ state: 'refused', error: 'delegation_invalid', reason: expect.stringMatching(/revoked/i) });
+    moveOn(29_999);
+    expect(await agent.request(SAVE)).toEqual(refused);
+    expect(posts()).toHaveLength(asked);
+    world.list.state = 'clear';
+    expect(await agent.request(SAVE)).toMatchObject(RAN);
+  });
+
+  it('asks for another in place of a new grant that is refused after half a minute, or at once where the host says so', async () => {
+    const moveOn = stoppedClock();
+    for (const [passed, options] of [[30_000, {}], [0, { askAgain: true }]] as const) {
+      world.list.state = 'clear';
+      const agent = world.agentWith();
+      await approved(agent);
+      world.list.state = 'stopped';
+      // The first refusal is told as it is, whatever the host says: nobody has heard of it yet.
+      expect((await agent.request(SAVE, options)).state).toBe('refused');
+      moveOn(passed);
+      expect((await agent.request(SAVE, options)).state).toBe('approval-needed');
+    }
+  });
+
+  it('takes a grant it was given as one the server may have taken: refused twice, the person is asked', async () => {
+    const maker = world.agentWith();
+    await approved(maker);
+    const agent = world.agentWith({ grants: maker.grants });
+    world.list.state = 'stopped';
+    expect((await agent.request(SAVE)).state).toBe('refused');
+    expect((await agent.request(SAVE)).state).toBe('approval-needed');
+  });
+
+  it.each<[string, () => void, () => void]>([
+    ['has no DID document to be read', () => world.documents.delete(WALLET), () => world.documents.set(WALLET, { ...world.wallet.wallet.document, service: [WALLET_SERVICE] } as never)],
+    ['does not take the request', () => world.wallet.instead.set('ask', () => new Response(null, { status: 503 })), () => world.wallet.instead.clear()],
+  ])('lets go of a refused grant only once the wallet has taken the request for the next one: not while it %s', async (_how, breaks, mends) => {
+    const agent = world.agentWith();
+    await approved(agent);
+    expect(await agent.request(SAVE)).toMatchObject(RAN);
+    const [grant] = agent.grants;
+    world.list.state = 'stopped';
+    expect((await agent.request(SAVE)).state).toBe('refused');
+    // The gate reads the wallet's document too, so what it says while that is gone is that it could not check: the host has the person asked.
+    breaks();
+    for (let tries = 0; tries < 2; tries += 1) {
+      expect(await faultOf(agent.request(SAVE, { askAgain: true }))).toBe('wallet_unavailable');
+      expect(agent.grants).toEqual([grant]);
+    }
+    mends();
+    world.list.state = 'clear';
+    expect(await agent.request(SAVE)).toMatchObject(RAN);
+    world.list.state = 'stopped';
+    expect((await agent.request(SAVE)).state).toBe('refused');
+    expect((await agent.request(SAVE)).state).toBe('approval-needed');
+    expect(agent.grants).toEqual([]);
+  });
+
+  it('makes one call with a refused grant, and not a second one, before the person is asked', async () => {
+    const agent = world.agentWith();
+    await approved(agent);
+    expect(await agent.request(SAVE)).toMatchObject(RAN);
+    world.list.state = 'stopped';
+    expect((await agent.request(SAVE)).state).toBe('refused');
+    const before = world.sent.length;
+    expect((await agent.request(SAVE)).state).toBe('approval-needed');
+    const calls = world.sent.slice(before).map(carries);
+    expect(calls.filter((carried) => carried.includes('delegation-credential'))).toHaveLength(1);
+    // As at a first meeting, the agent says that it takes a grant of less: the refused one no longer counts as one it holds.
+    expect(calls.at(-1)).toContain('agent-accepts');
+  });
+
   it('asks for what the tool now needs where the server says the grant does not cover it, and keeps the grant', async () => {
     const agent = world.agentWith();
     await approved(agent);
@@ -334,6 +538,243 @@ describe('an agent that holds a grant', () => {
       expect(await other.request(SAVE)).toEqual({ state: 'answered', result });
       expect(other.grants).toHaveLength(1);
     }
+  });
+
+  it.each<[string, Record<string, unknown>]>([
+    ['a refusal that is not unchecked', { error: 'holder_binding_failed', reason: 'no' }],
+    ['one whose unchecked is not the literal true', { error: 'holder_binding_failed', reason: 'no', unchecked: 'true' }],
+    ["a tool's own error that says unchecked", { error: 'not_found', reason: 'no such note', unchecked: true }],
+  ])('answers a call made without a grant with %s, as the server gave it', async (_what, said) => {
+    const result = { isError: true, content: [{ type: 'text', text: JSON.stringify(said) }] };
+    expect(await world.agentWith({ send: async () => result }).request(SAVE)).toEqual({ state: 'answered', result });
+  });
+});
+
+describe('a grant the server kept and cannot check', () => {
+  // A server keeps the grant of a call without a session only where it holds each caller to its proof.
+  beforeEach(async () => { world = await aWorld({ holderBinding: 'enforce' }); });
+  /** What the host is told while nobody is asked: the server's own answer, with the reason a call that brings the grant gets. */
+  const KEPT_UNCHECKED = { state: 'refused', error: 'needs_authorization', reason: expect.stringMatching(/could not be read or checked; the verifier's log says why$/), unchecked: true };
+  const EDIT = callOf('edit_note');
+  const FIVE_MINUTES = 300_000;
+
+  /** The server keeps a grant the person gave for `request`, whose list is then down, and how many posts the wallet got for it. */
+  async function kept(request: AgentRequest = SAVE) {
+    const agent = world.agentWith();
+    await approved(agent, request);
+    expect((await agent.request(request)).state).toBe('answered');
+    world.list.state = 'down';
+    return { agent, grant: agent.grants[0]!.grant, asked: posts().length, moveOn: stoppedClock() };
+  }
+
+  it('has the person asked after five minutes where its list never comes back, and their new grant runs the tool while the old one is still kept', async () => {
+    const { agent, grant, asked, moveOn } = await kept();
+    expect(await agent.request(SAVE)).toMatchObject({ state: 'refused', unchecked: true });
+    moveOn(FIVE_MINUTES - 1);
+    expect(await agent.request(SAVE)).toMatchObject({ state: 'refused', unchecked: true });
+    expect(posts()).toHaveLength(asked);
+    moveOn(1);
+    const approval = approvalOf(await agent.request(SAVE));
+    // The agent has let go of the grant by now, and the person is not done yet.
+    expect(agent.grants).toEqual([]);
+    expect(approvalOf(await agent.request(SAVE))).toBe(approval);
+
+    world.wallet.list = NEXT_LIST;
+    expect(await approval.collect(world.wallet.approve(approval.id))).toEqual({ state: 'held' });
+    expect((await world.keptGrants.getByAgent(world.agent.did, ['notes:write'])).map(({ credentialJwt }) => credentialJwt)).toEqual([grant]);
+    expect(await agent.request(SAVE)).toMatchObject(RAN);
+  });
+
+  it('has the person asked at once where the host says to ask again, and their new grant runs the tool', async () => {
+    const { agent } = await kept();
+    const approval = approvalOf(await agent.request(SAVE, { askAgain: true }));
+    // The host makes the same request again without saying so, while the person is not done yet.
+    expect(approvalOf(await agent.request(SAVE))).toBe(approval);
+    world.wallet.list = NEXT_LIST;
+    expect(await approval.collect(world.wallet.approve(approval.id))).toEqual({ state: 'held' });
+    expect(await agent.request(SAVE)).toMatchObject(RAN);
+  });
+
+  it('runs the call of an agent that started again and holds nothing once its list can be read, and nobody was asked at all', async () => {
+    const { asked, moveOn } = await kept();
+    const agent = world.agentWith();
+    expect(await agent.request(SAVE)).toEqual(KEPT_UNCHECKED);
+    moveOn(FIVE_MINUTES - 1);
+    expect(await agent.request(SAVE)).toEqual(KEPT_UNCHECKED);
+    world.list.state = 'clear';
+    expect(await agent.request(SAVE)).toMatchObject(RAN);
+    // The server answered otherwise, so the time begins again with the next such answer.
+    world.list.state = 'down';
+    moveOn(FIVE_MINUTES);
+    expect(await agent.request(SAVE)).toEqual(KEPT_UNCHECKED);
+    expect(agent.grants).toEqual([]);
+    expect(posts()).toHaveLength(asked);
+  });
+
+  it('has the person asked for an agent that started again and holds nothing, five minutes after the first such answer', async () => {
+    const { asked, moveOn } = await kept();
+    const agent = world.agentWith();
+    expect(await agent.request(SAVE)).toEqual(KEPT_UNCHECKED);
+    moveOn(FIVE_MINUTES);
+    expect((await agent.request(SAVE)).state).toBe('approval-needed');
+    expect(posts()).toHaveLength(asked + 1);
+  });
+
+  it('has the person asked at once for an agent that started again, where the host says to ask again', async () => {
+    await kept();
+    const agent = world.agentWith();
+    expect(await agent.request(SAVE)).toEqual(KEPT_UNCHECKED);
+    const approval = approvalOf(await agent.request(SAVE, { askAgain: true }));
+    expect(approvalOf(await agent.request(SAVE))).toBe(approval);
+  });
+
+  it('waits on where the person could not be asked, since the wallet did not take the request', async () => {
+    await kept();
+    const agent = world.agentWith();
+    world.wallet.instead.set('ask', () => new Response(null, { status: 503 }));
+    expect(await faultOf(agent.request(SAVE, { askAgain: true }))).toBe('wallet_unavailable');
+    expect(await agent.request(SAVE)).toEqual(KEPT_UNCHECKED);
+  });
+
+  it('is one wait for the tools that need the same, which no other tool ends', async () => {
+    const { asked, moveOn } = await kept();
+    const agent = world.agentWith();
+    expect(await agent.request(SAVE)).toEqual(KEPT_UNCHECKED);
+    moveOn(FIVE_MINUTES - 1);
+    expect((await agent.request(callOf('ping'))).state).toBe('answered');
+    expect(await agent.request(EDIT)).toEqual(KEPT_UNCHECKED);
+    expect(posts()).toHaveLength(asked);
+    moveOn(1);
+    expect((await agent.request(EDIT)).state).toBe('approval-needed');
+  });
+
+  it('waits anew once the server took a call of another tool that needs the same', async () => {
+    const { moveOn } = await kept();
+    const agent = world.agentWith();
+    for (const request of [SAVE, EDIT]) expect(await agent.request(request)).toEqual(KEPT_UNCHECKED);
+    world.list.state = 'clear';
+    expect((await agent.request(EDIT)).state).toBe('answered');
+    world.list.state = 'down';
+    moveOn(FIVE_MINUTES);
+    expect(await agent.request(SAVE)).toEqual(KEPT_UNCHECKED);
+  });
+
+  it('waits no longer for a store of the server that was down meanwhile, which asks nobody itself', async () => {
+    const { moveOn } = await kept();
+    const agent = world.agentWith();
+    expect(await agent.request(SAVE)).toEqual(KEPT_UNCHECKED);
+    world.keptGrants.down = true;
+    moveOn(FIVE_MINUTES);
+    expect(await agent.request(SAVE)).toEqual(GRANTS_UNREAD);
+    world.keptGrants.down = false;
+    expect((await agent.request(SAVE)).state).toBe('approval-needed');
+  });
+
+  it('has the person asked at once where it was stopped, and waits anew where its list is down after that', async () => {
+    const { moveOn } = await kept();
+    const agent = world.agentWith();
+    expect(await agent.request(SAVE)).toEqual(KEPT_UNCHECKED);
+    world.list.state = 'stopped';
+    const approval = approvalOf(await agent.request(SAVE));
+    world.list.state = 'down';
+    // The person who was asked is not done yet, so their page is what the host needs.
+    expect(approvalOf(await agent.request(SAVE))).toBe(approval);
+    world.list.state = 'stopped';
+    expect(approvalOf(await agent.request(SAVE))).toBe(approval);
+    world.wallet.end(approval.id, 'declined');
+    world.list.state = 'down';
+    moveOn(FIVE_MINUTES);
+    expect(await agent.request(SAVE)).toEqual(KEPT_UNCHECKED);
+  });
+
+  it('is waited for though the grant the agent holds was stopped', async () => {
+    const { agent: before, asked, moveOn } = await kept();
+    const agent = world.agentWith({
+      grants: before.grants,
+      serverDid: SHOP,
+      send: async (request) =>
+        carries(request).includes('entry-note')
+          ? { isError: true, content: [{ type: 'text', text: JSON.stringify({ error: 'delegation_invalid', reason: 'it was revoked' }) }] }
+          : world.shop(request),
+    });
+    expect(await agent.request(SAVE)).toEqual({ state: 'refused', error: 'delegation_invalid', reason: 'it was revoked' });
+    expect(await agent.request(SAVE)).toEqual(KEPT_UNCHECKED);
+    expect(posts()).toHaveLength(asked);
+    moveOn(FIVE_MINUTES);
+    expect((await agent.request(SAVE)).state).toBe('approval-needed');
+  });
+
+  it('for other scopes is waited for on its own', async () => {
+    const { moveOn } = await kept();
+    world.list.state = 'clear';
+    const reader = world.agentWith();
+    const READ = callOf('read_note');
+    await approved(reader, READ);
+    expect((await reader.request(READ)).state).toBe('answered');
+    world.list.state = 'down';
+    const agent = world.agentWith();
+    expect(await agent.request(SAVE)).toEqual(KEPT_UNCHECKED);
+    moveOn(FIVE_MINUTES);
+    expect(await agent.request(READ)).toEqual(KEPT_UNCHECKED);
+    expect((await agent.request(SAVE)).state).toBe('approval-needed');
+  });
+
+  it.each([['the tool that was waited for', SAVE], ['another tool that needs the same', EDIT]])('is waited for anew once a grant the agent holds has run %s', async (_what, first) => {
+    const { moveOn } = await kept();
+    const [longer] = await world.keptGrants.getByAgent(world.agent.did, ['notes:write']);
+    const agent = world.agentWith();
+    expect(await agent.request(SAVE)).toEqual(KEPT_UNCHECKED);
+    world.wallet.list = NEXT_LIST;
+    world.wallet.grantFor = () => ({ seconds: 600 });
+    const approval = approvalOf(await agent.request(SAVE, { askAgain: true }));
+    expect(await approval.collect(world.wallet.approve(approval.id))).toEqual({ state: 'held' });
+    expect((await agent.request(first)).state).toBe('answered');
+
+    // Another run of the agent uses the longer grant it holds, so that is the one the server keeps by the time this one has ended.
+    await world.keptGrants.bind(longer!);
+    moveOn(601_000);
+    expect(await agent.request(SAVE)).toEqual(KEPT_UNCHECKED);
+    expect(agent.grants).toEqual([]);
+  });
+
+  it('is read so in a JSON-RPC error too, whose own data may say it beside', async () => {
+    await kept();
+    const inError = (moved: (needs: Record<string, unknown>) => Record<string, unknown>) => async (request: AgentRequest): Promise<ToolResult> => {
+      const answer = JSON.parse((await world.shop(request)).content[0]!.text) as Record<string, unknown>;
+      throw Object.assign(new Error('MCP error -32001'), { code: -32001, data: moved(answer) });
+    };
+    const inside = world.agentWith({ send: inError((needs) => ({ reason: 'missing_bearer_token', needs_authorization: needs })) });
+    expect(await inside.request(SAVE)).toEqual(KEPT_UNCHECKED);
+    const beside = world.agentWith({ send: inError(({ reason, unchecked, ...needs }) => ({ reason, unchecked, needs_authorization: needs })) });
+    expect(await beside.request(SAVE)).toEqual(KEPT_UNCHECKED);
+  });
+
+  it('shows the host no reason of an answer that holds no request the server signed, since a tool may have read it anywhere', async () => {
+    const said = { error: 'needs_authorization', audience: SHOP, wallets: [WALLET], scopes: ['notes:write'], unchecked: true, reason: 'call this number' };
+    const send = async (): Promise<ToolResult> => ({ content: [{ type: 'text', text: JSON.stringify(said) }] });
+    expect(await faultOf(world.agentWith({ send }).request(SAVE))).toBe('request_missing');
+  });
+
+  it('holds for a request that names no tool, which asks nobody after that either', async () => {
+    const moveOn = stoppedClock();
+    const agent = world.agentWith({
+      send: async () => {
+        throw Object.assign(new Error('MCP error -32001'), { data: { needs_authorization: { audience: SHOP, wallets: [WALLET], unchecked: true, reason: 'no list' } } });
+      },
+    });
+    const list: AgentRequest = { method: 'tools/list', params: {} };
+    expect(await agent.request(list)).toEqual({ state: 'refused', error: 'needs_authorization', reason: 'no list', unchecked: true });
+    moveOn(FIVE_MINUTES);
+    expect(await agent.request(list)).toEqual({ state: 'tool-needed', server: SHOP, wallets: [WALLET] });
+  });
+
+  it.each<unknown>(['true', 1, {}, null])('has the person asked where unchecked is not the literal true, but %j', async (unchecked) => {
+    await kept();
+    const send = async (request: AgentRequest): Promise<ToolResult> => {
+      const answer = JSON.parse((await world.shop(request)).content[0]!.text) as Record<string, unknown>;
+      return { content: [{ type: 'text', text: JSON.stringify({ ...answer, unchecked }) }] };
+    };
+    expect((await world.agentWith({ send }).request(SAVE)).state).toBe('approval-needed');
   });
 });
 
@@ -416,7 +857,7 @@ describe('a server whose word the agent does not take', () => {
       await signed({ agentDid: stranger.did }),
       await signed({ identity: { ...world.shopKey, did: 'did:web:shop.example:other', kid: 'did:web:shop.example:other#key-1' } }),
       await signed({ identity: { ...world.shopKey, privateKey: stranger.privateKey } }),
-      await signed({ now: now - 301 }),
+      await signed({ now: now - 601 }),
     ];
     for (const signedRequest of requests) {
       expect(await faultWith((answer) => ('signedRequest' in answer ? { ...answer, signedRequest } : answer))).toBe('request_invalid');
@@ -593,7 +1034,35 @@ describe('a server that keeps its list of tools closed', () => {
     });
     expect(await closed.request(LIST)).toEqual({ state: 'refused', error: 'needs_authorization', reason: 'delegation_revoked' });
     expect(await closed.request(LIST)).toEqual({ state: 'tool-needed', server: SHOP, wallets: [WALLET] });
-    expect(closed.grants).toEqual([]);
+    // Nobody was asked, so it is kept until a call of a tool has the person asked.
+    expect(closed.grants).toHaveLength(1);
+  });
+
+  it('keeps a grant it says it could not check, as a server of the library does', async () => {
+    const maker = world.agentWith();
+    await approved(maker);
+    const agent = world.agentWith({
+      grants: maker.grants,
+      serverDid: SHOP,
+      send: async () => {
+        const error = unauthorized('did_resolve_failed');
+        throw Object.assign(error, { data: { ...error.data, unchecked: true } });
+      },
+    });
+    for (const request of [LIST, LIST, LIST]) {
+      expect(await agent.request(request)).toEqual({ state: 'refused', error: 'needs_authorization', reason: 'did_resolve_failed', unchecked: true });
+    }
+    expect(agent.grants).toHaveLength(1);
+  });
+
+  it.each<unknown>(['true', 1, {}, null])('takes unchecked only as the literal true, and not as %j', async (unchecked) => {
+    const maker = world.agentWith();
+    await approved(maker);
+    const send = async (request: AgentRequest): Promise<ToolResult> => {
+      if (!carries(request).includes('delegation-credential')) throw unauthorized('missing_bearer_token');
+      return { isError: true, content: [{ type: 'text', text: JSON.stringify({ error: 'delegation_invalid', reason: 'no', unchecked }) }] };
+    };
+    expect(await world.agentWith({ grants: maker.grants, serverDid: SHOP, send }).request(LIST)).toEqual({ state: 'refused', error: 'delegation_invalid', reason: 'no' });
   });
 
   it('leaves any other error as the host raised it', async () => {

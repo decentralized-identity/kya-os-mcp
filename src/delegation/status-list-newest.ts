@@ -12,9 +12,9 @@
 
 import { logger } from '../logging/index.js';
 import { DeadlineExceededError } from '../utils/deadline.js';
-import { RefusalError } from '../utils/refusal.js';
 import type { HeldStatusList } from '../utils/statuslist-newest.js';
 import { acceptStatusListValidity } from '../utils/statuslist-validity.js';
+import { NetworkRefusalError, UndecidedRefusalError } from '../utils/thrown-words.js';
 import { sharedWebvhVersionsSeen, type WebvhVersionStore } from './did-webvh-seen.js';
 import { admitStatusListWithin, warnStoreFailed } from './did-webvh-store-calls.js';
 
@@ -40,9 +40,15 @@ export interface NewestStatusListAsk {
    * expiry. A held list that does not is not answered from, as if none were held.
    */
   readonly holdsUp: (held: Record<string, unknown>) => boolean;
+  /** Whether `list` says that the credential asked about is stopped: its bit is set. Asked only where the store fails. */
+  readonly saysStopped: (list: Record<string, unknown>) => Promise<boolean>;
 }
 
-/** What it decided: the list to read the status from, and whether `list` itself was taken (so that the verifier holds it). */
+/**
+ * What it decided: the list to read the status from, and whether `list` itself was taken (so that the verifier holds it). A `list`
+ * answered and not taken, where none was held, is one the store said nothing of: its set bit stops the one credential asked about, and
+ * nothing else may be read from it.
+ */
 export interface NewestStatusListAnswer {
   readonly list: Record<string, unknown>;
   readonly taken: boolean;
@@ -51,7 +57,9 @@ export interface NewestStatusListAnswer {
 /**
  * Hold `list` to the newest time seen. It is taken when no newer time is kept, and the status is read from it; or answered from the
  * newer list held, when that one's window still runs; or refused as `status_unavailable` when the store keeps a newer time and no newer
- * list is held, and when the store cannot be read, in words that name nothing of the store.
+ * list is held, and when the store cannot be read. A store that cannot be read is the operator's to know of, so the presenter is told of
+ * a list that could not be read, as for one its host did not serve. It leaves a list that says the credential is stopped as good as it
+ * was: what an older list could hide is a stop, so the status is read from it.
  */
 export async function admitNewestStatusList(ask: NewestStatusListAsk): Promise<NewestStatusListAnswer> {
   const { held, time, list } = ask;
@@ -66,13 +74,15 @@ export async function admitNewestStatusList(ask: NewestStatusListAsk): Promise<N
   try {
     refusal = await admitStatusListWithin(store, ask.key, time, ask.timeoutMs);
   } catch (error) {
-    if (error instanceof DeadlineExceededError) {
-      logger.warn(`[kya-os] The store of the status list times seen did not answer for ${ask.key} within the deadline`);
-      throw new RefusalError('status_unavailable', 'the store of the status list times this verifier has seen did not answer in time, so the list is not read');
-    }
-    warnStoreFailed(ask.key, error);
-    throw new RefusalError('status_unavailable', 'the store of the status list times this verifier has seen failed, so the list is not read; its error is logged');
+    const late = error instanceof DeadlineExceededError;
+    if (late) logger.warn(`[kya-os] The store of the status list times seen did not answer for ${ask.key} within the deadline`);
+    else warnStoreFailed(ask.key, error);
+    if (await ask.saysStopped(list)) return { list, taken: false };
+    throw new NetworkRefusalError(
+      'status_unavailable',
+      `the store of the status list times this verifier has seen ${late ? 'did not answer in time' : 'failed'}, so the list is not read`,
+    );
   }
-  if (refusal !== undefined) throw new RefusalError('status_unavailable', refusal);
+  if (refusal !== undefined) throw new UndecidedRefusalError('status_unavailable', refusal);
   return { list, taken: true };
 }

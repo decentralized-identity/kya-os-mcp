@@ -8,8 +8,8 @@
 import { extractDelegationFromVC, type DelegationCredential } from '../types/protocol.js';
 import type { Ask } from '../utils/deadline.js';
 import { describeValue } from '../utils/describe-value.js';
-import { refusal, refusalCodeOf, type Refusal } from '../utils/refusal.js';
-import { thrownReason } from '../utils/thrown-words.js';
+import { refusal, type Refusal } from '../utils/refusal.js';
+import { thrownRefusal } from '../utils/thrown-words.js';
 import { delegationCredentialId } from './delegation-ref.js';
 
 /** What the operator's list is asked about one credential of a chain. */
@@ -59,7 +59,7 @@ export async function operatorListRefusal(
     try {
       answer = await ask(THE_LIST, () => operatorList.isDenied(entry));
     } catch (error) {
-      return refusal(refusalCodeOf(error, 'status_unavailable'), checkFailure(delegation.id, error));
+      return checkFailure(delegation.id, error);
     }
     if (answer === false) continue;
     if (answer === true) return refusal('delegation_revoked', deniedReason(leafId, delegation.id));
@@ -107,9 +107,9 @@ function opening(delegationId: string): string {
   return `Operator's list check failed for delegation ${describeValue(delegationId)}`;
 }
 
-/** Why the list's `error` on `delegationId` refuses the chain: its words where they may be shown, as a late answer's are. */
-function checkFailure(delegationId: string, error: unknown): string {
-  return thrownReason(error, {
+/** The refusal of the chain for the list's `error` on `delegationId`: its words where they may be shown, as a late answer's are. */
+function checkFailure(delegationId: string, error: unknown): Refusal {
+  return thrownRefusal(error, 'status_unavailable', {
     withheld: `${opening(delegationId)}: ${THE_LIST} failed`,
     shown: (words) => `${opening(delegationId)}: ${words}`,
     tag: '[kya-os]',

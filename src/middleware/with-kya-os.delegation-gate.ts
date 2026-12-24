@@ -21,6 +21,7 @@ import type {
 } from "./with-kya-os.types.js";
 import type { MiddlewareDeps, AttachOutcomeProof, RequireProofLayer } from "./with-kya-os.deps.js";
 import type { GrantResolution } from "./with-kya-os.grants.js";
+import type { ApprovalPage } from "./with-kya-os.approval-page.js";
 import type { ChallengeBuilder, DelegationGateConfig } from "./with-kya-os.challenge.js";
 import { sanitizeForMessage, withoutControlArgs } from "./with-kya-os.helpers.js";
 import { checkHolder, type HolderRule } from "./with-kya-os.holder.js";
@@ -84,6 +85,8 @@ function chainOf(
 export interface DelegationGateWiring {
   delegationVerification: DelegationVerification;
   challenges: ChallengeBuilder;
+  /** The server's own approval page, told of each grant a call is let in under. */
+  approvalPage: ApprovalPage | undefined;
   attachOutcomeProof: AttachOutcomeProof;
   requireProofLayer: RequireProofLayer;
   resolveExistingGrant: GrantResolution["resolveExistingGrant"];
@@ -146,7 +149,7 @@ export function createDelegationGate(
         // Holder-of-key first, then policy-permitted session reuse. The resolver
         // revalidates signed evidence on both paths. On a hit, run the handler
         // with exactly the call shape a verified delegation would have produced.
-        const { resolved: resolvedGrant, provenAgent } = await resolveExistingGrant(
+        const { resolved: resolvedGrant, provenAgent, unchecked, keptUnchecked } = await resolveExistingGrant(
           toolName,
           args,
           sessionId,
@@ -192,13 +195,25 @@ export function createDelegationGate(
           }, binding({ requestProofVerified: resolvedGrant.holderProofBound === true, ...chainOf(resolvedGrant) })));
         }
 
+        if (unchecked) {
+          return attachOutcomeProof(
+            buildDelegationErrorResponse(unchecked.error, unchecked.reason, true),
+            toolName,
+            args,
+            proofSession,
+            unchecked.reason,
+            "denied",
+            withCallBinding(incoming, binding({})),
+          );
+        }
+
         // No delegation provided — sign & return the needs_authorization
         // challenge. The proof binds a responseHash over the EMITTED challenge
         // (incl. the authorizationUrl; the envelope under the envelope profile),
         // so a verifier that recomputes it over what it received detects a
         // tampered/MITM-swapped consent URL. Best-effort: attachOutcomeProof
         // no-ops if no session resolves.
-        const { challenge, message } = await buildChallenge(provenAgent, requestMeta?.[KYA_OS_AGENT_ACCEPTS_META_KEY]);
+        const { challenge, message } = await buildChallenge(provenAgent, requestMeta?.[KYA_OS_AGENT_ACCEPTS_META_KEY], keptUnchecked);
         return attachOutcomeProof(
           challenge,
           toolName,
@@ -252,7 +267,7 @@ export function createDelegationGate(
           { code: check.code, transient: check.transient },
         );
         return attachOutcomeProof(
-          buildDelegationErrorResponse(KYA_OS_ERROR_CODES.delegation_invalid, check.reason),
+          buildDelegationErrorResponse(KYA_OS_ERROR_CODES.delegation_invalid, check.reason, check.unchecked),
           toolName,
           args,
           proofSession,
@@ -275,7 +290,7 @@ export function createDelegationGate(
       requestProofVerified = holder.proved;
       if (!holder.proved && holder.refused !== undefined) {
         return attachOutcomeProof(
-          buildDelegationErrorResponse(KYA_OS_ERROR_CODES.holder_binding_failed, holder.refused),
+          buildDelegationErrorResponse(KYA_OS_ERROR_CODES.holder_binding_failed, holder.refused, holder.unchecked),
           toolName,
           args,
           proofSession,
@@ -351,6 +366,7 @@ export function createDelegationGate(
       await bindGrantOnSuccess(
         vc, delegationArg, isJwt, sessionId, config.scopeId, responsibleParty, check.expiresAt, entryNote,
       );
+      await wiring.approvalPage?.noteGrant(vc, config.scopeId);
 
       logger.debug(
         `[kya-os] Delegation verified for "${toolName}", scope "${config.scopeId}"`,

@@ -13,6 +13,7 @@ import {
 import { KYA_OS_PROTOCOL_VERSION, protocolVersionRefusal } from "../session/protocol-version.js";
 import { base64urlEncodeFromBytes } from "../utils/base64.js";
 import { logger } from "../logging/index.js";
+import { answerWithinDeadline } from "../utils/deadline.js";
 import { KYA_OS_ERROR_CODES } from "../errors.js";
 import { sessionNamedIn } from "./request-meta.js";
 import type { MiddlewareDeps } from "./with-kya-os.deps.js";
@@ -47,11 +48,11 @@ export interface SessionTracker {
 }
 
 export function createSessionTracker(
-  deps: Pick<MiddlewareDeps, "identity" | "config" | "cryptoProvider" | "sessionManager" | "audit">,
+  deps: Pick<MiddlewareDeps, "identity" | "config" | "cryptoProvider" | "sessionManager" | "dependencyTimeoutMs" | "audit">,
   emitAudit: AuditEmitter,
   auditUnavailableResponse: (reason: string) => KyaOsToolResult,
 ): SessionTracker {
-  const { identity, config, cryptoProvider, sessionManager, audit } = deps;
+  const { identity, config, cryptoProvider, sessionManager, dependencyTimeoutMs, audit } = deps;
 
   // Single-process fallback for the established (handshake or auto) session, used
   // ONLY when no sessionId was threaded into the wrapper — e.g. non-KYA-OS clients
@@ -179,7 +180,8 @@ export function createSessionTracker(
     }
     lastSessionSweepAt = now;
     try {
-      await sessionManager.cleanup();
+      // A call waits for this, so the whole sweep has one deadline, however many sessions it drops.
+      await answerWithinDeadline("the session sweep", () => sessionManager.cleanup(), dependencyTimeoutMs);
     } catch (error) {
       logger.error("[kya-os] Session sweep failed", {
         error: error instanceof Error ? error.message : String(error),

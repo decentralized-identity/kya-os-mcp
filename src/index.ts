@@ -490,6 +490,9 @@ export {
   type MemoryGrantStoreOptions,
 } from './providers/grant-store.js';
 
+// Where a server keeps what its own approval page reads (`delegation.approvalPage`).
+export { MemoryApprovalRequestStore, type ApprovalRequestStore } from './providers/approval-request-store.js';
+
 // Pending OAuth/OIDC PKCE-flow store (durable resume across instances/restarts).
 export {
   PendingFlowStore,
@@ -515,6 +518,8 @@ export {
   type KyaOsOutcomeProver,
   type KyaOsChallengeResult,
   type KyaOsChallengeFormatter,
+  type ApprovalPageSettings,
+  type ApprovalRequest,
   withKyaOs,
   generateIdentity,
   type WithKyaOsOptions,

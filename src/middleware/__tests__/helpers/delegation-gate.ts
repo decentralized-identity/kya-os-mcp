@@ -169,6 +169,16 @@ export async function delegationGate({
       const { outcome, reason } = await answer(delegation);
       return { outcome, reason };
     },
+    /** The whole JSON answer to a refused call with `delegation` and with what `carried` adds, in `sessionId` when one is given, or `ran`. */
+    refusal: async (delegation: unknown, carried: Carried = {}, sessionId?: string) => {
+      const text = (await answer(delegation, sessionId, carried)).result.content[0]!.text;
+      return text === 'placed' ? 'ran' : (JSON.parse(text) as Record<string, unknown>);
+    },
+    /** What the gate's server answers a client's handshake. */
+    shake: async () => {
+      const asked = { nonce: globalThis.crypto.randomUUID(), audience: did, timestamp: Math.floor(Date.now() / 1000) };
+      return JSON.parse((await kyaos.handleHandshake(asked)).content[0]!.text) as { success: boolean; error?: Record<string, unknown> };
+    },
     /** A session a client establishes with the gate's server. */
     session: () => handshake(kyaos),
     /**
@@ -178,13 +188,19 @@ export async function delegationGate({
      * which a proof does not cover (and a delegation the test sends may hold a lone surrogate,
      * which a request hash cannot).
      */
-    inSession: async (delegation: unknown) => {
-      const { result, outcome, reason } = await answer(delegation, await handshake(kyaos));
+    inSession: async (delegation: unknown, carried: Carried = {}) => {
+      const { result, outcome, reason } = await answer(delegation, await handshake(kyaos), carried);
       const proof = proofOf(result);
       const received = result as unknown as Record<string, unknown>;
       const verified = proof !== undefined && proof.meta.reason === reason &&
         (await verifyReceived(received, { signer: did, toolName: 'orders.place', params: {}, binds: 'nothing' })).valid;
       return { outcome, reason, proved: proof !== undefined, verified };
+    },
+    /** The whole JSON answer in a fresh session to a call without a delegation, and whether the gate's response proof verifies over that answer. */
+    challengedInSession: async (carried: Carried = {}) => {
+      const { result } = await answer(undefined, await handshake(kyaos), carried);
+      const { valid } = await verifyReceived(result as unknown as Record<string, unknown>, { signer: did, toolName: 'orders.place', params: {}, binds: 'content' });
+      return { answer: JSON.parse(result.content[0]!.text) as Record<string, unknown>, verified: valid };
     },
     runs: () => runs,
     /** The context of each call the tool ran, in order. */

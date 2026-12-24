@@ -26,13 +26,14 @@ import { issuerOf } from "../utils/guards.js";
 import { parseXsdDateTimeStamp } from "../utils/rfc3339.js";
 import { carryingContext } from "../utils/status-check-carrier.js";
 import { readVerdict } from "../utils/verdict.js";
-import { coded, refusal, refusalCodeOf, type Checked, type Refusal } from "../utils/refusal.js";
+import { coded, refusal, uncheckedWhere, type Checked, type Refusal } from "../utils/refusal.js";
 import type { RefusalCode } from "../refusal-codes.js";
 import { credentialIssuerDid, credentialIssuerRefusal, isIssuerUrl } from "./credential-issuer.js";
 import { DID_RESOLUTION_TIMEOUT_MS } from "./did-resource-limits.js";
-import { resolveExplained, unresolvedIssuer, type ExplainedResolution } from "./did-resolution-failure.js";
+import { checkUnderDocument } from "./check-under-document.js";
+import { unresolvedIssuer } from "./did-resolution-failure.js";
 import { WRAPPED_REASON_LENGTH, readRevoked, unreadableStatusReason } from "../utils/revocation-answer.js";
-import { thrownReason, unreadStatusList } from "../utils/thrown-words.js";
+import { thrownRefusal, unreadStatusList } from "../utils/thrown-words.js";
 import type {
   DIDResolver,
   StatusListResolver,
@@ -223,6 +224,7 @@ export function combineVerificationResult(
     // A status that was never read, after a signature that verified, cannot happen; were it to,
     // the verification faulted and reached no verdict.
     ...(!allValid && coded(refused?.code ?? "runtime_error")),
+    ...(refused?.unchecked && { unchecked: refused.unchecked }),
     statusOutcome: statusResult?.valid === false ? statusResult.outcome : undefined,
     stage,
     metrics: {
@@ -299,52 +301,50 @@ export async function verifySignature(
     }
 
     const keyId = typeof vc.proof?.verificationMethod === "string" ? vc.proof.verificationMethod : undefined;
-    let resolved: ExplainedResolution;
-    try {
-      resolved = await resolveExplained(didResolver, issuerDid, keyId, timeoutMs);
-    } catch (error) {
+    const outcome = await checkUnderDocument(didResolver, issuerDid, keyId, timeoutMs, async (didDoc) => {
+      if (!vc.proof) {
+        return refused("delegation_malformed", "Proof is missing");
+      }
+
+      // A Data Integrity proof names its key: a DID URL of the issuer, or a `#fragment` read against it.
+      const verificationMethodId: unknown = vc.proof["verificationMethod"];
+      const selection = verificationMethodId === undefined
+        ? undefined
+        : selectAssertionMethod(didDoc, issuerDid, verificationMethodId);
+      if (selection === undefined || !("method" in selection)) {
+        return refused(
+          "key_not_authorized",
+          selection === undefined
+            ? "Proof missing verificationMethod"
+            : assertionMethodRefusal(selection, "Proof verificationMethod", verificationMethodId, issuerDid),
+        );
+      }
+
+      const publicKeyJwk = verificationMethodJwk(selection.method);
+      if (!publicKeyJwk) {
+        return refused(
+          "did_invalid",
+          "Verification method has no usable public key (publicKeyJwk / publicKeyMultibase / publicKeyBase58)",
+        );
+      }
+
+      // The verifier is the host's code: its answer verifies only as the literal `true`.
+      const answer: unknown = await answerWithinDeadline("the signature verifier", () =>
+        signatureVerifier(vc, publicKeyJwk),
+      timeoutMs);
+
+      return timed(readVerdict("the signature verifier", answer, "invalid_proof"));
+    });
+    if ("threw" in outcome) {
       // A resolver that throws, or does not answer in time, leaves the document unread.
-      return refused(refusalCodeOf(error, "did_unavailable"), signatureErrorReason(error, unresolvedIssuer(issuerDid)));
+      return timed(signatureErrorRefusal(outcome.threw, "did_unavailable", unresolvedIssuer(issuerDid)));
     }
-    if (resolved.document === null) {
-      return refused(resolved.code, `${unresolvedIssuer(issuerDid)}${resolved.why}`);
+    if ("why" in outcome) {
+      return { ...refused(outcome.code, `${unresolvedIssuer(issuerDid)}${outcome.why}`), ...uncheckedWhere(outcome.code, outcome.unchecked) };
     }
-    const didDoc = resolved.document;
-
-    if (!vc.proof) {
-      return refused("delegation_malformed", "Proof is missing");
-    }
-
-    // A Data Integrity proof names its key: a DID URL of the issuer, or a `#fragment` read against it.
-    const verificationMethodId: unknown = vc.proof["verificationMethod"];
-    const selection = verificationMethodId === undefined
-      ? undefined
-      : selectAssertionMethod(didDoc, issuerDid, verificationMethodId);
-    if (selection === undefined || !("method" in selection)) {
-      return refused(
-        "key_not_authorized",
-        selection === undefined
-          ? "Proof missing verificationMethod"
-          : assertionMethodRefusal(selection, "Proof verificationMethod", verificationMethodId, issuerDid),
-      );
-    }
-
-    const publicKeyJwk = verificationMethodJwk(selection.method);
-    if (!publicKeyJwk) {
-      return refused(
-        "did_invalid",
-        "Verification method has no usable public key (publicKeyJwk / publicKeyMultibase / publicKeyBase58)",
-      );
-    }
-
-    // The verifier is the host's code: its answer verifies only as the literal `true`.
-    const answer: unknown = await answerWithinDeadline("the signature verifier", () =>
-      signatureVerifier(vc, publicKeyJwk),
-    timeoutMs);
-
-    return timed(readVerdict("the signature verifier", answer, "invalid_proof"));
+    return outcome.checked;
   } catch (error) {
-    return refused(refusalCodeOf(error, "runtime_error"), signatureErrorReason(error, UNCHECKED_SIGNATURE));
+    return timed(signatureErrorRefusal(error, "runtime_error", UNCHECKED_SIGNATURE));
   }
 }
 
@@ -352,13 +352,13 @@ export async function verifySignature(
 const UNCHECKED_SIGNATURE = "Signature verification error: the signature could not be checked";
 
 /**
- * The reason a signature check that threw `error` is refused with: `Signature verification error:`
+ * The refusal of a signature check that threw `error`, of its code or `otherwise`: `Signature verification error:`
  * and its words, where they may reach whoever presented the credential (`utils/thrown-words.ts`),
  * as a `RefusalError`'s or a deadline's may; otherwise `withheld`, with the words logged, since a
  * DID resolver or a signature verifier the host gave may have thrown its transport's words.
  */
-function signatureErrorReason(error: unknown, withheld: string): string {
-  return thrownReason(error, { withheld, shown: (words) => `Signature verification error: ${words}`, tag: "[kya-os]" });
+function signatureErrorRefusal(error: unknown, otherwise: RefusalCode, withheld: string): Refusal {
+  return thrownRefusal(error, otherwise, { withheld, shown: (words) => `Signature verification error: ${words}`, tag: "[kya-os]" });
 }
 
 /**
@@ -439,9 +439,11 @@ export async function checkCredentialStatus(
       durationMs: Date.now() - startTime,
     };
   } catch (error) {
-    return refused(
-      refusalCodeOf(error, "status_unavailable"),
-      `Status check error: ${thrownReason(error, { withheld: unreadStatusList(status.statusListCredential), tag: "[kya-os]", maxLength: WRAPPED_REASON_LENGTH })}`,
-    );
+    const { reason, ...unread } = thrownRefusal(error, "status_unavailable", {
+      withheld: unreadStatusList(status.statusListCredential),
+      tag: "[kya-os]",
+      maxLength: WRAPPED_REASON_LENGTH,
+    });
+    return { ...unread, reason: `Status check error: ${reason}`, outcome: "status_unresolvable", durationMs: Date.now() - startTime };
   }
 }

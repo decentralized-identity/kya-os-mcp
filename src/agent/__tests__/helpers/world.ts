@@ -15,6 +15,7 @@ import { assertHolderBinding, toHolderBindingRequest } from '../../../delegation
 import type { DIDDocument } from '../../../delegation/vc-verifier.types.js';
 import { ProofVerifier } from '../../../proof/verifier.js';
 import { FetchProvider, type AgentIdentity } from '../../../providers/base.js';
+import { MemoryGrantStore } from '../../../providers/grant-store.js';
 import { MemoryNonceCacheProvider } from '../../../providers/memory.js';
 import { NoopFetchProvider } from '../../../providers/runtime-fetch.js';
 import { SystemClockProvider } from '../../../providers/system-clock.js';
@@ -35,6 +36,8 @@ export const OTHER_PERSON = 'did:web:other-person.example';
 export const IMPOSTOR = 'did:web:impostor.example';
 /** The status list the wallet keeps of its people's grants. */
 export const LIST = 'https://lists.wallet.example/1';
+/** Another list of the wallet's, which can always be read. */
+export const NEXT_LIST = 'https://lists.wallet.example/2';
 
 /** Where the wallet takes grant requests, as its DID document says it. */
 export const WALLET_SERVICE = { id: '#grant-requests', type: 'KyaOsGrantRequests', serviceEndpoint: { requests: REQUESTS, sheet: SHEET } };
@@ -92,6 +95,8 @@ export class WalletServer {
   readonly instead = new Map<'ask' | 'collect', () => Response | Promise<Response>>();
   /** Who a case has the wallet give each grant as, by the request: the person of the world unless it says another. */
   issuer: (request: GrantRequest) => Person = () => this.person;
+  /** The status list the grants it gives next are on. */
+  list = LIST;
   /** The DID the wallet's notes name, and the key that signs them. */
   noteBy: Wallet;
   private readonly verifier: ProofVerifier;
@@ -128,7 +133,7 @@ export class WalletServer {
     if (!signed.valid) return refusalOf(403, 'agent_request_unsigned');
     const id = randomBytes(18).toString('base64url');
     this.kept.set(id, { request: read, name: name as string, loopback: loopback as string, state: 'asking', wrong: 0 });
-    return answerOf(201, { id, created: read.iat, expires: read.iat + 300, url: `${SHEET}#${id}` });
+    return answerOf(201, { id, created: read.iat, expires: read.exp, url: `${SHEET}#${id}` });
   }
 
   private async collect(id: string, { agentDid, code, ...body }: Record<string, unknown>): Promise<Response> {
@@ -174,7 +179,7 @@ export class WalletServer {
     const constraints = { scopes, audience, ...(endless ? {} : { notAfter: Math.floor(Date.now() / 1000) + seconds }) };
     const by = this.issuer(request);
     const record = delegationRecord(by.did, { vcId: id, subjectDid: subject, constraints });
-    const jwt = await signedJwt(by.key, { record, credentialStatus: entryOn(LIST), kid: by.key.kid });
+    const jwt = await signedJwt(by.key, { record, credentialStatus: entryOn(this.list), kid: by.key.kid });
     return { jwt, payload: JSON.parse(Buffer.from(jwt.split('.')[1]!, 'base64url').toString('utf8')) as Grant['payload'] };
   }
 }
@@ -188,7 +193,7 @@ export async function statusListOf(wallet: Wallet, stopped: readonly number[]) {
 }
 
 /** The world a case runs in. Its shop lists the wallet and sets nothing beside that, but for what `shopSets`. */
-export async function aWorld(shopSets: Pick<KyaOsDelegationConfig, 'holderBinding' | 'askTogether'> = {}) {
+export async function aWorld(shopSets: Pick<KyaOsDelegationConfig, 'holderBinding' | 'askTogether' | 'approvalPage' | 'trustedRootWallets'> = {}) {
   const [{ key: shopKey, document: shopDocument }, wallet, person, other, impostor, agent] = await Promise.all([
     serverAt(SHOP), walletAt(WALLET), personAt(PERSON), personAt(OTHER_PERSON), personAt(IMPOSTOR), agentKey(),
   ]);
@@ -222,19 +227,36 @@ export async function aWorld(shopSets: Pick<KyaOsDelegationConfig, 'holderBindin
     }
   }
 
-  /** The status of the person's grants on the wallet's list: a case stops them, or has the list not read. */
+  /** The status of the person's grants on the wallet's first list, `LIST`: a case stops them, or has the list not read. */
   const list: { state: 'clear' | 'stopped' | 'down' } = { state: 'clear' };
+  /** The shop's store of used proofs: a case has it fail. */
+  const usedProofs = Object.assign(new MemoryNonceCacheProvider(), { down: false });
+  const consume = usedProofs.consume.bind(usedProofs);
+  usedProofs.consume = async (...asked) => {
+    if (usedProofs.down) throw new Error('the store is down');
+    return consume(...asked);
+  };
+  /** The shop's store of the grants it keeps: a case has a read of it fail. */
+  const keptGrants = Object.assign(new MemoryGrantStore(), { down: false });
+  const getByAgent = keptGrants.getByAgent.bind(keptGrants);
+  keptGrants.getByAgent = async (...asked) => {
+    if (keptGrants.down) throw new Error('the store is down');
+    return getByAgent(...asked);
+  };
   const network = new Network();
   const kyaos = await served(createKyaOsMiddleware(
     {
       identity: shopKey,
       session: { sessionTtlMinutes: 60 },
+      nonceCache: usedProofs,
+      grantStore: keptGrants,
       delegation: {
-        ...shopSets,
         trustedRootWallets: [WALLET],
+        ...shopSets,
         didResolver: { resolve: async (did) => documents.get(did) ?? null },
         statusListResolver: {
-          checkStatus: async () => {
+          checkStatus: async ({ statusListCredential }) => {
+            if (statusListCredential !== LIST) return false;
             if (list.state === 'down') throw new Error('the list is down');
             return list.state === 'stopped';
           },
@@ -278,7 +300,7 @@ export async function aWorld(shopSets: Pick<KyaOsDelegationConfig, 'holderBindin
       proofVerifier: proofVerifier(),
     })).status;
 
-  return { crypto, network, binds, agent, shop, shopKey, wallet: walletServer, person, other, impostor, documents, exchanges, sent, ran, list, agentWith };
+  return { crypto, network, binds, agent, shop, shopKey, kyaos, wallet: walletServer, person, other, impostor, documents, exchanges, sent, ran, list, usedProofs, keptGrants, agentWith };
 }
 
 export type World = Awaited<ReturnType<typeof aWorld>>;

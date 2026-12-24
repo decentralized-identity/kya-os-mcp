@@ -118,7 +118,10 @@ A server that sets it on no tool signs the same requests as before.
 
 The agent says `attestations` in `params._meta["org.kya-os/agent-accepts"]` on every call it makes without a grant. A server on an earlier release ignores the word.
 
-## From 1.30.0
+## From 1.30.0 to 1.31.0
+
+Existing imports continue to work.
+The four sections above are of this release too: [status list signers](#configuring-status-list-signers), [key changes](#key-changes-under-a-kept-did-document), [a did:webvh log that ends early](#a-didwebvh-log-that-ends-before-a-version-seen) and [grant agents](#upgrading-grant-agents-from-1300).
 
 ### A status list older than one already seen is refused
 

@@ -1,8 +1,0 @@
-kind: Added
-body: |-
-    **Choose which status lists a wallet may sign.** The built-in reader
-    accepts `delegation.statusListIssuers` on middleware and
-    `server.statusListIssuers` on standalone grant checks. A wallet-admitted
-    grant then needs an exact URL or HTTPS origin assigned to that wallet.
-    Omit the option to keep the existing behavior. See UPGRADING.md.
-time: 2026-12-22T05:35:00.000000+00:00

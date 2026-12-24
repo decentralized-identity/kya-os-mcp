@@ -373,6 +373,32 @@ describe('a request the person has granted', () => {
     expect(await kyaos.approvalRequest!(id)).toMatchObject({ state: 'granted' });
   });
 
+  it('is not granted by a grant the agent used before it asked, as where it asks for more soon after its first approval, but by the next', async () => {
+    const settings = { delegation: { askTogether: ['notes:read', 'notes:write'], approvalPage: { url: PAGE, store: new HostStore() } } };
+    const { use } = await shop(settings);
+    expect(await use(await grant(agent, ['notes:read']), 'read_note')).toBe('ran');
+    later(5);
+    // Another instance of the server signs the request, and a third one answers the page.
+    const answer = await (await shop(settings)).ask(agent, 'save_note', 'narrower-grant');
+    expect(readGrantRequest(answer.signedRequest)!.scopes).toEqual(['notes:read', 'notes:write']);
+    const id = idOf(answer);
+    const { kyaos } = await shop(settings);
+    expect(await kyaos.approvalRequest!(id)).toMatchObject({ state: 'open' });
+    later(5);
+    expect(await use(await grant(agent, ['notes:read', 'notes:write']))).toBe('ran');
+    expect(await kyaos.approvalRequest!(id)).toMatchObject({ state: 'granted' });
+  });
+
+  it('is granted as before where 1.31.0 kept the request, which wrote no grant beside it', async () => {
+    const store = new HostStore();
+    const { kyaos, ask, use } = await shop({ delegation: { approvalPage: { url: PAGE, store } } });
+    const id = idOf(await ask());
+    for (const [key, value] of store.kept) store.kept.set(key, value.split(' ').slice(0, 2).join(' '));
+    expect(await kyaos.approvalRequest!(id)).toMatchObject({ state: 'open' });
+    expect(await use(await grant())).toBe('ran');
+    expect(await kyaos.approvalRequest!(id)).toMatchObject({ state: 'granted' });
+  });
+
   it('is not granted by the grant of another agent, or for a scope it did not ask', async () => {
     const { kyaos, ask, use } = await shop();
     const id = idOf(await ask());

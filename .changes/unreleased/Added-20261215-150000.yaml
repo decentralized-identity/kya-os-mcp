@@ -1,9 +1,0 @@
-kind: Added
-body: |-
-    **Check wallet grants before deployment.** Import `runPersonGrantRefusals`
-    from `@kya-os/mcp/middleware/testing` to test a verifier against one valid
-    grant and 22 invalid cases. Require a `passed` report before routing traffic.
-    Startup checks are off by default. To require a complete pass at transport
-    startup too, set `delegation.refusalSuite` to `personGrantRefusals('strict')`
-    from the same export. See UPGRADING.md.
-time: 2026-12-15T15:00:00.000000-06:00

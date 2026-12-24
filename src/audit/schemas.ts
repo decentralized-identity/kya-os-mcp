@@ -138,6 +138,13 @@ const detailsSchemas = [
 
 const auditEventDetailsSchema = z.discriminatedUnion('family', detailsSchemas);
 
+const personAttestationSchema = z.object({
+  type: z.string().min(1).max(MAX_REFERENCE_LENGTH),
+  issuer: didSchema,
+  level: z.string().min(1).max(MAX_REFERENCE_LENGTH).optional(),
+  issued: z.string().regex(/^[+-]?\d{4,6}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z$/).optional(),
+}).strict();
+
 const authorizationEvidenceSchema = z.object({
   source: z.enum(['delegation', 'grant', 'anonymous', 'policy']),
   decision: z.enum(['allowed', 'denied', 'step_up_required', 'needs_authorization']),
@@ -147,6 +154,7 @@ const authorizationEvidenceSchema = z.object({
   delegationChainDigests: z.array(digestSchema).max(256).optional(),
   statusEvidence: z.array(evidenceRefSchema).max(256).optional(),
   grantRef: z.string().min(1).max(MAX_REFERENCE_LENGTH).optional(),
+  attestations: z.array(personAttestationSchema).min(1).max(4).optional(),
   policyId: z.string().min(1).max(MAX_REFERENCE_LENGTH).optional(),
   policyVersion: z.string().min(1).max(MAX_REFERENCE_LENGTH).optional(),
   policyDigest: digestSchema.optional(),

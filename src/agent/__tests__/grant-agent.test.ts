@@ -238,8 +238,8 @@ describe('collecting the grant', () => {
 describe('an agent that holds a grant', () => {
   it.each<[string, Parameters<typeof aWorld>[0], [string, number][]]>([
     // The server is not asked again what save_note needs. It keeps no grant here, so it is shown the agent's for a tool it was not asked about.
-    ['keeps no grant', {}, [['save_note', 3], ['save_note', 3], ['edit_note', 1], ['edit_note', 3]]],
-    ['keeps the grant it was shown', { holderBinding: 'enforce' }, [['save_note', 3], ['save_note', 3], ['edit_note', 1]]],
+    ['keeps no grant', {}, [['save_note', 3], ['save_note', 3], ['edit_note', 2], ['edit_note', 3]]],
+    ['keeps the grant it was shown', { holderBinding: 'enforce' }, [['save_note', 3], ['save_note', 3], ['edit_note', 2]]],
   ])('uses it for each tool it covers, with no new approval and a new proof each time, at a server that %s', async (_what, shopSets, sent) => {
     world = await aWorld(shopSets);
     const agent = world.agentWith();

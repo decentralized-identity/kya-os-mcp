@@ -87,6 +87,11 @@ export function isStringList(value: unknown): value is string[] {
   return isListOf(value, (item): item is string => typeof item === 'string');
 }
 
+/** Whether a value is a whole number of `least` or more, and one that a number holds exactly. */
+export function isWholeFrom(least: number, value: unknown): value is number {
+  return Number.isSafeInteger(value) && (value as number) >= least;
+}
+
 /** Whether a value is text no longer than `most` characters: a bound read before anything parses it. */
 export function isTextWithin(value: unknown, most: number): value is string {
   return typeof value === 'string' && value.length <= most;

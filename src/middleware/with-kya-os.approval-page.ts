@@ -12,6 +12,7 @@
  * without one, and a call that is let in waits for the store at most once in {@link PAUSE_MS}.
  */
 
+import type { AttestationAsked } from "../delegation/attestations-asked.js";
 import { didHost, GRANT_REQUEST_CLOCK_SKEW_SECONDS, GRANT_REQUEST_MAX_SECONDS, readGrantRequest } from "../delegation/grant-request.js";
 import { grantRequestLink } from "../delegation/grant-request-service.js";
 import { logger } from "../logging/index.js";
@@ -23,6 +24,7 @@ import { given, MAX_NAME_LENGTH } from "../utils/guards.js";
 import { isPrivateHost } from "../utils/private-network-rule.js";
 import { loggedWords } from "../utils/thrown-words.js";
 import { BoundedCache } from "../utils/ttl-cache.js";
+import { includesCredentials, urlOf } from "../utils/url.js";
 import type { MiddlewareDeps } from "./with-kya-os.deps.js";
 import { readSheet, type WalletReads } from "./with-kya-os.wallet-sheet.js";
 
@@ -44,6 +46,8 @@ export interface ApprovalRequest {
   readonly maxGrantSeconds: number;
   /** What the approval must meet, such as `passkey:webauthn`. */
   readonly assurance: readonly string[];
+  /** What the person must show beside the grant: each kind, from which issuers, of what level, and why this server asks. Absent where it asks for nothing. */
+  readonly attestations?: readonly AttestationAsked[];
   /** When the request ends, in seconds since the epoch. */
   readonly expires: number;
   /** The DID of the wallet that `sheetUrl` is a page of. */
@@ -87,19 +91,15 @@ function checkedSettings(setting: unknown, serverDid: string, wallets: readonly 
   const host = didHost(serverDid);
   if (host === undefined) throw refuse(`needs a server whose DID names its host, a did:web or a did:webvh, and this one is ${describeValue(serverDid)}`);
   const address = typeof setting === "string" ? setting : given(setting, "url");
-  let url: URL;
-  try {
-    url = new URL(address as string);
-  } catch {
-    throw refuse(`must be the page's full address, or { url, store } (got url ${describeValue(address)})`);
-  }
+  const url = urlOf(address as string);
+  if (url === undefined) throw refuse(`must be the page's full address, or { url, store } (got url ${describeValue(address)})`);
   if (url.protocol !== "https:" && !(url.protocol === "http:" && isPrivateHost(url.hostname))) {
     throw refuse(`must be an https address, or http on a local host (got ${describeValue(address)})`);
   }
   if (url.host !== host) {
     throw refuse(`is on ${describeValue(url.host)}, and must be on ${describeValue(host)}, the host the server's DID names, or no agent shows it. For a page on another host, redirect there from one on this`);
   }
-  if (url.username !== "" || url.password !== "") throw refuse("must have no user or password in it");
+  if (includesCredentials(url)) throw refuse("must have no user or password in it");
   if (url.href.includes("#")) throw refuse("must have no fragment: the request's id goes there");
   if (url.href.length + 1 + REQUEST_ID_LENGTH > MAX_NAME_LENGTH) throw refuse(`is too long: with a request's id an agent shows at most ${MAX_NAME_LENGTH} characters`);
   const store = typeof setting === "string" ? undefined : given(setting, "store");
@@ -166,11 +166,12 @@ export function createApprovalPage({ identity, cryptoProvider, delegationConfig,
       const [sheet, signedRequest] = ((await ask(() => store.get(requestKey))) ?? "").split(" ");
       const request = readGrantRequest(signedRequest);
       if (request?.jti !== id || request.iss !== identity.did) return undefined;
-      const { sub: agent, scopes, maxGrantSeconds, assurance, exp: expires, iat } = request;
+      const { sub: agent, scopes, maxGrantSeconds, assurance, attestations, exp: expires, iat } = request;
       const madeAt = await Promise.all(scopes.map(async (scope) => grantMadeAt(await keyOf("grant", agent, scope))));
       const since = (iat - GRANT_REQUEST_CLOCK_SKEW_SECONDS) * 1000;
       return {
         id, agent, scopes, maxGrantSeconds, assurance, expires,
+        ...(attestations === undefined ? {} : { attestations }),
         wallet: request.aud[0]!,
         sheetUrl: grantRequestLink(sheet!, signedRequest!),
         state: madeAt.some((at) => at >= since) ? "granted" : expires * 1000 <= Date.now() ? "ended" : "open",

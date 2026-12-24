@@ -14,6 +14,11 @@
 export const AGENT_ACCEPTS_HEADER = 'KYA-OS-Agent-Accepts';
 /** The agent holds a grant that gives fewer scopes than its request asks. */
 export const NARROWER_GRANT = 'narrower-grant';
+/**
+ * The agent reads version two of a grant request and carries what a person shows (./attestations-asked.ts).
+ * It says so to a server on every call that brings no grant, since a server signs such a request for no other.
+ */
+export const ATTESTATIONS = 'attestations';
 
 /** Whether `value`, as the header or the call's `_meta` gave it, has `word` in its list. */
 export function agentAccepts(value: unknown, word: string): boolean {

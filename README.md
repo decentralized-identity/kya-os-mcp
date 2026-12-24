@@ -579,6 +579,9 @@ The gate asks it about every credential of a verified chain, root first, after `
 `grantId` is the id the call is recorded by, and `agentDid` the DID the credential was granted to.
 Only `false` lets the call through: `true` refuses it as `delegation_revoked`, and a list that throws, answers anything else or does not answer within `dependencyTimeoutMs` refuses it too, so a list that cannot be read refuses.
 
+**Reporting an agent:** when an agent misbehaves under a grant a wallet admitted, `reportGrant(verdict.grant, 'too_many_calls', { identity })` of `@kya-os/mcp/delegation` tells that wallet, which can then end that one grant.
+The other reasons, the outcomes and what a report holds are in [REFERENCE-IMPLEMENTATION.md](./REFERENCE-IMPLEMENTATION.md#a-server-reports-a-grant).
+
 **Nonce providers:** give your `NonceCacheProvider` an atomic `consume(nonce, ttlSeconds, agentDid?)`.
 It must record an unseen `(agentDid, nonce)`, return literal `true` only to the call that recorded it, and reject on storage failure.
 Implement the claim in the shared backend with a conditional insert and expiry, not with a local mutex around remote reads and writes.

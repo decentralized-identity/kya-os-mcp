@@ -12,6 +12,10 @@
  * - KYA-OS-Session-Id: an anchor of the current session for the target's host, never the session's id
  * - KYA-OS-Delegation-Proof: a signed JWT proving the delegation is being forwarded
  *
+ * None of them carries what a person showed beside the grant (`_meta["org.kya-os/showing"]`): it is too large
+ * for a header, and encrypted to the server it was shown to, so a downstream service could not read it. A
+ * downstream tool that asks for a checked person has the person show it to that service.
+ *
  * Related Spec: KYA-OS §8, Outbound Delegation Propagation
  */
 

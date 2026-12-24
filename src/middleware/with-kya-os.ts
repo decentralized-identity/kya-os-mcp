@@ -42,6 +42,7 @@ import {
 import type { MiddlewareDeps } from "./with-kya-os.deps.js";
 import { createDelegationVerification } from "./with-kya-os.delegation-verify.js";
 import { createChallengeBuilder } from "./with-kya-os.challenge.js";
+import { onConnect } from "./with-kya-os.on-connect.js";
 import { createGrantResolution } from "./with-kya-os.grants.js";
 import { createApprovalPage } from "./with-kya-os.approval-page.js";
 import { createPolicyGate } from "./with-kya-os.policy-gate.js";
@@ -256,16 +257,18 @@ export function createKyaOsMiddleware(
   // out cleanly with no shared session state.
   const delegationVerification = createDelegationVerification(deps);
   const { resolveExistingGrant, bindGrantOnSuccess } =
-    createGrantResolution(deps, delegationVerification.verifyEncodableDelegation);
+    createGrantResolution(deps, delegationVerification);
 
   const approvalPage = createApprovalPage(deps, delegationVerification);
+
+  const challenges = createChallengeBuilder(deps, delegationVerification, approvalPage);
 
   // The gate is the only way a delegation, or a grant minted from one, is accepted, so a tool is
   // wrapped only once the server has said whose authority it trusts.
   const { wrapWithDelegation } = requiringRootIssuers(
     createDelegationGate(deps, {
       delegationVerification,
-      challenges: createChallengeBuilder(deps, delegationVerification, approvalPage),
+      challenges,
       approvalPage,
       attachOutcomeProof: session.attachOutcomeProof,
       requireProofLayer: session.requireProofLayer,
@@ -314,6 +317,8 @@ export function createKyaOsMiddleware(
     },
     refusalReport: () => startup?.report,
   };
+
+  onConnect(kyaos, challenges.lookAhead);
 
   // Manual runs can use the server's own check even when automatic startup checks are off.
   registerProbeHost(kyaos, () => {

@@ -32,6 +32,8 @@ export interface GrantRefusal {
 // Check the agent's subset at compile time without bundling the full error catalog.
 const NEEDS_AUTHORIZATION = 'needs_authorization' satisfies KyaOsErrorCode;
 export const INSUFFICIENT_SCOPE = 'insufficient_scope' satisfies KyaOsErrorCode;
+/** The grant holds, and what the person showed beside it, or did not show, is not what the tool asks. */
+export const ATTESTATION_REQUIRED = 'attestation_required' satisfies KyaOsErrorCode;
 
 /** The refusals the delegation gate gives of a grant or of the proof beside it. Any other error is the tool's own. */
 const GRANT_REFUSALS: ReadonlySet<unknown> = new Set<KyaOsErrorCode>([
@@ -41,6 +43,7 @@ const GRANT_REFUSALS: ReadonlySet<unknown> = new Set<KyaOsErrorCode>([
   'delegation_revoked',
   'holder_binding_failed',
   INSUFFICIENT_SCOPE,
+  ATTESTATION_REQUIRED,
 ]);
 
 /** The JSON object that is the one text of a tool's result, and all of it. */

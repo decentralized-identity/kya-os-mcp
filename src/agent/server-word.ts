@@ -13,6 +13,7 @@ import { describeValue } from '../utils/describe-value.js';
 import { isName } from '../utils/guards.js';
 import { ADDRESS_PINNING, type PrivateNetworkTransport } from '../utils/fetch-port.js';
 import { isPrivateHost } from '../utils/private-network-rule.js';
+import { includesCredentials, urlOf } from '../utils/url.js';
 import { GrantAgentError } from './grant-agent-error.js';
 
 /**
@@ -22,12 +23,7 @@ import { GrantAgentError } from './grant-agent-error.js';
  * @throws {TypeError} for any other.
  */
 export function dialledServer(serverUrl: string): URL {
-  let url: URL | undefined;
-  try {
-    url = new URL(serverUrl);
-  } catch {
-    // Refused below, as an address of another kind is.
-  }
+  const url = urlOf(serverUrl);
   if (url?.protocol === 'https:' || (url?.protocol === 'http:' && isPrivateHost(url.hostname))) return url;
   throw new TypeError(`[kya-os] serverUrl is ${describeValue(serverUrl)}: an agent calls a server over https, or over http on a private or local host`);
 }
@@ -87,16 +83,10 @@ export async function checkedRequest(signedRequest: unknown, expected: RequestEx
  * more. So whoever wrote it, it shows a person a page of the server that signed the request, and for that request alone.
  */
 export function serverPage(approvalUrl: unknown, { iss, jti }: ReadGrantRequest, dialled: URL): string | undefined {
-  if (!isName(approvalUrl)) return undefined;
-  let url: URL;
-  try {
-    url = new URL(approvalUrl);
-  } catch {
-    return undefined;
-  }
-  const safe = url.protocol === 'https:' || (url.protocol === 'http:' && dialled.protocol === 'http:' && dialled.host === url.host);
-  const own = url.host === didHost(iss) && url.username === '' && url.password === '';
-  return safe && own && url.hash === `#${jti}` && url.href === approvalUrl ? approvalUrl : undefined;
+  const url = isName(approvalUrl) ? urlOf(approvalUrl) : undefined;
+  const safe = url?.protocol === 'https:' || (url?.protocol === 'http:' && dialled.protocol === 'http:' && dialled.host === url.host);
+  const own = safe && url.host === didHost(iss) && !includesCredentials(url);
+  return own && url.hash === `#${jti}` && url.href === approvalUrl ? url.href : undefined;
 }
 
 /**

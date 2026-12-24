@@ -7,27 +7,19 @@
  */
 
 import { AGENT_ACCEPTS_HEADER, NARROWER_GRANT } from '../delegation/agent-accepts.js';
-import { resolveExplained } from '../delegation/did-resolution-failure.js';
-import { readGrantRequestService, type GrantRequestService } from '../delegation/grant-request-service.js';
+import type { GrantRequestService } from '../delegation/grant-request-service.js';
 import { generateRequestProof } from '../delegation/holder-binding.js';
-import { logger } from '../logging/index.js';
+import { jsonIn, postToWallet, toldCode, walletService, type WalletReach } from '../delegation/wallet-calls.js';
 import type { ProofAgentIdentity } from '../proof/generator.js';
-import type { CryptoProvider, FetchProvider } from '../providers/base.js';
-import { readCappedBody } from '../utils/bounded-read.js';
-import { answerWithinDeadline } from '../utils/deadline.js';
+import type { CryptoProvider } from '../providers/base.js';
 import { describeValue } from '../utils/describe-value.js';
-import { given } from '../utils/guards.js';
-import { admittingPrivateHosts, underPrivateNetworkRule } from '../utils/private-network-rule.js';
-import { loggedWords } from '../utils/thrown-words.js';
+import { given, isRecord } from '../utils/guards.js';
 import { GrantAgentError } from './grant-agent-error.js';
 
 /** Who calls, and how. */
-export interface WalletCaller {
+export interface WalletCaller extends WalletReach {
   readonly identity: ProofAgentIdentity;
   readonly crypto: CryptoProvider;
-  readonly fetchProvider: FetchProvider;
-  readonly development: boolean;
-  readonly timeoutMs: number;
 }
 
 /** A wallet, and where it takes requests. */
@@ -50,12 +42,8 @@ export type Collected =
   | { readonly state: 'ended'; readonly why: 'declined' | 'expired' | 'ended' | 'unknown' }
   | { readonly state: 'granted'; readonly body: unknown };
 
-/** The most of an answer that is read, in bytes: a grant and its note are a few thousand. */
-const MOST_BYTES = 262_144;
 /** The id of a request, which becomes a part of an address. */
 const REQUEST_ID = /^[A-Za-z0-9_-]{1,128}$/;
-/** A refusal's code, as it may be told. */
-const REFUSAL_CODE = /^[a-z0-9_]{1,64}$/;
 
 /** What each of the wallet's refusals says of the request. */
 const COLLECT_REFUSALS: ReadonlyMap<string | undefined, Collected> = new Map<string, Collected>([
@@ -70,13 +58,9 @@ const COLLECT_REFUSALS: ReadonlyMap<string | undefined, Collected> = new Map<str
 const unavailable = (wallet: string, why: string): GrantAgentError => new GrantAgentError('wallet_unavailable', `The wallet ${describeValue(wallet)} cannot be asked: ${why}`);
 
 /** Where `wallet`, a DID the server's request names, takes requests, by its DID document. */
-export async function walletAddress(wallet: string, { fetchProvider, development, timeoutMs }: WalletCaller): Promise<WalletAddress> {
-  const resolved = await resolveExplained({ resolve: (did) => fetchProvider.resolveDID(did) }, wallet, undefined, timeoutMs).catch((error: unknown) => {
-    logger.warn(`[kya-os] The DID document of a wallet could not be read: ${loggedWords(error)}`);
-    return null;
-  });
-  if (resolved === null || resolved.document === null) throw unavailable(wallet, 'its DID document could not be read');
-  const service = readGrantRequestService(resolved.document, wallet, { development });
+export async function walletAddress(wallet: string, caller: WalletCaller): Promise<WalletAddress> {
+  const service = await walletService(wallet, caller);
+  if (service === null) throw unavailable(wallet, 'its DID document could not be read');
   if (service === undefined) throw unavailable(wallet, 'its DID document names no address for grant requests');
   return { did: wallet, ...service };
 }
@@ -91,7 +75,7 @@ export async function handIn(
   const args = { request, ...said };
   const { status, body } = await post(wallet, wallet.requests, 'agent-request', args, args, caller, { [AGENT_ACCEPTS_HEADER]: NARROWER_GRANT });
   if (status !== 201) throw refusedBy(wallet, status, body);
-  const [id, url, expires] = [given(body, 'id'), given(body, 'url'), given(body, 'expires')];
+  const { id, url, expires }: Record<string, unknown> = isRecord(body) ? body : {};
   // The page is the one the wallet's own document names, whatever its answer says.
   if (typeof id !== 'string' || !REQUEST_ID.test(id) || typeof url !== 'string' || !url.startsWith(`${wallet.sheet}#`) || !Number.isSafeInteger(expires)) {
     throw unavailable(wallet.did, 'its answer to a request is not in the form one has');
@@ -114,10 +98,7 @@ export async function collect(wallet: WalletAddress, id: string, code: string | 
   throw refusedBy(wallet, status, body);
 }
 
-const refusalCode = (body: unknown): string | undefined => {
-  const code = given(given(body, 'error'), 'code');
-  return typeof code === 'string' && REFUSAL_CODE.test(code) ? code : undefined;
-};
+const refusalCode = (body: unknown): string | undefined => toldCode(given(given(body, 'error'), 'code'));
 
 /** The error for an answer that is neither what was asked for nor a state of the request. */
 function refusedBy(wallet: WalletAddress, status: number, body: unknown): GrantAgentError {
@@ -126,50 +107,23 @@ function refusedBy(wallet: WalletAddress, status: number, body: unknown): GrantA
   return new GrantAgentError('wallet_refused', `The wallet ${describeValue(wallet.did)} refused: ${code ?? `HTTP ${status}`}`, code);
 }
 
-/**
- * POST `sent` and the agent's proof of `args` to `url`, and read the answer as JSON, or as nothing. The
- * address was read from a document a stranger may have named, so it is held to the private-network
- * rule. It is https, so a name that resolves to a private address reaches no server there that has no
- * certificate for that name, and nothing is sent before that is known.
- */
+/** POST `sent` and the agent's proof of `args` to `url`, and read the answer as JSON, or as nothing. */
 async function post(
   wallet: WalletAddress,
   url: string,
   toolName: string,
   args: Record<string, unknown>,
   sent: Record<string, unknown>,
-  { identity, crypto, fetchProvider, development, timeoutMs }: WalletCaller,
+  caller: WalletCaller,
   headers: Record<string, string> = {},
 ): Promise<{ status: number; body: unknown }> {
   const audience = `did:web:${encodeURIComponent(new URL(url).host)}`;
+  const { identity, crypto } = caller;
   const proof = await generateRequestProof({ identity, crypto, toolName, args, audience, delegation: 'none' });
-  const transport = underPrivateNetworkRule(development ? admittingPrivateHosts(fetchProvider) : fetchProvider);
-  const signal = AbortSignal.timeout(timeoutMs);
-  const ask = async (): Promise<{ status: number; body: unknown }> => {
-    const response = await transport.fetch(url, {
-      method: 'POST',
-      headers: { 'content-type': 'application/json', accept: 'application/json', ...headers },
-      body: JSON.stringify({ ...sent, proof }),
-      signal,
-    });
-    const bytes = response.body === null
-      ? new Uint8Array()
-      : await readCappedBody(response.body, { maxBytes: MOST_BYTES, signal, tooLarge: () => new Error(`the answer is longer than ${MOST_BYTES} bytes`) });
-    return { status: response.status, body: jsonOf(bytes) };
-  };
-  try {
-    // A host's own provider may not heed the signal.
-    return await answerWithinDeadline('the wallet', ask, timeoutMs);
-  } catch (error) {
-    logger.warn(`[kya-os] A wallet could not be asked at ${url}: ${loggedWords(error)}`);
-    throw unavailable(wallet.did, 'it could not be reached');
-  }
-}
-
-function jsonOf(bytes: Uint8Array): unknown {
-  try {
-    return JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(bytes)) as unknown;
-  } catch {
-    return undefined;
-  }
+  const answer = await postToWallet(
+    url, { headers: { 'content-type': 'application/json', accept: 'application/json', ...headers }, body: JSON.stringify({ ...sent, proof }) }, caller,
+    async (response, signal) => ({ status: response.status, body: await jsonIn(response, signal) }),
+  );
+  if (answer === undefined) throw unavailable(wallet.did, 'it could not be reached');
+  return answer;
 }

@@ -9,6 +9,7 @@ import { randomBytes } from 'node:crypto';
 import { listSignerService, entryNoteOf, entryOn, personAt, walletAt, type Grant, type Person, type Wallet } from '../../../middleware/__tests__/helpers/entry-notes.js';
 import { crypto, served } from '../../../middleware/__tests__/helpers/received-proof.js';
 import { createKyaOsMiddleware, type KyaOsDelegationConfig, type KyaOsToolHandler } from '../../../middleware/with-kya-os.js';
+import type { DelegationGateConfig } from '../../../middleware/with-kya-os.challenge.js';
 import { serverAt } from '../../../delegation/__tests__/helpers/grant-requests.js';
 import { readGrantRequest, verifyGrantRequestSignature, type GrantRequest } from '../../../delegation/grant-request.js';
 import { assertHolderBinding, toHolderBindingRequest } from '../../../delegation/holder-binding.js';
@@ -91,6 +92,8 @@ export class WalletServer {
   grantFor: (request: GrantRequest) => Partial<{ audience: string; scopes: string[]; subject: string; seconds: number; endless: boolean }> = () => ({});
   /** What a case has the wallet do to its answer to a collected grant. */
   answer: (body: { grant: string; entryNote: string }) => unknown = (body) => body;
+  /** What a case has the person show beside the grant `jwt`, which goes with the wallet's answer. */
+  showing: (request: GrantRequest, jwt: string) => Promise<string | undefined> = async () => undefined;
   /** What a case has the wallet answer in place of what it would, by the end of the URL's path. */
   readonly instead = new Map<'ask' | 'collect', () => Response | Promise<Response>>();
   /** Who a case has the wallet give each grant as, by the request: the person of the world unless it says another. */
@@ -152,7 +155,8 @@ export class WalletServer {
       return refusalOf(410, 'agent_request_ended');
     }
     const grant = await this.grant(kept.request);
-    return answerOf(200, this.answer({ grant: grant.jwt, entryNote: await entryNoteOf(this.noteBy, grant) }));
+    const showing = await this.showing(kept.request, grant.jwt);
+    return answerOf(200, this.answer({ grant: grant.jwt, entryNote: await entryNoteOf(this.noteBy, grant), ...(showing === undefined ? {} : { showing }) }));
   }
 
   /** The person approves the request `id`: the one-time code the wallet's page shows them. */
@@ -192,8 +196,11 @@ export async function statusListOf(wallet: Wallet, stopped: readonly number[]) {
   return signedStatusList({ did: wallet.did, key: wallet.key, document: { id: wallet.did }, signer }, LIST, stopped);
 }
 
-/** The world a case runs in. Its shop lists the wallet and sets nothing beside that, but for what `shopSets`. */
-export async function aWorld(shopSets: Pick<KyaOsDelegationConfig, 'holderBinding' | 'askTogether' | 'approvalPage' | 'trustedRootWallets'> = {}) {
+/** The world a case runs in. Its shop lists the wallet and sets nothing beside that, but for what `shopSets`, and has the tools of `more` beside its own. */
+export async function aWorld(
+  shopSets: Pick<KyaOsDelegationConfig, 'holderBinding' | 'askTogether' | 'approvalPage' | 'trustedRootWallets'> = {},
+  more: Readonly<Record<string, Partial<DelegationGateConfig> & { readonly scopeId: string }>> = {},
+) {
   const [{ key: shopKey, document: shopDocument }, wallet, person, other, impostor, agent] = await Promise.all([
     serverAt(SHOP), walletAt(WALLET), personAt(PERSON), personAt(OTHER_PERSON), personAt(IMPOSTOR), agentKey(),
   ]);
@@ -229,6 +236,8 @@ export async function aWorld(shopSets: Pick<KyaOsDelegationConfig, 'holderBindin
 
   /** The status of the person's grants on the wallet's first list, `LIST`: a case stops them, or has the list not read. */
   const list: { state: 'clear' | 'stopped' | 'down' } = { state: 'clear' };
+  /** The same of any other list, by its address: clear unless a case sets it. */
+  const lists: Record<string, 'clear' | 'stopped' | 'down'> = {};
   /** The shop's store of used proofs: a case has it fail. */
   const usedProofs = Object.assign(new MemoryNonceCacheProvider(), { down: false });
   const consume = usedProofs.consume.bind(usedProofs);
@@ -256,9 +265,9 @@ export async function aWorld(shopSets: Pick<KyaOsDelegationConfig, 'holderBindin
         didResolver: { resolve: async (did) => documents.get(did) ?? null },
         statusListResolver: {
           checkStatus: async ({ statusListCredential }) => {
-            if (statusListCredential !== LIST) return false;
-            if (list.state === 'down') throw new Error('the list is down');
-            return list.state === 'stopped';
+            const state = statusListCredential === LIST ? list.state : lists[String(statusListCredential)];
+            if (state === 'down') throw new Error('the list is down');
+            return state === 'stopped';
           },
         },
         fetchProvider: new NoopFetchProvider(),
@@ -271,12 +280,14 @@ export async function aWorld(shopSets: Pick<KyaOsDelegationConfig, 'holderBindin
     ran.push(`${name} ${JSON.stringify(args)}`);
     return { content: [{ type: 'text', text: `${name} ran` }] };
   };
-  const gated = (name: string, scopeId: string) => kyaos.wrapWithDelegation(name, { scopeId, consentUrl: 'https://shop.example/consent' }, tool(name));
+  const gated = (name: string, scopeId: string, needs: Partial<DelegationGateConfig> = {}) =>
+    kyaos.wrapWithDelegation(name, { scopeId, consentUrl: 'https://shop.example/consent', ...needs }, tool(name));
   const tools: Record<string, KyaOsToolHandler> = {
     save_note: gated('save_note', 'notes:write'),
     edit_note: gated('edit_note', 'notes:write'),
     read_note: gated('read_note', 'notes:read'),
     ping: tool('ping'),
+    ...Object.fromEntries(Object.entries(more).map(([name, needs]) => [name, gated(name, needs.scopeId, needs)])),
   };
   /** Every request the shop was sent, in order. */
   const sent: AgentRequest[] = [];
@@ -300,7 +311,7 @@ export async function aWorld(shopSets: Pick<KyaOsDelegationConfig, 'holderBindin
       proofVerifier: proofVerifier(),
     })).status;
 
-  return { crypto, network, binds, agent, shop, shopKey, kyaos, wallet: walletServer, person, other, impostor, documents, exchanges, sent, ran, list, usedProofs, keptGrants, agentWith };
+  return { crypto, network, binds, agent, shop, shopKey, kyaos, wallet: walletServer, person, other, impostor, documents, exchanges, sent, ran, list, lists, usedProofs, keptGrants, agentWith };
 }
 
 export type World = Awaited<ReturnType<typeof aWorld>>;

@@ -1,10 +1,10 @@
 kind: Fixed
 body: |-
-    **The refusal suite can pass with your own `statusListResolver`.** A server
-    that answered for the suite's list as the guide says was still reported to
-    admit a bad grant, so under `strict` or `enforce` it did not start. No bad
-    grant was admitted: the case `a list another DID signed` asked the reader
-    the same question as the valid control grant. That case now runs only with
-    the built-in reader. Your reader decides whose signature it accepts, so cover
-    that rule in its own tests.
+    **The refusal suite can judge a server with its own `statusListResolver`.**
+    A resolver that takes only the lists it knows refused the suite's list, and
+    the run learned nothing. The suite now reads that list itself, for its own
+    grants alone. A resolver that answered for the list as the guide says was
+    reported to admit a bad grant, `a list another DID signed`, which it was
+    never shown. That case is now left out for such a resolver. The report's new
+    `customStatusReader` says which of the two happened.
 time: 2026-12-28T23:35:54.000000+00:00

@@ -8,7 +8,7 @@ import { logger } from "../logging/index.js";
 import { answerWithinDeadline, DeadlineExceededError, totalTimeout } from "../utils/deadline.js";
 import { loggedWords } from "../utils/thrown-words.js";
 import { probeHostOf, probeTrust, type ProbeHost } from "./person-grant-probe-kit.js";
-import { createGrantFixtures, DEFECTS, LIST, TOOL, WALLET, type Defect, type Probe } from "./person-grant-fixtures.js";
+import { createGrantFixtures, DEFECTS, LIST, TOOL, WALLET, type CustomReader, type Defect, type Probe } from "./person-grant-fixtures.js";
 import { checkHolder, type HolderRule } from "./with-kya-os.holder.js";
 import type { RefusalCode } from "../refusal-codes.js";
 import type { PresentedGrantCheck, PresentedGrantServer } from "./presented-grant-check.js";
@@ -38,6 +38,11 @@ export interface PersonGrantRefusalReport {
   readonly control: "admitted" | "refused" | "unfinished";
   /** The code the server refused the good grant with, when it did. */
   readonly controlCode?: string;
+  /**
+   * Set where the server reads status lists with its own `statusListResolver`. `answered`: it answered for the suite's list, and the
+   * cases rest on its answers. `refused`: it refused that list, so the suite read it, and the resolver itself was not tried.
+   */
+  readonly customStatusReader?: "answered" | "refused";
   readonly cases: readonly PersonGrantRefusalCase[];
   readonly elapsedMs: number;
 }
@@ -78,15 +83,19 @@ interface Run {
   readonly started: number;
   readonly cases: PersonGrantRefusalCase[];
   control: "unfinished" | "admitted";
+  custom?: CustomReader;
   stopped?: PersonGrantRefusalReport;
 }
+
+const metBy = ({ custom }: Run): Pick<PersonGrantRefusalReport, "customStatusReader"> =>
+  custom?.met === undefined ? {} : { customStatusReader: custom.met };
 
 /** An incomplete run still proves any admission already observed. Snapshot it before late work can return. */
 function reportOf(run: Run, interrupted = false): PersonGrantRefusalReport {
   const cases = interrupted ? run.cases.slice() : run.cases;
   const has = (outcome: PersonGrantRefusalOutcome): boolean => cases.some((one) => one.outcome === outcome);
   const status = has("admitted") ? "failed" : interrupted || has("unfinished") ? "unfinished" : has("unexercised") ? "unexercised" : "passed";
-  return { status, control: run.control, cases, elapsedMs: Date.now() - run.started };
+  return { status, control: run.control, ...metBy(run), cases, elapsedMs: Date.now() - run.started };
 }
 
 async function evaluate(host: ProbeHost, run: Run): Promise<PersonGrantRefusalReport> {
@@ -99,6 +108,7 @@ async function evaluate(host: ProbeHost, run: Run): Promise<PersonGrantRefusalRe
   const rule = host.holderRule(host.serverDid, new MemoryNonceCacheProvider());
   const good = await prepare();
   if (run.stopped) return run.stopped;
+  const custom = (run.custom = good.kit.custom);
   let control: Presented | "unfinished";
   try {
     control = await present(host, good, rule);
@@ -114,14 +124,17 @@ async function evaluate(host: ProbeHost, run: Run): Promise<PersonGrantRefusalRe
   }
   if (!control.admitted) {
     say(`[kya-os] The person-grant refusal suite could not exercise this server: it refused its good control grant with ${control.code}, so no bad grant was tried and nothing was learned. Fix what refuses it (a status list resolver of your own must be able to answer the probe's list, ${LIST}).`);
-    return { status: "unexercised", control: "refused", controlCode: control.code, cases, elapsedMs: Date.now() - started };
+    return { status: "unexercised", control: "refused", controlCode: control.code, ...metBy(run), cases, elapsedMs: Date.now() - started };
   }
 
   run.control = "admitted";
+  if (custom.met === "refused") {
+    logger.info(`[kya-os] Your statusListResolver refused the refusal suite's own list, so the suite read it: ${loggedWords(custom.thrown)}. Cover a revoked entry and a list's signer in your resolver's own tests.`);
+  }
   for (const defect of DEFECTS) {
     if (run.stopped) return run.stopped;
-    // The host's own status reader is asked the same of this grant as of the good one, so its answer says nothing of the list's signer.
-    if (defect.listSignedBy && host.presentation.hostReadsStatusLists) continue;
+    // A reader that answers for the suite's list is asked the same of this grant as of the good one: no answer would be right for both.
+    if (defect.listSignedBy && custom.met === "answered") continue;
     const base = { name: defect.name, rule: defect.rule, expected: defect.expected };
     try {
       const probe = await prepare(defect);

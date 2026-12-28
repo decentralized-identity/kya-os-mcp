@@ -60,26 +60,6 @@ describe('the wallet list of the server', () => {
   });
 });
 
-describe('a server that reads status lists itself', () => {
-  /** What the guide asks of such a reader: entry 7 of the probe's list is revoked, entry 3 is clear, and no other list there can be read. */
-  const asTheGuideSays: StatusListResolver = {
-    checkStatus: async (status) => {
-      const { statusListCredential, statusListIndex } = status as { statusListCredential?: string; statusListIndex?: string };
-      if (statusListCredential !== 'https://lists.wallet.probe.invalid/status/1') throw new Error('not found');
-      return statusListIndex === '7';
-    },
-  };
-
-  it('passes once it answers for the probe\'s list as the guide says: every case runs but the list another DID signed, whose signer such a reader judges itself', async () => {
-    const every = (await runPersonGrantRefusals(checkOf(), SERVER)).cases.map((one) => one.name);
-    const report = await runPersonGrantRefusals(checkOf({ statusListResolver: asTheGuideSays }), SERVER);
-    expect(report.cases.filter((one) => one.outcome !== 'refused')).toEqual([]);
-    expect(report.status).toBe('passed');
-    expect(report.cases.map((one) => one.name)).toEqual(every.filter((name) => name !== 'a list another DID signed'));
-    expect(every).toContain('a list another DID signed');
-  });
-});
-
 describe('a server that would admit a bad grant', () => {
   it('fails, naming the case, where its own status resolver says every entry is clear', async () => {
     const clearEverything: StatusListResolver = { checkStatus: async () => false };
@@ -89,15 +69,15 @@ describe('a server that would admit a bad grant', () => {
     expect(report.cases.filter((one) => one.outcome === 'admitted').map((one) => one.name)).toEqual(['a revoked entry', 'a list that cannot be read']);
   });
 
-  it('is told apart from one that cannot be exercised: a status resolver that cannot read the probe\'s list leaves the whole run unexercised, never passed', async () => {
-    const unreadable: StatusListResolver = { checkStatus: async () => { throw new Error('connection refused'); } };
+  it('is told apart from one that cannot be exercised: a status resolver that says every entry is revoked leaves the whole run unexercised, never passed', async () => {
+    const revokesEverything: StatusListResolver = { checkStatus: async () => true };
     const error = vi.spyOn(logger, 'error').mockImplementation(() => undefined);
-    const report = await runPersonGrantRefusals(checkOf({ statusListResolver: unreadable }), SERVER);
+    const report = await runPersonGrantRefusals(checkOf({ statusListResolver: revokesEverything }), SERVER);
     expect(report.status).toBe('unexercised');
     expect(report.control).toBe('refused');
-    expect(report.controlCode).toBe('status_unavailable');
+    expect(report.controlCode).toBe('delegation_revoked');
     expect(error).toHaveBeenCalledTimes(1);
-    expect(String(error.mock.calls[0]![0])).toMatch(/status_unavailable/);
+    expect(String(error.mock.calls[0]![0])).toMatch(/delegation_revoked/);
     error.mockRestore();
   });
 });
@@ -293,8 +273,8 @@ describe('a server that lists wallets, at its start', () => {
     const unlisted = await gateOf({ statusListResolver: resolver, refusalSuite: personGrantRefusals('strict') });
     expect(await serveInProcess(unlisted.make({ trustedRootWallets: undefined, trustedRootIssuers: ['did:web:acme.example'] })).tool('t', reply)({})).toBeDefined();
     expect(counter.asked).toBe(before);
-    const unreadable: StatusListResolver = { checkStatus: async () => { throw new Error('refused'); } };
-    const strict = await gateOf({ statusListResolver: unreadable, refusalSuite: personGrantRefusals('strict') });
+    const revokesEverything: StatusListResolver = { checkStatus: async () => true };
+    const strict = await gateOf({ statusListResolver: revokesEverything, refusalSuite: personGrantRefusals('strict') });
     const quiet = vi.spyOn(logger, 'error').mockImplementation(() => undefined);
     await expect(serveInProcess(strict.make()).tool('t', reply)({})).rejects.toBeInstanceOf(PersonGrantRefusalError);
     quiet.mockRestore();

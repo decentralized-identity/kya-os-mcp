@@ -27,16 +27,16 @@
   "dependencies": {
     "@cosmjs/proto-signing": "^0.39.0",
     "@cosmjs/stargate": "^0.39.0",
-    "@hono/node-server": "^2.1.11",
+    "@hono/node-server": "^2.1.13",
     "@kya-os/mcp": "^1.26.0",
-    "@modelcontextprotocol/sdk": "^1.32.2",
+    "@modelcontextprotocol/sdk": "^1.32.3",
     "@simplewebauthn/server": "^14.0.3",
     "dotenv": "^18.0.1",
     "hono": "^5.0.3"
   },
   "devDependencies": {
     "@types/node": "^26.6.12",
-    "tsx": "^4.23.13",
+    "tsx": "^4.23.16",
     "typescript": "^7.1.2",
     "vitest": "^5.1.2"
   }

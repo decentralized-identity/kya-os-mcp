@@ -65,19 +65,19 @@ describe('a server that would admit a bad grant', () => {
     const clearEverything: StatusListResolver = { checkStatus: async () => false };
     const report = await runPersonGrantRefusals(checkOf({ statusListResolver: clearEverything }), SERVER);
     expect(report.status).toBe('failed');
-    // A resolver that clears everything admits each grant whose refusal rests on the list: the revoked entry, the list no one can read and the list another DID signed.
-    expect(report.cases.filter((one) => one.outcome === 'admitted').map((one) => one.name)).toEqual(['a revoked entry', 'a list that cannot be read', 'a list another DID signed']);
+    // A resolver that clears everything admits each grant whose refusal rests on its answer: the revoked entry and the list no one can read.
+    expect(report.cases.filter((one) => one.outcome === 'admitted').map((one) => one.name)).toEqual(['a revoked entry', 'a list that cannot be read']);
   });
 
-  it('is told apart from one that cannot be exercised: a status resolver that cannot read the probe\'s list leaves the whole run unexercised, never passed', async () => {
-    const unreadable: StatusListResolver = { checkStatus: async () => { throw new Error('connection refused'); } };
+  it('is told apart from one that cannot be exercised: a status resolver that says every entry is revoked leaves the whole run unexercised, never passed', async () => {
+    const revokesEverything: StatusListResolver = { checkStatus: async () => true };
     const error = vi.spyOn(logger, 'error').mockImplementation(() => undefined);
-    const report = await runPersonGrantRefusals(checkOf({ statusListResolver: unreadable }), SERVER);
+    const report = await runPersonGrantRefusals(checkOf({ statusListResolver: revokesEverything }), SERVER);
     expect(report.status).toBe('unexercised');
     expect(report.control).toBe('refused');
-    expect(report.controlCode).toBe('status_unavailable');
+    expect(report.controlCode).toBe('delegation_revoked');
     expect(error).toHaveBeenCalledTimes(1);
-    expect(String(error.mock.calls[0]![0])).toMatch(/status_unavailable/);
+    expect(String(error.mock.calls[0]![0])).toMatch(/delegation_revoked/);
     error.mockRestore();
   });
 });
@@ -273,8 +273,8 @@ describe('a server that lists wallets, at its start', () => {
     const unlisted = await gateOf({ statusListResolver: resolver, refusalSuite: personGrantRefusals('strict') });
     expect(await serveInProcess(unlisted.make({ trustedRootWallets: undefined, trustedRootIssuers: ['did:web:acme.example'] })).tool('t', reply)({})).toBeDefined();
     expect(counter.asked).toBe(before);
-    const unreadable: StatusListResolver = { checkStatus: async () => { throw new Error('refused'); } };
-    const strict = await gateOf({ statusListResolver: unreadable, refusalSuite: personGrantRefusals('strict') });
+    const revokesEverything: StatusListResolver = { checkStatus: async () => true };
+    const strict = await gateOf({ statusListResolver: revokesEverything, refusalSuite: personGrantRefusals('strict') });
     const quiet = vi.spyOn(logger, 'error').mockImplementation(() => undefined);
     await expect(serveInProcess(strict.make()).tool('t', reply)({})).rejects.toBeInstanceOf(PersonGrantRefusalError);
     quiet.mockRestore();

@@ -1,0 +1,10 @@
+kind: Fixed
+body: |-
+    **The refusal suite can judge a server with its own `statusListResolver`.**
+    A resolver that takes only the lists it knows refused the suite's list, and
+    the run learned nothing. The suite now reads that list itself, for its own
+    grants alone. A resolver that answered for the list as the guide says was
+    reported to admit a bad grant, `a list another DID signed`, which it was
+    never shown. That case is now left out for such a resolver. The report's new
+    `customStatusReader` says which of the two happened.
+time: 2026-12-28T23:35:54.000000+00:00

@@ -6,10 +6,11 @@
  * host, `<page>#<the request's id>`. The page asks the server what that request says, offers the wallet
  * beside the server's other ways to approve, and says when the agent has been let in.
  *
- * The server keeps two things for it, each for a quarter of an hour: the wallet's page and the signed request,
- * under the request's id; and when the newest grant each agent was let in under was made, for each
- * scope, whoever made it. A store that fails costs the page alone: the answer has the link it has
- * without one, and a call that is let in waits for the store at most once in {@link PAUSE_MS}.
+ * The server keeps two things for it, each for a quarter of an hour: the wallet's page, the signed request
+ * and when the newest grant it knew then was made, under the request's id; and when the newest grant each
+ * agent was let in under was made, for each scope, whoever made it. A store that fails costs the page
+ * alone: the answer has the link it has without one, and a call that is let in waits for the store at
+ * most once in {@link PAUSE_MS}.
  */
 
 import { didHost, GRANT_REQUEST_CLOCK_SKEW_SECONDS, GRANT_REQUEST_MAX_SECONDS, readGrantRequest } from "../delegation/grant-request.js";
@@ -52,9 +53,9 @@ export interface ApprovalRequest {
   readonly sheetUrl: string;
   /**
    * `granted` once the server has let in a call of the agent under a grant made since the request, for
-   * a scope it asks, whichever of the page's ways the person took; else `ended` once `expires` has
-   * passed, and `open` before. It does not say who approved, so match no account by it. A call may
-   * still be let in just after `ended`.
+   * a scope it asks, whichever of the page's ways the person took. A grant the agent used before it
+   * asked does not count. Else `ended` once `expires` has passed, and `open` before. It does not say who
+   * approved, so match no account by it. A call may still be let in just after `ended`.
    */
   readonly state: "open" | "granted" | "ended";
 }
@@ -119,8 +120,11 @@ export function createApprovalPage({ identity, cryptoProvider, delegationConfig,
   /** The key a thing of this server is kept under. A digest, so that keys are of one length however long a DID is. */
   const keyOf = async (...of: string[]): Promise<string> =>
     `kya-os:approval:${await cryptoProvider.hash(new TextEncoder().encode(JSON.stringify([identity.did, ...of])))}`;
-  /** When the newest grant noted under `key` was made, in milliseconds, or `NaN` for none. */
-  const grantMadeAt = async (key: string): Promise<number> => Date.parse((await ask(() => store.get(key))) ?? "");
+  /** What the store keeps under the key {@link keyOf} makes, and `""` for nothing. */
+  const kept = async (...of: string[]): Promise<string> => (await ask(async () => store.get(await keyOf(...of)))) ?? "";
+  /** When the newest grant noted for `agent` and any of `scopes` was made, in milliseconds, or 0 for none. */
+  const newestGrantAt = async (agent: string, scopes: readonly string[]): Promise<number> =>
+    Math.max(0, ...(await Promise.all(scopes.map(async (scope) => Date.parse(await kept("grant", agent, scope)) || 0))));
 
   /** When the newest grant this instance noted was made, by its key. */
   const noted = new BoundedCache<number>({ maxEntries: NOTED_MAX });
@@ -129,13 +133,14 @@ export function createApprovalPage({ identity, cryptoProvider, delegationConfig,
   return {
     url,
     async offer(signedRequest) {
-      const { jti, aud } = readGrantRequest(signedRequest)!;
+      const { jti, aud, sub: agent, scopes } = readGrantRequest(signedRequest)!;
       let why: string;
       try {
         const read = await readSheet(aud[0]!, reads, development);
         if ("sheet" in read) {
+          const before = await newestGrantAt(agent, scopes);
           const key = await keyOf("request", jti);
-          await ask(() => store.set(key, `${read.sheet} ${signedRequest}`, KEPT_SECONDS));
+          await ask(() => store.set(key, `${read.sheet} ${signedRequest} ${before}`, KEPT_SECONDS));
           return `${url}#${jti}`;
         }
         why = `of the wallet ${describeValue(aud[0])}, ${read.why}`;
@@ -153,7 +158,7 @@ export function createApprovalPage({ identity, cryptoProvider, delegationConfig,
       try {
         const key = await keyOf("grant", credentialSubject.id, scopeId);
         if ((noted.get(key) ?? 0) >= madeAt) return;
-        if (!((await grantMadeAt(key)) >= madeAt)) await ask(() => store.set(key, new Date(madeAt).toISOString(), KEPT_SECONDS));
+        if ((await newestGrantAt(credentialSubject.id, [scopeId])) < madeAt) await ask(() => store.set(key, new Date(madeAt).toISOString(), KEPT_SECONDS));
         noted.set(key, madeAt, now + KEPT_SECONDS * 1000);
       } catch (error) {
         pausedUntil = now + PAUSE_MS;
@@ -162,18 +167,19 @@ export function createApprovalPage({ identity, cryptoProvider, delegationConfig,
     },
     async read(id) {
       if (typeof id !== "string" || id.length !== REQUEST_ID_LENGTH) return undefined;
-      const requestKey = await keyOf("request", id);
-      const [sheet, signedRequest] = ((await ask(() => store.get(requestKey))) ?? "").split(" ");
+      // 1.31.0 kept no third part.
+      const [sheet, signedRequest, before = "0"] = (await kept("request", id)).split(" ");
       const request = readGrantRequest(signedRequest);
       if (request?.jti !== id || request.iss !== identity.did) return undefined;
       const { sub: agent, scopes, maxGrantSeconds, assurance, exp: expires, iat } = request;
-      const madeAt = await Promise.all(scopes.map(async (scope) => grantMadeAt(await keyOf("grant", agent, scope))));
-      const since = (iat - GRANT_REQUEST_CLOCK_SKEW_SECONDS) * 1000;
+      const madeAt = await newestGrantAt(agent, scopes);
+      // A wallet's clock may be behind, so a grant dated a little before the request counts, but none the server knew when it asked.
+      const isAnswered = madeAt >= (iat - GRANT_REQUEST_CLOCK_SKEW_SECONDS) * 1000 && madeAt > Number(before);
       return {
         id, agent, scopes, maxGrantSeconds, assurance, expires,
         wallet: request.aud[0]!,
         sheetUrl: grantRequestLink(sheet!, signedRequest!),
-        state: madeAt.some((at) => at >= since) ? "granted" : expires * 1000 <= Date.now() ? "ended" : "open",
+        state: isAnswered ? "granted" : expires * 1000 <= Date.now() ? "ended" : "open",
       };
     },
   };

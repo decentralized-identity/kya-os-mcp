@@ -74,6 +74,8 @@ export interface PresentationCheck {
   readonly didResolver: DIDResolver;
   /** How long one resolution may take. */
   readonly dependencyTimeoutMs: number;
+  /** Whether lists are read by the host's own `statusListResolver`, which judges itself whose signature it takes. */
+  readonly hostReadsStatusLists: boolean;
 }
 
 /** The JWT a delegation `check` verified arrived as, or `undefined` for one with a Data Integrity proof. */
@@ -333,5 +335,5 @@ export function createPresentationCheck(deps: PresentationDeps, reading: Present
     };
   }
 
-  return { verifyDelegation, verifyEncodableDelegation, didResolver, dependencyTimeoutMs, forIssuers };
+  return { verifyDelegation, verifyEncodableDelegation, didResolver, dependencyTimeoutMs, forIssuers, hostReadsStatusLists: statusListConfigured && !builtInStatusList };
 }

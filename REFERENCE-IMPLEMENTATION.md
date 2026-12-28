@@ -420,7 +420,7 @@ For a standalone verifier, call `runPersonGrantRefusals(check, server)` with you
 
 | Result | What happened |
 | --- | --- |
-| `passed` | The verifier accepted the valid control grant and refused all 22 invalid cases for the expected reasons. |
+| `passed` | The verifier accepted the valid control grant and refused all 22 invalid cases (21 with a custom status reader) for the expected reasons. |
 | `failed` | The verifier accepted an invalid grant. This finding stands even if a later case times out. |
 | `unexercised` | The verifier refused the control or a case failed to exercise the intended rule. Check `controlCode` and `cases`. |
 | `unfinished` | The check could not finish. Inspect the logs and the deadlines on your hooks. |
@@ -447,7 +447,7 @@ Read the startup report with `middleware.refusalReport?.()`. On refusal, `connec
 
 **Coverage.** Each run tests the wallet note, audience, expiry, holder proof, replay and revocation with temporary keys, a private wallet list, local documents under `probe.invalid` and a disposable nonce store. The suite skips the production wallet list and replay store. It calls no application tools and writes no audit events. These checks are separate from the published conformance vectors.
 
-**Host callbacks.** Configured revocation, operator, chain and status hooks may use the network. A custom status reader must handle `https://lists.wallet.probe.invalid/status/1`, where entry 7 is revoked and entry 3 is clear. An unreadable control list makes the result inconclusive. A resolver that always returns clear admits invalid cases.
+**Host callbacks.** Configured revocation, operator, chain and status hooks may use the network. A custom status reader must handle `https://lists.wallet.probe.invalid/status/1`, where entry 7 is revoked and entry 3 is clear, and refuse any other list on that host. It decides whose signature it accepts, so the suite leaves out the case of a list that another DID signed. Cover that rule in the reader's own tests. An unreadable control list makes the result inconclusive. A resolver that always returns clear admits invalid cases.
 
 **Deadlines.** Each run has a 15-second limit. Explicit calls accept `{ totalTimeoutMs }` as the last argument. Dependency and delegation deadlines still apply. On timeout the suite keeps completed findings and stops scheduling cases. A callback already in progress may continue.
 

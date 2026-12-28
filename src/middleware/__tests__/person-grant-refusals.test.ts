@@ -60,13 +60,33 @@ describe('the wallet list of the server', () => {
   });
 });
 
+describe('a server that reads status lists itself', () => {
+  /** What the guide asks of such a reader: entry 7 of the probe's list is revoked, entry 3 is clear, and no other list there can be read. */
+  const asTheGuideSays: StatusListResolver = {
+    checkStatus: async (status) => {
+      const { statusListCredential, statusListIndex } = status as { statusListCredential?: string; statusListIndex?: string };
+      if (statusListCredential !== 'https://lists.wallet.probe.invalid/status/1') throw new Error('not found');
+      return statusListIndex === '7';
+    },
+  };
+
+  it('passes once it answers for the probe\'s list as the guide says: every case runs but the list another DID signed, whose signer such a reader judges itself', async () => {
+    const every = (await runPersonGrantRefusals(checkOf(), SERVER)).cases.map((one) => one.name);
+    const report = await runPersonGrantRefusals(checkOf({ statusListResolver: asTheGuideSays }), SERVER);
+    expect(report.cases.filter((one) => one.outcome !== 'refused')).toEqual([]);
+    expect(report.status).toBe('passed');
+    expect(report.cases.map((one) => one.name)).toEqual(every.filter((name) => name !== 'a list another DID signed'));
+    expect(every).toContain('a list another DID signed');
+  });
+});
+
 describe('a server that would admit a bad grant', () => {
   it('fails, naming the case, where its own status resolver says every entry is clear', async () => {
     const clearEverything: StatusListResolver = { checkStatus: async () => false };
     const report = await runPersonGrantRefusals(checkOf({ statusListResolver: clearEverything }), SERVER);
     expect(report.status).toBe('failed');
-    // A resolver that clears everything admits each grant whose refusal rests on the list: the revoked entry, the list no one can read and the list another DID signed.
-    expect(report.cases.filter((one) => one.outcome === 'admitted').map((one) => one.name)).toEqual(['a revoked entry', 'a list that cannot be read', 'a list another DID signed']);
+    // A resolver that clears everything admits each grant whose refusal rests on its answer: the revoked entry and the list no one can read.
+    expect(report.cases.filter((one) => one.outcome === 'admitted').map((one) => one.name)).toEqual(['a revoked entry', 'a list that cannot be read']);
   });
 
   it('is told apart from one that cannot be exercised: a status resolver that cannot read the probe\'s list leaves the whole run unexercised, never passed', async () => {

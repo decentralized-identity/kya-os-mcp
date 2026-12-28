@@ -120,6 +120,8 @@ async function evaluate(host: ProbeHost, run: Run): Promise<PersonGrantRefusalRe
   run.control = "admitted";
   for (const defect of DEFECTS) {
     if (run.stopped) return run.stopped;
+    // The host's own status reader is asked the same of this grant as of the good one, so its answer says nothing of the list's signer.
+    if (defect.listSignedBy && host.presentation.hostReadsStatusLists) continue;
     const base = { name: defect.name, rule: defect.rule, expected: defect.expected };
     try {
       const probe = await prepare(defect);

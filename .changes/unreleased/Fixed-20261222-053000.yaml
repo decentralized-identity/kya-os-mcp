@@ -1,8 +1,0 @@
-kind: Fixed
-body: |-
-    **An agent reuses a pending approval only for the same wallet and
-    signed terms.** Two calls asking for the same scopes could share a
-    prompt even when the server asked for a shorter grant, added a passkey
-    requirement or changed the return address. Equivalent requests still
-    share one prompt. Existing grants and saved credentials are unchanged.
-time: 2026-12-22T05:30:00.000000+00:00

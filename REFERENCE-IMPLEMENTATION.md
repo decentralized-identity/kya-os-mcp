@@ -385,7 +385,8 @@ A tool needs one scope, so a person who uses four tools of a server meets their 
 - **Only at the first meeting.** The agent of this library says it while it holds no grant of the server's and is not asking again. After that a call has the person asked for one scope, so what they left out does not bring the whole list back.
 - **The strictest terms hold for all of it.** The request has the shortest `maxGrantSeconds` of any tool that needs one of the scopes, and every word of `assurance` any of them asks, so one strict tool shortens the whole grant and its passkey touch is asked for all of it. Leave such a tool's scope off the list, and it goes on asking for its own.
 - **The answer's `scopes` are still what the call needs.** The signed request alone says what is asked. The agent takes `scopes` only as a part of that.
-- A scope whose tools [ask for a checked person](#asking-for-a-checked-person) is left out of a call that does not, so nobody is asked for a credential before a tool needs it.
+- A scope is left out of a call that asks for no credential where every tool that needs it [asks for a checked person](#asking-for-a-checked-person), so nobody shows one before a tool needs it.
+  One tool that asks for none is enough to have the scope asked along, and the tools that do ask still refuse a call without it.
 - A scope no wrapped tool needs is not asked, and the server's log says so once.
 - Leave off a scope your own policy sets a limit on, for the reason above.
 

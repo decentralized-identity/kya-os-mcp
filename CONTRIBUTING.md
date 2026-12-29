@@ -86,6 +86,7 @@ The job summary shows each consumer's minified and gzipped bytes alongside its l
 The check in `scripts/check-bundle-sizes.mjs` bundles public imports from the built package with esbuild.
 It includes dependencies, leaves Node built-ins external and measures a single ES2022 module per consumer.
 Server imports must also leave out `dist/agent/`, even when tree shaking would remove the wallet client.
+Every import but its own must leave out `dist/checked-person/`, so a server that asks for no checked person bundles none of it.
 The initial limits allow a small margin above the 1.30.0 build with the locked dependencies.
 
 If a bundle grows past either limit, check the changed imports and lockfile first.

@@ -4,13 +4,15 @@
  * in this format, which REFERENCE-IMPLEMENTATION.md states and no specification requires:
  * - a compact JWS of at most {@link GRANT_REQUEST_MAX_LENGTH} characters, each segment base64url as
  *   RFC 7515 writes it, and a 64-byte signature;
- * - its header exactly `{ alg: "EdDSA", typ: "kya-grant-request+jwt", kid }`, where `kid` is a method
+ * - its header exactly `{ alg: "EdDSA", typ, kid }`, where `typ` is the version's, and `kid` is a method
  *   of the server its payload's `iss` names;
  * - its payload exactly the members of {@link GrantRequest}, each named once;
  * - the Ed25519 signature of `header.payload` by the key of `kid`, which the server's DID document
  *   lists under `assertionMethod`.
  * A member the format does not name refuses the request, because a wallet shows the person everything
- * the server signed: a later version that adds one has a `typ` of its own.
+ * the server signed: a later version that adds one has a `typ` of its own. Version two
+ * ({@link GRANT_REQUEST_TYPE_2}) adds `attestations` and `encryptTo` (./attestations-asked.ts) and has
+ * both. A server signs it only where it asks a person to show a credential, and version one otherwise.
  *
  * The server signs with {@link signGrantRequest}. The agent and the wallet read one with
  * {@link readGrantRequest}, which fetches nothing. A wallet then holds it to its own clock and what it
@@ -21,14 +23,15 @@
 import { CompactSign, compactVerify, importJWK, type JWK } from 'jose';
 import { ed25519SigningKey } from '../proof/signing-key.js';
 import { base64urlEncodeFromBytes } from '../utils/base64.js';
-import { strictBase64urlBytes, strictBase64urlText } from '../utils/base64-reading.js';
+import { strictBase64urlBytes } from '../utils/base64-reading.js';
 import { describeValue } from '../utils/describe-value.js';
 import { isSmallOrderEd25519CryptoKey } from '../utils/ed25519-public-key.js';
-import { isListOf, isName, isRecord } from '../utils/guards.js';
+import { isListOf, isName } from '../utils/guards.js';
+import { segmentObject } from '../utils/json-segment.js';
 import { OUTBOUND_READ_TIMEOUT_MS } from '../utils/outbound-read-limits.js';
 import { refusal, refusalCodeOf, type Checked } from '../utils/refusal.js';
-import { parseStrictJson } from '../utils/strict-json.js';
 import { thrownReason } from '../utils/thrown-words.js';
+import { areAsked, isDidList, isOnce, isShowingKey, type AttestationAsked, type AttestationCheck, type ShowingKey } from './attestations-asked.js';
 import { extractPublicKeyFromDidKey } from './did-key-decoding.js';
 import { checkUnderDocument } from './check-under-document.js';
 import { parseDidWeb } from './did-web-url.js';
@@ -39,6 +42,8 @@ import { assertionMethodRefusal, selectAssertionMethod } from './verification-re
 
 /** The type a request's header names. */
 export const GRANT_REQUEST_TYPE = 'kya-grant-request+jwt';
+/** The type of a request that also asks the person to show a credential. */
+export const GRANT_REQUEST_TYPE_2 = 'kya-grant-request-2+jwt';
 /** The most characters a request has. */
 export const GRANT_REQUEST_MAX_LENGTH = 8_192;
 /** The longest a request may be open, in seconds. */
@@ -89,6 +94,14 @@ export interface GrantRequest {
   readonly rules: string;
   /** Where the wallet sends the person's browser once they answered: an https address on the host `iss` names. */
   readonly returnTo?: string;
+  /**
+   * What the server asks the person to show beside the grant, 1 to 4 kinds of credential. Version two
+   * alone has it, and always. A wallet that cannot show each of them refuses the request, since a grant
+   * without them is one the server refuses.
+   */
+  readonly attestations?: readonly AttestationAsked[];
+  /** The key the wallet encrypts what it shows to, which the server made for this request. Version two alone has it, and always. */
+  readonly encryptTo?: ShowingKey;
 }
 
 /** A request read from its JWS: its payload, and the method of the server's DID its header names. */
@@ -116,6 +129,8 @@ export interface GrantRequestInput extends GrantRequestTerms {
   readonly agentDid: string;
   /** The scopes the call needs, in any order. */
   readonly scopes: readonly string[];
+  /** What the person is asked to show, and the key it is encrypted to: `checkedPerson` of `@kya-os/mcp/checked-person`. Default nothing. */
+  readonly attestations?: Pick<AttestationCheck, 'asks' | 'keyFor'>;
   /** The time, in whole seconds since the epoch. Default the clock's. */
   readonly now?: number;
 }
@@ -130,8 +145,6 @@ const ASSURANCE = new RegExp(`^${WORD}:${WORD}$`);
 const RULES_NAME = new RegExp(`^${WORD}$`);
 /** 18 bytes in base64url. */
 const REQUEST_ID = /^[A-Za-z0-9_-]{24}$/;
-/** A DID, with no path, query or fragment. */
-const PLAIN_DID = /^did:[a-z0-9]+:[^/?#\s]+$/;
 
 /**
  * Whether `scope` is one a person can be asked for: `resource:action`, where each half is 1 to 128 of
@@ -164,9 +177,7 @@ export function didHost(did: string): string | undefined {
 }
 
 const isWholeFrom = (least: number, value: unknown): value is number => Number.isSafeInteger(value) && (value as number) >= least;
-const isWalletDid = (value: unknown): value is string => isName(value) && PLAIN_DID.test(value);
 const isAssurance = (value: unknown): value is string => typeof value === 'string' && ASSURANCE.test(value);
-const isOnce = (words: readonly string[]): boolean => new Set(words).size === words.length;
 /** Whether each of `words` is more than the one before it, by their UTF-16 code units, as {@link signGrantRequest} sorts them. */
 const isAscending = (words: readonly string[]): boolean => words.every((word, index) => index === 0 || words[index - 1]! < word);
 
@@ -179,15 +190,18 @@ function isReturnTo(value: unknown, iss: string): boolean {
   );
 }
 
+/** What a format holds some members of a payload to. */
+type Rules<Member extends keyof GrantRequest> = {
+  readonly [Each in Member]: (value: unknown, payload: Readonly<Record<string, unknown>>) => boolean;
+};
+
 /**
- * What the format holds each member of a payload to, in the order a payload is written and read in:
+ * What version one holds each member of a payload to, in the order a payload is written and read in:
  * a member's rule is asked only once those before it hold.
  */
-const PAYLOAD_RULES: {
-  readonly [Member in keyof Required<GrantRequest>]: (value: unknown, payload: Readonly<Record<string, unknown>>) => boolean;
-} = {
+const PAYLOAD_RULES: Rules<Exclude<keyof GrantRequest, 'attestations' | 'encryptTo'>> = {
   iss: (value) => isName(value) && didHost(value) !== undefined,
-  aud: (value) => isListOf(value, isWalletDid) && value.length >= 1 && value.length <= GRANT_REQUEST_MAX_WALLETS && isOnce(value),
+  aud: (value) => isDidList(value, GRANT_REQUEST_MAX_WALLETS),
   sub: (value) => isName(value) && extractPublicKeyFromDidKey(value) !== null,
   jti: (value) => typeof value === 'string' && REQUEST_ID.test(value),
   iat: (value) => isWholeFrom(0, value),
@@ -199,10 +213,17 @@ const PAYLOAD_RULES: {
   returnTo: (value, { iss }) => value === undefined || isReturnTo(value, iss as string),
 };
 
-/** The first member of `payload` the format does not take as it is, or `undefined` when it takes the payload. */
-function refusedMember(payload: Readonly<Record<string, unknown>>): string | undefined {
-  const unknown = Object.keys(payload).find((member) => !Object.hasOwn(PAYLOAD_RULES, member));
-  return unknown ?? Object.entries(PAYLOAD_RULES).find(([member, holds]) => !holds(payload[member], payload))?.[0];
+/** What each version, by its `typ`, holds a payload to. */
+const VERSIONS = new Map<unknown, Partial<Rules<keyof GrantRequest>>>([
+  [GRANT_REQUEST_TYPE, PAYLOAD_RULES],
+  [GRANT_REQUEST_TYPE_2, { ...PAYLOAD_RULES, attestations: areAsked, encryptTo: isShowingKey }],
+]);
+
+/** The first member of `payload` the version `typ` does not take as it is, or `undefined` when it takes the payload. */
+function refusedMember(typ: string, payload: Readonly<Record<string, unknown>>): string | undefined {
+  const rules = VERSIONS.get(typ)!;
+  const unknown = Object.keys(payload).find((member) => !Object.hasOwn(rules, member));
+  return unknown ?? Object.entries(rules).find(([member, holds]) => !holds(payload[member], payload))?.[0];
 }
 
 /** `returnTo` in the one spelling the format takes, so a server may write its address as it likes. */
@@ -230,7 +251,8 @@ function isMethodOf(did: unknown, kid: unknown): kid is string {
 }
 
 /**
- * Sign a grant request, a compact JWS, for a call of the agent `agentDid` that needs a grant.
+ * Sign a grant request, a compact JWS, for a call of the agent `agentDid` that needs a grant: of version
+ * two where `attestations` asks the person to show something, and otherwise of version one.
  *
  * Sign one only for an agent whose own proof over that call verified, and only while the server holds
  * a person's grant to {@link PERSON_GRANT_RULES}, which the request states.
@@ -239,13 +261,14 @@ function isMethodOf(did: unknown, kid: unknown): kid is string {
  *   names no host, or `scopes` for a scope a person cannot be asked for ({@link isGrantScope}).
  */
 export async function signGrantRequest(input: GrantRequestInput): Promise<string> {
-  const { identity, returnTo } = input;
+  const { identity, returnTo, attestations } = input;
   const iat = input.now ?? Math.floor(Date.now() / 1000);
+  const jti = base64urlEncodeFromBytes(globalThis.crypto.getRandomValues(new Uint8Array(18)));
   const payload: GrantRequest = {
     iss: identity.did,
     aud: input.wallets,
     sub: input.agentDid,
-    jti: base64urlEncodeFromBytes(globalThis.crypto.getRandomValues(new Uint8Array(18))),
+    jti,
     iat,
     exp: iat + GRANT_REQUEST_SECONDS,
     scopes: [...new Set(input.scopes)].sort(),
@@ -253,28 +276,18 @@ export async function signGrantRequest(input: GrantRequestInput): Promise<string
     assurance: input.assurance ?? [],
     rules: PERSON_GRANT_RULES,
     ...(returnTo === undefined ? {} : { returnTo: spelled(returnTo) }),
+    ...(attestations === undefined ? {} : { attestations: attestations.asks, encryptTo: await attestations.keyFor(identity, jti) }),
   };
+  const typ = attestations === undefined ? GRANT_REQUEST_TYPE : GRANT_REQUEST_TYPE_2;
   const refuse = (what: string): TypeError => new TypeError(`[kya-os] A grant request cannot be signed: ${what}`);
   if (!isMethodOf(identity.did, identity.kid)) throw refuse(`its kid, ${describeValue(identity.kid)}, is no method of ${describeValue(identity.did)}`);
-  const member = refusedMember({ ...payload }) as keyof GrantRequest | undefined;
+  const member = refusedMember(typ, { ...payload }) as keyof GrantRequest | undefined;
   if (member !== undefined) throw refuse(`its ${member}, ${describeValue(payload[member])}, is not what its format takes`);
   const jws = await new CompactSign(new TextEncoder().encode(JSON.stringify(payload)))
-    .setProtectedHeader({ alg: 'EdDSA', typ: GRANT_REQUEST_TYPE, kid: identity.kid })
+    .setProtectedHeader({ alg: 'EdDSA', typ, kid: identity.kid })
     .sign(await ed25519SigningKey(identity.privateKey));
   if (jws.length > GRANT_REQUEST_MAX_LENGTH) throw refuse(`it has ${jws.length} characters, and its format takes ${GRANT_REQUEST_MAX_LENGTH}`);
   return jws;
-}
-
-/** The JSON object a segment carries, every member named once, or `undefined` for a segment that is not base64url of the UTF-8 of one. */
-function objectOf(segment: string): Record<string, unknown> | undefined {
-  const text = strictBase64urlText(segment);
-  if (text === undefined) return undefined;
-  try {
-    const value = parseStrictJson(text);
-    return isRecord(value) && !Array.isArray(value) ? value : undefined;
-  } catch {
-    return undefined;
-  }
 }
 
 /**
@@ -286,11 +299,11 @@ export function readGrantRequest(request: unknown): ReadGrantRequest | undefined
   if (typeof request !== 'string' || request.length > GRANT_REQUEST_MAX_LENGTH) return undefined;
   const segments = request.split('.');
   if (segments.length !== 3 || strictBase64urlBytes(segments[2]!)?.length !== 64) return undefined;
-  const header = objectOf(segments[0]!);
-  const payload = objectOf(segments[1]!);
-  if (header === undefined || payload === undefined || refusedMember(payload) !== undefined) return undefined;
+  const header = segmentObject(segments[0]!);
+  const payload = segmentObject(segments[1]!);
   // `alg`, `typ` and `kid`, each read here, and no other.
-  if (Object.keys(header).length !== 3 || header.alg !== 'EdDSA' || header.typ !== GRANT_REQUEST_TYPE) return undefined;
+  if (header === undefined || Object.keys(header).length !== 3 || header.alg !== 'EdDSA' || !VERSIONS.has(header.typ)) return undefined;
+  if (payload === undefined || refusedMember(header.typ as string, payload) !== undefined) return undefined;
   if (!isMethodOf(payload.iss, header.kid)) return undefined;
   return { ...(payload as unknown as GrantRequest), kid: header.kid };
 }
@@ -301,17 +314,24 @@ export interface GrantRequestReader {
   readonly wallet: string;
   /** The assurance words the wallet can meet, such as {@link PASSKEY_ASSURANCE}. */
   readonly assurance: readonly string[];
+  /**
+   * The kinds of credential the wallet can show, such as `KYCCredential`: those its DID document names
+   * (`readGrantRequestService`). Default none, so a wallet that has not learned to show one refuses a
+   * request that asks for it, and never has the person approve one without telling them.
+   */
+  readonly attestations?: readonly string[];
   /** The time, in whole seconds since the epoch. Default the clock's. */
   readonly now?: number;
 }
 
 /** Why a wallet does not answer a request that is in the format. */
-export type GrantRequestFault = 'for another wallet' | 'not yet valid' | 'expired' | 'unknown rules' | 'assurance not met';
+export type GrantRequestFault = 'for another wallet' | 'not yet valid' | 'expired' | 'unknown rules' | 'assurance not met' | 'attestation not shown';
 
 /**
  * Why the wallet `by` does not answer `request`, or `undefined` when it may: the request names the
  * wallet, its time has begun, by a clock at most 30 seconds ahead of the wallet's, and has not ended,
- * its rules are {@link PERSON_GRANT_RULES}, and the wallet can meet each word of its assurance.
+ * its rules are {@link PERSON_GRANT_RULES}, and the wallet can meet each word of its assurance and
+ * show each kind of credential it asks for.
  */
 export function grantRequestFault(request: GrantRequest, by: GrantRequestReader): GrantRequestFault | undefined {
   const now = by.now ?? Math.floor(Date.now() / 1000);
@@ -319,7 +339,8 @@ export function grantRequestFault(request: GrantRequest, by: GrantRequestReader)
   if (request.iat > now + GRANT_REQUEST_CLOCK_SKEW_SECONDS) return 'not yet valid';
   if (request.exp <= now) return 'expired';
   if (request.rules !== PERSON_GRANT_RULES) return 'unknown rules';
-  return request.assurance.every((word) => by.assurance.includes(word)) ? undefined : 'assurance not met';
+  if (!request.assurance.every((word) => by.assurance.includes(word))) return 'assurance not met';
+  return (request.attestations ?? []).every(({ type }) => by.attestations?.includes(type)) ? undefined : 'attestation not shown';
 }
 
 /** How {@link verifyGrantRequestSignature} reads the server's DID document. */

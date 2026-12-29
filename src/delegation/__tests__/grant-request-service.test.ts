@@ -20,6 +20,20 @@ describe('readGrantRequestService', () => {
     expect(read([{ id: '#other', type: 'Other', serviceEndpoint: 'https://other.example/' }, service({ id: `${WALLET}#grant-requests` })])).toEqual(ADDRESSES);
   });
 
+  it('reads the kinds of credential a wallet shows, and names none where the wallet names none', () => {
+    const naming = (attestations: unknown) => read([service({ serviceEndpoint: { ...ADDRESSES, attestations } })]);
+    expect(naming(['KYCCredential'])).toEqual({ ...ADDRESSES, attestations: ['KYCCredential'] });
+    expect(naming(['KYCCredential', 'OverEighteenCredential'])).toEqual({ ...ADDRESSES, attestations: ['KYCCredential', 'OverEighteenCredential'] });
+    expect(read([service()])).not.toHaveProperty('attestations');
+  });
+
+  it.each<[string, unknown]>([['text', 'KYCCredential'], ['a list with a number', ['KYCCredential', 7]], ['nothing', null]])(
+    'takes a wallet whose kinds are %s to show none, and still reads its addresses',
+    (_what, attestations) => {
+      expect(read([service({ serviceEndpoint: { ...ADDRESSES, attestations } })])).toEqual(ADDRESSES);
+    },
+  );
+
   it('passes over a member it does not know, so a wallet may add one', () => {
     expect(read([service({ serviceEndpoint: { ...ADDRESSES, help: 'https://wallet.example/help' } })])).toEqual(ADDRESSES);
   });

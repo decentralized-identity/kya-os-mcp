@@ -37,6 +37,10 @@
       "types": "./dist/agent/index.d.ts",
       "default": "./dist/agent/index.js"
     },
+    "./checked-person": {
+      "types": "./dist/checked-person/index.d.ts",
+      "default": "./dist/checked-person/index.js"
+    },
     "./proof": {
       "types": "./dist/proof/index.d.ts",
       "default": "./dist/proof/index.js"

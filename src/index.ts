@@ -531,6 +531,7 @@ export {
   KYA_OS_HOLDER_PROOF_META_KEY,
   KYA_OS_APPROVALS_META_KEY,
   KYA_OS_ENTRY_NOTE_META_KEY,
+  KYA_OS_SHOWING_META_KEY,
   createPresentedGrantCheck,
   type ClaimedGrant,
   type PresentedGrantCall,

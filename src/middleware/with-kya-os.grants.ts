@@ -12,6 +12,7 @@ import type {
   DelegationCredential,
   DetachedProof,
 } from "../types/protocol.js";
+import { isShowing, type AttestationCheck, type PersonAttestation } from "../delegation/attestations-asked.js";
 import { scopeSatisfies } from "../delegation/scope-matcher.js";
 import type {
   DelegationRecords,
@@ -29,7 +30,7 @@ import { warnOfNoneAmongGrants, warnOfUnnamedProof } from "../delegation/unnamed
 import { KYA_OS_ERROR_CODES } from "../errors.js";
 import { logger } from "../logging/index.js";
 import { answerWithinDeadline } from "../utils/deadline.js";
-import { coded } from "../utils/refusal.js";
+import { coded, type Coded } from "../utils/refusal.js";
 import { loggedWords, WITHHELD_SUFFIX } from "../utils/thrown-words.js";
 import { OPERATOR_REASON_LENGTH } from "../utils/revocation-answer.js";
 import type { Digest } from "../audit/types.js";
@@ -53,6 +54,8 @@ export interface ResolvedGrant extends DelegationRecords {
   rootWallet?: string;
   /** Set when the call's holder proof bound it, and resolved the grant by its holder. */
   holderProofBound?: true;
+  /** What the person showed beside the grant, checked again just now, for a tool that asks for it. */
+  attestations?: readonly PersonAttestation[];
 }
 
 /** What a call that presents no delegation came to: the grant that authorizes it, if one does, and who proved to make it. */
@@ -77,8 +80,11 @@ export interface GrantLookup {
 /** What trying kept grants for a call came to: one that authorizes it, or the refusal of one that could not be verified again just now. */
 interface Tried {
   readonly resolved?: ResolvedGrant | undefined;
-  readonly unchecked?: Extract<DelegationCheck, { valid: false }> | undefined;
+  readonly unchecked?: Unchecked | undefined;
 }
+
+/** The refusal of a kept grant, or of what was shown with it, that says it could not be checked: `why` is for the operator's log where the caller is told less. */
+type Unchecked = Coded & { readonly reason: string; readonly why?: string };
 
 const UNCHECKED_PROOF = { error: KYA_OS_ERROR_CODES.holder_binding_failed, reason: PROOF_UNCHECKED };
 /** The same for a grant store that failed and one that did not answer: the log alone tells them apart. */
@@ -96,6 +102,8 @@ export interface GrantResolution {
    * revalidates the retained delegation. Without a grant the call falls through to
    * the needs_authorization challenge, which is made for the agent it proved, if any, and says where
    * a grant the server keeps could not be checked. It is refused where a store could not be read.
+   * With `attestations`, what the tool asks a person to show, a grant authorizes the call only while
+   * the showing kept with it does.
    */
   resolveExistingGrant(
     toolName: string,
@@ -103,6 +111,7 @@ export interface GrantResolution {
     sessionId: string | undefined,
     scopeId: string,
     requestMeta?: Readonly<Record<string, unknown>>,
+    attestations?: AttestationCheck,
   ): Promise<GrantLookup>;
   /**
    * Mint a durable grant from a freshly-verified delegation so the NEXT call —
@@ -110,7 +119,7 @@ export interface GrantResolution {
    * re-pasting the VC. Best-effort: a store that fails, or does not answer in
    * time, must not break the already-authorized response. A grant of a VC-JWT keeps `entryNote`, the
    * entry note the call carried beside it, when it is a string, so its root
-   * is admitted again as it was.
+   * is admitted again as it was. It keeps `showing` too, unread, whatever this tool asks: another may ask for it.
    */
   bindGrantOnSuccess(
     vc: DelegationCredential,
@@ -121,6 +130,7 @@ export interface GrantResolution {
     responsibleParty: string,
     expiresAt?: number,
     entryNote?: unknown,
+    showing?: unknown,
   ): Promise<void>;
 }
 
@@ -137,7 +147,7 @@ function namesItsResponsibleParty(grant: Grant, rootIssuer: string, controller: 
 export function createGrantResolution(
   deps: MiddlewareDeps,
   // A grant hands on its credential's values as the gate does, so it refuses those the gate cannot encode.
-  verifyEncodableDelegation: DelegationVerification["verifyEncodableDelegation"],
+  { verifyEncodableDelegation, checkShowing }: Pick<DelegationVerification, "verifyEncodableDelegation" | "checkShowing">,
 ): GrantResolution {
   const {
     identity,
@@ -175,13 +185,15 @@ export function createGrantResolution(
    * state what it is made under. Such a grant is never reused by its session alone.
    *
    * A grant that may be this call's, and whose credential could not be verified
-   * again just now, authorizes nothing and is returned as `unchecked`.
+   * again just now, authorizes nothing and is returned as `unchecked`. So is one
+   * kept with a showing that could not be checked, for a tool that asks for `attestations`.
    */
   async function authorizeGrant(
     grant: Grant,
     scopeId: string,
     claims: ProofDelegationClaims | undefined,
     byHolder: boolean,
+    attestations: AttestationCheck | undefined,
   ): Promise<Tried> {
     if (grant.status !== "active" || !grant.scopes.includes(scopeId)) return {};
     if (
@@ -214,8 +226,11 @@ export function createGrantResolution(
             chainDigest: check.chainDigest,
           })))
       ) return {};
+      const shown = attestations && (await checkShowing(attestations, grant.showing, evidence, check.rootIssuer));
+      if (shown?.valid === false) return shown.unchecked ? { unchecked: shown } : {};
       const resolved: ResolvedGrant = {
         grant,
+        ...(shown && { attestations: shown.attestations }),
         delegatedScopes: getDelegationScopes(check.vc),
         rootIssuer: check.rootIssuer,
         ...(check.rootWallet === undefined ? {} : { rootWallet: check.rootWallet }),
@@ -333,13 +348,13 @@ export function createGrantResolution(
    * warning. A first whose root a wallet admitted is held to `require`. Where
    * none authorizes it, the first that could not be verified just now is returned.
    */
-  async function firstAdmitted(grants: readonly Grant[], scopeId: string, holder: Holder): Promise<Tried> {
+  async function firstAdmitted(grants: readonly Grant[], scopeId: string, holder: Holder, attestations: AttestationCheck | undefined): Promise<Tried> {
     const unnamed = holder.claims.statement.kind === "none";
     let first: ResolvedGrant | undefined;
     let unchecked: Tried["unchecked"];
     for (const grant of grants) {
       if (first === undefined) {
-        const tried = await authorizeGrant(grant, scopeId, holder.claims, true);
+        const tried = await authorizeGrant(grant, scopeId, holder.claims, true, attestations);
         first = tried.resolved;
         unchecked ??= tried.unchecked;
         if (first !== undefined && !unnamed) return { resolved: first };
@@ -347,7 +362,7 @@ export function createGrantResolution(
       }
       const own = first.evidence.delegationCredentialDigest;
       if (requestBindingMode === "require" || first.rootWallet !== undefined) {
-        const { resolved: another } = await authorizeGrant(grant, scopeId, holder.claims, true);
+        const { resolved: another } = await authorizeGrant(grant, scopeId, holder.claims, true, attestations);
         if (another !== undefined && another.evidence.delegationCredentialDigest !== own) {
           logger.warn(
             `[kya-os] No grant resolved for scope "${scopeId}": the request proof names no delegation, and the grants retained for its subject hold more than one`,
@@ -380,6 +395,7 @@ export function createGrantResolution(
     sessionId: string | undefined,
     scopeId: string,
     requestMeta?: Readonly<Record<string, unknown>>,
+    attestations?: AttestationCheck,
   ): Promise<GrantLookup> {
     const prover = await provenHolder(toolName, args, requestMeta);
     const holder = prover === "unchecked" ? undefined : prover;
@@ -393,7 +409,7 @@ export function createGrantResolution(
       const grants = kept.filter(
         (grant) => grant.agentDid === holder.agentDid && (grant.sessionId === undefined || grant.sessionId === sessionId),
       );
-      const { resolved: agentGrant, unchecked: uncheckedGrant } = await firstAdmitted(grants, scopeId, holder);
+      const { resolved: agentGrant, unchecked: uncheckedGrant } = await firstAdmitted(grants, scopeId, holder, attestations);
       // With holderBinding off a proof decides only for a root a wallet admitted: any other grant is
       // resolved by its session below, as a call that carries no proof is.
       if (agentGrant && (holderBindingMode !== "off" || agentGrant.rootWallet !== undefined)) {
@@ -420,6 +436,7 @@ export function createGrantResolution(
           scopeId,
           holderBindingMode !== "off" && holder !== undefined && holder.agentDid === grant.agentDid ? holder.claims : undefined,
           false,
+          attestations,
         );
         if (resolved) return { ...proven, resolved };
         unchecked ??= uncheckedGrant;
@@ -427,7 +444,7 @@ export function createGrantResolution(
     }
     if (unchecked === undefined) return proven;
     logger.warn(
-      `[kya-os] The grant kept for "${toolName}" could not be checked: ${sanitizeForMessage(unchecked.reason, OPERATOR_REASON_LENGTH)}`,
+      `[kya-os] The grant kept for "${toolName}" could not be checked: ${sanitizeForMessage(unchecked.why ?? unchecked.reason, OPERATOR_REASON_LENGTH)}`,
       { code: unchecked.code, transient: unchecked.transient },
     );
     return { ...proven, keptUnchecked: { unchecked: true, reason: sanitizeForMessage(unchecked.reason) } };
@@ -442,6 +459,7 @@ export function createGrantResolution(
     responsibleParty: string,
     expiresAt?: number,
     entryNote?: unknown,
+    showing?: unknown,
   ): Promise<void> {
     try {
       const agentDid = vc.credentialSubject?.id;
@@ -480,7 +498,7 @@ export function createGrantResolution(
         ...(sessionId !== undefined ? { sessionId } : {}),
         authorization: { type: "delegation" },
         ...(isVCJWT && typeof delegationArg === "string"
-          ? { credentialJwt: delegationArg, ...(typeof entryNote === "string" ? { entryNote } : {}) }
+          ? { credentialJwt: delegationArg, ...(typeof entryNote === "string" ? { entryNote } : {}), ...(isShowing(showing) ? { showing } : {}) }
           : { delegationCredential: structuredClone(vc) }),
         issuedAt: Date.now(),
         ...(expiresAt !== undefined ? { expiresAt } : {}),

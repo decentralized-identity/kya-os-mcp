@@ -94,6 +94,11 @@ export interface StatedCredential {
   readonly claims: Readonly<Record<string, unknown>>;
   /** The latest start it states, when it states one. */
   readonly start?: WindowBound;
+  /**
+   * Its own issue date, when it states one: the start its data model names, `issuanceDate` or
+   * `validFrom`, else the `nbf` of its JWT, which data model 1.1 lets stand for it.
+   */
+  readonly issued?: WindowBound;
   /** The earliest end it states, when it states one. */
   readonly end?: WindowBound;
   /** Its status entries, each with its purpose: none, the one it states, or each of an array it states. */
@@ -356,7 +361,7 @@ function readCredentialMembers(credential: Record<string, unknown>, secured: Sec
       issuer,
       subject,
       claims: { ...claims, id: subject },
-      ...(start === undefined ? {} : { start }),
+      ...(start === undefined ? {} : { start, issued: bounds.starts[0] }),
       ...(end === undefined ? {} : { end }),
       statusEntries,
       secured,

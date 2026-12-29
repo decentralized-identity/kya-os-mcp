@@ -1,5 +1,7 @@
 /** Wire-level types for the KYA-OS Auditability Protocol v1. */
 
+import type { PersonAttestation } from '../delegation/attestations-asked.js';
+
 export type Digest = `sha256:${string}`;
 export type DecimalString = string;
 export type ProtocolBindingId = `urn:kya-os:audit-binding:${string}`;
@@ -162,6 +164,8 @@ export interface AuthorizationEvidence {
   delegationChainDigests?: Digest[];
   statusEvidence?: EvidenceRef[];
   grantRef?: string;
+  /** What the person showed of themselves for a tool that asks for it, as the delegation gate checked it for this call: the tool is told the same. */
+  attestations?: readonly PersonAttestation[];
   policyId?: string;
   policyVersion?: string;
   policyDigest?: Digest;

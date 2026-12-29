@@ -10,13 +10,14 @@
  * without a request is told to the operator once.
  */
 
+import type { AttestationCheck } from "../delegation/attestations-asked.js";
 import { grantRequestLink } from "../delegation/grant-request-service.js";
-import { offerGrantRequest, strictestTerms, type GrantTerms } from "../delegation/grant-request-offer.js";
+import { kindsOf, offerGrantRequest, strictestTerms, type GrantTerms } from "../delegation/grant-request-offer.js";
 import { assertGrantRequestTerms, didHost, GRANT_REQUEST_MAX_SCOPES, isGrantScope, type GrantRequestTerms } from "../delegation/grant-request.js";
 import { logger } from "../logging/index.js";
 import { createNeedsAuthorizationError } from "../types/protocol.js";
 import { describeValue } from "../utils/describe-value.js";
-import { isRecord } from "../utils/guards.js";
+import { given, isRecord } from "../utils/guards.js";
 import type { ApprovalPage } from "./with-kya-os.approval-page.js";
 import type { MiddlewareDeps } from "./with-kya-os.deps.js";
 import type { GrantLookup } from "./with-kya-os.grants.js";
@@ -27,6 +28,8 @@ import { readSheet, type WalletReads } from "./with-kya-os.wallet-sheet.js";
 /** What a tool wrapped with `wrapWithDelegation` needs, and how its challenge is written. */
 export interface DelegationGateConfig extends GrantRequestTerms {
   scopeId: string;
+  /** What the person must show beside the grant. See `wrapWithDelegation`'s `attestations`. */
+  attestations?: AttestationCheck;
   consentUrl?: string;
   formatChallenge?: KyaOsChallengeFormatter;
 }
@@ -49,13 +52,16 @@ export interface ChallengeBuilder {
    * the challenge says it too, so that a client can try again before it has the person asked.
    *
    * @throws {TypeError} for a term of a grant request that no wallet would take, for one on a server
-   *   that lists no wallet, and for a tool with no `consentUrl` where no wallet's address can stand in.
+   *   that lists no wallet, for a tool with no `consentUrl` where no wallet's address can stand in, and
+   *   for one that asks for a checked person where no person could ever be asked.
    */
+  /** Have the log say which of the wallets listed cannot show what the tools wrapped so far ask for. Each is looked at once, and nothing waits for it. */
+  lookAhead(): void;
   forTool(toolName: string, config: DelegationGateConfig): (provenAgent?: string, accepts?: unknown, keptUnchecked?: GrantLookup["keptUnchecked"]) => Promise<Challenge>;
 }
 
 /** The terms a tool sets, of those a grant request has. */
-const TERMS = ["maxGrantSeconds", "assurance", "returnTo"] as const;
+const TERMS = ["maxGrantSeconds", "assurance", "returnTo", "attestations"] as const;
 
 /** What an operator is told of a `trustedRootWallets` that is set and empty. */
 const LISTS_NO_WALLET = "delegation.trustedRootWallets lists no wallet";
@@ -108,6 +114,12 @@ export function createChallengeBuilder(deps: MiddlewareDeps, reads: WalletReads,
   /** What the wrapped tools ask for each scope that is asked together: a scope no tool needs has nothing here, and is not asked. */
   const together = new Map<string, GrantTerms>();
   let toldUnused = false;
+  /** What the tools wrapped ask a person to show, until the wallets have been looked at for it. */
+  const unlooked = new Set<AttestationCheck>();
+  const lookAhead = (): void => {
+    for (const attestations of unlooked) attestations.lookAhead(wallets, { ...reads, development });
+    unlooked.clear();
+  };
   if (wallets.length > 0 && !signs) {
     logger.warn(
       "[kya-os] delegation.trustedRootWallets is set, but this server signs no grant request: its DID is not a did:web or a did:webvh, so a person could be shown no host to approve",
@@ -120,6 +132,13 @@ export function createChallengeBuilder(deps: MiddlewareDeps, reads: WalletReads,
     return [hex.slice(0, 8), hex.slice(8, 12), hex.slice(12, 16), hex.slice(16, 20), hex.slice(20)].join("-");
   }
 
+  /** Those of the wallets listed that a request with `attestations` may name, read anew for each: a wallet may learn to show a kind. */
+  const walletsFor = async (attestations: AttestationCheck | undefined): Promise<readonly string[]> => {
+    if (attestations === undefined) return wallets;
+    lookAhead();
+    return attestations.walletsTaking(wallets, { ...reads, development });
+  };
+
   /** The address of `wallet`'s sheet, or of its host, with a warning, where its DID document names none just now. */
   async function sheetOf(wallet: string): Promise<string> {
     const read = await readSheet(wallet, reads, development);
@@ -129,12 +148,16 @@ export function createChallengeBuilder(deps: MiddlewareDeps, reads: WalletReads,
   }
 
   return {
+    lookAhead,
     forTool(toolName, config) {
-      const { scopeId, consentUrl, formatChallenge, maxGrantSeconds, assurance, returnTo } = config;
+      const { scopeId, consentUrl, formatChallenge, maxGrantSeconds, assurance, returnTo, attestations } = config;
       const tool = `wrapWithDelegation("${toolName}")`;
       const set = TERMS.filter((term) => config[term] !== undefined);
       if (wallets.length === 0 && set.length > 0) {
         throw new TypeError(`[kya-os] ${tool}: ${set.join(", ")} says what a person's wallet is asked, and ${emptyList ? LISTS_NO_WALLET : "needs delegation.trustedRootWallets"}`);
+      }
+      if (attestations !== undefined && typeof given(attestations, "check") !== "function") {
+        throw new TypeError(`[kya-os] ${tool}: attestations (${describeValue(attestations)}) is not what checkedPerson of @kya-os/mcp/checked-person returns`);
       }
       const terms: GrantRequestTerms = { maxGrantSeconds, assurance, returnTo };
       if (set.length > 0) assertGrantRequestTerms(identity.did, terms);
@@ -149,6 +172,13 @@ export function createChallengeBuilder(deps: MiddlewareDeps, reads: WalletReads,
         );
       }
       const asksWallet = signs && isGrantScope(scopeId);
+      if (attestations !== undefined && !asksWallet) {
+        throw new TypeError(
+          `[kya-os] ${tool}: attestations asks a person to show a ${kindsOf(attestations)}, and nobody could be asked: ` +
+            (signs ? `the scope ${describeValue(scopeId)} is not one a person can be asked for, which is resource:action` : "the server's DID is not a did:web or a did:webvh, so it signs no grant request"),
+        );
+      }
+      if (attestations !== undefined) unlooked.add(attestations);
       if (signs && !asksWallet) {
         logger.warn(
           `[kya-os] ${tool} signs no grant request: its scope ${describeValue(scopeId)} is not one a person can be asked for, which is resource:action, each half 1 to 128 of A-Z, a-z, 0-9, _, . and -`,
@@ -156,7 +186,10 @@ export function createChallengeBuilder(deps: MiddlewareDeps, reads: WalletReads,
       }
 
       if (askTogether.includes(scopeId)) {
-        together.set(scopeId, strictestTerms([terms, ...(together.has(scopeId) ? [together.get(scopeId)!] : [])]));
+        const before = together.get(scopeId);
+        // Worth having without a check as soon as one of its tools needs none.
+        const shown = before === undefined ? attestations : attestations && before.attestations;
+        together.set(scopeId, { ...strictestTerms(before === undefined ? [terms] : [terms, before]), attestations: shown });
       }
 
       return async (provenAgent, accepts, keptUnchecked) => {
@@ -166,23 +199,27 @@ export function createChallengeBuilder(deps: MiddlewareDeps, reads: WalletReads,
           logger.warn(`[kya-os] delegation.askTogether names ${unused.map((scope) => describeValue(scope)).join(", ")}, which no wrapped tool needs, so nobody is asked for it`);
         }
         const message = `Tool "${toolName}" requires delegation with scope: ${scopeId}`;
+        const asking = asksWallet && provenAgent !== undefined;
+        const taking = asking ? await walletsFor(attestations) : wallets;
+        const [first = firstWallet] = taking;
         const unoffered = createNeedsAuthorizationError({
           message,
-          authorizationUrl: consentUrl ?? approvalPage?.url ?? (await sheetOf(firstWallet!)),
+          authorizationUrl: consentUrl ?? approvalPage?.url ?? (await sheetOf(first!)),
           resumeToken: await resumeToken(),
           expiresAt: Math.floor(Date.now() / 1000) + 300,
           scopes: [scopeId],
+          ...(taking.length === 0 && asking && { reason: `This tool asks the person to show a ${kindsOf(attestations!)}, and none of the wallets this server lists shows one` }),
           ...keptUnchecked,
         });
         let authError = await offerGrantRequest(
           unoffered,
-          { ...terms, identity, wallets, askTogether: Object.fromEntries(together), ...(approvalPage === undefined ? {} : { approvalPage: approvalPage.offer }) },
-          asksWallet ? provenAgent : undefined,
+          { ...terms, attestations, identity, wallets: taking.length === 0 ? wallets : taking, askTogether: Object.fromEntries(together), ...(approvalPage === undefined ? {} : { approvalPage: approvalPage.offer }) },
+          asking && taking.length > 0 ? provenAgent : undefined,
           accepts,
         );
         // The server's page reads a request by its id, so one it could not keep goes to the wallet's page, which reads it from the link.
         if (consentUrl === undefined && approvalPage !== undefined && authError.signedRequest !== undefined) {
-          authError = { ...authError, authorizationUrl: authError.approvalUrl ?? grantRequestLink(await sheetOf(firstWallet!), authError.signedRequest) };
+          authError = { ...authError, authorizationUrl: authError.approvalUrl ?? grantRequestLink(await sheetOf(first!), authError.signedRequest) };
         }
 
         // formatChallenge lets a server render the challenge (e.g. a markdown

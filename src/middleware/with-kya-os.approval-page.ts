@@ -13,6 +13,7 @@
  * most once in {@link PAUSE_MS}.
  */
 
+import type { AttestationAsked } from "../delegation/attestations-asked.js";
 import { didHost, GRANT_REQUEST_CLOCK_SKEW_SECONDS, GRANT_REQUEST_MAX_SECONDS, readGrantRequest } from "../delegation/grant-request.js";
 import { grantRequestLink } from "../delegation/grant-request-service.js";
 import { logger } from "../logging/index.js";
@@ -45,6 +46,8 @@ export interface ApprovalRequest {
   readonly maxGrantSeconds: number;
   /** What the approval must meet, such as `passkey:webauthn`. */
   readonly assurance: readonly string[];
+  /** What the person must show beside the grant: each kind, from which issuers, of what level, and why this server asks. Absent where it asks for nothing. */
+  readonly attestations?: readonly AttestationAsked[];
   /** When the request ends, in seconds since the epoch. */
   readonly expires: number;
   /** The DID of the wallet that `sheetUrl` is a page of. */
@@ -171,12 +174,13 @@ export function createApprovalPage({ identity, cryptoProvider, delegationConfig,
       const [sheet, signedRequest, before = "0"] = (await kept("request", id)).split(" ");
       const request = readGrantRequest(signedRequest);
       if (request?.jti !== id || request.iss !== identity.did) return undefined;
-      const { sub: agent, scopes, maxGrantSeconds, assurance, exp: expires, iat } = request;
+      const { sub: agent, scopes, maxGrantSeconds, assurance, attestations, exp: expires, iat } = request;
       const madeAt = await newestGrantAt(agent, scopes);
       // A wallet's clock may be behind, so a grant dated a little before the request counts, but none the server knew when it asked.
       const isAnswered = madeAt >= (iat - GRANT_REQUEST_CLOCK_SKEW_SECONDS) * 1000 && madeAt > Number(before);
       return {
         id, agent, scopes, maxGrantSeconds, assurance, expires,
+        ...(attestations === undefined ? {} : { attestations }),
         wallet: request.aud[0]!,
         sheetUrl: grantRequestLink(sheet!, signedRequest!),
         state: isAnswered ? "granted" : expires * 1000 <= Date.now() ? "ended" : "open",

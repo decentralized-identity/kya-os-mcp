@@ -26,6 +26,7 @@ describe('the refusal code catalog', () => {
   it('takes the name of an error code wherever the meaning is the same', () => {
     const shared = Object.keys(REFUSAL_CODES).filter((code) => code in KYA_OS_ERROR_CODES);
     expect(shared.sort()).toEqual([
+      'attestation_required',
       'configuration_error',
       'delegation_expired',
       'delegation_invalid',

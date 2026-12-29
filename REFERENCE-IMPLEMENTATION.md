@@ -483,6 +483,8 @@ A wallet names where it takes grant requests in its DID document, with exactly o
 Both are https URLs of one origin, in the one spelling the URL Standard gives them, with no user, password, query or fragment.
 Under `development: true` an address on a private or local host is taken too, over http or https; anywhere else it is not.
 A wallet that shows credentials about a person names their kinds in a third member, `"attestations": ["KYCCredential"]`. Without it, no server [asks it for one](#who-is-asked).
+A wallet that takes [reports of a grant](#a-server-reports-a-grant) names where as `"reports": "https://wallet.example/grant-reports"`, a URL of the same origin and by the same rule.
+One that breaks the rule is taken for none, and the other two still count.
 
 #### The agent's two calls
 
@@ -631,6 +633,78 @@ For readers that keep a document for at most five minutes:
 
 A request signed with the new key before the second step is refused by a reader whose copy does not list that key, unless it reads the document anew.
 A key that is no longer listed is still accepted by a reader whose copy lists it, so taking a stolen key out of the document stops it only once those copies have ended.
+
+### A server reports a grant
+
+A server sees what an agent does with a person's grant, and the person often does not.
+When the agent misbehaves, the server can report that grant to the wallet the person gave it in, and the wallet can end that one approval.
+The report is a Security Event Token (RFC 8417), sent as RFC 8935 pushes one.
+Its event and the rules below are the library's own, as the grant request is: no specification defines them, and another implementation need not offer them.
+
+#### Sending a report
+
+```typescript
+import { reportGrant } from '@kya-os/mcp/delegation';
+
+const outcome = await reportGrant(verdict.grant, 'too_many_calls', { identity });
+```
+
+`verdict` is the answer of `createPresentedGrantCheck`, and `identity` is the server's, whose DID the grant names as its audience.
+A tool behind the gate has the same grant in its context, as `{ grantId: context.authorization.delegationRef, rootIssuer: context.principal.responsibleParty, wallet: context.principal.wallet }`.
+
+`reportGrant` signs a report, reads the wallet's DID document for [the address it names](#the-wallets-service), and posts the report itself there, with `content-type: application/secevent+jwt` and `accept: application/json`.
+The document and the address are held to the private-network rule ([SPEC.md §4.4.2 Resource limits](#specmd-442-resource-limits)), and each of the two calls has 5 seconds (`dependencyTimeoutMs`).
+It throws for a mistake of the caller's, such as a reason that is not one of the four, and answers one of these for anything else:
+
+| `state` | What happened | What the server does |
+| --- | --- | --- |
+| `taken` | The wallet answered 202. It answers so for a grant it does not know too | Nothing more |
+| `unavailable` | The wallet could not be reached in time, or answered 408, 429, a 5xx or another status that neither takes nor refuses a report | Report the grant again later, after `retryAfterSeconds` where the wallet's `Retry-After` names a number of seconds |
+| `no-address` | The wallet's document names no address for reports, or no wallet's entry note admitted the grant | Nothing more: there is nobody to tell |
+| `refused` | The wallet answered with any other 4xx. `code` is the `err` of its answer, where that is 1 to 64 letters, digits and underscores | Find out why: the same report would be refused again |
+
+Only the server's log says why a wallet could not be reached.
+Each call signs a report of its own, and a grant ends once, so a grant that is reported twice does no harm.
+A report does not refuse the agent at the server that sends it, whose own list for that is [`operatorList`](#specmd-653-the-verifiers-own-denials).
+
+#### The report
+
+A grant report is a compact JWS of at most 4,096 characters, with its segments and its signature as [a grant request](#the-format) has them.
+Its header is exactly `{ "alg": "EdDSA", "typ": "secevent+jwt", "kid": "<server>#<method>" }`, where `<server>` is the payload's `iss`.
+Its payload has these members:
+
+| Member | Value |
+| --- | --- |
+| `iss` | The server's DID, a did:web or a did:webvh |
+| `aud` | The wallet's DID. A reader also takes a list that holds it |
+| `jti` | The report's id: 18 random bytes, as 24 characters of base64url |
+| `iat` | When the server signed, a whole number of seconds since the epoch |
+| `sub_id` | The grant, as exactly `{ "format": "jwt_id", "iss": "<the person's DID>", "jti": "<the grant's id>" }`. The OpenID Shared Signals Framework 1.0 defines the form in its section 3.5.1 |
+| `events` | `{ "https://kya-os.org/ns/event/grant-reported/v1": { "reason": "<reason>" } }` |
+
+| `reason` | What the server saw |
+| --- | --- |
+| `too_many_calls` | The agent calls more often than it may |
+| `not_allowed` | The agent tries what it may not do |
+| `key_at_risk` | The agent's key may be in other hands |
+| `other` | Something else |
+
+A server signs one of these four and has no member for words of its own: the wallet tells the person of a report, and a stranger's text in a message of their wallet's could deceive them.
+A reader takes any other text of 1 to 64 characters as `other`, so that a later release can add a reason, and gives that text to nobody, so a wallet never has it to show.
+It passes over a member it does not know, as RFC 7519 asks, and another event beside this one, as RFC 8417 lets a format do.
+It refuses a report with an `exp`, with more in `sub_id` or in the header than is written here, without the event, or whose event has no such text as its `reason`.
+
+#### What the wallet does with it
+
+1. It reads the report, which must be in the format, name the wallet in `aud`, and have an `iat` at most 30 seconds ahead and at most a day old (`readGrantReport`, then `grantReportFault`).
+   A queue that hung for weeks then ends nothing.
+2. It checks the signature by the server's DID document, read under the private-network rule (`verifyGrantReportSignature`, which answers as `verifyGrantRequestSignature` does).
+3. It ends the grant only where the person in `sub_id` gave it in this wallet, and `iss` is the audience it names.
+
+Anyone with a DID can sign a report of any grant, so the third step is what keeps each server to the grants made for it.
+A wallet answers 202 where that step fails too, or a server could learn which grants there are.
+It answers a report that fails one of the first two as RFC 8935, section 2.3, says: with 400 and `{ "err", "description" }`, where `err` is a code of its section 2.4.
+Where the server's document could not be read just now it answers 503, and the server reports the grant again.
 
 ### Asking for a checked person
 

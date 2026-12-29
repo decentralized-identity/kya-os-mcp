@@ -1,0 +1,13 @@
+kind: Added
+body: |-
+    **A server can report a grant to the person's wallet.** When an agent
+    misbehaves, `reportGrant(grant, reason, { identity })` of
+    `@kya-os/mcp/delegation` tells the wallet the grant came through, which can
+    then end that one approval. `grant` is what `createPresentedGrantCheck`
+    tells of a grant it verified, and the reason is `too_many_calls`,
+    `not_allowed`, `key_at_risk` or `other`. The answer says whether the wallet
+    has the report, cannot take it now, takes none or refused it. A wallet names
+    its address for reports as `reports` in its DID document, and reads one with
+    `readGrantReport`, `grantReportFault` and `verifyGrantReportSignature`. See
+    REFERENCE-IMPLEMENTATION.md, "A server reports a grant".
+time: 2026-12-23T07:12:00.000000+00:00

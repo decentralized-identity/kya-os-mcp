@@ -57,6 +57,8 @@ export type { OperatorList, OperatorListEntry } from './operator-list.js';
 export type { EntryNoteCheck } from './wallet-admission.js';
 export * from './grant-request.js';
 export * from './grant-request-service.js';
+export * from './grant-report.js';
+export * from './grant-report-delivery.js';
 export { offerGrantRequest, type GrantRequestOffer, type GrantTerms } from './grant-request-offer.js';
 export { agentAccepts } from './agent-accepts.js';
 export type { AttestationAsked, AttestationCheck, PersonAttestation, ShowingKey, ShowingReads, ShowingServer, ShowingVerdict, ShownWith } from './attestations-asked.js';

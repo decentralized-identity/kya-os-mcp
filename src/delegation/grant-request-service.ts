@@ -43,15 +43,29 @@ export interface GrantRequestServiceOptions {
 }
 
 /**
- * The origin of `value` as an address of the service, or `undefined` when it is none: an https URL in
- * its one spelling, which is its origin and its path, with no user, password, query or fragment.
+ * The origin of `value` as an address of a wallet's service, or `undefined` when it is none: an https URL
+ * in its one spelling, which is its origin and its path, with no user, password, query or fragment.
  */
-function originOf(value: unknown, development: boolean): string | undefined {
+export function originOf(value: unknown, development: boolean): string | undefined {
   const url = urlOf(value as string);
   // Refuses a value that is no text too, since it is equal to none.
   if (url === undefined || url.origin + url.pathname !== value) return undefined;
   const taken = isPrivateHost(url.hostname) ? development && /^https?:$/.test(url.protocol) : url.protocol === 'https:';
   return taken ? url.origin : undefined;
+}
+
+/**
+ * The endpoint of the one service of `document`, the DID document of `wallet`, whose id is `id`,
+ * relative or under the wallet's DID, or `undefined` when there is not exactly one, when it is not of
+ * `type`, or when its endpoint is no object.
+ */
+export function onlyServiceEndpoint(document: DIDDocument, wallet: string, id: string, type: string): Record<string, unknown> | undefined {
+  // `service` is no member of the type: a document is plain data, and this reads it as it came.
+  const { service } = document as { readonly service?: unknown };
+  const ids = [id, `${wallet}${id}`];
+  const services: readonly unknown[] = Array.isArray(service) ? service : [];
+  const [only, second] = services.filter((one) => isRecord(one) && ids.includes(one.id as string)) as Record<string, unknown>[];
+  return second === undefined && only?.type === type && isRecord(only.serviceEndpoint) ? only.serviceEndpoint : undefined;
 }
 
 /**
@@ -67,13 +81,9 @@ export function readGrantRequestService(
   wallet: string,
   { development = false }: GrantRequestServiceOptions = {},
 ): GrantRequestService | undefined {
-  // `service` is no member of the type: a document is plain data, and this reads it as it came.
-  const { service } = document as { readonly service?: unknown };
-  const ids = [GRANT_REQUESTS_SERVICE, `${wallet}${GRANT_REQUESTS_SERVICE}`];
-  const services: readonly unknown[] = Array.isArray(service) ? service : [];
-  const [only, second] = services.filter((one) => isRecord(one) && ids.includes(one.id as string)) as Record<string, unknown>[];
-  if (second !== undefined || only?.type !== GRANT_REQUESTS_SERVICE_TYPE || !isRecord(only.serviceEndpoint)) return undefined;
-  const { requests, sheet, attestations, reports } = only.serviceEndpoint;
+  const endpoint = onlyServiceEndpoint(document, wallet, GRANT_REQUESTS_SERVICE, GRANT_REQUESTS_SERVICE_TYPE);
+  if (endpoint === undefined) return undefined;
+  const { requests, sheet, attestations, reports } = endpoint;
   const origin = originOf(requests, development);
   if (origin === undefined || originOf(sheet, development) !== origin) return undefined;
   return {

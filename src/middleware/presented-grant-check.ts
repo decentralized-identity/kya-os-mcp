@@ -17,6 +17,7 @@
  */
 
 import type { AttestationCheck, PersonAttestation, ShowingServer } from "../delegation/attestations-asked.js";
+import { isCallRecordGrant } from "../delegation/call-record-consent.js";
 import { getDelegationScopes } from "../delegation/chain-enforcement.js";
 import { credentialIssuerDid } from "../delegation/credential-issuer.js";
 import { assertOperatorList, grantIdOf, type OperatorList } from "../delegation/operator-list.js";
@@ -65,7 +66,14 @@ export interface PresentedGrantCheckOptions {
    */
   delegation?: Omit<
     KyaOsDelegationConfig,
-    "trustedRootIssuers" | "trustedRootWallets" | "statusListIssuers" | "operatorList" | "allowAnyRootIssuer" | "verificationCache" | "refusalSuite"
+    | "trustedRootIssuers"
+    | "trustedRootWallets"
+    | "statusListIssuers"
+    | "operatorList"
+    | "allowAnyRootIssuer"
+    | "verificationCache"
+    | "refusalSuite"
+    | "callRecords"
   >;
   /** How long a DID document is kept, in milliseconds: a finite number, 0 or more. Default 300,000. */
   didCacheTtlMs?: number;
@@ -205,7 +213,17 @@ export type PresentedGrantVerdict =
       attestations?: readonly PersonAttestation[];
     }
   /** The grant did not verify. */
-  | (PresentedGrantRefusal & { stage: "grant"; claimed: ClaimedGrant })
+  | (PresentedGrantRefusal & {
+      stage: "grant";
+      claimed: ClaimedGrant;
+      /**
+       * Only for a reporting opt-in denied by the server's `operatorList`. Non-enumerable for log safety. The list is asked once everything else
+       * held, every signature, the root, the audience and the status, so this grant was real, and is
+       * verified as a `valid` answer's is, but for its `expiresAt`, which the walk reports only for a chain
+       * that passed. No other refusal carries it.
+       */
+      verified?: VerifiedGrant;
+    })
   /**
    * The grant verified, and the caller did not prove it holds the agent's key. The call is not the
    * agent's nor the person's: record which grant was used, and not whose it is.
@@ -247,7 +265,7 @@ export interface PresentedGrantCheck {
 
 /** The options of `delegation` that say whose roots are taken, or keep an answer, which no instance does. */
 const SAID_WITH_EACH_CALL = ["trustedRootIssuers", "trustedRootWallets", "statusListIssuers", "operatorList"] as const;
-const NOT_TAKEN = ["allowAnyRootIssuer", "verificationCache", "refusalSuite"] as const;
+const NOT_TAKEN = ["allowAnyRootIssuer", "verificationCache", "refusalSuite", "callRecords"] as const;
 
 /** Refuse the options of `delegation` this check takes elsewhere or not at all, which a caller without types could still give. */
 function assertReadingOptions(delegation: KyaOsDelegationConfig | undefined): void {
@@ -304,7 +322,7 @@ function claimedBy(vc: DelegationCredential | undefined): ClaimedGrant {
 }
 
 /** The grant `check` verified, as the host is told of it. */
-function verifiedBy(check: Extract<DelegationCheck, { valid: true }>): VerifiedGrant {
+function verifiedBy(check: Pick<Extract<DelegationCheck, { valid: true }>, "vc" | "rootIssuer" | "rootWallet" | "expiresAt">): VerifiedGrant {
   const { vc, rootIssuer, rootWallet, expiresAt } = check;
   return {
     grantId: grantIdOf(vc, vc.credentialSubject.delegation.id),
@@ -318,14 +336,26 @@ function verifiedBy(check: Extract<DelegationCheck, { valid: true }>): VerifiedG
 }
 
 /** The refusal of a grant, its reason as long as an operator reads one. */
-const refusedGrant = (code: RefusalCode, reason: string, claimed: ClaimedGrant = {}, unchecked?: true): PresentedGrantVerdict => ({
-  valid: false,
-  stage: "grant",
-  reason: sanitizeForMessage(reason, OPERATOR_REASON_LENGTH),
-  ...coded(code),
-  ...(unchecked && { unchecked }),
-  claimed,
-});
+function refusedGrant(
+  code: RefusalCode,
+  reason: string,
+  claimed: ClaimedGrant = {},
+  { unchecked, denied }: Pick<Extract<DelegationCheck, { valid: false }>, "unchecked" | "denied"> = {},
+): PresentedGrantVerdict {
+  const refusal = {
+    valid: false,
+    stage: "grant",
+    reason: sanitizeForMessage(reason, OPERATOR_REASON_LENGTH),
+    ...coded(code),
+    ...(unchecked && { unchecked }),
+    claimed,
+  } as const;
+  // A host may need to sign a stop. Never serialize a full credential into a refusal log.
+  if (denied !== undefined && isCallRecordGrant(denied.vc, denied.rootWallet)) {
+    Object.defineProperty(refusal, "verified", { value: verifiedBy(denied) });
+  }
+  return refusal;
+}
 
 /**
  * Build the check of presented grants that `options` describe.
@@ -393,7 +423,7 @@ export function createPresentedGrantCheck(options: PresentedGrantCheckOptions): 
       }
       try {
         const check = await presentation.verifyEncodableDelegation(call.grant, call.entryNote, trust);
-        if (!check.valid) return refusedGrant(check.code, check.reason, claimedBy(check.vc), check.unchecked);
+        if (!check.valid) return refusedGrant(check.code, check.reason, claimedBy(check.vc), check);
         const grant = verifiedBy(check);
         const { serverDid } = trust;
         const holder = await checkHolder(

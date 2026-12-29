@@ -5,6 +5,8 @@
  */
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { serverAt, SHOP } from '../../delegation/__tests__/helpers/grant-requests.js';
+import { createCallRecordSender, type CallRecordSenderOptions } from '../../delegation/call-record-sender.js';
+import { callRecordSink } from '../../delegation/call-record-tap.js';
 import { readGrantRequest, verifyGrantRequestSignature } from '../../delegation/grant-request.js';
 import { generateRequestProof, type GenerateRequestProofInput } from '../../delegation/holder-binding.js';
 import type { DIDDocument, DIDResolver } from '../../delegation/vc-verifier.types.js';
@@ -101,6 +103,52 @@ describe("a needs_authorization answer of a server that lists wallets", () => {
     });
     expect(await verifyGrantRequestSignature(answer.signedRequest, { didResolver: { resolve: async () => document } })).toEqual({ valid: true });
     expect(answer.authorizationUrl).toBe(`${CONSENT}#request=${answer.signedRequest}`);
+  });
+
+  it('keeps the signed grant request unchanged even when reporting is configured', async () => {
+    const didResolver: DIDResolver = { resolve: async (did) => (did === WALLET ? WALLET_DOCUMENT : null) };
+    const sink = { record: () => undefined, stopped: () => undefined };
+    const without = await (await shop()).call({ note: 1 }, await proof());
+    const withSink = await (await shop({ delegation: { trustedRootWallets: [WALLET], didResolver, callRecords: callRecordSink(sink) } })).call({ note: 1 }, await proof());
+    expect(readGrantRequest(without.answer.signedRequest)).not.toHaveProperty('records');
+    expect(readGrantRequest(withSink.answer.signedRequest)).not.toHaveProperty('records');
+  });
+
+  it.each(['did:web:localhost%3A4444', 'did:web:127.0.0.1', 'did:web:10.0.0.5'])('states none of a server at %s, whose records no wallet could check', async (did) => {
+    const { key: local } = await serverAt(did);
+    const didResolver: DIDResolver = { resolve: async (asked) => (asked === WALLET ? WALLET_DOCUMENT : null) };
+    const { call } = await shop({ identity: local, delegation: { trustedRootWallets: [WALLET], didResolver, callRecords: createCallRecordSender() } });
+    const { answer } = await call({ note: 1 }, await proof({ audience: did }));
+    expect(readGrantRequest(answer.signedRequest)).toMatchObject({ iss: did });
+    expect(readGrantRequest(answer.signedRequest)).not.toHaveProperty('records');
+  });
+
+  it('refuses a sink that is no sink as the middleware is made', async () => {
+    const didResolver: DIDResolver = { resolve: async () => null };
+    await expect(shop({ delegation: { trustedRootWallets: [WALLET], didResolver, callRecords: { record: () => undefined } as never } })).rejects.toThrow(/createCallRecordSender/);
+  });
+
+  describe('of a server that signs with a CryptoKey, from which no record key can be derived', () => {
+    /** The server's identity, its private key a handle that gives no key bytes. */
+    const handled = async (): Promise<KyaOsConfig['identity']> => {
+      const { privateKey } = (await globalThis.crypto.subtle.generateKey('Ed25519', false, ['sign', 'verify'])) as CryptoKeyPair;
+      return { ...server, privateKey };
+    };
+    const didResolver: DIDResolver = { resolve: async (did) => (did === WALLET ? WALLET_DOCUMENT : null) };
+    const sending = (options: CallRecordSenderOptions): KyaOsDelegationConfig => ({ trustedRootWallets: [WALLET], didResolver, callRecords: createCallRecordSender(options) });
+
+    it('is never made where its sender has no secret: the middleware is refused, and says what to give', async () => {
+      const made = shop({ identity: await handled(), delegation: sending({}) });
+      await expect(made).rejects.toThrow(TypeError);
+      await expect(made).rejects.toThrow(/createCallRecordSender\(\{ secret \}\).*32/);
+    });
+
+    it('keeps the request compatible when the sender has a secret', async () => {
+      const { call } = await shop({ identity: await handled(), delegation: sending({ secret: new Uint8Array(32).fill(7) }) });
+      const { answer } = await call({ note: 1 }, await proof());
+      expect(readGrantRequest(answer.signedRequest)).toMatchObject({ iss: SHOP });
+      expect(readGrantRequest(answer.signedRequest)).not.toHaveProperty('records');
+    });
   });
 
   it('names the server to an agent that calls bare, and signs nothing for it', async () => {

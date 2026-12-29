@@ -20,6 +20,7 @@ import { describeValue } from '../utils/describe-value.js';
 import { isListOf, isName, isWholeFrom } from '../utils/guards.js';
 import type { Checked } from '../utils/refusal.js';
 import { includesCredentials, urlOf } from '../utils/url.js';
+import type { AssertionSignatureOptions } from './assertion-signature.js';
 import { areAsked, isDidList, isOnce, isShowingKey, type AttestationAsked, type AttestationCheck, type ShowingKey } from './attestations-asked.js';
 import { extractPublicKeyFromDidKey } from './did-key-decoding.js';
 import {
@@ -33,7 +34,6 @@ import {
   signGrantJws,
   verifyGrantJws,
   type GrantJwsFormat,
-  type GrantJwsSignatureOptions,
   type GrantJwsSigner,
   type PayloadRules,
 } from './grant-jws.js';
@@ -156,6 +156,14 @@ export function isGrantScope(scope: unknown): scope is string {
   return typeof scope === 'string' && SCOPE.test(scope);
 }
 
+/**
+ * Whether `value` is a list of 1 to 16 scopes ({@link isGrantScope}), in ascending order of their
+ * character codes, each once: the one rule for the scopes of a grant request and of a call record.
+ */
+export function isGrantScopeList(value: unknown): value is string[] {
+  return isListOf(value, isGrantScope) && value.length >= 1 && value.length <= GRANT_REQUEST_MAX_SCOPES && isAscending(value);
+}
+
 const isAssurance = (value: unknown): value is string => typeof value === 'string' && ASSURANCE.test(value);
 /** Whether each of `words` is more than the one before it, by their UTF-16 code units, as {@link signGrantRequest} sorts them. */
 const isAscending = (words: readonly string[]): boolean => words.every((word, index) => index === 0 || words[index - 1]! < word);
@@ -183,7 +191,7 @@ const PAYLOAD_RULES = {
   jti: isJwsId,
   iat: (value) => isWholeFrom(0, value),
   exp: (value, { iat }) => isWholeFrom(1, value) && value > (iat as number) && value - (iat as number) <= GRANT_REQUEST_MAX_SECONDS,
-  scopes: (value) => isListOf(value, isGrantScope) && value.length >= 1 && value.length <= GRANT_REQUEST_MAX_SCOPES && isAscending(value),
+  scopes: isGrantScopeList,
   maxGrantSeconds: (value) => isWholeFrom(1, value),
   assurance: (value) => isListOf(value, isAssurance) && isOnce(value),
   rules: (value) => typeof value === 'string' && RULES_NAME.test(value),
@@ -302,7 +310,7 @@ export function grantRequestFault(request: GrantRequest, by: GrantRequestReader)
 }
 
 /** How {@link verifyGrantRequestSignature} reads the server's DID document. */
-export type GrantRequestSignatureOptions = GrantJwsSignatureOptions;
+export type GrantRequestSignatureOptions = AssertionSignatureOptions;
 
 /**
  * Whether `request`, a grant request as it travels, is signed by the key of the method its `kid` names,

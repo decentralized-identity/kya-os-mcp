@@ -27,6 +27,7 @@
 import { describeValue } from '../utils/describe-value.js';
 import { given, isListOf, isName, isOneOf, isRecord, isTextWithin, isWholeFrom } from '../utils/guards.js';
 import type { Checked } from '../utils/refusal.js';
+import type { AssertionSignatureOptions } from './assertion-signature.js';
 import { isPlainDid } from './attestations-asked.js';
 import {
   CLOCK_SKEW_SECONDS,
@@ -38,7 +39,6 @@ import {
   signGrantJws,
   verifyGrantJws,
   type GrantJwsFormat,
-  type GrantJwsSignatureOptions,
   type GrantJwsSigner,
   type PayloadRules,
 } from './grant-jws.js';
@@ -204,7 +204,7 @@ export function grantReportFault(report: ReadGrantReport, by: GrantReportReader)
 }
 
 /** How {@link verifyGrantReportSignature} reads the server's DID document. */
-export type GrantReportSignatureOptions = GrantJwsSignatureOptions;
+export type GrantReportSignatureOptions = AssertionSignatureOptions;
 
 /**
  * Whether `report`, a grant report as it travels, is signed by the key of the method its `kid` names,

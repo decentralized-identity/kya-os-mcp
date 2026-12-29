@@ -9,24 +9,18 @@
  *   lists under `assertionMethod`.
  */
 
-import { CompactSign, compactVerify, importJWK, type JWK } from 'jose';
+import { CompactSign } from 'jose';
 import { ed25519SigningKey } from '../proof/signing-key.js';
 import { base64urlEncodeFromBytes } from '../utils/base64.js';
 import { strictBase64urlBytes } from '../utils/base64-reading.js';
 import { describeValue } from '../utils/describe-value.js';
-import { isSmallOrderEd25519CryptoKey } from '../utils/ed25519-public-key.js';
 import { isName } from '../utils/guards.js';
 import { segmentObject } from '../utils/json-segment.js';
-import { OUTBOUND_READ_TIMEOUT_MS } from '../utils/outbound-read-limits.js';
-import { refusal, refusalCodeOf, type Checked } from '../utils/refusal.js';
-import { thrownReason } from '../utils/thrown-words.js';
+import { refusal, type Checked } from '../utils/refusal.js';
 import { urlOf } from '../utils/url.js';
-import { checkUnderDocument } from './check-under-document.js';
+import { verifyAssertionSignature, type AssertionSignatureOptions } from './assertion-signature.js';
 import { parseDidWeb } from './did-web-url.js';
 import { parseDidWebvh } from './did-webvh-url.js';
-import type { DIDResolver } from './vc-verifier.types.js';
-import { verificationMethodJwk } from './verification-method-key.js';
-import { assertionMethodRefusal, selectAssertionMethod } from './verification-relationship.js';
 
 type Payload = Readonly<Record<string, unknown>>;
 
@@ -47,17 +41,6 @@ export interface GrantJwsSigner {
   readonly did: string;
   readonly kid: string;
   readonly privateKey: string | CryptoKey;
-}
-
-/** How a signature is checked: how the server's DID document is read. */
-export interface GrantJwsSignatureOptions {
-  /**
-   * Resolves the server's DID, which whoever brought the JWS chose: a resolver that holds each read to
-   * the private-network rule, as the library's own do by default.
-   */
-  readonly didResolver: DIDResolver;
-  /** How long the resolution may take, in milliseconds. Default 5,000. */
-  readonly timeoutMs?: number;
 }
 
 /** How far ahead of a wallet's clock the `iat` of what a server signed may be, in seconds. */
@@ -136,40 +119,8 @@ export function readGrantJws(format: GrantJwsFormat, text: unknown): (Payload & 
  * key while the resolver kept its document, so the signature is checked once more under one read
  * anew, where the resolver has `resolveAnew`. Never throws.
  */
-export async function verifyGrantJws(format: GrantJwsFormat, text: unknown, options: GrantJwsSignatureOptions): Promise<Checked> {
-  const { name } = format;
+export async function verifyGrantJws(format: GrantJwsFormat, text: unknown, options: AssertionSignatureOptions): Promise<Checked> {
   const read = readGrantJws(format, text);
-  if (read === undefined) return refusal('invalid_proof', `It is not a grant ${name} in the format`);
-  const { iss, kid } = read;
-  const unread = `The signature of the grant ${name} could not be checked: could not resolve ${describeValue(iss)}`;
-  const outcome = await checkUnderDocument(options.didResolver, iss, kid, options.timeoutMs ?? OUTBOUND_READ_TIMEOUT_MS, async (document): Promise<Checked> => {
-    const selection = selectAssertionMethod(document, iss, kid);
-    if (!('method' in selection)) return refusal('key_not_authorized', assertionMethodRefusal(selection, `Grant ${name} kid`, kid, iss));
-    const key = await publishedKey(verificationMethodJwk(selection.method));
-    if (key === undefined) return refusal('did_invalid', `Verification method ${describeValue(kid)} publishes no usable Ed25519 key`);
-    try {
-      await compactVerify(text as string, key, { algorithms: ['EdDSA'] });
-      return { valid: true };
-    } catch {
-      return refusal('invalid_proof', `The grant ${name} is not signed by the key of ${describeValue(kid)}`);
-    }
-  });
-  if ('threw' in outcome) {
-    // A resolver the host gave may throw its transport's words, which only the operator's log is told.
-    const reason = thrownReason(outcome.threw, { withheld: unread, shown: (words) => `${unread}: ${words}`, tag: '[kya-os]' });
-    return refusal(refusalCodeOf(outcome.threw, 'did_unavailable'), reason);
-  }
-  return 'why' in outcome ? refusal(outcome.code, `${unread}${outcome.why}`) : outcome.checked;
-}
-
-/** The key `jwk` publishes, or `undefined` for none, for one that does not import, and for one of small order, under which one signature holds for every message. */
-async function publishedKey(jwk: ReturnType<typeof verificationMethodJwk>): Promise<Awaited<ReturnType<typeof importJWK>> | undefined> {
-  if (jwk === undefined) return undefined;
-  try {
-    // Imported extractable whatever the JWK's own `ext` member says, so the small-order check reads the key's bytes.
-    const key = await importJWK(jwk as JWK, 'EdDSA', { extractable: true });
-    return (await isSmallOrderEd25519CryptoKey(key)) ? undefined : key;
-  } catch {
-    return undefined;
-  }
+  if (read === undefined) return refusal('invalid_proof', `It is not a grant ${format.name} in the format`);
+  return verifyAssertionSignature(text as string, { iss: read.iss, kid: read.kid, what: `grant ${format.name}` }, options);
 }

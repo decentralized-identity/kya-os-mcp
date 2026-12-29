@@ -1,0 +1,6 @@
+kind: Added
+body: |-
+    **Operator stops for opted-in grants.** A verified grant denied by
+    the operator list can supply a stop record for its wallet. The optional
+    `verified` property on the denial is omitted from JSON serialization.
+time: 2026-12-15T14:20:00.000000-06:00

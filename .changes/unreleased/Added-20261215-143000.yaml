@@ -1,0 +1,9 @@
+kind: Added
+body: |-
+    **Optional activity for agent grants.** Enable `delegation.callRecords`
+    with `createCallRecordSender()` from `@kya-os/mcp/delegation`. Only direct
+    grants with a signed choice naming the admitting wallet are eligible.
+    The server sends decisions in background batches. Existing grants stay
+    private, and the signed request format is unchanged. A separate
+    opt-in agent helper can keep verified decisions in memory.
+time: 2026-12-15T14:30:00.000000-06:00

@@ -1,0 +1,15 @@
+kind: Added
+body: |-
+    **A person who moves to another wallet keeps the grants they gave before.**
+    A root was admitted only by a note of the one wallet that the person's DID
+    document names now, so a move would have ended every grant at once, though
+    the wallet before still signs their status lists. The document may now
+    name that wallet too, as a second service `#list-signer-before` with
+    `until`, the moment of the move. A server that lists it in
+    `delegation.trustedRootWallets` takes its note for a grant when both were
+    made before that moment, for 30 days after it. Anything the wallet before
+    says from the move on admits nothing. No server has to change a setting.
+    The service is the library's own, as the entry note is: no specification
+    defines it. See REFERENCE-IMPLEMENTATION.md, "A root admitted by a wallet's
+    entry note".
+time: 2026-12-23T03:25:00.000000-06:00

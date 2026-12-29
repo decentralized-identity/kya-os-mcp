@@ -121,12 +121,13 @@ describe('scopes asked together', () => {
     expect(request.attestations).toEqual([{ type: 'KYCCredential', ...ASKS }]);
   });
 
-  it('count a scope as one that needs a check where any of its tools does, whichever is wrapped last', async () => {
-    const twice = { read_label: { scopeId: 'medicine:order' } };
-    for (const tools of [{ ...TOOLS, ...twice }, { ...twice, ...TOOLS }]) {
-      const request = requestIn(await (await shopOf(world, { tools, delegation })).ask('list_medicine'));
-      expect(request.scopes).toEqual(['medicine:list', 'shops:list']);
-    }
+  const LABEL = { read_label: { scopeId: 'medicine:order', maxGrantSeconds: 3600 } };
+  it.each([['last', { ...TOOLS, ...LABEL }], ['first', { ...LABEL, ...TOOLS }]])('take along a scope that one tool needs without a check, that tool wrapped %s', async (_when, tools) => {
+    const shop = await shopOf(world, { tools, delegation });
+    const request = requestIn(await shop.ask('list_medicine'));
+    expect(request).toMatchObject({ scopes: ['medicine:list', 'medicine:order', 'shops:list'], maxGrantSeconds: 3600 });
+    expect(request).not.toHaveProperty('attestations');
+    expect(requestIn(await shop.ask('order_medicine'))).toMatchObject({ scopes: ['medicine:list', 'medicine:order', 'shops:list', 'syringes:order'], attestations: [{ type: 'KYCCredential', ...ASKS }] });
   });
 });
 

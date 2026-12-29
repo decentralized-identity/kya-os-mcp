@@ -39,7 +39,7 @@ export interface GrantRequestOffer extends GrantRequestTerms, Pick<GrantRequestI
   readonly approvalPage?: (signedRequest: string) => Promise<string | undefined>;
 }
 
-/** What a tool asks of a grant for its scope, and what the person must show for it. */
+/** What a tool asks of a grant for its scope, and what the person must show for it: for a scope of several tools, only what each of them asks to be shown. */
 export type GrantTerms = Pick<GrantRequestTerms, 'maxGrantSeconds' | 'assurance'> & { readonly attestations?: Pick<AttestationCheck, 'asks'> };
 
 /** The kinds of credential `attestations` asks for, in words. */
@@ -58,7 +58,7 @@ const askedToShow = ({ attestations }: GrantTerms): string => JSON.stringify(att
 
 /**
  * The scopes `offer` asks together with `needed`, which one call needs: none where they are no scope of the list, or too
- * many for one request. One whose tools have the person show what this call does not is left for a call that needs it.
+ * many for one request. One whose every tool has the person show what this call does not is left for a call that needs it.
  */
 function askedWith(needed: readonly string[], offer: GrantRequestOffer): string[] {
   const { askTogether = {} } = offer;

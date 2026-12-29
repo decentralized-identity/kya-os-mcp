@@ -12,6 +12,7 @@ import type { DIDDocument, DIDResolver, StatusListResolver, VerificationMethod }
 import type { DelegationCredentialVerifier } from "../delegation/vc-verifier.js";
 import type { PrivateNetworkTransport } from "../utils/private-network-rule.js";
 import { createStatusListReaders } from "../delegation/status-list-reader.js";
+import { WebvhVersionsSeen } from "../delegation/did-webvh-seen.js";
 
 /** The top-level domain no one can register or resolve (RFC 6761), on which every DID of a probe is. */
 const PROBE_TLD = "probe.invalid";
@@ -250,9 +251,11 @@ function makeKit(parties: Parties, custom: CustomReader, listFetch: ProbeKit["li
         resolve: async did => documents.get(did) ?? (isProbeDid(did) ? null : await own.resolve(did)),
         ...(own.methods === undefined ? {} : { methods: own.methods }),
       };
-      const local = createStatusListReaders({ fetchProvider: listFetch, didResolver, dependencyTimeoutMs, cacheTtlMs: 0, development, reportFailures: false })(
-        explicitSigners ? { [wallet.did]: [LIST, OTHER_LIST] } : undefined,
-      );
+      const local = createStatusListReaders({
+        fetchProvider: listFetch, didResolver, dependencyTimeoutMs, cacheTtlMs: 0, development, reportFailures: false,
+        // Every run signs a list of its own under one signer and URL. In a memory shared with another run, the later list would make the other's an older one.
+        versionsSeen: new WebvhVersionsSeen(),
+      })(explicitSigners ? { [wallet.did]: [LIST, OTHER_LIST] } : undefined);
       const statuses = useFixtureList ? local : statusListResolver && hostFirst(statusListResolver, local, custom);
       readers = { verifier: verifierOver(didResolver, statuses, false), didResolver };
       return readers;

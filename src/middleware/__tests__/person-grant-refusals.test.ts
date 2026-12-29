@@ -7,6 +7,7 @@ import { MemoryNonceCacheProvider } from '../../providers/memory.js';
 import { NodeCryptoProvider } from '../../__tests__/utils/node-crypto-provider.js';
 import { logger } from '../../logging/index.js';
 import type { StatusListResolver } from '../../delegation/vc-verifier.types.js';
+import { sharedWebvhVersionsSeen } from '../../delegation/did-webvh-seen.js';
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { generateDidKeyFromBase64, didKeyFragment } from '../../utils/did-helpers.js';
 import { createKyaOsMiddleware } from '../with-kya-os.js';
@@ -86,6 +87,7 @@ describe('what a run leaves behind', () => {
   it('writes no log line, uses none of the server\'s own replay store, and leaves its caches as they were', async () => {
     const store = new MemoryNonceCacheProvider();
     const consume = vi.spyOn(store, 'consume');
+    const listKept = vi.spyOn(sharedWebvhVersionsSeen(), 'admitStatusList');
     // What an operator reads is what reaches the console, below the logger.
     const spies = (['debug', 'info', 'warn', 'error'] as const).map((level) => vi.spyOn(console, level).mockImplementation(() => undefined));
     logger.configure({ level: 'debug' });
@@ -93,7 +95,32 @@ describe('what a run leaves behind', () => {
     expect(report.status).toBe('passed');
     expect(spies.map((spy) => spy.mock.calls.length)).toEqual([0, 0, 0, 0]);
     expect(consume).not.toHaveBeenCalled();
-    for (const spy of spies) spy.mockRestore();
+    expect(listKept, 'the list times that every check of the process shares').not.toHaveBeenCalled();
+    for (const spy of [...spies, listKept]) spy.mockRestore();
+  });
+
+  it('is nothing another run meets: a server whose run is under way passes, though another in its process starts one and signs its list later', async () => {
+    const start = Date.now();
+    const meanwhile: string[] = [];
+    // A run signs its list first, and then the good grant with the server's own crypto: the other run comes between the two.
+    class AnotherServerStarts extends NodeCryptoProvider {
+      override async sign(...signed: Parameters<NodeCryptoProvider['sign']>): Promise<Uint8Array> {
+        if (meanwhile.length === 0) {
+          meanwhile.push('started');
+          vi.setSystemTime(start + 1000);
+          meanwhile.push((await runPersonGrantRefusals(checkOf(), { ...SERVER, serverDid: 'did:web:other-shop.example' })).status);
+        }
+        return super.sign(...signed);
+      }
+    }
+    const check = createPresentedGrantCheck({ cryptoProvider: new AnotherServerStarts(), nonceCache: new MemoryNonceCacheProvider(), statusListCacheTtlMs: 0 });
+    vi.useFakeTimers({ toFake: ['Date'], now: start });
+    try {
+      const { status, controlCode } = await runPersonGrantRefusals(check, SERVER);
+      expect({ status, controlCode, meanwhile }).toEqual({ status: 'passed', controlCode: undefined, meanwhile: ['started', 'passed'] });
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });
 

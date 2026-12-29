@@ -172,9 +172,15 @@ describe('verifyCallRecordSignature', () => {
     expect(await verifyCallRecordSignature(await record(), { didResolver: resolving(login) })).toMatchObject({ valid: false, code: 'key_not_authorized', transient: false });
   });
 
-  it('refuses a kid the document does not list, which the caller may look up once more', async () => {
+  it('refuses a kid the document does not list', async () => {
     const without = documentOf({ verificationMethod: [], assertionMethod: [] }, SHOP);
     expect(await verifyCallRecordSignature(await record(), { didResolver: resolving(without) })).toMatchObject({ valid: false, code: 'key_not_authorized' });
+  });
+
+  it('reads the document anew for a key the kept copy does not have', async () => {
+    const before = documentOf({ verificationMethod: [], assertionMethod: [] }, SHOP);
+    const didResolver: DIDResolver = { resolve: async () => before, resolveAnew: async () => document };
+    expect(await verifyCallRecordSignature(await record(), { didResolver })).toEqual({ valid: true });
   });
 
   it('refuses a key of small order, under which one signature holds for every record', async () => {

@@ -9,7 +9,7 @@
 
 import { isPrivateHost } from '../utils/private-network-rule.js';
 import { didHost } from './grant-request.js';
-import { onlyServiceEndpoint, serviceAddress } from './grant-request-service.js';
+import { onlyServiceEndpoint, originOf } from './grant-request-service.js';
 import type { DIDDocument } from './vc-verifier.types.js';
 
 /** The id of the service, under the wallet's DID. */
@@ -37,9 +37,8 @@ export interface CallRecordServiceOptions {
  */
 export function readCallRecordService(document: DIDDocument, wallet: string, { development = false }: CallRecordServiceOptions = {}): CallRecordService | undefined {
   if (document.id !== wallet) return undefined;
-  const endpoint = onlyServiceEndpoint(document, wallet, CALL_RECORDS_SERVICE, CALL_RECORDS_SERVICE_TYPE);
-  const records = endpoint === undefined ? undefined : serviceAddress(endpoint.records, development);
-  return records === undefined ? undefined : { records: records.href };
+  const records = onlyServiceEndpoint(document, wallet, CALL_RECORDS_SERVICE, CALL_RECORDS_SERVICE_TYPE)?.records;
+  return originOf(records, development) === undefined ? undefined : { records: records as string };
 }
 
 /**

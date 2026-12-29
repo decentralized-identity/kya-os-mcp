@@ -7,7 +7,6 @@
 
 import { CompactSign } from 'jose';
 import { ed25519SigningKey } from '../proof/signing-key.js';
-import { base64urlEncodeFromBytes } from '../utils/base64.js';
 import { describeValue } from '../utils/describe-value.js';
 import { refusal, type Checked } from '../utils/refusal.js';
 import { verifyAssertionSignature, type AssertionSignatureOptions } from './assertion-signature.js';
@@ -18,6 +17,7 @@ import {
   type CallRecordReason,
 } from './call-record.js';
 import { CALL_RECORD_SECRET_BYTES, callRecordKey, callRecordTag, stoppedRecordId } from './call-record-key.js';
+import { newJwsId } from './grant-jws.js';
 
 /** Who signs: the identity the grant names as its audience. A gateway passes its own for each call. */
 export interface CallRecordSigner {
@@ -76,7 +76,7 @@ export async function signCallRecord(what: CallRecordCall | CallRecordStop, sign
   const base = { iss: signer.did, aud: what.wallet, iat: what.at, grant: what.grant, agent: what.agent };
   let payload: Record<string, unknown>;
   if (isCall(what)) {
-    const jti = base64urlEncodeFromBytes(globalThis.crypto.getRandomValues(new Uint8Array(18)));
+    const jti = newJwsId();
     const args = await callRecordTag(await callRecordKey(secret, { iss: signer.did, grant: what.grant, jti }), what.arguments);
     payload = {
       ...base, jti, event: 'call', scopes: [...new Set(what.scopes)].sort(), outcome: what.outcome,
@@ -98,9 +98,9 @@ export async function signCallRecord(what: CallRecordCall | CallRecordStop, sign
 /**
  * Whether `record`, as a wallet received it, is signed by the key of the method its `kid` names, which
  * the DID document of its `iss` lists under `assertionMethod`. A refusal has the code of what failed,
- * and `transient` where the document could not be read. A `key_not_authorized` or `invalid_proof` may
- * come of a key the server has since replaced, so look the document up once more where the resolver
- * keeps one. Never throws.
+ * and `transient` where the document could not be read. A server may have replaced its key while the
+ * resolver kept its document, so the signature is checked once more under one read anew, where the
+ * resolver has `resolveAnew`. Never throws.
  */
 export async function verifyCallRecordSignature(record: unknown, options: AssertionSignatureOptions): Promise<Checked> {
   const reading = await readCallRecord(record);

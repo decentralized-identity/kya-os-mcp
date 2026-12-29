@@ -43,15 +43,15 @@ export interface GrantRequestServiceOptions {
 }
 
 /**
- * `value` as an address of a wallet's service, or `undefined` when it is none: an https URL in its one
- * spelling, which is its origin and its path, with no user, password, query or fragment.
+ * The origin of `value` as an address of a wallet's service, or `undefined` when it is none: an https URL
+ * in its one spelling, which is its origin and its path, with no user, password, query or fragment.
  */
-export function serviceAddress(value: unknown, development: boolean): URL | undefined {
+export function originOf(value: unknown, development: boolean): string | undefined {
   const url = urlOf(value as string);
   // Refuses a value that is no text too, since it is equal to none.
   if (url === undefined || url.origin + url.pathname !== value) return undefined;
   const taken = isPrivateHost(url.hostname) ? development && /^https?:$/.test(url.protocol) : url.protocol === 'https:';
-  return taken ? url : undefined;
+  return taken ? url.origin : undefined;
 }
 
 /**
@@ -63,9 +63,9 @@ export function onlyServiceEndpoint(document: DIDDocument, wallet: string, id: s
   // `service` is no member of the type: a document is plain data, and this reads it as it came.
   const { service } = document as { readonly service?: unknown };
   const ids = [id, `${wallet}${id}`];
-  const named = (Array.isArray(service) ? (service as unknown[]) : []).filter(isRecord).filter((one) => ids.includes(one.id as string));
-  const [only] = named;
-  return named.length === 1 && only!.type === type && isRecord(only!.serviceEndpoint) ? only!.serviceEndpoint : undefined;
+  const services: readonly unknown[] = Array.isArray(service) ? service : [];
+  const [only, second] = services.filter((one) => isRecord(one) && ids.includes(one.id as string)) as Record<string, unknown>[];
+  return second === undefined && only?.type === type && isRecord(only.serviceEndpoint) ? only.serviceEndpoint : undefined;
 }
 
 /**
@@ -84,13 +84,13 @@ export function readGrantRequestService(
   const endpoint = onlyServiceEndpoint(document, wallet, GRANT_REQUESTS_SERVICE, GRANT_REQUESTS_SERVICE_TYPE);
   if (endpoint === undefined) return undefined;
   const { requests, sheet, attestations, reports } = endpoint;
-  const origin = serviceAddress(requests, development)?.origin;
-  if (origin === undefined || serviceAddress(sheet, development)?.origin !== origin) return undefined;
+  const origin = originOf(requests, development);
+  if (origin === undefined || originOf(sheet, development) !== origin) return undefined;
   return {
     requests: requests as string,
     sheet: sheet as string,
     ...(isListOf(attestations, isName) ? { attestations } : {}),
-    ...(serviceAddress(reports, development)?.origin === origin ? { reports: reports as string } : {}),
+    ...(originOf(reports, development) === origin ? { reports: reports as string } : {}),
   };
 }
 

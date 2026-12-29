@@ -1019,7 +1019,8 @@ signing, storage or delivery. Tool failures remain tool failures. An allowed dec
 granted, even if the operation itself failed.
 
 The gate reports holder-bound allows and proven insufficient-scope refusals. Earlier refusals, such as
-an invalid holder proof, produce no call record. It reports an operator stop for a verified grant when
+an invalid holder proof, produce no call record. Neither does a call refused because the person has not
+shown what the tool asks (`attestation_required`). It reports an operator stop for a verified grant when
 the gate encounters the denial. Multiple presentations can encounter the same stop. The sender remembers
 an acknowledged stop, and the receiver deduplicates by grant and record ID.
 
@@ -1077,7 +1078,7 @@ The old key stays listed until the records signed with it have been sent, or for
 It is given the 32-byte secret the keys derive from, and takes the arguments as their canonical bytes (`canonicalArgumentsOf`), which a server takes before the tool runs, since a tool may change the object it was given.
 Arguments that cannot be canonicalized give no record.
 `verifyCallRecordSignature` is steps 1 to 5 of the signature: it reads the record, then the DID document of `iss`, with the same refusals as for a grant request.
-A `key_not_authorized` or an `invalid_proof` may come of a key the server has since replaced, so a wallet that keeps documents reads the document anew once, at a limited rate, before it refuses.
+A `key_not_authorized` or an `invalid_proof` may come of a key the server has since replaced, so it checks the signature once more under one read anew with a resolver that has `resolveAnew`, as the library's did:web and did:webvh resolvers have.
 The vectors are `conformance/call-record/vectors.json`, written by `npm run conformance:generate:call-record`.
 
 ## SPEC.md §6.5.3 The verifier's own denials

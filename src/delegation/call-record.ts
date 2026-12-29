@@ -18,12 +18,14 @@
  * signature, is REFERENCE-IMPLEMENTATION.md's, and the wallet's own.
  */
 
-import { isCanonicalBase64url, strictBase64urlBytes, strictBase64urlText } from '../utils/base64-reading.js';
-import { isListOf, isName, isRecord } from '../utils/guards.js';
-import { parseStrictJson } from '../utils/strict-json.js';
+import { isCanonicalBase64url, strictBase64urlBytes } from '../utils/base64-reading.js';
+import { isListOf, isName, isOneOf, isWholeFrom } from '../utils/guards.js';
+import { segmentObject } from '../utils/json-segment.js';
+import { isPlainDid } from './attestations-asked.js';
 import { extractPublicKeyFromDidKey } from './did-key-decoding.js';
 import { stoppedRecordId } from './call-record-key.js';
-import { didHost, isGrantScopeList } from './grant-request.js';
+import { isJwsId, isServerDid } from './grant-jws.js';
+import { isGrantScopeList } from './grant-request.js';
 import type { RefusalCode } from '../refusal-codes.js';
 
 /** The type a record's header names. */
@@ -112,10 +114,6 @@ export type CallRecordReading =
   | { readonly read: true; readonly record: ReadCallRecord }
   | { readonly read: false; readonly fault: CallRecordReadFault; readonly member?: string };
 
-/** 18 bytes in base64url. */
-const CALL_ID = /^[A-Za-z0-9_-]{24}$/;
-/** A DID, with no path, query or fragment. */
-const PLAIN_DID = /^did:[a-z0-9]+:[^/?#\s]+$/;
 /** A UUID written bare: the form of a grant's id that some runtimes keep, and that a record never carries, since a record names the credential's own id. */
 const BARE_UUID = /^[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}$/;
 /** The name of a member a record's `crit` may name. */
@@ -124,26 +122,22 @@ const MEMBER_NAME = /^[A-Za-z0-9_.-]{1,64}$/;
 type Payload = Readonly<Record<string, unknown>>;
 type Rule = (value: unknown, payload: Payload) => boolean | Promise<boolean>;
 
-const isWhole = (value: unknown): value is number => Number.isSafeInteger(value) && (value as number) >= 0;
-const isOneOf = (words: readonly string[]) => (value: unknown): boolean => typeof value === 'string' && words.includes(value);
-
 /** The rules of the members every record has, in the order a payload is read in. */
 const COMMON: Readonly<Record<string, Rule>> = {
-  iss: (value) => isName(value) && didHost(value) !== undefined,
-  aud: (value) => isName(value) && PLAIN_DID.test(value),
+  iss: isServerDid,
+  aud: isPlainDid,
   // Before `jti`, which for `stopped` is made of it: a rule is asked only once those before it hold.
   grant: (value) => isName(value) && !BARE_UUID.test(value),
-  jti: async (value, { event, grant }) =>
-    typeof value === 'string' && (event === 'stopped' ? value === (await stoppedRecordId(grant as string)) : CALL_ID.test(value)),
-  iat: isWhole,
+  jti: async (value, { event, grant }) => (event === 'stopped' ? value === (await stoppedRecordId(grant as string)) : isJwsId(value)),
+  iat: (value) => isWholeFrom(0, value),
   agent: (value) => isName(value) && extractPublicKeyFromDidKey(value) !== null,
-  event: isOneOf(CALL_RECORD_EVENTS),
+  event: (value) => isOneOf(CALL_RECORD_EVENTS, value),
 };
 
 /** The rules of the members a `call` has beside those. `reason` only with `refused`, checked apart. */
 const CALL: Readonly<Record<string, Rule>> = {
   scopes: isGrantScopeList,
-  outcome: isOneOf(['allowed', 'refused']),
+  outcome: (value) => isOneOf(['allowed', 'refused'], value),
   args: (value) => typeof value === 'string' && value.length === 43 && isCanonicalBase64url(value) && strictBase64urlBytes(value)?.length === 32,
 };
 
@@ -153,7 +147,7 @@ const NAMED: readonly string[] = [...Object.keys(COMMON), ...Object.keys(CALL), 
 /** The members a payload of `event` has, in the order they are read in; `reason` is read only when the call is refused. */
 function membersOf(event: string, outcome: unknown): Readonly<Record<string, Rule>> {
   if (event === 'stopped') return COMMON;
-  const reason: Readonly<Record<string, Rule>> = outcome === 'refused' ? { reason: isOneOf(CALL_RECORD_REASONS) } : {};
+  const reason: Readonly<Record<string, Rule>> = outcome === 'refused' ? { reason: (value) => isOneOf(CALL_RECORD_REASONS, value) } : {};
   return { ...COMMON, ...CALL, ...reason };
 }
 
@@ -166,18 +160,6 @@ function critFault(payload: Payload, defined: readonly string[]): string | undef
   // This version understands no member beyond those it names, so a valid `crit` is refused, naming its first
   // fault or else its first member. A later version that understands one reads a `crit` of only those.
   return names.find((name) => name === 'crit' || defined.includes(name) || !Object.hasOwn(payload, name)) ?? names[0];
-}
-
-/** The JSON object a segment carries, every member named once, or `undefined` for a segment that is not base64url of the UTF-8 of one. */
-function objectOf(segment: string): Record<string, unknown> | undefined {
-  const text = strictBase64urlText(segment);
-  if (text === undefined) return undefined;
-  try {
-    const value = parseStrictJson(text);
-    return isRecord(value) && !Array.isArray(value) ? value : undefined;
-  } catch {
-    return undefined;
-  }
 }
 
 /** Whether `kid` names a method of the DID `did` by its absolute name. */
@@ -211,15 +193,15 @@ export async function readCallRecord(record: unknown): Promise<CallRecordReading
   if (record.length > CALL_RECORD_MAX_LENGTH) return { read: false, fault: 'too_long' };
   const segments = record.split('.');
   if (segments.length !== 3 || strictBase64urlBytes(segments[2]!)?.length !== 64) return { read: false, fault: 'form' };
-  const header = objectOf(segments[0]!);
-  const payload = objectOf(segments[1]!);
+  const header = segmentObject(segments[0]!);
+  const payload = segmentObject(segments[1]!);
   if (header === undefined || payload === undefined) return { read: false, fault: 'form' };
   // `alg`, `typ` and `kid`, each read here, and no other.
   if (Object.keys(header).length !== 3 || header.alg !== 'EdDSA' || header.typ !== CALL_RECORD_TYPE) return { read: false, fault: 'header' };
-  if (!isOneOf(CALL_RECORD_EVENTS)(payload.event)) {
+  if (!isOneOf(CALL_RECORD_EVENTS, payload.event)) {
     return payload.event === undefined ? { read: false, fault: 'member', member: 'event' } : { read: false, fault: 'unknown_event' };
   }
-  const members = membersOf(payload.event as string, payload.outcome);
+  const members = membersOf(payload.event, payload.outcome);
   const member = await refusedMember(payload, members);
   if (member !== undefined) return { read: false, fault: 'member', member };
   if (!isMethodOf(payload.iss, header.kid)) return { read: false, fault: 'kid' };

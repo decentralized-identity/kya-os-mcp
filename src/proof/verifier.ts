@@ -12,7 +12,7 @@ import { admitNonce, checkNonceStore } from "../providers/nonce-admission.js";
 import { fetchProofKey } from "./proof-key.js";
 import type { DetachedProof } from "../types/protocol.js";
 import { canonicalizeJson } from "../utils/canonical-json.js";
-import { dependencyTimeout } from "../utils/deadline.js";
+import { answerWithinDeadline, dependencyTimeout } from "../utils/deadline.js";
 import {
   PROOF_VERIFICATION_ERROR_CODES,
 } from "./errors.js";
@@ -348,7 +348,8 @@ export class ProofVerifier {
 
   /**
    * Admit the nonce once every other proof check has passed: atomically through
-   * the cache's consume(), or through the has()/add() fallback without it.
+   * the cache's consume(), or through the has()/add() fallback without it. A cache
+   * that fails, or has not answered by the deadline, leaves the proof `unchecked`.
    * @private
    */
   private async consumeNonce(
@@ -362,9 +363,16 @@ export class ProofVerifier {
       timestamp + Math.max(this.timestampSkewSeconds, MAX_CLOCK_SKEW_SECONDS),
       this.clock.now(),
     );
-    const consumed = await admitNonce(this.nonceCache, nonce, ttl, agentDid, {
-      requireAtomicNonce: this.requireAtomicNonce,
-    });
+    let consumed: boolean;
+    try {
+      consumed = await answerWithinDeadline(
+        "the nonce cache",
+        () => admitNonce(this.nonceCache, nonce, ttl, agentDid, { requireAtomicNonce: this.requireAtomicNonce }),
+        this.timeoutMs,
+      );
+    } catch (error) {
+      return { ...handleVerificationError(error), unchecked: true };
+    }
     if (!consumed) {
       return {
         valid: false,

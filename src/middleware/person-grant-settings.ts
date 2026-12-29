@@ -21,7 +21,8 @@ function keyPart(value: unknown): KeyPart {
 /** Read only the named setting. Hooks can hold cycles, mutable counters or clients. */
 function settingOf(config: unknown, name: string): KeyPart {
   try {
-    return keyPart((config as Record<string, unknown> | null | undefined)?.[name]);
+    const value = (config as Record<string, unknown> | null | undefined)?.[name];
+    return name === "statusListIssuers" ? JSON.stringify(value) : keyPart(value);
   } catch {
     return "unreadable";
   }
@@ -30,7 +31,7 @@ function settingOf(config: unknown, name: string): KeyPart {
 /** Only these delegation settings affect how a server reads a grant. */
 const READING_SETTINGS = [
   "trustedRootIssuers", "trustedRootWallets", "holderBinding", "requestBinding", "dependencyTimeoutMs", "totalTimeoutMs", "maxChainLength",
-  "allowAnyRootIssuer", "operatorList", "statusListResolver", "revocationChecker", "resolveDelegationChain", "didResolver",
+  "allowAnyRootIssuer", "operatorList", "statusListIssuers", "statusListResolver", "revocationChecker", "resolveDelegationChain", "didResolver",
   "didResolvers", "fetchProvider", "verificationCache", "didWebvh", "statusListCacheTtlMs", "didCacheTtlMs", "development",
 ] as const;
 

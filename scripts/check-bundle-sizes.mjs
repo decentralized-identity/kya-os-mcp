@@ -24,11 +24,14 @@ const walletPage = `
 
 // Keep a separate ceiling for each use case. A smaller client cannot offset a larger server.
 const budgets = [
-  { name: 'README server', source: server, platform: 'node', bytes: 485_500, gzip: 157_000 },
-  { name: 'withKyaOs', entry: '/middleware', platform: 'node', bytes: 484_000, gzip: 156_500 },
-  { name: 'createKyaOsMiddleware', entry: '/middleware', platform: 'node', bytes: 479_000, gzip: 154_500 },
+  { name: 'README server', source: server, platform: 'node', bytes: 502_500, gzip: 163_500 },
+  { name: 'withKyaOs', entry: '/middleware', platform: 'node', bytes: 501_000, gzip: 163_000 },
+  { name: 'createKyaOsMiddleware', entry: '/middleware', platform: 'node', bytes: 495_500, gzip: 161_000 },
   { name: 'toMcpToolCallback', entry: '/middleware', platform: 'node', bytes: 750, gzip: 460 },
-  { name: 'createGrantAgent', entry: '/agent', platform: 'node', bytes: 232_500, gzip: 80_500 },
+  { name: 'createGrantAgent', entry: '/agent', platform: 'node', bytes: 239_500, gzip: 82_500 },
+  { name: 'checkedPerson', entry: '/checked-person', platform: 'node', bytes: 197_500, gzip: 63_000 },
+  { name: 'makeShowing', entry: '/checked-person', bytes: 31_500, gzip: 12_000 },
+  { name: 'reportGrant', entry: '/delegation', platform: 'node', bytes: 190_000, gzip: 66_000 },
   { name: 'generateRequestProof', entry: '/delegation', bytes: 29_100, gzip: 10_750 },
   { name: 'validateScopeAttenuation', entry: '/delegation', bytes: 3_150, gzip: 1_320 },
   { name: 'generateDetachedProof', entry: '', bytes: 20_900, gzip: 7_850 },
@@ -76,9 +79,12 @@ for (const budget of budgets) {
   if (gzip > budget.gzip) issues.push(`exceeds the gzip limit by ${gzip - budget.gzip} B`);
 
   // Native ESM can load a module even if a bundler later drops its code.
+  const files = Object.keys(result.metafile.inputs).map((file) => [file, file.replaceAll('\\', '/')]);
+  if (entry !== '/checked-person') {
+    for (const [file, path] of files) if (path.startsWith('dist/checked-person/')) issues.push(`imports ${file}`);
+  }
   if (platform === 'node' && entry !== '/agent') {
-    for (const file of Object.keys(result.metafile.inputs)) {
-      const path = file.replaceAll('\\', '/');
+    for (const [file, path] of files) {
       if (path.startsWith('dist/agent/')) issues.push(`imports ${file}`);
       if (/^dist\/middleware\/(testing\/|person-grant-(fixtures|refusals|settings|startup)\.js$)/.test(path)) {
         issues.push(`imports opt-in diagnostics ${file}`);

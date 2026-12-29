@@ -50,7 +50,9 @@ import {
 import {
   attachOuterProofLayer,
   createProofRedemption,
+  logUnreadSession,
   registerOuterProofLayer,
+  UNPROVEN_PROOF_ERROR,
   type OuterProofLayer,
 } from "./proof-redemption.js";
 
@@ -273,6 +275,35 @@ export function createSessionProof(deps: MiddlewareDeps): SessionProof {
       },
     });
 
+  /**
+   * The session an allowed call's result is proved under, or why there is none: the one the host
+   * passes, else the one the call names in its params._meta where a call naming none would be proved
+   * under it (SPEC.md §14), else the server's latest, else a new one. The tool has run by now, so a
+   * session that cannot be read costs the result its proof, and never the caller the result.
+   */
+  async function proofSession(
+    toolName: string,
+    sessionId: string | undefined,
+    context: KyaOsCallContext | undefined,
+  ): Promise<{ session: SessionContext } | { verificationCode: string; proofError?: string }> {
+    try {
+      // `== null`: a plain-JS caller may pass null.
+      const fallback = sessionId == null ? await unthreadedProofSession(context) : undefined;
+      const id = sessionId ?? fallback?.sessionId;
+      if (!id) {
+        // Refusing to borrow another client's session must not look like a server that never
+        // proves: the result says it is unproven, as it does when proof generation fails.
+        const ambiguous = fallback !== undefined && fallback.sessionId === undefined && fallback.ambiguous;
+        return { verificationCode: 'PROOF_SESSION_UNAVAILABLE', ...(ambiguous && { proofError: AMBIGUOUS_SESSION_PROOF_ERROR }) };
+      }
+      const session = await sessionManager.getSession(id);
+      return session ? { session } : { verificationCode: 'PROOF_SESSION_NOT_FOUND' };
+    } catch (error) {
+      logUnreadSession(toolName, error);
+      return { verificationCode: 'PROOF_SESSION_UNAVAILABLE', proofError: UNPROVEN_PROOF_ERROR };
+    }
+  }
+
   function wrapWithProof<T extends Record<string, unknown> = Record<string, unknown>>(
     toolName: string,
     handler: KyaOsToolHandler<T>,
@@ -349,28 +380,13 @@ export function createSessionProof(deps: MiddlewareDeps): SessionProof {
         return result;
       }
 
-      // Resolve session: explicit param → the session the call names in its
-      // params._meta, when a call naming none would be proved under it (SPEC.md §14) → active
-      // session → auto-create. `== null`, as `??` below: a plain-JS caller may
-      // thread null.
-      const fallback = sessionId == null ? await unthreadedProofSession(context) : undefined;
-      const resolvedSessionId = sessionId ?? fallback?.sessionId;
-      if (!resolvedSessionId) {
-        // Refusing to borrow another client's session must not look like a
-        // server that never proves: the result says it is unproven, as it
-        // does when proof generation fails.
-        if (fallback !== undefined && fallback.sessionId === undefined && fallback.ambiguous) {
-          result = withMembers(result, {
-            _meta: { ...handlerMeta(result), proofError: AMBIGUOUS_SESSION_PROOF_ERROR },
-          });
-        }
+      const found = await proofSession(toolName, sessionId, context);
+      if (!('session' in found)) {
+        const { verificationCode, proofError } = found;
+        if (proofError !== undefined) result = withMembers(result, { _meta: { ...handlerMeta(result), proofError } });
         const proofAuditDelivered = await emitAudit(
-          'Failed to record unavailable proof session',
-          () => audit?.proof('rejected', {
-            outcome: 'failed',
-            verificationCode: 'PROOF_SESSION_UNAVAILABLE',
-            context: callAudit,
-          }),
+          'Failed to record a result without a proof session',
+          () => audit?.proof('rejected', { outcome: 'failed', verificationCode, context: callAudit }),
           toolName,
         );
         const terminalAuditDelivered = proofAuditDelivered && await emitAudit(
@@ -391,36 +407,7 @@ export function createSessionProof(deps: MiddlewareDeps): SessionProof {
         }
         return result;
       }
-
-      const session = await sessionManager.getSession(resolvedSessionId);
-      if (!session) {
-        const proofAuditDelivered = await emitAudit(
-          'Failed to record missing proof session',
-          () => audit?.proof('rejected', {
-            outcome: 'failed',
-            verificationCode: 'PROOF_SESSION_NOT_FOUND',
-            context: callAudit,
-          }),
-          toolName,
-        );
-        const terminalAuditDelivered = proofAuditDelivered && await emitAudit(
-          'Failed to record completed tool outcome',
-          () => audit?.tool('completed', {
-            toolName,
-            outcome: 'succeeded',
-            context: callAudit,
-          }),
-          toolName,
-        );
-        if (!terminalAuditDelivered) {
-          return markAuditDegraded(
-            result,
-            'Required terminal audit delivery failed after tool completion',
-            true,
-          );
-        }
-        return result;
-      }
+      const { session } = found;
 
       // The request is hashed now, as the wrapper saw it; the arguments are
       // not kept. Arguments that cannot be hashed fail the proof here.
@@ -505,7 +492,7 @@ export function createSessionProof(deps: MiddlewareDeps): SessionProof {
       session = resolvedSessionId ? await sessionManager.getSession(resolvedSessionId) : undefined;
     } catch (error) {
       await redemption.outcomeProofFailed(toolName, error, terminalAuditDelivered);
-      return audited;
+      return redemption.markUnproven(audited);
     }
     if (!session) return audited;
 

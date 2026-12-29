@@ -59,6 +59,16 @@ describe('what a host passes is never walked, and never throws', () => {
 });
 
 describe('once for a server and its settings, whatever state a hook has', () => {
+  it('distinguishes a changed signer policy, including in-place edits', () => {
+    const urls = ['https://lists.example'];
+    const key = () => settingsKey('did:web:shop.example', { statusListIssuers: { [WALLET]: urls } });
+    const before = key();
+    expect(key()).toBe(before);
+    urls[0] = 'https://other.example';
+    expect(key()).not.toBe(before);
+    expect(settingsKey(WALLET, {})).not.toBe(settingsKey(WALLET, { statusListIssuers: {} }));
+  });
+
   it('distinguishes callback identities and keeps equivalent wallet lists together', () => {
     const key = (revocationChecker: () => void) => settingsKey('did:web:shop.example', { trustedRootWallets: [WALLET], revocationChecker });
     const first = vi.fn();

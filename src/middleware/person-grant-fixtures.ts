@@ -11,7 +11,8 @@ import { ADDRESS_PINNING } from "../utils/fetch-port.js";
 import type { DIDDocument, DIDResolver, StatusListResolver, VerificationMethod } from "../delegation/vc-verifier.types.js";
 import type { DelegationCredentialVerifier } from "../delegation/vc-verifier.js";
 import type { PrivateNetworkTransport } from "../utils/private-network-rule.js";
-import { createStatusListReader } from "../delegation/status-list-reader.js";
+import { createStatusListReaders } from "../delegation/status-list-reader.js";
+import { WebvhVersionsSeen } from "../delegation/did-webvh-seen.js";
 
 /** The top-level domain no one can register or resolve (RFC 6761), on which every DID of a probe is. */
 const PROBE_TLD = "probe.invalid";
@@ -186,19 +187,49 @@ interface ProbeReaders {
   readonly didResolver: DIDResolver;
 }
 
+/**
+ * How the host's own `statusListResolver` met the probe's list, which is served nowhere: it answered for it, or refused it, as a
+ * reader of the lists it knows alone does. The control grant, presented first, decides. Unset where the host gave none.
+ */
+export interface CustomReader {
+  met?: "answered" | "refused";
+  /** What it threw, where it refused. */
+  thrown?: unknown;
+}
+
+/** Ask the host's reader first, so one that clears every entry is found. Where it refused the probe's list, `probe` reads that list. */
+function hostFirst(host: StatusListResolver, probe: StatusListResolver, custom: CustomReader): StatusListResolver {
+  return {
+    async checkStatus(status, context) {
+      try {
+        const revoked = await host.checkStatus(status, context);
+        custom.met ??= "answered";
+        return revoked;
+      } catch (error) {
+        if (custom.met === undefined) Object.assign(custom, { met: "refused", thrown: error });
+        if (custom.met === "answered") throw error;
+        return probe.checkStatus(status, context);
+      }
+    },
+  };
+}
+
 export interface ProbeKit {
   readonly listFetch: PrivateNetworkTransport;
+  /** One for the whole run. */
+  readonly custom: CustomReader;
   readers(options: {
     didResolver: DIDResolver;
     statusListResolver?: StatusListResolver;
     useFixtureList: boolean;
+    explicitSigners: boolean;
     development: boolean;
     dependencyTimeoutMs: number;
     verifierOver: (resolver: DIDResolver, statuses: StatusListResolver | undefined, kept: boolean) => DelegationCredentialVerifier;
   }): ProbeReaders;
 }
 
-function makeKit(parties: Parties, listFetch: ProbeKit["listFetch"], listSigner = parties.wallet.did): ProbeKit {
+function makeKit(parties: Parties, custom: CustomReader, listFetch: ProbeKit["listFetch"], listSigner = parties.wallet.did): ProbeKit {
   const { person, wallet, otherWallet } = parties;
   const documents = new Map<string, DIDDocument>();
   for (const issuer of [wallet, otherWallet]) {
@@ -209,20 +240,23 @@ function makeKit(parties: Parties, listFetch: ProbeKit["listFetch"], listSigner 
     service: [{ id: "#list-signer", type: "KyaOsStatusListSigner", serviceEndpoint: listSigner }],
   };
   documents.set(person.did, personDocument);
-  // Each kit belongs to one run on one host. Only the built-in reader gets local lists.
-  // Keep the host's custom resolver so a resolver that clears every entry fails the check.
+  // Each kit belongs to one run on one host, and answers for its lists in that run alone.
   let readers: ProbeReaders | undefined;
   return {
     listFetch,
-    readers({ didResolver: own, statusListResolver, useFixtureList, dependencyTimeoutMs, development, verifierOver }) {
+    custom,
+    readers({ didResolver: own, statusListResolver, useFixtureList, explicitSigners, dependencyTimeoutMs, development, verifierOver }) {
       if (readers) return readers;
       const didResolver: DIDResolver = {
         resolve: async did => documents.get(did) ?? (isProbeDid(did) ? null : await own.resolve(did)),
         ...(own.methods === undefined ? {} : { methods: own.methods }),
       };
-      const statuses = useFixtureList
-        ? createStatusListReader({ fetchProvider: listFetch, didResolver, dependencyTimeoutMs, cacheTtlMs: 0, development, reportFailures: false })
-        : statusListResolver;
+      const local = createStatusListReaders({
+        fetchProvider: listFetch, didResolver, dependencyTimeoutMs, cacheTtlMs: 0, development, reportFailures: false,
+        // Every run signs a list of its own under one signer and URL. In a memory shared with another run, the later list would make the other's an older one.
+        versionsSeen: new WebvhVersionsSeen(),
+      })(explicitSigners ? { [wallet.did]: [LIST, OTHER_LIST] } : undefined);
+      const statuses = useFixtureList ? local : statusListResolver && hostFirst(statusListResolver, local, custom);
       readers = { verifier: verifierOver(didResolver, statuses, false), didResolver };
       return readers;
     },
@@ -254,15 +288,16 @@ async function signedList(signedBy: Party): Promise<ProbeKit["listFetch"]> {
 /** One signed list per signer. Each presentation gets a fresh proof except the deliberate replay. */
 export async function createGrantFixtures(crypto: CryptoProvider, serverDid: string): Promise<(defect?: Defect) => Promise<Probe>> {
   const parties = await makeParties(crypto);
-  const ordinary = makeKit(parties, await signedList(parties.wallet));
+  const custom: CustomReader = {};
+  const ordinary = makeKit(parties, custom, await signedList(parties.wallet));
   // Vary one input at a time. Keep the underlying grant fixed for note and holder proof cases.
   // The control, altered bounds and revocation cases have their own credentials.
   let unchanged: Grant | undefined;
   let unchangedNote: string | undefined;
   return async (defect?: Defect): Promise<Probe> => {
     let kit = ordinary;
-    if (defect?.listSigner) kit = makeKit(parties, ordinary.listFetch, parties.otherWallet.did);
-    if (defect?.listSignedBy) kit = makeKit(parties, await signedList(parties.otherWallet));
+    if (defect?.listSigner) kit = makeKit(parties, custom, ordinary.listFetch, parties.otherWallet.did);
+    if (defect?.listSignedBy) kit = makeKit(parties, custom, await signedList(parties.otherWallet));
     const issued = defect?.rule === "note" || defect?.rule === "proof"
       ? (unchanged ??= await issue(crypto, parties, serverDid))
       : await issue(crypto, parties, serverDid, defect);

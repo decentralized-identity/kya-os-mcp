@@ -50,6 +50,7 @@ import {
   resolutionDeadlineFailure,
 } from './did-resolution-failure.js';
 import { isDidWebvh, parseDidWebvh } from './did-webvh-url.js';
+import { noteDidRead } from './did-recent-reads.js';
 import { RememberedRefusals, VerifiedLogs, WEBVH_REFUSAL_TTL_MS } from './did-webvh-caches.js';
 import { resolveWebvhLog } from './did-webvh-log.js';
 import {
@@ -137,6 +138,9 @@ function unavailable(reason: string): DidResolutionFailure {
   return loggedFailure({ cause: 'unavailable', detail: `The DID could not be resolved: ${reason}` });
 }
 
+/** Whether `failure` is what a log read and checked whole came to, which another read of it at once would come to as well. */
+const isFinding = (failure: WebvhLogFailure): boolean => failure.kind === 'refused' || failure.kind === 'older';
+
 /** The key a document resolved for `did` at `signedAt`, or live, is cached under: a space never appears in a DID. */
 function cacheKeyOf(did: string, signedAt: Date | undefined): string {
   return signedAt === undefined ? did : `${did} ${signedAt.toISOString()}`;
@@ -203,6 +207,19 @@ export class DidWebvhResolver implements DIDResolver {
       if (this.logs.versionOf(did) === cached.version) this.logs.delete(did);
     }
     return this.cache.resolve(key, this.cacheTtl, () => this.load(did, signedAt, key, startedAt));
+  }
+
+  /**
+   * The document of the last entry of `did`'s log, read and verified now, in place of the one
+   * cached, or, when the process has read the log in the last 30 seconds, the one cached, as
+   * `DIDResolver.resolveAnew` says. The version it reads is a version seen, so every resolver that
+   * shares the store drops an older document it caches. A log that cannot be read or is refused
+   * leaves the document cached, as long as its version is still the last seen.
+   */
+  async resolveAnew(did: string): Promise<DIDDocument | null> {
+    const startedAt = performance.now();
+    if (!boundedDid(did) || !isDidWebvh(did) || parseDidWebvh(did) === null) return null;
+    return this.cache.resolveAnew(did, this.cacheTtl, () => this.load(did, undefined, did, startedAt, true));
   }
 
   /**
@@ -287,10 +304,10 @@ export class DidWebvhResolver implements DIDResolver {
    * `signedAt`, or `null`, within the deadline of the call that began at `startedAt`, remembering a
    * refusal of the log under `key` for a while. A log this resolver keeps, or one a resolution of the
    * DID under way verifies, is not read or checked again; otherwise this resolution verifies it, and
-   * the others of the DID that start meanwhile wait for it.
+   * the others of the DID that start meanwhile wait for it. `anew` passes over the log it keeps.
    */
-  private async load(did: string, signedAt: Date | undefined, key: string, startedAt: number): Promise<LoadedDidDocument | null> {
-    const kept = await this.keptLog(did, startedAt);
+  private async load(did: string, signedAt: Date | undefined, key: string, startedAt: number, anew = false): Promise<LoadedDidDocument | null> {
+    const kept = anew ? undefined : await this.keptLog(did, startedAt);
     if (kept !== undefined && !('verifiedChecks' in kept)) return this.failed(did, kept);
     let known = kept;
     while (known === undefined) {
@@ -307,6 +324,7 @@ export class DidWebvhResolver implements DIDResolver {
     if (known === undefined) {
       verification = new Promise((resolve) => (settle = resolve));
       this.verifying.set(did, verification);
+      noteDidRead(did);
     }
     let resolution: Awaited<ReturnType<typeof resolveWebvhLog>> | undefined;
     try {
@@ -325,16 +343,18 @@ export class DidWebvhResolver implements DIDResolver {
       settle?.(
         resolution?.verifiedLog !== undefined
           ? { log: resolution.verifiedLog }
-          : failure?.kind === 'refused'
+          : failure !== undefined && isFinding(failure)
             ? { refusal: failure }
             : {},
       );
     }
     if (!resolution.ok) {
-      // Only a verdict on the log is remembered: a failed read, a missed deadline or a failed store
+      // Only what the log itself says is remembered, a verdict or that it ends before a version seen: a failed read, a missed deadline or a failed store
       // may pass at once, and remembering one would let whoever causes it deny the DID.
       const failure = this.failureOf(did, resolution.failure);
-      return resolution.failure.kind === 'refused' ? this.refused(did, key, failure) : this.failed(did, failure);
+      // A read anew that finds none says nothing of the document cached, which is served on, so nothing is remembered against it.
+      if (anew && this.cache.get(key) !== undefined) return null;
+      return isFinding(resolution.failure) ? this.refused(did, key, failure) : this.failed(did, failure);
     }
     this.failures.clear(did);
     return { document: resolution.document, bytes: resolution.bytes, version: resolution.versionIds[resolution.versionIds.length - 1] };
@@ -366,7 +386,7 @@ export class DidWebvhResolver implements DIDResolver {
     }
     logger.debug(`[DidWebvhResolver] ${did} is refused: ${failure.reason}`);
     if (failure.kind === 'deadline') return this.notVerifiedInTime();
-    if (failure.kind === 'unavailable') return unavailable(failure.reason);
+    if (failure.kind === 'unavailable' || failure.kind === 'older') return unavailable(failure.reason);
     return failure.url !== undefined
       ? invalidDocument(failure.url, `is refused: ${failure.reason}`)
       : loggedFailure({ cause: 'invalid_document', detail: `The DID is refused: ${failure.reason}` });

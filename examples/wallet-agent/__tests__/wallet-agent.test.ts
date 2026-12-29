@@ -5,10 +5,10 @@ import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
 import { ResultSchema } from '@modelcontextprotocol/sdk/types.js';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { NodeCryptoProvider, generateIdentity } from '@kya-os/mcp';
+import { MemoryNonceCacheProvider, NodeCryptoProvider, generateIdentity } from '@kya-os/mcp';
 import { createGrantAgent, type AgentRequest } from '@kya-os/mcp/agent';
-import { startWalletAgent } from '../src/agent.js';
-import { whyNot } from '../src/terminal.js';
+import { startWalletAgent, type WalletAgent } from '../src/agent.js';
+import { runTerminal, whyNot } from '../src/terminal.js';
 import gateway401 from './fixtures/gateway-401.json' with { type: 'json' };
 import { SHEET } from '../../../src/agent/__tests__/helpers/world.js';
 import { aTerminal, aWorld, requestIn, type World } from './stand-in.js';
@@ -127,6 +127,59 @@ describe('a person approves', () => {
   });
 });
 
+describe('a person allows a part of what is asked', () => {
+  /** A terminal whose agent was given a grant without `notes:write`, which `add_note` needs, until the person is asked again. The library's own cases hold the agent to that. */
+  async function narrowed(lines: readonly string[]) {
+    const said: string[] = [];
+    const asked: (boolean | undefined)[] = [];
+    const agent: WalletAgent = {
+      did: 'did:key:z6MkiTBz1ymuepAQ4HEHYSF1H8quG5GLVVQR3djdX3mDooWp',
+      key: 'new',
+      questions: { attach: () => undefined, answer: () => false, close: () => undefined } as unknown as WalletAgent['questions'],
+      answerTo: () => Promise.reject(new Error('no link is shown')),
+      close: () => Promise.resolve(),
+      request: async ({ method, params }, options) => {
+        if (method === 'tools/list') return { state: 'answered', result: { tools: [{ name: 'add_note' }, { name: 'count_notes' }] } };
+        if (params.name !== 'add_note') return { state: 'answered', result: { content: [{ text: 'Notes: 0' }] } };
+        asked.push(options?.askAgain);
+        return options?.askAgain === true
+          ? { state: 'answered', result: { content: [{ text: `Saved ${JSON.stringify(params.arguments)}` }] } }
+          : { state: 'not-allowed', server: 'did:web:notes.example', scopes: ['notes:write'] };
+      },
+    };
+    await runTerminal(agent, { serverUrl: 'https://notes.example/mcp', lines: (async function* () { yield* lines; })(), say: (line) => said.push(line) });
+    return { said: said.slice(3), asked };
+  }
+  const NOT_ALLOWED = 'You did not allow notes:write, so add_note did not run. Type "ask again" to be asked for it once more.';
+
+  it('says what they did not allow, and asks again only when they type so', async () => {
+    const add = 'add_note {"text":"hello"}';
+    expect(await narrowed([add, add, 'count_notes', 'ask again'])).toEqual({
+      said: [NOT_ALLOWED, NOT_ALLOWED, 'count_notes answered: Notes: 0', 'add_note answered: Saved {"text":"hello"}'],
+      asked: [undefined, undefined, true],
+    });
+  });
+
+  it('has nothing to ask again where they left nothing out, or were asked already', async () => {
+    const nothing = 'There is nothing to ask again.';
+    expect((await narrowed(['ask again'])).said).toEqual([nothing]);
+    expect((await narrowed(['add_note', 'ask again', 'ask again'])).said.at(-1)).toBe(nothing);
+  });
+});
+
+it('takes "ask again" for no code, though its letters could be one', async () => {
+  const here = await world();
+  const at = await terminal(here);
+  at.type('add_note {"text":"hello"}');
+  const id = requestIn(await at.heard(SHEET));
+  here.wallet.approve(id);
+  at.type('ask again');
+  await at.heard('There is nothing to ask again.');
+  expect(here.wallet.kept.get(id)!.wrong).toBe(0);
+  await bring(here, id);
+  await at.heard('add_note answered: Saved. Notes: 1');
+});
+
 describe('nothing comes of it', () => {
   it.each([
     ['declined', 'You declined the request. add_note did not run. Type the line again for a new link.'],
@@ -154,6 +207,43 @@ describe('nothing comes of it', () => {
     expect(await at.heard('The server refused the grant')).toMatch(/^The server refused the grant, so add_note did not run: .*revoked/);
     at.type('add_note {"text":"again"}');
     await at.heard(SHEET, 2);
+  });
+
+  it('says that the server could not check a grant, keeps it, and asks nobody', async () => {
+    const here = await world();
+    const at = await terminal(here);
+    at.type('add_note {"text":"hello"}');
+    await bring(here, requestIn(await at.heard(SHEET)));
+    await at.heard('Saved. Notes: 1');
+    here.now.listDown = true;
+    for (const times of [1, 2, 3]) {
+      at.type('add_note {"text":"again"}');
+      expect(await at.heard('The server could not check the call just now', times)).toMatch(/so add_note did not run: .*could not be read or checked/);
+      await at.heard('Any grant you gave is kept. Type the line again in a moment.', times);
+    }
+    here.now.listDown = false;
+    at.type('add_note {"text":"again"}');
+    await at.heard('Saved. Notes: 2');
+    expect(at.said.filter((line) => line.includes('may have been stopped'))).toEqual([]);
+    expect(here.wallet.kept.size).toBe(1);
+  });
+
+  it('says the same to a person who gave no grant yet, and shows them no link, while the server cannot look up proofs', async () => {
+    const here = await world();
+    const at = await terminal(here);
+    const down = vi.spyOn(MemoryNonceCacheProvider.prototype, 'consume').mockRejectedValue(new Error('connect ECONNREFUSED 10.1.2.3:6379'));
+    try {
+      at.type('add_note {"text":"hello"}');
+      await at.heard("The server could not check the call just now, so add_note did not run: The request proof could not be checked; the verifier's log says why");
+      await at.heard('Any grant you gave is kept. Type the line again in a moment.');
+    } finally {
+      down.mockRestore();
+    }
+    const said = at.said.join('\n');
+    expect(said).not.toContain(SHEET);
+    expect(said).not.toMatch(/ECONNREFUSED|"error"/);
+    at.type('add_note {"text":"hello"}');
+    await at.heard(SHEET);
   });
 
   describe('a grant of another issuer than the first', () => {

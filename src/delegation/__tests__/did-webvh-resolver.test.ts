@@ -9,7 +9,7 @@ import {
   parseDidWebvh,
   type DidWebvhResolverOptions,
 } from '../did-webvh-resolver.js';
-import { WebvhVersionsSeen } from '../did-webvh-seen.js';
+import { WebvhVersionsSeen, type WebvhVersionStore } from '../did-webvh-seen.js';
 import { resolveWebvhLog } from '../did-webvh-log.js';
 import type { DIDDocument } from '../vc-verifier.types.js';
 import {
@@ -362,6 +362,61 @@ describe('DidWebvhResolver', () => {
       files[webvhLogUrl(rotated.did)] = webvhLogText(rotated.log);
       expect(await resolver.resolve(rotated.did)).toBeNull();
       expect(resolver.lastFailure(rotated.did)?.detail).toMatch(/ends at version 2, before version 3, which this verifier has seen/);
+    });
+
+    describe('says whether the DID may resolve later', () => {
+      /** What a resolver that saw `seen` says of `served`, with `store` (default: the library's own) keeping the versions. */
+      const failureOf = async (seen: WebvhLog, served: readonly DIDLogEntry[], store: WebvhVersionStore = new WebvhVersionsSeen()) => {
+        const files = logOf(seen);
+        const resolver = new DidWebvhResolver(serving(files), { cacheTtl: 0, versionsSeen: store });
+        await resolver.resolve(seen.did);
+        files[webvhLogUrl(seen.did)] = webvhLogText(served);
+        expect(await resolver.resolve(seen.did)).toBeNull();
+        return resolver.lastFailure(seen.did)?.cause;
+      };
+      /** The library's store as an operator's that words its refusals its own way, and answers `lastSeen` as `says` does. */
+      const wordedOtherwise = (says: (store: WebvhVersionsSeen, did: string) => ReturnType<WebvhVersionStore['lastSeen']>): WebvhVersionStore => {
+        const store = new WebvhVersionsSeen();
+        return { admit: async (did, log) => (store.admit(did, log) === undefined ? undefined : 'is not the one on record'), lastSeen: (did) => says(store, did) };
+      };
+
+      it('which one whose log ends before a version seen may, once its host serves the log whole', async () => {
+        expect(await failureOf(rotated, rotated.log.slice(0, 1))).toBe('unavailable');
+      });
+
+      it('which one whose log holds another entry at a version seen may not, whatever the log\'s length', async () => {
+        const start = { did: rotated.did, log: rotated.log.slice(0, 1) };
+        const fork = await updateWebvhLog(start, { signer: updateKey, updated: '2026-02-02T00:00:00Z' });
+        expect(await failureOf(rotated, fork.log)).toBe('invalid_document');
+        const longer = await updateWebvhLog(fork, { signer: updateKey, updated: MARCH });
+        expect(await failureOf(rotated, longer.log)).toBe('invalid_document');
+      });
+
+      it('which one seen deactivated may not, though its log now ends before that', async () => {
+        const deactivated = await deactivateWebvhLog(rotated, updateKey, MARCH);
+        expect(await failureOf(deactivated, rotated.log)).toBe('invalid_document');
+      });
+
+      it('by the version the store keeps, however an operator\'s store words its refusal', async () => {
+        expect(await failureOf(rotated, rotated.log.slice(0, 1), wordedOtherwise((store, did) => store.lastSeen(did)))).toBe('unavailable');
+      });
+
+      it('without checking the log again for each that asks at once after it', async () => {
+        const files = logOf(rotated);
+        const provider = serving(files);
+        const resolver = new DidWebvhResolver(provider, { cacheTtl: 60_000, ...fresh() });
+        await resolver.resolve(rotated.did);
+        resolver.clearCache();
+        files[webvhLogUrl(rotated.did)] = webvhLogText(rotated.log.slice(0, 1));
+        for (let i = 0; i < 5; i++) expect(await resolver.resolve(rotated.did)).toBeNull();
+        expect(provider.requests).toHaveLength(2);
+        expect(resolver.lastFailure(rotated.did)?.cause).toBe('unavailable');
+      });
+
+      it('as a refusal, where the store refuses the log and does not say what version it keeps', async () => {
+        expect(await failureOf(rotated, rotated.log.slice(0, 1), wordedOtherwise(() => { throw new Error('the store is down'); }))).toBe('invalid_document');
+        expect(await failureOf(rotated, rotated.log.slice(0, 1), wordedOtherwise(() => undefined))).toBe('invalid_document');
+      });
     });
 
     it('keeps the last version of a log it refuses for its policy, once the log itself verifies', async () => {

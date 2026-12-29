@@ -14,18 +14,26 @@ export type Answer<Result> = { readonly result: Result } | { readonly thrown: un
 export interface NeedsGrant {
   readonly audience?: string;
   readonly wallets: readonly string[];
+  /** The scopes this call needs, which may be fewer than the signed request asks. */
+  readonly scopes: readonly string[];
   readonly signedRequest?: unknown;
+  /** The server's own page for that request, where it has one. */
+  readonly approvalUrl?: unknown;
 }
 
-/** A server's refusal of the grant a call carried, in the server's words. */
+/** A server's refusal of the grant a call carried, or of a call that carried none, in the server's words. */
 export interface GrantRefusal {
   readonly error: string;
   readonly reason?: string;
+  /** The server says that it could not check the grant, the call's or one it keeps, and not that the grant is no good. */
+  readonly unchecked?: true;
 }
 
 // Check the agent's subset at compile time without bundling the full error catalog.
 const NEEDS_AUTHORIZATION = 'needs_authorization' satisfies KyaOsErrorCode;
 export const INSUFFICIENT_SCOPE = 'insufficient_scope' satisfies KyaOsErrorCode;
+/** The grant holds, and what the person showed beside it, or did not show, is not what the tool asks. */
+export const ATTESTATION_REQUIRED = 'attestation_required' satisfies KyaOsErrorCode;
 
 /** The refusals the delegation gate gives of a grant or of the proof beside it. Any other error is the tool's own. */
 const GRANT_REFUSALS: ReadonlySet<unknown> = new Set<KyaOsErrorCode>([
@@ -35,6 +43,7 @@ const GRANT_REFUSALS: ReadonlySet<unknown> = new Set<KyaOsErrorCode>([
   'delegation_revoked',
   'holder_binding_failed',
   INSUFFICIENT_SCOPE,
+  ATTESTATION_REQUIRED,
 ]);
 
 /** The JSON object that is the one text of a tool's result, and all of it. */
@@ -65,22 +74,31 @@ function needsObjectIn(answer: Answer<unknown>): unknown {
 export function needsGrantIn(answer: Answer<unknown>): NeedsGrant | undefined {
   const said = needsObjectIn(answer);
   if (!isRecord(said)) return undefined;
-  const { audience, wallets, signedRequest } = said;
+  const { audience, wallets, scopes, signedRequest, approvalUrl } = said;
   return {
     ...(typeof audience === 'string' ? { audience } : {}),
     wallets: isStringList(wallets) ? wallets : [],
+    scopes: isStringList(scopes) ? scopes : [],
     ...(signedRequest === undefined ? {} : { signedRequest }),
+    ...(approvalUrl === undefined ? {} : { approvalUrl }),
   };
 }
 
-/** The server's refusal of the grant the call carried, or `undefined` where the answer is the call's. */
+/** The server's refusal of the grant the call carried, or of the call where it carried none, or `undefined` where the answer is the call's. */
 export function grantRefusalIn(answer: Answer<unknown>): GrantRefusal | undefined {
-  if (needsGrantIn(answer) !== undefined) {
-    const reason = 'thrown' in answer ? given(given(answer.thrown, 'data'), 'reason') : undefined;
-    return { error: NEEDS_AUTHORIZATION, ...(typeof reason === 'string' ? { reason } : {}) };
+  const needs = needsObjectIn(answer);
+  if (isRecord(needs)) {
+    // A JSON-RPC error may say why beside the object, as a gateway does, and the object itself says it first.
+    return { error: NEEDS_AUTHORIZATION, ...why('thrown' in answer ? given(answer.thrown, 'data') : undefined), ...why(needs) };
   }
   if ('thrown' in answer || given(answer.result, 'isError') !== true) return undefined;
   const said = soleJson(answer.result);
   if (said === undefined || !GRANT_REFUSALS.has(said.error)) return undefined;
-  return { error: said.error as string, ...(typeof said.reason === 'string' ? { reason: said.reason } : {}) };
+  return { error: said.error as string, ...why(said) };
+}
+
+/** What `said`, a refusal, gives beside its error: its reason, and whether the server could not check the grant. */
+function why(said: unknown): Omit<GrantRefusal, 'error'> {
+  const reason = given(said, 'reason');
+  return { ...(typeof reason === 'string' ? { reason } : {}), ...(given(said, 'unchecked') === true ? { unchecked: true } : {}) };
 }

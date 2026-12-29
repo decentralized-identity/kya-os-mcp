@@ -18,7 +18,8 @@
  * verifier codes it, since that says nothing about the proof.
  */
 
-import { resolveExplained, unresolvedIssuer, type ExplainedResolution } from '../delegation/did-resolution-failure.js';
+import { checkUnderDocument } from '../delegation/check-under-document.js';
+import { unresolvedIssuer } from '../delegation/did-resolution-failure.js';
 import { logger } from '../logging/index.js';
 import { DeadlineExceededError } from '../utils/deadline.js';
 import { refusal, RefusalError, refusalCodeOf, type Checked } from '../utils/refusal.js';
@@ -139,28 +140,29 @@ export async function checkEddsaJcs2022Proof(
   const passed = unresolved as UnresolvedPass[];
   const [first] = passed as [UnresolvedPass, ...UnresolvedPass[]];
 
-  const didDocument = await issuerDocument(didResolver, first.did, first.verificationMethod, timeoutMs, card || options.statedKeys === true);
-  // Rule 5 (k) and (l) for each proof, then (m), so a key no proof could be checked under decides
-  // before any signature is checked.
-  const keyed = passed.map((pass): Ranked | (UnresolvedPass & { jwk: RawSigningJwk }) => {
-    const method = retrieveVerificationMethod(didDocument, pass.did, pass.verificationMethod, proofPurpose);
-    if (method === undefined) {
-      return ranked(5, 'key_not_authorized', `Verification method ${describeValue(pass.verificationMethod)} not found under ${proofPurpose} of ${describeValue(pass.did)}`);
+  return underIssuerDocument(didResolver, first.did, first.verificationMethod, timeoutMs, card || options.statedKeys === true, async (didDocument) => {
+    // Rule 5 (k) and (l) for each proof, then (m), so a key no proof could be checked under decides
+    // before any signature is checked.
+    const keyed = passed.map((pass): Ranked | (UnresolvedPass & { jwk: RawSigningJwk }) => {
+      const method = retrieveVerificationMethod(didDocument, pass.did, pass.verificationMethod, proofPurpose);
+      if (method === undefined) {
+        return ranked(5, 'key_not_authorized', `Verification method ${describeValue(pass.verificationMethod)} not found under ${proofPurpose} of ${describeValue(pass.did)}`);
+      }
+      const jwk = card || options.statedKeys === true ? statedEd25519Jwk(method) : verificationMethodJwk(method);
+      if (!jwk || jwk.kty !== 'OKP' || jwk.crv !== 'Ed25519' || !usableEd25519Key(jwk.x)) {
+        return ranked(6, 'did_invalid', `Verification method ${describeValue(pass.verificationMethod)} has no usable Ed25519 public key`);
+      }
+      return { ...pass, jwk };
+    });
+    const unkeyed = firstRanked(keyed);
+    if (unkeyed !== undefined) return unkeyed;
+    for (const pass of keyed as (UnresolvedPass & { jwk: RawSigningJwk })[]) {
+      if (!(await eddsaJcs2022Verifies(document, pass.proof, pass.signature, pass.jwk, options.canonical, !card && options.legacyShape !== false))) {
+        return refusal('invalid_proof', 'The proof\'s signature does not verify');
+      }
     }
-    const jwk = card || options.statedKeys === true ? statedEd25519Jwk(method) : verificationMethodJwk(method);
-    if (!jwk || jwk.kty !== 'OKP' || jwk.crv !== 'Ed25519' || !usableEd25519Key(jwk.x)) {
-      return ranked(6, 'did_invalid', `Verification method ${describeValue(pass.verificationMethod)} has no usable Ed25519 public key`);
-    }
-    return { ...pass, jwk };
+    return { valid: true };
   });
-  const unkeyed = firstRanked(keyed);
-  if (unkeyed !== undefined) return unkeyed;
-  for (const pass of keyed as (UnresolvedPass & { jwk: RawSigningJwk })[]) {
-    if (!(await eddsaJcs2022Verifies(document, pass.proof, pass.signature, pass.jwk, options.canonical, !card && options.legacyShape !== false))) {
-      return refusal('invalid_proof', 'The proof\'s signature does not verify');
-    }
-  }
-  return { valid: true };
 }
 
 /**
@@ -367,8 +369,9 @@ export async function verifyEddsaJcs2022Proof(
 }
 
 /**
- * The DID document of `did`, the proof's issuer, resolved within the limits for its key `key`. When
- * none is found it throws a {@link RefusalError} as the delegation verifier refuses the DID: `Could
+ * What `check` finds under the DID document of `did`, the proof's issuer, resolved within the limits
+ * for its key `key`, and under one read anew where it refuses ({@link checkUnderDocument}). When
+ * no document is found it throws a {@link RefusalError} as the delegation verifier refuses the DID: `Could
  * not resolve issuer DID`, with the code of the cause the resolver reports and its detail where a
  * refusal shows it, or `did_invalid` when the limits refused it. A resolver that throws is
  * `did_unavailable`, unless its error carries a code of its own, and its words are logged, never
@@ -376,23 +379,29 @@ export async function verifyEddsaJcs2022Proof(
  * `heldToDocumentOfDid`, as for a credential a Card carries and a status list read for one, a
  * document that is not one of `did` ({@link notADocumentOf}) is refused as `did_invalid` too.
  */
-async function issuerDocument(
-  didResolver: DIDResolver, did: string, key: string, timeoutMs: number | undefined, heldToDocumentOfDid = false,
-): Promise<DIDDocument> {
+async function underIssuerDocument(
+  didResolver: DIDResolver,
+  did: string,
+  key: string,
+  timeoutMs: number | undefined,
+  heldToDocumentOfDid: boolean,
+  check: (didDocument: DIDDocument) => Promise<Checked>,
+): Promise<Checked> {
   const unresolved = (why: string): string => `${unresolvedIssuer(did)}${why}`;
-  let resolved: ExplainedResolution;
-  try {
-    resolved = await resolveExplained(didResolver, did, key, timeoutMs);
-  } catch (error) {
-    if (error instanceof RefusalError || error instanceof DeadlineExceededError) throw error;
-    logger.warn(`[eddsa-jcs-2022] Resolving ${did} failed: ${loggedWords(error)}`);
-    throw new RefusalError(refusalCodeOf(error, 'did_unavailable'), unresolved(WITHHELD_SUFFIX));
+  const outcome = await checkUnderDocument(didResolver, did, key, timeoutMs, (didDocument) => {
+    // SPEC-ENTITY-CARD.md Appendix D.6: what was read is not a document of the DID, whatever resolver read it.
+    const notOfDid = heldToDocumentOfDid ? notADocumentOf(didDocument, did) : undefined;
+    if (notOfDid !== undefined) throw new RefusalError('did_invalid', unresolved(`; the document the resolver gave ${notOfDid}`));
+    return check(didDocument);
+  });
+  if ('threw' in outcome) {
+    const { threw } = outcome;
+    if (threw instanceof RefusalError || threw instanceof DeadlineExceededError) throw threw;
+    logger.warn(`[eddsa-jcs-2022] Resolving ${did} failed: ${loggedWords(threw)}`);
+    throw new RefusalError(refusalCodeOf(threw, 'did_unavailable'), unresolved(WITHHELD_SUFFIX));
   }
-  if (resolved.document === null) throw new RefusalError(resolved.code, unresolved(resolved.why));
-  // SPEC-ENTITY-CARD.md Appendix D.6: what was read is not a document of the DID, whatever resolver read it.
-  const notOfDid = heldToDocumentOfDid ? notADocumentOf(resolved.document, did) : undefined;
-  if (notOfDid !== undefined) throw new RefusalError('did_invalid', unresolved(`; the document the resolver gave ${notOfDid}`));
-  return resolved.document;
+  if ('why' in outcome) throw new RefusalError(outcome.code, unresolved(outcome.why));
+  return outcome.checked;
 }
 
 /**

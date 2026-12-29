@@ -64,6 +64,8 @@ export interface MiddlewareDeps {
   config: KyaOsConfig;
   cryptoProvider: CryptoProvider;
   sessionManager: SessionManager;
+  /** How long the middleware waits for a host's dependency (`delegation.dependencyTimeoutMs`). */
+  dependencyTimeoutMs: number;
   proofGenerator: ProofGenerator;
   auditLog: AuditLogProvider;
   audit: McpAuditEventAdapter | undefined;

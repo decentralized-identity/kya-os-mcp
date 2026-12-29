@@ -7,9 +7,10 @@
  * - its header exactly `{ alg: "EdDSA", typ: "kya-entry-note+jwt", kid }`, where `kid` is the
  *   `#entry-note` method of the wallet its payload's `iss` names;
  * - its payload exactly `{ iss, sub, iat, grantIssuer, grantSha256, credentialStatus }`: the wallet's
- *   DID; the grant's `jti`; when the wallet gave the note, in whole seconds since the epoch, which no
- *   rule here reads further; the grant's issuer; the SHA-256 of the grant's VC-JWT, exactly as it
- *   travels, in base64url; and the grant's status entry;
+ *   DID; the grant's `jti`; when the wallet gave the note, in whole seconds since the epoch, which
+ *   only the rule for a person who moved to another wallet reads (./list-signer.ts); the grant's
+ *   issuer; the SHA-256 of the grant's VC-JWT, exactly as it travels, in base64url; and the grant's
+ *   status entry;
  * - the Ed25519 signature of `header.payload` by the wallet's `#entry-note` key, which
  *   `./wallet-admission.ts` checks against the wallet's DID document.
  * This module reads a note's form and says whether it is the note of the presented root, reading
@@ -38,6 +39,8 @@ export interface EntryNote {
   /** The header's `kid`: the wallet's {@link ENTRY_NOTE_METHOD} method. */
   readonly kid: string;
   readonly sub: string;
+  /** When the wallet says it gave the note, in whole seconds since the epoch. */
+  readonly iat: number;
   readonly grantIssuer: string;
   readonly grantSha256: string;
   readonly credentialStatus: Readonly<Record<string, unknown>>;
@@ -81,7 +84,7 @@ export function readEntryNote(note: unknown): EntryNote | undefined {
     return undefined;
   }
   if (!Number.isSafeInteger(iat) || (iat as number) < 0) return undefined;
-  return { wallet: iss, kid: header.kid, sub, grantIssuer, grantSha256, credentialStatus };
+  return { wallet: iss, kid: header.kid, sub, iat: iat as number, grantIssuer, grantSha256, credentialStatus };
 }
 
 /** What of the presented root a note does not name as the root has it, in the order the wallet's own check reads them. */

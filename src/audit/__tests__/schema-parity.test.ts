@@ -238,6 +238,19 @@ describe('audit Zod and JSON Schema parity', () => {
     }
   });
 
+  it('accepts and rejects the same words of what a person showed', () => {
+    const ajv = validator(jsonSchema('audit-event.schema.json'));
+    const shown = { type: 'KYCCredential', issuer: 'did:web:checks.example', level: 'IAL2', issued: '2026-11-22T00:00:00.000Z' };
+    const with_ = (attestations: unknown) => ({ ...event, authorization: { source: 'delegation', decision: 'allowed', attestations } });
+    const good = [[shown], [{ type: 'AgeCredential', issuer: shown.issuer }], Array(4).fill(shown)];
+    const bad = [
+      [], Array(5).fill(shown), shown, [{ ...shown, name: 'Ada' }], [{ type: shown.type }], [{ ...shown, issuer: 'checks.example' }],
+      [{ ...shown, level: '' }], [{ ...shown, issued: 'yesterday' }], [{ ...shown, type: 'x'.repeat(257) }],
+    ];
+    for (const attestations of good) expect([ajv(with_(attestations)), auditProducerEventSchema.safeParse(with_(attestations)).success]).toEqual([true, true]);
+    for (const attestations of bad) expect([ajv(with_(attestations)), auditProducerEventSchema.safeParse(with_(attestations)).success]).toEqual([false, false]);
+  });
+
   it('shares decimal limits and ordered checkpoint-range semantics', () => {
     const validate = validator(jsonSchema('audit-checkpoint.schema.json'));
     const fixtures = [

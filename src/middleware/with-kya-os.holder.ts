@@ -19,12 +19,24 @@ import { logger, type Logger } from "../logging/index.js";
 import type { ProofVerifier } from "../proof/verifier.js";
 import type { DetachedProof } from "../types/protocol.js";
 import { jwsProtectedHeader } from "../utils/crypto-service.js";
+import { DeadlineExceededError } from "../utils/deadline.js";
 import { describeValue } from "../utils/describe-value.js";
 import { isRecord } from "../utils/guards.js";
-import { coded } from "../utils/refusal.js";
+import { coded, type RefusalCode } from "../utils/refusal.js";
 import { CHECKER_REASON_LENGTH } from "../utils/revocation-answer.js";
+import { loggedWords, WITHHELD_SUFFIX } from "../utils/thrown-words.js";
 import type { DelegationCheck } from "./with-kya-os.delegation-check.js";
 import { sanitizeForMessage } from "./with-kya-os.helpers.js";
+
+/**
+ * Why a call is refused whose proof the store of used proofs could not look up. It is the same for a
+ * store that failed and one that did not answer: the log alone tells them apart, by {@link uncheckedCode}.
+ */
+export const PROOF_UNCHECKED = `The request proof could not be checked${WITHHELD_SUFFIX}`;
+
+/** The code of such a refusal, for the operator, by what that store failed with. */
+export const uncheckedCode = (error: unknown): RefusalCode =>
+  error instanceof DeadlineExceededError ? "deadline_exceeded" : "runtime_error";
 
 /** The call a proof must be made for, and the proof as it was carried, `undefined` when there was none. */
 export interface ProvedRequest {
@@ -43,8 +55,13 @@ export interface HolderRule {
   readonly hash: (bytes: Uint8Array) => Promise<string>;
 }
 
-/** Whether the caller proved it, and why the call is refused where it had to and did not. */
-export type HolderOutcome = { readonly proved: true } | { readonly proved: false; readonly refused?: string };
+/**
+ * Whether the caller proved it, and why the call is refused where it had to and did not. A refusal is
+ * `unchecked` where the store of used proofs could not be asked, and its `code` then says how it failed.
+ */
+export type HolderOutcome =
+  | { readonly proved: true }
+  | { readonly proved: false; readonly refused?: string; readonly code?: RefusalCode; readonly unchecked?: true };
 
 /**
  * Refuse, with a `TypeError` that opens with `opening`, a store of used proofs that cannot take a nonce
@@ -81,13 +98,14 @@ export async function checkHolder(
 
   /**
    * Log a call whose proof is missing or does not bind, as `what` says. A refusal's line carries its
-   * code; under `warn` the call is let through, so the line says so and carries none.
+   * code; under `warn` the call is let through, so the line says so and carries none. `uncheckedAs` is
+   * the code of a proof that could not be checked.
    */
-  const unproved = (what: string, refused: string, logged?: string): HolderOutcome => {
+  const unproved = (what: string, refused: string, logged?: string, uncheckedAs?: RefusalCode): HolderOutcome => {
     const why = logged === undefined ? "" : `: ${sanitizeForMessage(logged, CHECKER_REASON_LENGTH)}`;
     if (enforced) {
-      diagnostics?.warn(`[kya-os] Holder binding${what}${why}`, coded("holder_binding_failed"));
-      return { proved: false, refused };
+      diagnostics?.warn(`[kya-os] Holder binding${what}${why}`, coded(uncheckedAs ?? "holder_binding_failed"));
+      return { proved: false, refused, ...(uncheckedAs && { code: uncheckedAs, unchecked: true }) };
     }
     diagnostics?.warn(`[kya-os] Holder binding${what}; the call was allowed, as holderBinding is "warn"${why}`);
     return { proved: false };
@@ -129,6 +147,9 @@ export async function checkHolder(
   });
   if (diagnostics) warnOfUnnamedProof(holder);
   if (holder.status === "bound") return { proved: true };
+  if (holder.unchecked) {
+    return unproved(` unchecked for "${toolName}"`, PROOF_UNCHECKED, loggedWords(holder.error), uncheckedCode(holder.error));
+  }
   const reason = holder.reason ?? "Holder-of-key proof did not bind the delegation subject";
   return unproved(` ${holder.status} for "${toolName}"`, reason, reason);
 }
@@ -155,6 +176,8 @@ function statementIn(proof: DetachedProof): StatedDelegation | undefined {
  *
  * What the proof states is read before it is verified, and only to refuse it: one that names a
  * delegation must reach the check of that delegation unspent. The signature then covers what was read.
+ *
+ * @throws what the store of used proofs failed with, where it could not say whether this one was used
  */
 export async function proveBareCall(
   { toolName, args, proof }: ProvedRequest,
@@ -177,5 +200,6 @@ export async function proveBareCall(
     mode: "require",
     hash,
   });
+  if (holder.unchecked) throw holder.error;
   return holder.status === "bound" ? { agentDid: did } : { refused: holder.reason ?? "it did not bind its agent" };
 }

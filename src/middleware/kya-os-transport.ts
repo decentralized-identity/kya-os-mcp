@@ -36,6 +36,7 @@ import {
 } from "./with-kya-os.session.js";
 import { logger } from "../logging/index.js";
 import { probeStartupOf } from "./person-grant-probe-kit.js";
+import { connecting } from "./with-kya-os.on-connect.js";
 import { isRecord } from "../utils/guards.js";
 
 /**
@@ -296,6 +297,7 @@ export function createKyaOsTransport(
   wrapper.start = async () => {
     const startup = probeStartupOf(kyaos);
     if (startup) await startup.start(kyaos);
+    connecting(kyaos);
     await originalStart();
     // Counted once however often start() is called, until the transport closes.
     release ??= layer?.open();

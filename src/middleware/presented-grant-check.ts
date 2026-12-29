@@ -16,6 +16,7 @@
  * the tool needs lets any grant run any tool. See {@link PresentedGrantVerdict}.
  */
 
+import type { AttestationCheck, PersonAttestation, ShowingServer } from "../delegation/attestations-asked.js";
 import { isCallRecordGrant } from "../delegation/call-record-consent.js";
 import { getDelegationScopes } from "../delegation/chain-enforcement.js";
 import { credentialIssuerDid } from "../delegation/credential-issuer.js";
@@ -42,7 +43,7 @@ import type { KyaOsDelegationConfig } from "./with-kya-os.config-types.js";
 import type { DelegationCheck } from "./with-kya-os.delegation-check.js";
 import { sanitizeForMessage } from "./with-kya-os.helpers.js";
 import { assertAtomicNonces, checkHolder, proveBareCall } from "./with-kya-os.holder.js";
-import { createPresentationCheck, type CallTrust } from "./with-kya-os.presentation.js";
+import { createPresentationCheck, type CallTrust, type PresentationCheck } from "./with-kya-os.presentation.js";
 import { registerProbeHost } from "./person-grant-probe-kit.js";
 
 /** What {@link createPresentedGrantCheck} is built from: how grants are read, and nothing of whose roots are taken. */
@@ -58,15 +59,21 @@ export interface PresentedGrantCheckOptions {
    * The gate's `delegation` options that say how a grant is read, refused when they are wrong as
    * `withKyaOs` refuses them. Whose roots are taken is said with each call ({@link PresentedGrantServer}).
    * With no `statusListResolver` the check reads status lists itself, through `fetchProvider`, and
-   * checks each list's proof. It takes a list signed by the wallet that admitted the grant's root, or
-   * by the grant's issuer for a root `trustedRootIssuers` names; where another DID signs them, give a
-   * `statusListResolver` that is told so. The fetches and the cache of one given here are the host's own.
+   * checks each list's proof. Set `statusListIssuers` on the server passed to `check` to assign
+   * signers. A custom `statusListResolver` owns signer policy, fetches and caching itself.
    * A wallet or an issuer on a private or local host is read only under `development`, or through a
    * `fetchProvider` that admits such hosts.
    */
   delegation?: Omit<
     KyaOsDelegationConfig,
-    "trustedRootIssuers" | "trustedRootWallets" | "operatorList" | "allowAnyRootIssuer" | "verificationCache" | "refusalSuite" | "callRecords"
+    | "trustedRootIssuers"
+    | "trustedRootWallets"
+    | "statusListIssuers"
+    | "operatorList"
+    | "allowAnyRootIssuer"
+    | "verificationCache"
+    | "refusalSuite"
+    | "callRecords"
   >;
   /** How long a DID document is kept, in milliseconds: a finite number, 0 or more. Default 300,000. */
   didCacheTtlMs?: number;
@@ -96,8 +103,15 @@ export interface PresentedGrantServer {
    * the call.
    */
   trustedRootWallets?: readonly string[] | (() => Promise<readonly string[]>);
+  /** As `delegation.statusListIssuers`, specific to this server and snapshotted for this check. */
+  statusListIssuers?: KyaOsDelegationConfig["statusListIssuers"];
   /** As `delegation.operatorList`. */
   operatorList?: OperatorList;
+  /**
+   * The identity the server signs its grant requests with, whose DID is `serverDid`. Needed for a call with
+   * `attestations`: what a person shows is encrypted to a key only this identity can derive.
+   */
+  identity?: ShowingServer;
 }
 
 /** One call, as its host read it. */
@@ -112,6 +126,10 @@ export interface PresentedGrantCall {
   holderProof?: unknown;
   /** The entry note a wallet gave for the grant, which may admit its root under `trustedRootWallets`. */
   entryNote?: unknown;
+  /** What the tool asks the person to show, as `wrapWithDelegation` takes it: the value `checkedPerson` of `@kya-os/mcp/checked-person` returns. */
+  attestations?: AttestationCheck;
+  /** What the person showed, as the call carried it in `_meta["org.kya-os/showing"]`, or as the host kept it with the grant. Read only with `attestations`. */
+  showing?: unknown;
 }
 
 /** A call that presents no grant, as its host read it. */
@@ -155,8 +173,14 @@ interface PresentedGrantRefusal {
   reason: string;
   /** The refusal's code, for the operator's log. The gate does not tell the caller it. */
   code: RefusalCode;
-  /** Whether the same call may pass later, as when a DID document could not be read. */
+  /** Whether the same call may pass later, as when a DID document could not be read. For the operator's log, as `code` is. */
   transient: boolean;
+  /**
+   * Set where the `reason` says only that the grant could not be checked, as against checked and
+   * refused. Tell the caller it, as `data.unchecked` of the refusal beside `data.reason`: an agent then
+   * keeps the grant and tries again, where it would have the person asked for another.
+   */
+  unchecked?: true;
 }
 
 /**
@@ -185,6 +209,8 @@ export type PresentedGrantVerdict =
        * without: such a grant is good for whoever holds a copy of it.
        */
       holder: "bound" | "unproved";
+      /** What the person showed, for a call with `attestations`: tell the tool this and nothing else of the person. */
+      attestations?: readonly PersonAttestation[];
     }
   /** The grant did not verify. */
   | (PresentedGrantRefusal & {
@@ -202,7 +228,14 @@ export type PresentedGrantVerdict =
    * The grant verified, and the caller did not prove it holds the agent's key. The call is not the
    * agent's nor the person's: record which grant was used, and not whose it is.
    */
-  | (PresentedGrantRefusal & { stage: "holder-proof"; grant: VerifiedGrant });
+  | (PresentedGrantRefusal & { stage: "holder-proof"; grant: VerifiedGrant })
+  /**
+   * The grant is real and the caller's, and what the person showed is not what the tool asks. Refuse the
+   * call with the error `attestation_required` and the `reason`, or, without `unchecked`, answer it as one
+   * with no grant, so that the person is asked again. `why` is for the operator's log: the agent that
+   * carries a showing cannot read it, and is told nothing of the person.
+   */
+  | (PresentedGrantRefusal & { stage: "showing"; why: string; grant: VerifiedGrant });
 
 /** A check built by {@link createPresentedGrantCheck}. */
 export interface PresentedGrantCheck {
@@ -231,7 +264,7 @@ export interface PresentedGrantCheck {
 }
 
 /** The options of `delegation` that say whose roots are taken, or keep an answer, which no instance does. */
-const SAID_WITH_EACH_CALL = ["trustedRootIssuers", "trustedRootWallets", "operatorList"] as const;
+const SAID_WITH_EACH_CALL = ["trustedRootIssuers", "trustedRootWallets", "statusListIssuers", "operatorList"] as const;
 const NOT_TAKEN = ["allowAnyRootIssuer", "verificationCache", "refusalSuite", "callRecords"] as const;
 
 /** Refuse the options of `delegation` this check takes elsewhere or not at all, which a caller without types could still give. */
@@ -246,9 +279,9 @@ function assertReadingOptions(delegation: KyaOsDelegationConfig | undefined): vo
 }
 
 /** `server` as the trust a call is held to, once it is one; throws a `TypeError` naming what is wrong with it. */
-function trustOf(server: PresentedGrantServer): CallTrust {
+function trustOf(server: PresentedGrantServer, presentation: PresentationCheck): CallTrust {
   if (!isRecord(server)) throw new TypeError("[kya-os] check(call, server) must be given the server the call is to");
-  const { serverDid, trustedRootIssuers, trustedRootWallets, operatorList } = server;
+  const { serverDid, trustedRootIssuers, trustedRootWallets, operatorList, statusListIssuers } = server;
   if (trustedRootIssuers === undefined && trustedRootWallets === undefined) {
     throw new TypeError("[kya-os] server must say whose roots it takes: give trustedRootIssuers or trustedRootWallets");
   }
@@ -260,7 +293,15 @@ function trustOf(server: PresentedGrantServer): CallTrust {
     ...(trustedRootIssuers === undefined ? {} : { trustedRootIssuers }),
     ...(trustedRootWallets === undefined ? {} : { trustedRootWallets }),
     ...(operatorList === undefined ? {} : { operatorList }),
+    ...(statusListIssuers === undefined ? {} : { statusListResolver: presentation.forIssuers(statusListIssuers) }),
   };
+}
+
+/** The identity to open a showing with, once `server` gives it; throws a `TypeError` where it does not. */
+function openerOf({ identity, serverDid }: PresentedGrantServer): ShowingServer {
+  if (!isRecord(identity)) throw new TypeError("[kya-os] server.identity must be given for a call with attestations: only it opens what a person shows");
+  if (identity.did !== serverDid) throw new TypeError(`[kya-os] server.identity is ${describeValue(identity.did)}, and must be serverDid's own`);
+  return identity as unknown as ShowingServer;
 }
 
 /** What the refused credential `vc` says of itself, free of control characters: only what it states as text. */
@@ -295,17 +336,23 @@ function verifiedBy(check: Pick<Extract<DelegationCheck, { valid: true }>, "vc" 
 }
 
 /** The refusal of a grant, its reason as long as an operator reads one. */
-function refusedGrant(code: RefusalCode, reason: string, claimed: ClaimedGrant = {}, verified?: VerifiedGrant): PresentedGrantVerdict {
+function refusedGrant(
+  code: RefusalCode,
+  reason: string,
+  claimed: ClaimedGrant = {},
+  { unchecked, denied }: Pick<Extract<DelegationCheck, { valid: false }>, "unchecked" | "denied"> = {},
+): PresentedGrantVerdict {
   const refusal = {
     valid: false,
     stage: "grant",
     reason: sanitizeForMessage(reason, OPERATOR_REASON_LENGTH),
     ...coded(code),
+    ...(unchecked && { unchecked }),
     claimed,
   } as const;
   // A host may need to sign a stop. Never serialize a full credential into a refusal log.
-  if (verified && isCallRecordGrant(verified.credential, verified.wallet)) {
-    Object.defineProperty(refusal, "verified", { value: verified });
+  if (denied !== undefined && isCallRecordGrant(denied.vc, denied.rootWallet)) {
+    Object.defineProperty(refusal, "verified", { value: verifiedBy(denied) });
   }
   return refusal;
 }
@@ -340,6 +387,7 @@ export function createPresentedGrantCheck(options: PresentedGrantCheckOptions): 
       clockProvider: new SystemClockProvider(),
       nonceCacheProvider: new ServerNonces(nonces, serverDid),
       requireAtomicNonce: true,
+      dependencyTimeoutMs: presentation.dependencyTimeoutMs,
       // A did:key holds its own key, so checking its proof reads nothing.
       fetchProvider: new NoopFetchProvider(),
     });
@@ -363,16 +411,19 @@ export function createPresentedGrantCheck(options: PresentedGrantCheckOptions): 
       return undefined;
     },
     async check(call, server) {
+      const { attestations } = call;
       let trust: CallTrust;
+      let opener: ShowingServer | undefined;
       try {
-        trust = trustOf(server);
+        trust = trustOf(server, presentation);
+        opener = attestations && openerOf(server);
       } catch (error) {
         logger.error(`[kya-os] A presented grant was refused, as its server is not set up: ${loggedWords(error)}`);
         return refusedGrant("configuration_error", "This server is not set up to check a grant");
       }
       try {
         const check = await presentation.verifyEncodableDelegation(call.grant, call.entryNote, trust);
-        if (!check.valid) return refusedGrant(check.code, check.reason, claimedBy(check.vc), check.denied && verifiedBy(check.denied));
+        if (!check.valid) return refusedGrant(check.code, check.reason, claimedBy(check.vc), check);
         const grant = verifiedBy(check);
         const { serverDid } = trust;
         const holder = await checkHolder(
@@ -380,10 +431,20 @@ export function createPresentedGrantCheck(options: PresentedGrantCheckOptions): 
           { toolName: call.toolName, args: call.args, proof: call.holderProof },
           { serverDid, holderBinding, requestBinding, proofVerifier: proofVerifierFor(serverDid), hash },
         );
-        if (holder.proved) return { valid: true, holder: "bound", grant };
-        if (holder.refused === undefined) return { valid: true, holder: "unproved", grant };
-        const reason = sanitizeForMessage(holder.refused, OPERATOR_REASON_LENGTH);
-        return { valid: false, stage: "holder-proof", reason, ...coded("holder_binding_failed"), grant };
+        if (!holder.proved && holder.refused !== undefined) {
+          const reason = sanitizeForMessage(holder.refused, OPERATOR_REASON_LENGTH);
+          const { code = "holder_binding_failed", unchecked } = holder;
+          return { valid: false, stage: "holder-proof", reason, ...coded(code), ...(unchecked && { unchecked }), grant };
+        }
+        const shown = attestations && (await attestations.check(call.showing, {
+          ...presentation,
+          statusListResolver: trust.statusListResolver ?? presentation.statusListResolver,
+          server: opener!,
+          grant: call.grant,
+          person: check.rootIssuer,
+        }));
+        if (shown?.valid === false) return { ...shown, stage: "showing", why: sanitizeForMessage(shown.why, OPERATOR_REASON_LENGTH), grant };
+        return { valid: true, holder: holder.proved ? "bound" : "unproved", grant, ...(shown && { attestations: shown.attestations }) };
       } catch (error) {
         logger.error(`[kya-os] A presented grant could not be checked: ${loggedWords(error)}`);
         return refusedGrant("runtime_error", "The grant could not be checked");
@@ -392,7 +453,7 @@ export function createPresentedGrantCheck(options: PresentedGrantCheckOptions): 
   };
   // The suite of `runPersonGrantRefusals` reaches this check by a private entry, never by a member of it, for the server it is given.
   registerProbeHost(checker, (server) => {
-    const trust = trustOf(server as PresentedGrantServer);
+    const trust = trustOf(server as PresentedGrantServer, presentation);
     return {
       cryptoProvider,
       serverDid: trust.serverDid,

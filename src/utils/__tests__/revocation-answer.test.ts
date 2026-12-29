@@ -63,7 +63,7 @@ describe('readRevocationAnswer', () => {
     expect(readRevocationAnswer(answer)).toEqual({ revoked: undefined, unreadable: why });
   });
 
-  it('reads each member exactly once, in a fixed order, and the code only of an answer that revokes', () => {
+  it('reads each member exactly once, in a fixed order, and the code and whether it is unchecked only of an answer that revokes', () => {
     for (const members of [{ revoked: false, fresh: true }, {}]) {
       const { answer, reads } = countingAnswer(members);
       readRevocationAnswer(answer);
@@ -71,7 +71,7 @@ describe('readRevocationAnswer', () => {
     }
     const { answer, reads } = countingAnswer({ revoked: true, reason: 'r', revokedAncestor: 'a' });
     readRevocationAnswer(answer);
-    expect(Object.entries(reads)).toEqual([['revoked', 1], ['fresh', 1], ['reason', 1], ['revokedAncestor', 1], ['code', 1]]);
+    expect(Object.entries(reads)).toEqual([['revoked', 1], ['fresh', 1], ['reason', 1], ['revokedAncestor', 1], ['code', 1], ['unchecked', 1]]);
   });
 
   it('passes an answer whose code getter throws, since it does not revoke', () => {

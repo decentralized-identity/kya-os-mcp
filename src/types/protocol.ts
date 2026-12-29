@@ -288,6 +288,19 @@ export interface NeedsAuthorizationError {
    * what the agent hands a wallet (REFERENCE-IMPLEMENTATION.md, "A grant request a server signs").
    */
   signedRequest?: string;
+  /**
+   * The server's own page where the person answers `signedRequest`, with the request's id as its fragment
+   * (`delegation.approvalPage`). It is unsigned: an agent shows it only where it is on the host the server's DID names.
+   */
+  approvalUrl?: string;
+  /**
+   * Set where the server keeps a grant for this call and could not check it just now, as when a status
+   * list could not be read. The person may have given what is asked already, so try again for a while
+   * before you have them asked. The grant may never be checked again, so do not wait for good.
+   */
+  unchecked?: true;
+  /** With `unchecked`, why: the reason a call that brings that grant is refused with. */
+  reason?: string;
   [key: string]: unknown;
 }
 
@@ -298,6 +311,8 @@ export function createNeedsAuthorizationError(config: {
   expiresAt: number;
   scopes: string[];
   display?: AuthorizationDisplay;
+  unchecked?: true;
+  reason?: string;
 }): NeedsAuthorizationError {
   return {
     error: 'needs_authorization',

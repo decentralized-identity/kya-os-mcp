@@ -58,6 +58,12 @@ export interface Grant {
    */
   entryNote?: string;
   /**
+   * What the person showed beside the grant, encrypted to this server as the call that bound the grant
+   * carried it, for a tool that asks for a checked person. Delegation gates check it again, its
+   * credential's status included, on every reuse for such a tool. Durable providers must preserve it.
+   */
+  showing?: string;
+  /**
    * Original signed object credential. Delegation gates reverify this evidence
    * (or credentialJwt) on every reuse; opaque legacy grants re-challenge.
    * Durable providers must preserve the full credential, including its proof.

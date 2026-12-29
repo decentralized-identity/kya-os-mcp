@@ -203,7 +203,7 @@ describe('the Card revocation checker, when it refuses a list it read before che
 
   it("says why it refuses a list whose proof verified, since the list's words are then its issuer's", async () => {
     const { answer } = await answerOfRead(statusList(p.agent, [], { id: LIST, validUntil: '2020-01-01T00:00:00Z' }));
-    expect(answer).toEqual({ revoked: true, fresh: false, reason: 'status list expired at "2020-01-01T00:00:00Z" (its validUntil)', ...coded('status_unavailable') });
+    expect(answer).toEqual({ revoked: true, fresh: false, reason: 'status list expired at "2020-01-01T00:00:00Z" (its validUntil)', ...coded('status_unavailable'), unchecked: true });
   });
 });
 

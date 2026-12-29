@@ -1,6 +1,6 @@
 {
   "name": "@kya-os/mcp",
-  "version": "1.30.0",
+  "version": "1.32.0",
   "description": "Reference implementation of the KYA-OS protocol for Model Context Protocol servers: identity, delegation, proofs, sessions, and verifiable audit trails",
   "license": "MIT",
   "type": "module",
@@ -40,6 +40,10 @@
     "./agent/history": {
       "types": "./dist/agent/usage-history.d.ts",
       "default": "./dist/agent/usage-history.js"
+    },
+    "./checked-person": {
+      "types": "./dist/checked-person/index.d.ts",
+      "default": "./dist/checked-person/index.js"
     },
     "./proof": {
       "types": "./dist/proof/index.d.ts",
@@ -209,10 +213,11 @@
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",
-    "@kya-os/consent": "^0.1.47",
+    "@kya-os/consent": "^0.11.1",
     "@modelcontextprotocol/client": "^2.3.1",
     "@modelcontextprotocol/sdk": "^1.30.0",
     "@modelcontextprotocol/server": "^2.3.1",
+    "@napi-rs/keyring": "^2.1.3",
     "@types/express": "^5.0.6",
     "@types/node": "^26.2.0",
     "@typescript-eslint/eslint-plugin": "^8.67.0",

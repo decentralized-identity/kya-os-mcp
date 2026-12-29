@@ -65,6 +65,17 @@ await runCases('person-grant-refusals', 'deployment requires a complete pass and
     },
   },
   {
+    name: 'both verifier APIs accept explicit list signers and exercise isolated probe lists',
+    run: async () => {
+      const statusListIssuers = { [WALLET]: ['https://lists.example/status/1'] };
+      await checkDeployment(middleware({ statusListIssuers }));
+      const check = createPresentedGrantCheck({ cryptoProvider: crypto, nonceCache: new MemoryNonceCacheProvider() });
+      const report = await runPersonGrantRefusals(check, { serverDid: identity.did, trustedRootWallets: [WALLET], statusListIssuers });
+      assert.equal(report.status, 'passed');
+      assert.throws(() => middleware({ statusListIssuers, statusListResolver: clearEverything }), /statusListResolver/);
+    },
+  },
+  {
     name: 'strict startup keeps a passing report and blocks an inconclusive run',
     run: async () => {
       const refusalSuite = personGrantRefusals('strict');

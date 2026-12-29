@@ -7,6 +7,7 @@ import { MemoryNonceCacheProvider } from '../../providers/memory.js';
 import { NodeCryptoProvider } from '../../__tests__/utils/node-crypto-provider.js';
 import { logger } from '../../logging/index.js';
 import type { StatusListResolver } from '../../delegation/vc-verifier.types.js';
+import { sharedWebvhVersionsSeen } from '../../delegation/did-webvh-seen.js';
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { generateDidKeyFromBase64, didKeyFragment } from '../../utils/did-helpers.js';
 import { createKyaOsMiddleware } from '../with-kya-os.js';
@@ -33,6 +34,14 @@ describe('a correct server', () => {
     for (const one of report.cases) expect(one.expected, one.name).toContain(one.code);
   });
 
+  it('checks the fixture wallet and lists in isolation even with production signer assignments', async () => {
+    const statusListIssuers = { 'did:web:real-wallet.example': ['https://lists.example'] };
+    const report = await runPersonGrantRefusals(checkOf(), { ...SERVER, statusListIssuers });
+    expect(report.status).toBe('passed');
+    expect(report.control).toBe('admitted');
+    expect(report.cases).toHaveLength(22);
+  });
+
   it('has a case for each part of the profile: the note, the audience and end, the agent\'s proof taken once, and the status list', async () => {
     const { cases } = await runPersonGrantRefusals(checkOf(), SERVER);
     const names = new Set(cases.map((one) => one.name));
@@ -57,19 +66,19 @@ describe('a server that would admit a bad grant', () => {
     const clearEverything: StatusListResolver = { checkStatus: async () => false };
     const report = await runPersonGrantRefusals(checkOf({ statusListResolver: clearEverything }), SERVER);
     expect(report.status).toBe('failed');
-    // A resolver that clears everything admits each grant whose refusal rests on the list: the revoked entry, the list no one can read and the list another DID signed.
-    expect(report.cases.filter((one) => one.outcome === 'admitted').map((one) => one.name)).toEqual(['a revoked entry', 'a list that cannot be read', 'a list another DID signed']);
+    // A resolver that clears everything admits each grant whose refusal rests on its answer: the revoked entry and the list no one can read.
+    expect(report.cases.filter((one) => one.outcome === 'admitted').map((one) => one.name)).toEqual(['a revoked entry', 'a list that cannot be read']);
   });
 
-  it('is told apart from one that cannot be exercised: a status resolver that cannot read the probe\'s list leaves the whole run unexercised, never passed', async () => {
-    const unreadable: StatusListResolver = { checkStatus: async () => { throw new Error('connection refused'); } };
+  it('is told apart from one that cannot be exercised: a status resolver that says every entry is revoked leaves the whole run unexercised, never passed', async () => {
+    const revokesEverything: StatusListResolver = { checkStatus: async () => true };
     const error = vi.spyOn(logger, 'error').mockImplementation(() => undefined);
-    const report = await runPersonGrantRefusals(checkOf({ statusListResolver: unreadable }), SERVER);
+    const report = await runPersonGrantRefusals(checkOf({ statusListResolver: revokesEverything }), SERVER);
     expect(report.status).toBe('unexercised');
     expect(report.control).toBe('refused');
-    expect(report.controlCode).toBe('status_unavailable');
+    expect(report.controlCode).toBe('delegation_revoked');
     expect(error).toHaveBeenCalledTimes(1);
-    expect(String(error.mock.calls[0]![0])).toMatch(/status_unavailable/);
+    expect(String(error.mock.calls[0]![0])).toMatch(/delegation_revoked/);
     error.mockRestore();
   });
 });
@@ -78,6 +87,7 @@ describe('what a run leaves behind', () => {
   it('writes no log line, uses none of the server\'s own replay store, and leaves its caches as they were', async () => {
     const store = new MemoryNonceCacheProvider();
     const consume = vi.spyOn(store, 'consume');
+    const listKept = vi.spyOn(sharedWebvhVersionsSeen(), 'admitStatusList');
     // What an operator reads is what reaches the console, below the logger.
     const spies = (['debug', 'info', 'warn', 'error'] as const).map((level) => vi.spyOn(console, level).mockImplementation(() => undefined));
     logger.configure({ level: 'debug' });
@@ -85,7 +95,32 @@ describe('what a run leaves behind', () => {
     expect(report.status).toBe('passed');
     expect(spies.map((spy) => spy.mock.calls.length)).toEqual([0, 0, 0, 0]);
     expect(consume).not.toHaveBeenCalled();
-    for (const spy of spies) spy.mockRestore();
+    expect(listKept, 'the list times that every check of the process shares').not.toHaveBeenCalled();
+    for (const spy of [...spies, listKept]) spy.mockRestore();
+  });
+
+  it('is nothing another run meets: a server whose run is under way passes, though another in its process starts one and signs its list later', async () => {
+    const start = Date.now();
+    const meanwhile: string[] = [];
+    // A run signs its list first, and then the good grant with the server's own crypto: the other run comes between the two.
+    class AnotherServerStarts extends NodeCryptoProvider {
+      override async sign(...signed: Parameters<NodeCryptoProvider['sign']>): Promise<Uint8Array> {
+        if (meanwhile.length === 0) {
+          meanwhile.push('started');
+          vi.setSystemTime(start + 1000);
+          meanwhile.push((await runPersonGrantRefusals(checkOf(), { ...SERVER, serverDid: 'did:web:other-shop.example' })).status);
+        }
+        return super.sign(...signed);
+      }
+    }
+    const check = createPresentedGrantCheck({ cryptoProvider: new AnotherServerStarts(), nonceCache: new MemoryNonceCacheProvider(), statusListCacheTtlMs: 0 });
+    vi.useFakeTimers({ toFake: ['Date'], now: start });
+    try {
+      const { status, controlCode } = await runPersonGrantRefusals(check, SERVER);
+      expect({ status, controlCode, meanwhile }).toEqual({ status: 'passed', controlCode: undefined, meanwhile: ['started', 'passed'] });
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });
 
@@ -265,8 +300,8 @@ describe('a server that lists wallets, at its start', () => {
     const unlisted = await gateOf({ statusListResolver: resolver, refusalSuite: personGrantRefusals('strict') });
     expect(await serveInProcess(unlisted.make({ trustedRootWallets: undefined, trustedRootIssuers: ['did:web:acme.example'] })).tool('t', reply)({})).toBeDefined();
     expect(counter.asked).toBe(before);
-    const unreadable: StatusListResolver = { checkStatus: async () => { throw new Error('refused'); } };
-    const strict = await gateOf({ statusListResolver: unreadable, refusalSuite: personGrantRefusals('strict') });
+    const revokesEverything: StatusListResolver = { checkStatus: async () => true };
+    const strict = await gateOf({ statusListResolver: revokesEverything, refusalSuite: personGrantRefusals('strict') });
     const quiet = vi.spyOn(logger, 'error').mockImplementation(() => undefined);
     await expect(serveInProcess(strict.make()).tool('t', reply)({})).rejects.toBeInstanceOf(PersonGrantRefusalError);
     quiet.mockRestore();

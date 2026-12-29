@@ -678,6 +678,26 @@ describe('ProofVerifier Security', () => {
       // Should return error result, not throw
       expect(result.valid).toBe(false);
       expect(result.reason).toBeDefined();
+      // Everything the proof itself decides had held, so the refusal says that it was not checked.
+      expect(result).toMatchObject({ unchecked: true, errorCode: PROOF_VERIFICATION_ERROR_CODES.VERIFICATION_ERROR, error: new Error('Cache error') });
+    });
+
+    it('refuses a proof, unchecked, whose nonce the cache did not take in time', async () => {
+      const waiting = new ProofVerifier({
+        cryptoProvider: mockCryptoProvider, clockProvider: mockClockProvider, nonceCacheProvider: mockNonceCache, fetchProvider: mockFetchProvider,
+        dependencyTimeoutMs: 50,
+      });
+      mockNonceCache.consume = vi.fn(() => new Promise<boolean>(() => undefined));
+      const result = await waiting.verifyProof(createValidProof(), validJwk);
+      expect(result).toMatchObject({ valid: false, unchecked: true });
+      expect(result.error?.message).toBe('the nonce cache did not answer within 50 ms');
+    });
+
+    it('does not call a proof unchecked for anything the proof decides, or for a fault before its nonce is asked after', async () => {
+      mockNonceCache.consume = vi.fn().mockResolvedValue(false);
+      expect(await proofVerifier.verifyProof(createValidProof(), validJwk)).not.toHaveProperty('unchecked');
+      mockClockProvider.isWithinSkew = vi.fn(() => { throw new Error('Clock error'); });
+      expect(await proofVerifier.verifyProof(createValidProof(), validJwk)).not.toHaveProperty('unchecked');
     });
 
     it('should handle clock provider errors gracefully', async () => {

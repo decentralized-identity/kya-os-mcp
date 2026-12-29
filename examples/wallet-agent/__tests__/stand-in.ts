@@ -9,6 +9,7 @@ import { FetchProvider } from '@kya-os/mcp';
 import { LIST, OTHER_PERSON, PERSON, WALLET, WALLET_SERVICE, WalletServer, statusListOf } from '../../../src/agent/__tests__/helpers/world.js';
 import { listSignerService, personAt, walletAt } from '../../../src/middleware/__tests__/helpers/entry-notes.js';
 import { startWalletAgent } from '../src/agent.js';
+import type { Keystore } from '../src/keystore.js';
 import { startNotesServer } from '../src/server.js';
 import { runTerminal } from '../src/terminal.js';
 
@@ -26,8 +27,8 @@ export async function aWorld({ wallets = [WALLET], origin }: { wallets?: readonl
     ['https://person.example/.well-known/did.json', { ...person.document([listSignerService(WALLET)]) }],
     ['https://other-person.example/.well-known/did.json', { ...other.document([listSignerService(WALLET)]) }],
   ]);
-  /** What a case changes: the entries of the wallet's list that are stopped, and whether the wallet can be reached. */
-  const now = { stopped: [] as number[], walletDown: false };
+  /** What a case changes: the entries of the wallet's list that are stopped, and whether the list and the wallet can be reached. */
+  const now = { stopped: [] as number[], listDown: false, walletDown: false };
 
   class Network extends FetchProvider {
     async resolveDID(did: string) {
@@ -37,6 +38,7 @@ export async function aWorld({ wallets = [WALLET], origin }: { wallets?: readonl
     async fetchDelegationChain(): Promise<never[]> { return []; }
     async fetch(url: string, options: RequestInit = {}): Promise<Response> {
       if (url.startsWith('http://localhost:')) return fetch(url, options);
+      if (url === LIST && now.listDown) return new Response('busy', { status: 503 });
       if (url === LIST) return Response.json(await statusListOf(wallet, now.stopped));
       if (documents.has(url)) return Response.json(documents.get(url));
       if (now.walletDown) throw new TypeError('fetch failed');
@@ -53,8 +55,18 @@ export async function aWorld({ wallets = [WALLET], origin }: { wallets?: readonl
 
 export type World = Awaited<ReturnType<typeof aWorld>>;
 
-/** A terminal of the example, at `serverUrl`, that keeps what it says and is typed at by the case. */
-export async function aTerminal(world: World, { serverUrl = world.server.url, wallet = WALLET } = {}) {
+/** A keystore in memory, for the operating system's: `entries` is all it holds, by name. */
+export function aKeystore(entries = new Map<string, string>()): Keystore & { readonly entries: Map<string, string> } {
+  const keystore: Keystore = (name) => ({
+    getPassword: async () => entries.get(name) ?? null,
+    setPassword: async (text) => void entries.set(name, text),
+    deleteCredential: async () => entries.delete(name),
+  });
+  return Object.assign(keystore, { entries });
+}
+
+/** A terminal of the example, at `serverUrl`, that keeps what it says and is typed at by the case. Its keystore is a new one, unless the case has one. */
+export async function aTerminal(world: World, { serverUrl = world.server.url, wallet = WALLET, keystore = aKeystore() }: { serverUrl?: string; wallet?: string; keystore?: Keystore } = {}) {
   const said: string[] = [];
   const typed: (string | undefined)[] = [];
   let wake = (): void => undefined;
@@ -68,7 +80,7 @@ export async function aTerminal(world: World, { serverUrl = world.server.url, wa
       await new Promise<void>((resolve) => (wake = resolve));
     }
   }
-  const agent = await startWalletAgent({ serverUrl, wallet, fetchProvider: world.network, pollMs: 10 });
+  const agent = await startWalletAgent({ serverUrl, wallet, fetchProvider: world.network, pollMs: 10, keystore });
   const done = runTerminal(agent, { serverUrl, lines: lines(), say: (line) => said.push(line) });
 
   return {

@@ -64,7 +64,11 @@ export {
   type GrantRequestService,
   type GrantRequestServiceOptions,
 } from './grant-request-service.js';
-export * from './grant-request-offer.js';
+export * from './grant-report.js';
+export * from './grant-report-delivery.js';
+export { offerGrantRequest, type GrantRequestOffer, type GrantTerms } from './grant-request-offer.js';
+export { agentAccepts } from './agent-accepts.js';
+export type { AttestationAsked, AttestationCheck, PersonAttestation, ShowingKey, ShowingReads, ShowingServer, ShowingVerdict, ShownWith } from './attestations-asked.js';
 export * from './call-record.js';
 export * from './call-record-arguments.js';
 export * from './call-record-key.js';

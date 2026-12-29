@@ -21,15 +21,18 @@ import type {
 } from "./with-kya-os.types.js";
 import type { MiddlewareDeps, AttachOutcomeProof, RequireProofLayer } from "./with-kya-os.deps.js";
 import type { GrantResolution } from "./with-kya-os.grants.js";
+import type { ApprovalPage } from "./with-kya-os.approval-page.js";
 import type { ChallengeBuilder, DelegationGateConfig } from "./with-kya-os.challenge.js";
 import { sanitizeForMessage, withoutControlArgs } from "./with-kya-os.helpers.js";
 import { checkHolder, type HolderRule } from "./with-kya-os.holder.js";
 import {
   carried,
+  KYA_OS_AGENT_ACCEPTS_META_KEY,
   KYA_OS_APPROVALS_META_KEY,
   KYA_OS_DELEGATION_META_KEY,
   KYA_OS_ENTRY_NOTE_META_KEY,
   KYA_OS_HOLDER_PROOF_META_KEY,
+  KYA_OS_SHOWING_META_KEY,
 } from "./request-meta.js";
 import {
   type DelegationRecords,
@@ -80,10 +83,15 @@ function chainOf(
   };
 }
 
+/** What the person showed, as the tool and the audit record are told it, where the tool asks. */
+const told = <A>(attestations: A | undefined): { attestations?: A } => (attestations === undefined ? {} : { attestations });
+
 /** Collaborators the delegation gate borrows from its sibling sub-factories. */
 export interface DelegationGateWiring {
   delegationVerification: DelegationVerification;
   challenges: ChallengeBuilder;
+  /** The server's own approval page, told of each grant a call is let in under. */
+  approvalPage: ApprovalPage | undefined;
   attachOutcomeProof: AttachOutcomeProof;
   requireProofLayer: RequireProofLayer;
   resolveExistingGrant: GrantResolution["resolveExistingGrant"];
@@ -110,6 +118,7 @@ export function createDelegationGate(
   const {
     verifyEncodableDelegation,
     buildDelegationErrorResponse,
+    checkShowing,
   } = wiring.delegationVerification;
 
   function wrapWithDelegation(
@@ -134,7 +143,9 @@ export function createDelegationGate(
       // passed with each outcome proof. Grants are bound to, and resolved
       // from, only a session the host threads.
       const proofSession = sessionId;
-      const forwardedMeta = requestMeta === undefined ? {} : { requestMeta };
+      // What the person showed is for the gate alone: the tool is told what it came to.
+      const { [KYA_OS_SHOWING_META_KEY]: showing, ...toldTheTool } = requestMeta ?? {};
+      const forwardedMeta = requestMeta === undefined ? {} : { requestMeta: showing === undefined ? requestMeta : toldTheTool };
       // The holder's request proof, in params._meta or the 1.x `_kyaos_proof` argument.
       const proofArg = carried(KYA_OS_HOLDER_PROOF_META_KEY, args, requestMeta);
       // What every proof about this call says of it beyond its request hash, when the server signs
@@ -151,12 +162,13 @@ export function createDelegationGate(
         // Holder-of-key first, then policy-permitted session reuse. The resolver
         // revalidates signed evidence on both paths. On a hit, run the handler
         // with exactly the call shape a verified delegation would have produced.
-        const { resolved: resolvedGrant, provenAgent } = await resolveExistingGrant(
+        const { resolved: resolvedGrant, provenAgent, unchecked, keptUnchecked } = await resolveExistingGrant(
           toolName,
           args,
           sessionId,
           config.scopeId,
           requestMeta,
+          config.attestations,
         );
         if (resolvedGrant) {
           const existingGrant = resolvedGrant.grant;
@@ -177,6 +189,7 @@ export function createDelegationGate(
               grantRef: existingGrant.id,
               ...resolvedGrant.evidence,
               verificationCode: 'DURABLE_GRANT_RESOLVED',
+              ...told(resolvedGrant.attestations),
             },
           };
           await audit?.authorization('grant_used', {
@@ -192,10 +205,23 @@ export function createDelegationGate(
               responsibleParty: resolvedGrant.rootIssuer,
               delegatedScopes: resolvedGrant.delegatedScopes,
               ...(resolvedGrant.rootWallet === undefined ? {} : { wallet: resolvedGrant.rootWallet }),
+              ...told(resolvedGrant.attestations),
             },
             ...forwardedApprovals(args, requestMeta),
             ...forwardedMeta,
           }, binding({ requestProofVerified: bound, ...chainOf(resolvedGrant) })));
+        }
+
+        if (unchecked) {
+          return attachOutcomeProof(
+            buildDelegationErrorResponse(unchecked.error, unchecked.reason, true),
+            toolName,
+            args,
+            proofSession,
+            unchecked.reason,
+            "denied",
+            withCallBinding(incoming, binding({})),
+          );
         }
 
         // No delegation provided — sign & return the needs_authorization
@@ -204,7 +230,7 @@ export function createDelegationGate(
         // so a verifier that recomputes it over what it received detects a
         // tampered/MITM-swapped consent URL. Best-effort: attachOutcomeProof
         // no-ops if no session resolves.
-        const { challenge, message } = await buildChallenge(provenAgent);
+        const { challenge, message } = await buildChallenge(provenAgent, requestMeta?.[KYA_OS_AGENT_ACCEPTS_META_KEY], keptUnchecked);
         return attachOutcomeProof(
           challenge,
           toolName,
@@ -260,7 +286,7 @@ export function createDelegationGate(
           { code: check.code, transient: check.transient },
         );
         return attachOutcomeProof(
-          buildDelegationErrorResponse(KYA_OS_ERROR_CODES.delegation_invalid, check.reason),
+          buildDelegationErrorResponse(KYA_OS_ERROR_CODES.delegation_invalid, check.reason, check.unchecked),
           toolName,
           args,
           proofSession,
@@ -283,7 +309,7 @@ export function createDelegationGate(
       requestProofVerified = holder.proved;
       if (!holder.proved && holder.refused !== undefined) {
         return attachOutcomeProof(
-          buildDelegationErrorResponse(KYA_OS_ERROR_CODES.holder_binding_failed, holder.refused),
+          buildDelegationErrorResponse(KYA_OS_ERROR_CODES.holder_binding_failed, holder.refused, holder.unchecked),
           toolName,
           args,
           proofSession,
@@ -325,6 +351,22 @@ export function createDelegationGate(
         );
       }
 
+      // What the tool asks the person to show, read by the tool's own need: a call to another tool with the same showing is held to what that one asks.
+      const shown = config.attestations && (await checkShowing(config.attestations, showing, delegationArg, check.rootIssuer));
+      if (shown?.valid === false) {
+        const { reason, why, code, transient, unchecked } = shown;
+        logger.warn(`[kya-os] What the person showed for "${toolName}" was refused: ${sanitizeForMessage(why, OPERATOR_REASON_LENGTH)}`, { code, transient });
+        return attachOutcomeProof(
+          buildDelegationErrorResponse(KYA_OS_ERROR_CODES.attestation_required, reason, unchecked),
+          toolName,
+          args,
+          proofSession,
+          reason,
+          "denied",
+          withCallBinding(incoming, decided()),
+        );
+      }
+
       const actor = { kind: 'pairwise_did' as const, did: vc.credentialSubject.id };
       // The Responsible Party is the chain's root issuer, which the check verified (SPEC.md §2),
       // never the `controller` a credential's own issuer writes.
@@ -335,6 +377,7 @@ export function createDelegationGate(
         scopeId: config.scopeId,
         ...check.evidence,
         verificationCode: 'DELEGATION_CHAIN_VALID',
+        ...told(shown?.attestations),
       };
       const callContext = {
         scopeId: config.scopeId,
@@ -357,8 +400,9 @@ export function createDelegationGate(
       // Mint a durable grant from this verified delegation so the next call —
       // on any instance — resolves via resolveExistingGrant with no re-paste.
       await bindGrantOnSuccess(
-        vc, delegationArg, isJwt, sessionId, config.scopeId, responsibleParty, check.expiresAt, entryNote,
+        vc, delegationArg, isJwt, sessionId, config.scopeId, responsibleParty, check.expiresAt, entryNote, showing,
       );
+      await wiring.approvalPage?.noteGrant(vc, config.scopeId);
 
       logger.debug(
         `[kya-os] Delegation verified for "${toolName}", scope "${config.scopeId}"`,
@@ -370,6 +414,7 @@ export function createDelegationGate(
           responsibleParty,
           delegatedScopes: getDelegationScopes(vc),
           ...(check.rootWallet === undefined ? {} : { wallet: check.rootWallet }),
+          ...told(shown?.attestations),
         },
         ...forwardedApprovals(args, requestMeta),
         ...forwardedMeta,

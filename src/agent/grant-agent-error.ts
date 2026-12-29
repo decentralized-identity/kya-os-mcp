@@ -4,7 +4,8 @@
  * - `server_elsewhere`: the server names another DID than the one the agent was told, or one of
  *   another host than the agent called, so a proof made for it could be passed on to that host.
  * - `server_unavailable`: the server's DID document could not be read, so its request was not checked.
- * - `request_missing`: the server answered the agent's proof with no signed request. Its log says why.
+ * - `request_missing`: the server answered the agent's proof with no signed request. The message has the server's
+ *   reason where it gave one, as where none of its wallets can show what a tool asks for, and its log says why.
  * - `request_invalid`: the request is not the server's, not for this agent, not in the format, or over.
  * - `wallet_not_allowed`: the server lists no wallet this agent may go to.
  * - `wallet_unavailable`: the wallet names no address, could not be reached, or answered out of form.

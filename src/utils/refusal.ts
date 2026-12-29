@@ -26,10 +26,25 @@ export function coded(code: RefusalCode): Coded {
 }
 
 /**
+ * Whether a refusal says only that the check could not be made, as against made and failed. It is set
+ * where the reason is worded, and only where the reason says as much: its detail was withheld from the
+ * presenter (`WITHHELD_SUFFIX` of `./thrown-words.ts`), or a deadline passed. So it tells a presenter
+ * nothing the words do not, which `transient` would: that differs between two refusals that read alike.
+ */
+export interface MaybeUnchecked {
+  readonly unchecked?: true;
+}
+
+/** The {@link MaybeUnchecked} member of a refusal of code `code`, whose reason says that its detail was withheld where `withheld` is true. */
+export function uncheckedWhere(code: RefusalCode, withheld: boolean | undefined): MaybeUnchecked {
+  return withheld === true || code === 'deadline_exceeded' ? { unchecked: true } : {};
+}
+
+/**
  * A refusal as a verifier's `{ valid, reason }` result states it, with its code. Its `reason` is
  * absent only where a dependency of the host's refused and gave none.
  */
-export interface Refusal extends Coded {
+export interface Refusal extends Coded, MaybeUnchecked {
   readonly valid: false;
   readonly reason?: string;
 }

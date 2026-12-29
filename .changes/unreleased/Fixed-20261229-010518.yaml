@@ -1,8 +1,0 @@
-kind: Fixed
-body: |-
-    **Two refusal suites can run at the same time in one process.** The run that
-    signed its test list first could find that list older than the other run's,
-    and ended as `unexercised` although nothing was wrong. Under
-    `personGrantRefusals("strict")` that server did not start. Each run now keeps
-    the time of its own list to itself. No real call was affected.
-time: 2026-12-29T01:05:18.000000+00:00

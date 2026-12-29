@@ -99,7 +99,9 @@ An outage no longer costs a person their grant. The agent keeps a grant the serv
 Each release has one section, newest first, and declares every change of behaviour against the release before it.
 CHANGELOG.md says what changed and names the section here that says what to do about it.
 
-## From 1.31.0
+## From 1.31.0 to 1.32.0
+
+Existing imports continue to work.
 
 ### Asking for a checked person
 

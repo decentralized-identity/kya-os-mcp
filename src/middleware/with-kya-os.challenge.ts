@@ -186,8 +186,10 @@ export function createChallengeBuilder(deps: MiddlewareDeps, reads: WalletReads,
       }
 
       if (askTogether.includes(scopeId)) {
-        const before = together.get(scopeId) ?? {};
-        together.set(scopeId, { ...strictestTerms([terms, ...(together.has(scopeId) ? [before] : [])]), attestations: attestations ?? before.attestations });
+        const before = together.get(scopeId);
+        // Worth having without a check as soon as one of its tools needs none.
+        const shown = before === undefined ? attestations : attestations && before.attestations;
+        together.set(scopeId, { ...strictestTerms(before === undefined ? [terms] : [terms, before]), attestations: shown });
       }
 
       return async (provenAgent, accepts, keptUnchecked) => {

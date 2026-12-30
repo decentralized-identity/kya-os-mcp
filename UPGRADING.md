@@ -35,6 +35,29 @@ A log that holds another entry at a version seen, and one that ends before a dea
 If you act on the code, in your operator log, an audit event or an answer of `createPresentedGrantCheck`, tell your caller to try again later on `transient`, and ask nobody for a new approval.
 A `WebvhVersionStore` of your own needs no change: the library asks its `lastSeen` which of the two a refusal is.
 
+## The clock skew and the signature of a card proof
+
+`verifyCardProof`, and `requireProof` and every other guard built on it, now refuse two things they accepted.
+`skewSec` was any number, and it is added to both ends of a proof's window of 60 seconds, so a large one kept a captured proof good for that much longer.
+It is now a number from 0 to 600, the limit of SPEC-ENTITY-CARD.md §8.2, and anything else is a `TypeError` that names the option: `requireProof` throws it where the guard is built, and `verifyCardProof` rejects with it.
+The header or the signature in a proof's `jws` was taken with white space or `=` in it, which SPEC-ENTITY-CARD.md §8.4 does not allow. Such a proof is now refused as `invalid_signature`.
+
+| Your setup | What to do |
+| --- | --- |
+| `skewSec` left out, or from 0 to 600 | Nothing. |
+| `skewSec` above 600 | Correct the clock that is off, and give 600 or less. |
+| `skewSec` read from the environment | Give a number. A string, `NaN` and `null` throw; `null` used to stand for the default, which is now only `undefined`. |
+| Proofs minted by `buildCardProof` | Nothing. |
+| A client of your own that writes the `jws` | Write each segment in base64url with no white space and no `=`, as RFC 7515 does. |
+| A verifier of your own | Check the type of the key against `alg`, and consume the nonce last, once everything else holds (SPEC-ENTITY-CARD.md §11.2 steps 8 and 11). |
+
+## Conformance suite 1.19.0
+
+The suite adds four vectors to `card-proof.json`, for 671, and each must fail: `alg-key-mismatch`, `signature-white-space`, `signature-padded` and `skew-past-limit`.
+The last hands your verifier a `skewSeconds` of 3,600. If it throws for that, as `verifyCardProof` does, report `fail`.
+`did-webvh-resolution/prerotation-honoured` now holds a log that did:webvh v1.0 allows, so a resolver that refused the one of suite 1.18.0 passes it.
+CONFORMANCE.md, "Suite 1.19.0 adds", says what each vector holds.
+
 ## Upgrading grant agents from 1.30.0
 
 `createGrantAgent` remembers which issuer first granted the agent access at its server. A later grant from another issuer requires explicit approval. The server still checks the signature on each call.

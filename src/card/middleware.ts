@@ -29,6 +29,7 @@ import {
   type DidServiceEntry,
   type ServerCardMeta,
 } from './emit.js';
+import { skewOption } from './proof/clock-skew.js';
 import {
   verifyCardProof,
   KYA_OS_CARD_PROOF_META_KEY,
@@ -220,8 +221,9 @@ function minLevelOption(minLevel: unknown): MinProofLevel | undefined {
  * guard reads `_meta['org.kya-os/request-proof']` (legacy `org.kya-os/proof.v1` accepted), RECOMPUTES it against the request via {@link verifyCardProof},
  * enforces `opts.minLevel`, and returns `{ ok: true, did, level, requestProof }` or a 401-shaped rejection. Fail-closed
  * throughout: a missing proof, a broken binding, a throwing verifier, or an assurance below `minLevel`
- * all reject. A `minLevel` other than `L3-minus` or `L3`, or a `dependencyTimeoutMs` it cannot wait,
- * throws a `TypeError` here, so no guard runs with a floor it does not hold.
+ * all reject. A `minLevel` other than `L3-minus` or `L3`, a `dependencyTimeoutMs` it cannot wait, or a
+ * `skewSec` outside 0 to 600 throws a `TypeError` here, so no guard runs with a floor or a window it does
+ * not hold.
  *
  * REPLAY DEFENSE (do NOT skip): `deps.consumeNonceIfFresh` MUST be an ATOMIC test-AND-set — it
  * records the nonce and returns `false` on a replay (SPEC §12.2). A pure read that never persists
@@ -230,8 +232,9 @@ function minLevelOption(minLevel: unknown): MinProofLevel | undefined {
  * request FAILS CLOSED (`nonce_seam_missing`).
  */
 export function requireProof(deps: VerifyProofDeps, opts: RequireProofOptions = {}): ProofGuard {
-  // A mistyped deadline or level fails when the guard is built, not as a proof that did or did not verify.
+  // A mistyped deadline, skew or level fails when the guard is built, not as a proof that did or did not verify.
   dependencyTimeout(deps.dependencyTimeoutMs);
+  skewOption(deps.skewSec);
   const minLevel = minLevelOption(opts.minLevel);
   return async (req, meta) => {
     const proof = readCardProof(meta);

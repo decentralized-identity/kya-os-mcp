@@ -1,0 +1,13 @@
+kind: Spec
+body: |-
+    **A card proof's nonce is consumed last (SPEC-ENTITY-CARD.md §11.2).**
+    The steps had it consumed before the signature was checked. A verifier
+    that followed them let a forged copy of a request use up its nonce, and
+    then refused the request itself as a replay. The steps now also hold the
+    type of the key to the proof's `alg`, as §8.4 already did. The clock skew
+    of a proof's window is at most 600 seconds (§8.2), and a segment of its
+    `jws` has no white space and no `=` (§8.4). This library already checked
+    the first two as the text now has them. Conformance suite 1.19.0 adds
+    four `card-proof` vectors for these rules, for 671, and the did:webvh log
+    of `prerotation-honoured` now states the `nextKeyHashes` it left out.
+time: 2026-12-29T23:42:00.000000-06:00

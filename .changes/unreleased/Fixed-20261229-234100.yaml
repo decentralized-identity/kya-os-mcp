@@ -1,0 +1,8 @@
+kind: Fixed
+body: |-
+    **A card proof with white space or `=` in its `jws` is refused.** `jose`
+    passes over both, so `verifyCardProof` accepted a proof that a stricter
+    verifier refuses. The header and the signature must now be base64url
+    with neither, as RFC 7515 writes it, or the proof is refused as
+    `invalid_signature`. Proofs `buildCardProof` makes are not affected.
+time: 2026-12-29T23:41:00.000000-06:00

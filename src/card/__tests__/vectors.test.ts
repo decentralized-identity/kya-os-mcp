@@ -30,7 +30,7 @@ import {
   type EntityType,
   type VerifyProofDeps,
 } from '../index.js';
-import { KYA_OS_CARD_PROOF_META_KEY } from '../proof/types.js';
+import { KYA_OS_CARD_PROOF_META_KEY, MAX_SKEW_SEC } from '../proof/types.js';
 import type { ToolRequest } from '../../proof/generator.js';
 
 // ── Vector loading (the framework VectorFile format) ──────────────────────────────
@@ -51,6 +51,8 @@ interface CardProofVectorInput {
   jwks: { keys: Ed25519PublicJwk[] };
   expectedAudience: string;
   nowMs: number;
+  skewSeconds: number;
+  omitNonceSeam?: boolean;
 }
 interface EntityCardAccountability {
   resourceOwner: string;
@@ -89,21 +91,21 @@ const ENTITY_KEY: Ed25519PrivateJwk = {
   d: 'Yaa31QgNkAKKHjqn6yEu2vXQTMUEbeBMwIJ4h55Ukh4',
 };
 
-function resolveKey(kid: string): Ed25519PublicJwk {
-  const key = jwks.keys.find((k) => k.kid === kid);
+function resolveKey(kid: string, { keys } = jwks): Ed25519PublicJwk {
+  const key = keys.find((k) => k.kid === kid);
   if (!key) throw new Error(`no JWKS key for kid ${kid}`);
   return key;
 }
-function resolveDidKeys(did: string): Ed25519PublicJwk[] {
-  return jwks.keys.filter((k) => k.kid?.split('#')[0] === did);
+function resolveDidKeys(did: string, { keys } = jwks): Ed25519PublicJwk[] {
+  return keys.filter((k) => k.kid?.split('#')[0] === did);
 }
-function proofDeps(over: Partial<VerifyProofDeps> = {}): VerifyProofDeps {
+function proofDeps(over: Partial<VerifyProofDeps> = {}, input: CardProofVectorInput = validProof): VerifyProofDeps {
   return {
-    resolveKey,
-    resolveDidKeys, // the vectors ship a DID-keyed JWKS, so verify via the secure RFC 7638 membership seam
-    expectedAudience: validProof.expectedAudience,
-    consumeNonceIfFresh: new InMemoryNonceCache({ now: () => validProof.nowMs }).consume,
-    now: () => validProof.nowMs,
+    resolveKey: (kid) => resolveKey(kid, input.jwks),
+    resolveDidKeys: (did) => resolveDidKeys(did, input.jwks), // the vectors ship a DID-keyed JWKS, so verify via the secure RFC 7638 membership seam
+    expectedAudience: input.expectedAudience,
+    ...(input.omitNonceSeam ? {} : { consumeNonceIfFresh: new InMemoryNonceCache({ now: () => input.nowMs }).consume }),
+    now: () => input.nowMs,
     ...over,
   };
 }
@@ -164,6 +166,43 @@ describe('conformance vector: card-proof.json (org.kya-os/proof.v1)', () => {
       now: () => validProof.nowMs,
     });
     expect(env[KYA_OS_CARD_PROOF_META_KEY]).toEqual(proof);
+  });
+});
+
+// ── card-proof.json: each negative vector is refused for the check it was made to break ──
+describe('conformance vectors: card-proof.json negatives', () => {
+  const REASONS: Record<string, string> = {
+    'tampered-body': 'request_hash_mismatch',
+    'tampered-signature': 'invalid_signature',
+    'wrong-audience': 'audience_mismatch',
+    expired: 'expired',
+    'kid-did-forgery': 'kid_did_mismatch',
+    'nonce-seam-missing': 'nonce_seam_missing',
+    'legacy-form-with-params': 'request_hash_mismatch',
+    'alg-key-mismatch': 'alg_key_mismatch',
+    'signature-white-space': 'invalid_signature',
+    'signature-padded': 'invalid_signature',
+    'skew-past-limit': 'expired',
+  };
+
+  const inputOf = (id: string): CardProofVectorInput => vectorById(cardProofFile, `card-proof/${id}`).input;
+  const verify = (input: CardProofVectorInput, skewSec: number) =>
+    verifyCardProof(input.proof, input.request, proofDeps({ skewSec }, input));
+
+  it('are all held to a reason here', () => {
+    const negatives = cardProofFile.vectors.filter((vector) => vector.expected === 'fail').map((vector) => vector.id);
+    expect(negatives.sort()).toEqual(Object.keys(REASONS).map((id) => `card-proof/${id}`).sort());
+  });
+
+  it.each(Object.entries(REASONS))('%s is refused for %s alone', async (id, reason) => {
+    // The skew one vector asks for is past the most a verifier may allow, so it is held at the most.
+    const input = inputOf(id);
+    expect((await verify(input, Math.min(input.skewSeconds, MAX_SKEW_SEC))).reasons).toEqual([reason]);
+  });
+
+  it('skew-past-limit asks for a skew this verifier refuses to hold', async () => {
+    const input = inputOf('skew-past-limit');
+    await expect(verify(input, input.skewSeconds)).rejects.toThrow(/skewSec must be a number of seconds from 0 to 600 \(got 3600\)/);
   });
 });
 

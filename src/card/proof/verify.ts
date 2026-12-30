@@ -31,16 +31,17 @@ import { calculateJwkThumbprint, flattenedVerify, importJWK } from 'jose';
 import type { JWK } from 'jose';
 import { statedDelegationOf, type StatedDelegation } from '../../delegation/stated-delegation.js';
 import { answerWithinDeadline, dependencyTimeout } from '../../utils/deadline.js';
-import { base64urlDecodeToString, base64urlEncodeFromBytes } from '../../utils/base64.js';
+import { base64urlEncodeFromBytes } from '../../utils/base64.js';
+import { strictBase64urlBytes, strictBase64urlText } from '../../utils/base64-reading.js';
 import type { ToolRequest } from '../../proof/generator.js';
 import { nonceRetentionSeconds } from '../../providers/nonce-retention.js';
 import { isSmallOrderEd25519CryptoKey } from '../../utils/ed25519-public-key.js';
 import { isRecord } from '../../utils/guards.js';
 import type { ProofPublicJwk } from '../schema.js';
 import { canonicalPayloadBytes, requestHashMatches } from './canonical.js';
+import { skewOption } from './clock-skew.js';
 import {
   CardProofMetaSchema,
-  DEFAULT_SKEW_SEC,
   MAX_TTL_SEC,
   type CardProofMeta,
   type ProofAssurance,
@@ -53,7 +54,7 @@ import {
  * Fail-closed: returns `{ ok:false, reasons }` on any broken binding; on success returns the
  * derived assurance (`L3` on full cnf fusion, `L3-minus` without an AS `cnf`) and the principal.
  * Rejects with a `TypeError` for a `dependencyTimeoutMs` that is not a number of milliseconds it
- * can wait.
+ * can wait, or a `skewSec` that is not a number of seconds from 0 to 600.
  */
 export async function verifyCardProof(
   proof: unknown,
@@ -61,12 +62,13 @@ export async function verifyCardProof(
   deps: VerifyProofDeps,
 ): Promise<ProofVerifyResult> {
   const timeoutMs = dependencyTimeout(deps.dependencyTimeoutMs);
+  const skewSec = skewOption(deps.skewSec);
   const parsed = CardProofMetaSchema.safeParse(proof);
   if (!parsed.success) return refused(['malformed_proof']);
   const meta = parsed.data;
 
   // Nothing has verified the key a proof names, so none is read for a proof its own claims refuse.
-  const reasons = await claimRefusals(meta, req, deps);
+  const reasons = await claimRefusals(meta, req, deps, skewSec);
   if (reasons.length > 0) return refused(reasons);
 
   // Caching the resolved key belongs at the injected `resolveKey` seam (the consumer owns it);
@@ -91,7 +93,7 @@ export async function verifyCardProof(
 
   // Authenticate every binding before claiming state. The shared cache must
   // atomically decide which validated request, if any, first admits this nonce.
-  if (reasons.length === 0) await consumeNonce(meta, deps, reasons, timeoutMs);
+  if (reasons.length === 0) await consumeNonce(meta, deps, reasons, timeoutMs, skewSec);
 
   const ok = reasons.length === 0;
   const withWarnings = warnings.length > 0 ? { warnings } : {};
@@ -109,12 +111,17 @@ function refused(reasons: string[]): ProofVerifyResult {
  * Why a proof's own claims refuse it, decided with no key and no seam beside the clock: that its
  * `kid` is a key of its `did`, its audience, the request it signs and its window.
  */
-async function claimRefusals(meta: CardProofMeta, req: ToolRequest, deps: VerifyProofDeps): Promise<string[]> {
+async function claimRefusals(
+  meta: CardProofMeta,
+  req: ToolRequest,
+  deps: VerifyProofDeps,
+  skewSec: number,
+): Promise<string[]> {
   const reasons: string[] = [];
   if (meta.kid.split('#')[0] !== meta.did) reasons.push('kid_did_mismatch');
   if (meta.audience !== deps.expectedAudience) reasons.push('audience_mismatch');
   if (!(await requestHashMatches(meta.requestHash, req))) reasons.push('request_hash_mismatch');
-  checkWindow(meta, deps, reasons);
+  checkWindow(meta, deps, reasons, skewSec);
   return reasons;
 }
 
@@ -187,6 +194,7 @@ async function consumeNonce(
   deps: VerifyProofDeps,
   reasons: string[],
   timeoutMs: number,
+  skewSec: number,
 ): Promise<void> {
   const consume = deps.consumeNonceIfFresh;
   if (!consume) {
@@ -194,11 +202,7 @@ async function consumeNonce(
     return;
   }
   try {
-    const minTtlSec = nonceRetentionSeconds(
-      1,
-      meta.expires + (deps.skewSec ?? DEFAULT_SKEW_SEC),
-      deps.now?.() ?? Date.now(),
-    );
+    const minTtlSec = nonceRetentionSeconds(1, meta.expires + skewSec, deps.now?.() ?? Date.now());
     const fresh = await answerWithinDeadline('the nonce cache', () => consume(meta.nonce, meta.did, minTtlSec), timeoutMs);
     if (fresh !== true) reasons.push('nonce_replayed');
   } catch {
@@ -207,13 +211,12 @@ async function consumeNonce(
 }
 
 /** Enforce the created/expires window: sane bounds, capped TTL, and ±skew freshness. */
-function checkWindow(meta: CardProofMeta, deps: VerifyProofDeps, reasons: string[]): void {
-  const skew = deps.skewSec ?? DEFAULT_SKEW_SEC;
+function checkWindow(meta: CardProofMeta, deps: VerifyProofDeps, reasons: string[], skewSec: number): void {
   const now = Math.floor((deps.now?.() ?? Date.now()) / 1000);
   if (meta.expires <= meta.created) reasons.push('invalid_window');
   if (meta.expires - meta.created > MAX_TTL_SEC) reasons.push('ttl_too_long');
-  if (meta.created > now + skew) reasons.push('created_in_future');
-  if (meta.expires < now - skew) reasons.push('expired');
+  if (meta.created > now + skewSec) reasons.push('created_in_future');
+  if (meta.expires < now - skewSec) reasons.push('expired');
 }
 
 /**
@@ -222,11 +225,14 @@ function checkWindow(meta: CardProofMeta, deps: VerifyProofDeps, reasons: string
  * MUST equal the (schema-allow-listed `EdDSA`|`ES256`, and signed) `meta.alg`, and its `kid` MUST equal
  * `meta.kid`. Verification is PINNED to that single alg — never negotiated. The payload is recomputed
  * from the meta (JCS), so any tampered covered field (including `alg`) yields a different signing input.
+ * Each segment is read as RFC 7515 §2 writes base64url (SPEC-ENTITY-CARD §8.4) before jose reads it, since
+ * jose passes over white space and takes `=`, and would accept a proof that another verifier refuses.
  */
 async function verifiedHeader(meta: CardProofMeta, key: ProofPublicJwk): Promise<Record<string, unknown> | undefined> {
   const parts = meta.jws.split('.');
   if (parts.length !== 3 || parts[1] !== '') return undefined;
-  const [protectedB64, , signatureB64] = parts;
+  const [protectedB64, , signatureB64] = parts as [string, string, string];
+  if (strictBase64urlBytes(signatureB64) === undefined) return undefined;
   const header = decodeHeader(protectedB64);
   if (!header || header.alg !== meta.alg || header.kid !== meta.kid) return undefined;
   try {
@@ -237,7 +243,7 @@ async function verifiedHeader(meta: CardProofMeta, key: ProofPublicJwk): Promise
       {
         protected: protectedB64,
         payload: base64urlEncodeFromBytes(canonicalPayloadBytes(meta)),
-        signature: signatureB64!,
+        signature: signatureB64,
       },
       pub,
       { algorithms: [meta.alg] },
@@ -297,14 +303,15 @@ async function checkCnfFusion(
   return meta.cnf.jkt === keyJkt ? 'L3' : 'L3-minus';
 }
 
-/** Decode a base64url JWS protected header to its JSON object, or null on malformed input. */
-function decodeHeader(b64: string | undefined): Record<string, unknown> | null {
-  if (!b64) return null;
+/** The JSON object a JWS protected header segment carries, or `undefined` for a segment that carries none. */
+function decodeHeader(segment: string): Record<string, unknown> | undefined {
+  const text = strictBase64urlText(segment);
+  if (text === undefined) return undefined;
   try {
-    const header: unknown = JSON.parse(base64urlDecodeToString(b64));
-    return isRecord(header) ? header : null;
+    const header: unknown = JSON.parse(text);
+    return isRecord(header) ? header : undefined;
   } catch {
-    return null;
+    return undefined;
   }
 }
 

@@ -40,6 +40,7 @@ import type {
   VectorFile,
 } from './types.js';
 import { TRANSIENT_CODES } from './runner.js';
+import { withSignature } from './tampering.js';
 import { SUITE_VERSION, writeReferenceFile, writeVectorFile } from './vector-files.js';
 
 /** The file this generator writes. */
@@ -195,12 +196,6 @@ function compactJwt(header: Record<string, unknown>, payload: Record<string, unk
   const part = (value: unknown): string => Buffer.from(JSON.stringify(value), 'utf8').toString('base64url');
   const signingInput = `${part(header)}.${part(payload)}`;
   return `${signingInput}.${sign(null, Buffer.from(signingInput, 'ascii'), keyOf(signer)).toString('base64url')}`;
-}
-
-/** `jwt` with its signature rewritten by `rewrite`. */
-function withSignature(jwt: string, rewrite: (signature: string) => string): string {
-  const [header, payload, signature] = jwt.split('.') as [string, string, string];
-  return `${header}.${payload}.${rewrite(signature)}`;
 }
 
 /** An Ed25519 signature of 86 characters with the four spare bits of its last character set: the same bytes, another spelling. */

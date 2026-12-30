@@ -99,6 +99,22 @@ An outage no longer costs a person their grant. The agent keeps a grant the serv
 Each release has one section, newest first, and declares every change of behaviour against the release before it.
 CHANGELOG.md says what changed and names the section here that says what to do about it.
 
+## From 1.32.0 to 1.33.0
+
+Existing imports continue to work.
+A server that does not set `delegation.callRecords` sends nothing, and signs the same requests as before.
+
+### Telling a person's wallet of an agent's calls
+
+A server can now tell a wallet of the calls made under a grant the wallet admitted: see [Sending records](REFERENCE-IMPLEMENTATION.md#sending-records).
+It tells only of a grant whose person asked for that when they approved it, so every grant from before stays private.
+
+| Your setup | What to do |
+| --- | --- |
+| A server that sets `delegation.callRecords` | Give it a did:web or did:webvh on a public host, or nothing is sent. Where its key is a `CryptoKey`, give `createCallRecordSender` a `secret` of 32 bytes too. |
+| A wallet of your own | Nothing, while it offers no such choice. Before it does, make sure that the servers your people use take a grant with `metadata`. The verifier of `@kya-os/id` up to 0.17.0 refuses one. |
+| A gateway that calls `createPresentedGrantCheck` | Nothing. Where the operator's list denies such a grant, the refusal has `verified`, the denied grant, to make a stop record of. JSON leaves it out. |
+
 ## From 1.31.0 to 1.32.0
 
 Existing imports continue to work.

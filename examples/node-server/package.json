@@ -13,7 +13,7 @@
   "dependencies": {
     "@kya-os/mcp": "file:../..",
     "@modelcontextprotocol/sdk": "^1.32.3",
-    "@kya-os/consent": "^0.11.1"
+    "@kya-os/consent": "^0.12.0"
   },
   "devDependencies": {
     "@types/node": "^26.6.12",

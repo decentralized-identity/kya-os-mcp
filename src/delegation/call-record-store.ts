@@ -23,15 +23,25 @@ export interface CallRecordRow {
   readonly jws: string;
   /** The record's `iat`, in whole seconds since the epoch. */
   readonly iat: number;
-  /** How many times it was sent and not ended. */
+  /** How many times it was put off: by the wallet, or because the request it was in got no usable answer. */
   readonly tries: number;
   /** When it is next due, in whole seconds since the epoch. */
   readonly nextTry: number;
 }
 
+/** What waits of one server for one wallet. A request carries records of one queue. */
+export type CallRecordQueue = Pick<CallRecordRow, 'iss' | 'wallet'>;
+
+/** When a row that stays is next due, in whole seconds since the epoch. */
+export type CallRecordRetry = Pick<CallRecordRow, 'key' | 'nextTry'>;
+
 /**
  * The port. A record may arrive twice, so a row put again changes nothing. Time is in whole seconds
- * since the epoch. Every method may reject, and a sender then logs it and goes on.
+ * since the epoch. Every method may reject, and a sender then logs it and goes on. One that takes longer
+ * than the sender's `timeoutMs` counts as rejected.
+ *
+ * A sender calls it many times at once. A store that reads, changes and writes back one document of its own
+ * takes the calls one after another, or one call undoes what another wrote.
  */
 export interface CallRecordStore {
   /**
@@ -41,18 +51,30 @@ export interface CallRecordStore {
    * call of its own is left. A busy agent should not push a stop out of a wallet's queue.
    */
   put(rows: readonly CallRecordRow[], limit: number): Promise<readonly CallRecordRow[]>;
-  /** At most `limit` rows due at `now`, oldest first. */
-  due(now: number, limit: number): Promise<readonly CallRecordRow[]>;
+  /**
+   * Each queue with a row due at `now`, once, the one whose row has been due longest first, and none of a
+   * deferred wallet. A sender goes round them, so that a server with a long queue holds up no other. It
+   * remembers who had a turn, and takes those that had none yet first, in this order.
+   */
+  queues(now: number): Promise<readonly CallRecordQueue[]>;
+  /**
+   * At most `limit` rows of `queue` due at `now`: its stops, then its calls, the oldest first. A sender asks
+   * for a queue that `queues` named, and no more once it deferred the wallet, so this need not look at that.
+   */
+  due(queue: CallRecordQueue, now: number, limit: number): Promise<readonly CallRecordRow[]>;
   /** Ends the rows: a wallet kept or refused them, or the sender gave them up. A key not held is ignored. */
   done(keys: readonly string[]): Promise<void>;
-  /** Keeps the rows for a later try, one more tried, due at `nextTry`. A key not held is ignored. */
-  later(keys: readonly string[], nextTry: number): Promise<void>;
+  /** Keeps each row for a later try, one more tried, due at its `nextTry`. A key not held is ignored. */
+  later(rows: readonly CallRecordRetry[]): Promise<void>;
   /**
    * Defer the whole wallet up to this epoch second, across issuers and newly added rows.
-   * Keep any later deadline. Unsent rows retain their try count. Persist this with the queue.
+   * Keep any later deadline. The rows keep their try count. Persist this with the queue.
    */
   defer(wallet: string, until: number): Promise<void>;
-  /** When the next row is due, or `undefined` for none: what a runtime sets its next alarm by. */
+  /**
+   * When the next row is due, or `undefined` for none: what a runtime sets its next alarm by. A row of a
+   * deferred wallet is due no sooner than the deferral ends, or that alarm would ring again and again until then.
+   */
   next(): Promise<number | undefined>;
 }
 
@@ -116,20 +138,34 @@ export function createMemoryCallRecordStore(): CallRecordStore {
       }
       return dropped;
     },
-    async due(now, limit) {
+    async queues(now) {
       for (const [wallet, until] of deadlines) if (until <= now) deadlines.delete(wallet);
-      const due: CallRecordRow[] = [];
+      const queues = new Map<string, { queue: CallRecordQueue; since: number }>();
       for (const row of rows.values()) {
-        if (due.length >= limit) break;
-        if (dueAt(row) <= now) due.push(row);
+        const { iss, wallet, nextTry } = row;
+        if (dueAt(row) > now) continue;
+        const id = JSON.stringify([iss, wallet]);
+        queues.set(id, { queue: { iss, wallet }, since: Math.min(nextTry, queues.get(id)?.since ?? Infinity) });
+      }
+      return [...queues.values()].sort((one, other) => one.since - other.since).map(({ queue }) => queue);
+    },
+    async due({ iss, wallet }, now, limit) {
+      const due: CallRecordRow[] = [];
+      const { stopped = [], call = [] } = held.get(iss) ?? {};
+      for (const keys of [stopped, call]) {
+        for (const key of keys) {
+          if (due.length >= limit) return due;
+          const row = rows.get(key)!;
+          if (row.wallet === wallet && dueAt(row) <= now) due.push(row);
+        }
       }
       return due;
     },
     async done(keys) {
       for (const key of keys) remove(key);
     },
-    async later(keys, nextTry) {
-      for (const key of keys) {
+    async later(retries) {
+      for (const { key, nextTry } of retries) {
         const row = rows.get(key);
         if (row !== undefined) rows.set(key, { ...row, tries: row.tries + 1, nextTry });
       }

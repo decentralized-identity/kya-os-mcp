@@ -3,13 +3,13 @@
  * it signs a record once, queues the signed text, and sends it in batches to the address the wallet's
  * DID document names, one wallet and one server to a request. A wallet that kept a record or refused it
  * ends it; a wallet that cannot answer yet leaves it queued, for up to 23 hours. It never throws into
- * the call it records, and one wallet that does not answer holds up no other.
+ * the call it records, and one wallet that does not answer holds up no other. Whose turn it is, how long
+ * anything waits, how much a request carries and when a pass runs have files of their own beside this one.
  */
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { logger } from '../../logging/index.js';
 import type { AgentIdentity } from '../../providers/base.js';
 import {
-  CALL_RECORD_MAX_BODY_BYTES,
   canonicalArgumentsOf,
   createCallRecordSender,
   createMemoryCallRecordStore,
@@ -19,6 +19,7 @@ import {
   type CallRecordStore,
 } from '../index.js';
 import { anAgent, NOW, SHOP, serverAt } from './helpers/grant-requests.js';
+import { dueAt } from './helpers/call-record-due.js';
 import { keepsAll, testWallets, type SentRequest, type TestWallets, type WalletAnswer } from './helpers/call-record-wallets.js';
 
 const WALLET = 'did:web:wallet.example';
@@ -213,15 +214,6 @@ describe('the batches', () => {
     await sender.flush();
     expect(wallets.sent.map(({ records }) => records.length).sort((a, b) => b - a)).toEqual([100, 100, 30]);
   });
-
-  it('stop at 256 KiB of body, when that comes first', async () => {
-    const long = `urn:example:${'a'.repeat(1900)}`;
-    await Promise.all(Array.from({ length: 100 }, (_, n) => sender.record(call({ grant: `${long}${n}` }), signer())));
-    await sender.flush();
-    expect(wallets.sent.length).toBeGreaterThan(1);
-    expect(wallets.sent.every(({ bytes, records }) => bytes <= CALL_RECORD_MAX_BODY_BYTES && records.length <= 100)).toBe(true);
-    expect(wallets.sent.reduce((total, { records }) => total + records.length, 0)).toBe(100);
-  });
 });
 
 describe('what the wallet answers', () => {
@@ -235,35 +227,34 @@ describe('what the wallet answers', () => {
     const next = await fate(() => results({ status: 'kept' }, { status: 'refused', fault: 'unknown_grant' }, { status: 'later', retryAfter: 37 }));
     expect(next).toBe(NOW + 37);
     expect(dropped).toEqual([{ grant: grantN(1), why: 'refused' }]);
-    expect((await store.due(NOW + 37, 10)).map(({ jws }) => payloadOf(jws).grant)).toEqual([grantN(2)]);
+    expect((await dueAt(store, NOW + 37)).map(({ jws }) => payloadOf(jws).grant)).toEqual([grantN(2)]);
   });
 
   it('takes a status it does not know, and a result that is missing, as later', async () => {
     await fate(() => results({ status: 'kept' }, { status: 'maybe' }));
-    expect((await store.due(NOW + 99_999, 10)).map(({ jws }) => payloadOf(jws).grant)).toEqual([grantN(1), grantN(2)]);
+    expect((await dueAt(store, NOW + 99_999)).map(({ jws }) => payloadOf(jws).grant)).toEqual([grantN(1), grantN(2)]);
   });
 
-  it.each([['seconds', '45', NOW + 45], ['a date', new Date((NOW + 90) * 1000).toUTCString(), NOW + 90]])('on 429 and 503 keeps every record and waits as Retry-After says, in %s', async (_what, header, at) => {
+  it.each([
+    ['seconds', '45', NOW + 45],
+    ['a date', new Date((NOW + 90) * 1000).toUTCString(), NOW + 90],
+    ['no time at all', '0', NOW + 1],
+    ['a date that has passed', new Date((NOW - 90) * 1000).toUTCString(), NOW + 1],
+  ])('on 429 and 503 keeps every record and waits as Retry-After says, in %s', async (_what, header, at) => {
     for (const status of [429, 503]) {
       store = createMemoryCallRecordStore();
       sender = makeSender();
       expect(await fate(() => ({ status, headers: { 'retry-after': header } }))).toBe(at);
-      expect(await store.due(at - 1, 10)).toEqual([]);
-      expect(await store.due(at, 10)).toHaveLength(3);
+      expect(await dueAt(store, at - 1)).toEqual([]);
+      expect(await dueAt(store, at)).toHaveLength(3);
     }
   });
 
   it.each([400, 415])('on %s makes just one attempt and defers the endpoint', async (status) => {
     expect(await fate(() => ({ status }), 100)).toBe(NOW + 30);
     expect(wallets.sent).toHaveLength(1);
-    expect(await store.due(NOW + 30, 100)).toHaveLength(100);
+    expect(await dueAt(store, NOW + 30)).toHaveLength(100);
     expect(dropped).toEqual([]);
-  });
-
-  it('bounds the number of splits for persistent 413 responses', async () => {
-    expect(await fate(() => ({ status: 413 }), 100)).toBeGreaterThan(NOW);
-    expect(wallets.sent.length).toBeLessThanOrEqual(15);
-    expect((await store.due(NOW + 100, 100)).length + dropped.length).toBe(100);
   });
 
   it('preserves the wallet backoff across fresh rows from other issuers and sender restarts', async () => {
@@ -274,7 +265,7 @@ describe('what the wallet answers', () => {
     await restarted.record(call({ wallet: OTHER_WALLET }), signer());
     expect(await restarted.flush()).toBe(NOW + 1800);
     expect(wallets.sent.map(({ url }) => url)).toEqual(['https://wallet.example/api/call-records', 'https://other-wallet.example/api/call-records']);
-    expect(await store.due(NOW + 1800, 10)).toHaveLength(4);
+    expect(await dueAt(store, NOW + 1800)).toHaveLength(4);
   });
 
   it('keeps private data out of logs even if a provider throws the body of a request', async () => {
@@ -297,11 +288,11 @@ describe('what the wallet answers', () => {
     ['a 500', () => ({ status: 500 })],
     ['a redirect', () => ({ status: 302, headers: { location: 'https://elsewhere.example/' } })],
     ['an answer that is no JSON', () => ({ status: 200, body: '<html>' })],
-    ['an answer longer than 64 KiB', () => ({ status: 200, body: 'x'.repeat(70_000) })],
+    ['an answer longer than 64 KiB', () => ({ status: 200, body: { results: Array(3).fill({ status: 'kept' }), more: 'x'.repeat(65_536) } })],
   ])('keeps every record after %s, to be tried again', async (_what, answer) => {
     const next = await fate(answer as () => WalletAnswer);
     expect(next).toBeGreaterThan(NOW);
-    expect(await store.due(next!, 10)).toHaveLength(3);
+    expect(await dueAt(store, next!)).toHaveLength(3);
   });
 
   it('keeps every record when the wallet does not answer in time, and a wallet that does not answer holds up no other', async () => {
@@ -312,7 +303,7 @@ describe('what the wallet answers', () => {
     await sender.flush();
     expect(Date.now() - started).toBeLessThan(2000);
     expect(wallets.sent.map(({ url }) => url).sort()).toEqual(['https://other-wallet.example/api/call-records', 'https://wallet.example/api/call-records']);
-    expect(await store.due(NOW + 99_999, 10)).toHaveLength(1);
+    expect(await dueAt(store, NOW + 99_999)).toHaveLength(1);
   });
 
   it('keeps a wallet whose document cannot be read, and drops the records of a wallet that names no address', async () => {
@@ -321,7 +312,7 @@ describe('what the wallet answers', () => {
     await sender.record(call({ grant: grantN(2), wallet: 'did:web:missing.example' }), signer());
     await sender.flush();
     expect(dropped).toEqual([{ grant: call().grant, why: 'no_address' }]);
-    expect(await store.due(NOW + 99_999, 10)).toHaveLength(1);
+    expect(await dueAt(store, NOW + 99_999)).toHaveLength(1);
     expect(wallets.sent).toEqual([]);
   });
 
@@ -374,7 +365,7 @@ describe('the queue', () => {
     await small.stopped({ wallet: WALLET, grant: grantN(0), agent, at: NOW }, signer());
     for (let n = 1; n <= 4; n += 1) await small.record(call({ grant: grantN(n) }), signer());
     expect(dropped).toEqual([{ grant: grantN(1), why: 'queue_full' }, { grant: grantN(2), why: 'queue_full' }]);
-    expect((await store.due(NOW, 10)).map(({ event }) => event)).toEqual(['stopped', 'call', 'call']);
+    expect((await dueAt(store, NOW)).map(({ event }) => event)).toEqual(['stopped', 'call', 'call']);
   });
 
   it('includes a record submitted between two overlapping flushes', async () => {
@@ -412,74 +403,5 @@ describe('the queue', () => {
     } finally {
       vi.useRealTimers();
     }
-  });
-});
-
-describe('a pass of the sender', () => {
-  it('lets a record for a healthy wallet go out soon, though another wallet\'s retry is an hour away', async () => {
-    vi.useFakeTimers({ now: NOW * 1000 });
-    try {
-      wallets.add(WALLET, { answer: () => ({ status: 429, headers: { 'retry-after': '1800' } }) });
-      const own = createCallRecordSender({ secret: SECRET, fetchProvider: wallets.provider });
-      await own.record(call(), signer());
-      await vi.advanceTimersByTimeAsync(1_500);
-      expect(wallets.sent.map(({ url }) => url)).toEqual(['https://wallet.example/api/call-records']);
-      await own.record(call({ grant: grantN(2), wallet: OTHER_WALLET }), signer());
-      await vi.advanceTimersByTimeAsync(5_000);
-      expect(wallets.sent.map(({ url }) => url)).toEqual(['https://wallet.example/api/call-records', 'https://other-wallet.example/api/call-records']);
-    } finally {
-      vi.useRealTimers();
-    }
-  });
-
-  it.each([
-    ['a 429', () => ({ status: 429, headers: { 'retry-after': '60' } }) as WalletAnswer, 60],
-    ['a 503', () => ({ status: 503 }) as WalletAnswer, 30],
-    ['no answer', () => 'hang' as WalletAnswer, 30],
-    ['an answer that cannot be read', () => ({ status: 200, body: '<html>' }) as WalletAnswer, 30],
-  ])('stops sending to a wallet after %s, and keeps what it did not send for later', async (_what, answer, wait) => {
-    wallets.add(WALLET, { answer });
-    for (let n = 0; n < 250; n += 1) await sender.record(call({ grant: grantN(n) }), signer());
-    const next = await sender.flush();
-    expect(wallets.sent).toHaveLength(1);
-    expect(next).toBe(NOW + wait);
-    expect(await store.due(NOW + wait - 1, 1000)).toEqual([]);
-    expect(await store.due(NOW + wait, 1000)).toHaveLength(250);
-  });
-
-  it('says when to try again after it failed to read what was due, and goes on at the next pass', async () => {
-    let failures = 1;
-    const flaky = { ...store, due: (now: number, limit: number) => (failures-- > 0 ? Promise.reject(new Error('disk gone')) : store.due(now, limit)) } as CallRecordStore;
-    const own = makeSender({ store: flaky });
-    await own.record(call(), signer());
-    const next = await own.flush();
-    expect(next).toBeGreaterThan(NOW);
-    expect(warn).toHaveBeenCalled();
-    expect(JSON.stringify(warn.mock.calls)).not.toContain('disk gone');
-    expect(await own.flush()).toBeUndefined();
-    expect(wallets.sent).toHaveLength(1);
-  });
-
-  it('logs what a wallet\'s group failed with, and keeps its records', async () => {
-    wallets.add(WALLET, { answer: () => ({ status: 503 }) });
-    const broken = { ...store, later: async () => { throw new Error('store refused'); } } as CallRecordStore;
-    const own = makeSender({ store: broken });
-    await own.record(call(), signer());
-    await expect(own.flush()).resolves.toBeDefined();
-    expect(warn).toHaveBeenCalled();
-    expect(JSON.stringify(warn.mock.calls)).not.toContain('store refused');
-  });
-});
-
-describe('a stop the sender could not keep', () => {
-  it('is told again by the next call, and once kept is not told again', async () => {
-    let failures = 1;
-    const flaky = { ...store, put: (rows: Parameters<CallRecordStore['put']>[0], max: number) => (failures-- > 0 ? Promise.reject(new Error('disk full')) : store.put(rows, max)) } as CallRecordStore;
-    const own = makeSender({ store: flaky });
-    const stop = { wallet: WALLET, grant: call().grant, agent, at: NOW };
-    expect(await own.stopped(stop, signer())).toBe(false);
-    expect(await own.stopped(stop, signer())).toBe(true);
-    expect(await own.stopped(stop, signer())).toBe(true);
-    expect(await store.due(NOW, 10)).toHaveLength(1);
   });
 });

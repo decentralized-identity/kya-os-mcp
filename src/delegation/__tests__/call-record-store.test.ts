@@ -5,6 +5,7 @@
  */
 import { describe, expect, it } from 'vitest';
 import { callRecordRow, createMemoryCallRecordStore, signCallRecord, type CallRecordRow } from '../index.js';
+import { dueAt } from './helpers/call-record-due.js';
 import { serverAt, NOW, SHOP, WALLET, anAgent } from './helpers/grant-requests.js';
 
 const row = (n: number, changed: Partial<CallRecordRow> = {}): CallRecordRow => ({
@@ -16,7 +17,7 @@ describe('createMemoryCallRecordStore', () => {
     const store = createMemoryCallRecordStore();
     await store.put([row(1), row(2)], 10);
     await store.put([row(1, { jws: 'other' })], 10);
-    expect((await store.due(5000, 10)).map(({ jws }) => jws)).toEqual(['jws-1', 'jws-2']);
+    expect((await dueAt(store, 5000)).map(({ jws }) => jws)).toEqual(['jws-1', 'jws-2']);
   });
 
   it('drops the oldest over the limit, and gives back what it dropped', async () => {
@@ -24,23 +25,46 @@ describe('createMemoryCallRecordStore', () => {
     await store.put([row(1), row(2)], 3);
     const dropped = await store.put([row(3), row(4)], 3);
     expect(dropped.map(({ jws }) => jws)).toEqual(['jws-1']);
-    expect((await store.due(5000, 10)).map(({ jws }) => jws)).toEqual(['jws-2', 'jws-3', 'jws-4']);
+    expect((await dueAt(store, 5000)).map(({ jws }) => jws)).toEqual(['jws-2', 'jws-3', 'jws-4']);
   });
 
-  it('gives the rows due now, oldest first, at most the limit asked', async () => {
+  it('gives the rows of a queue due now, its stops first and then the oldest, at most the limit asked', async () => {
     const store = createMemoryCallRecordStore();
-    await store.put([row(1, { nextTry: 50 }), row(2), row(3, { nextTry: 10 })], 10);
-    expect((await store.due(20, 10)).map(({ jws }) => jws)).toEqual(['jws-2', 'jws-3']);
-    expect((await store.due(100, 2)).map(({ jws }) => jws)).toEqual(['jws-1', 'jws-2']);
+    const queue = { iss: row(1).iss, wallet: row(1).wallet };
+    const due = async (now: number, limit: number) => (await store.due(queue, now, limit)).map(({ jws }) => jws);
+    await store.put([row(1, { nextTry: 50 }), row(2), row(3, { nextTry: 10 }), row(4, { event: 'stopped' }), row(5, { wallet: 'other' }), row(6, { iss: 'other' })], 10);
+    expect(await due(20, 10)).toEqual(['jws-4', 'jws-2', 'jws-3']);
+    expect(await due(100, 3)).toEqual(['jws-4', 'jws-1', 'jws-2']);
+    expect(await store.due({ iss: 'nobody', wallet: queue.wallet }, 100, 10)).toEqual([]);
+  });
+
+  it('names each server and wallet with a row due once, and none of a wallet that is deferred', async () => {
+    const store = createMemoryCallRecordStore();
+    const [shop, wallet] = [row(1).iss, row(1).wallet];
+    await store.put([row(1), row(2), row(3, { wallet: 'other' }), row(4, { iss: 'did:web:second.example' }), row(5, { iss: 'did:web:later.example', nextTry: 900 })], 10);
+    expect(await store.queues(20)).toEqual([{ iss: shop, wallet }, { iss: shop, wallet: 'other' }, { iss: 'did:web:second.example', wallet }]);
+    await store.defer(wallet, 100);
+    expect(await store.queues(20)).toEqual([{ iss: shop, wallet: 'other' }]);
+    expect(await store.queues(900)).toHaveLength(4);
+  });
+
+  it('names the queue whose row has been due longest first', async () => {
+    const store = createMemoryCallRecordStore();
+    const at = (n: number, nextTry: number) => row(n, { iss: `did:web:shop-${n}.example`, nextTry });
+    await store.put([at(3, 20), at(1, 15), at(2, 10), { ...at(4, 40), iss: 'did:web:shop-1.example' }], 10);
+    const order = async () => (await store.queues(100)).map(({ iss }) => iss.slice('did:web:shop-'.length)[0]);
+    expect(await order()).toEqual(['2', '1', '3']);
+    await store.later([{ key: at(2, 10).key, nextTry: 90 }]);
+    expect(await order()).toEqual(['1', '3', '2']);
   });
 
   it('ends a row done, and puts one later with one more try', async () => {
     const store = createMemoryCallRecordStore();
     await store.put([row(1), row(2)], 10);
     await store.done([row(1).key]);
-    await store.later([row(2).key], 900);
-    expect(await store.due(500, 10)).toEqual([]);
-    expect(await store.due(900, 10)).toMatchObject([{ jws: 'jws-2', tries: 1, nextTry: 900 }]);
+    await store.later([{ key: row(2).key, nextTry: 900 }]);
+    expect(await dueAt(store, 500)).toEqual([]);
+    expect(await dueAt(store, 900)).toMatchObject([{ jws: 'jws-2', tries: 1, nextTry: 900 }]);
   });
 
   it('drops the oldest calls first, and a stop only when no call is left', async () => {
@@ -48,9 +72,9 @@ describe('createMemoryCallRecordStore', () => {
     await store.put([row(1), row(2, { event: 'stopped' }), row(3)], 3);
     const dropped = await store.put([row(4)], 3);
     expect(dropped.map(({ jws }) => jws)).toEqual(['jws-1']);
-    expect((await store.due(5000, 10)).map(({ jws }) => jws)).toEqual(['jws-2', 'jws-3', 'jws-4']);
+    expect((await dueAt(store, 5000)).map(({ jws }) => jws)).toEqual(['jws-2', 'jws-3', 'jws-4']);
     expect((await store.put([row(5), row(6)], 3)).map(({ jws }) => jws)).toEqual(['jws-3', 'jws-4']);
-    expect((await store.due(5000, 10)).map(({ jws }) => jws)).toEqual(['jws-2', 'jws-5', 'jws-6']);
+    expect((await dueAt(store, 5000)).map(({ jws }) => jws)).toEqual(['jws-2', 'jws-5', 'jws-6']);
   });
 
   it('applies its limit to each server: one busy server fills its own share, and another\'s stop survives', async () => {
@@ -60,15 +84,15 @@ describe('createMemoryCallRecordStore', () => {
     await store.put([quiet(100, { event: 'stopped' }), quiet(101)], 3);
     const dropped = await store.put(Array.from({ length: 10 }, (_, n) => busy(n)), 3);
     expect(dropped.map(({ iss }) => iss)).toEqual(Array(7).fill('did:web:busy.example'));
-    expect((await store.due(5000, 20)).map(({ jws }) => jws).filter((jws) => ['jws-100', 'jws-101'].includes(jws))).toEqual(['jws-100', 'jws-101']);
-    expect((await store.due(5000, 20)).filter(({ iss }) => iss === 'did:web:busy.example')).toHaveLength(3);
+    expect((await dueAt(store, 5000)).map(({ jws }) => jws).filter((jws) => ['jws-100', 'jws-101'].includes(jws))).toEqual(['jws-100', 'jws-101']);
+    expect((await dueAt(store, 5000)).filter(({ iss }) => iss === 'did:web:busy.example')).toHaveLength(3);
   });
 
   it('keeps a stop of the busy server too, until no call of its own is left', async () => {
     const store = createMemoryCallRecordStore();
     const busy = (n: number, changed: Partial<CallRecordRow> = {}) => row(n, { iss: 'did:web:busy.example', ...changed });
     await store.put([busy(1, { event: 'stopped' }), ...Array.from({ length: 5 }, (_, n) => busy(10 + n))], 3);
-    expect((await store.due(5000, 20)).map(({ event }) => event).sort()).toEqual(['call', 'call', 'stopped']);
+    expect((await dueAt(store, 5000)).map(({ event }) => event).sort()).toEqual(['call', 'call', 'stopped']);
   });
 
   it('drops the oldest stop when only stops are held', async () => {
@@ -93,10 +117,10 @@ describe('createMemoryCallRecordStore', () => {
     await store.defer(row(1).wallet, 100);
     await store.defer(row(1).wallet, 80);
     await store.put([row(3), row(4, { wallet: 'other' })], 10);
-    expect(await store.due(99, 10)).toEqual([row(4, { wallet: 'other' })]);
+    expect(await dueAt(store, 99)).toEqual([row(4, { wallet: 'other' })]);
     await store.done([row(4).key]);
     expect(await store.next()).toBe(100);
-    expect((await store.due(100, 10)).map(({ tries }) => tries)).toEqual([0, 0]);
+    expect((await dueAt(store, 100)).map(({ tries }) => tries)).toEqual([0, 0]);
     await store.done([row(1).key, row(3).key]);
     expect(await store.next()).toBe(1000);
   });
@@ -104,7 +128,7 @@ describe('createMemoryCallRecordStore', () => {
   it('answers for a key it does not hold', async () => {
     const store = createMemoryCallRecordStore();
     await expect(store.done(['nothing'])).resolves.toBeUndefined();
-    await expect(store.later(['nothing'], 5)).resolves.toBeUndefined();
+    await expect(store.later([{ key: 'nothing', nextTry: 5 }])).resolves.toBeUndefined();
   });
 });
 

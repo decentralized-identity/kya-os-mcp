@@ -1030,9 +1030,24 @@ Use a fresh queue for consented records. Disable dispatch and discard outstandin
 a deployment. A report from a previously authorized call can arrive after the person stops the grant.
 The sender does not consult the wallet on the tool path.
 
-A flush includes signing and enqueue work already submitted. It reads up to 1,000 due rows, processes up to
-eight wallets concurrently and returns the next due time in whole epoch seconds. Schedule again if more
-work is due. Use the opaque row key from `callRecordRow`, scoped by server, wallet, event, record ID and grant.
+A flush includes signing and enqueue work already submitted. It returns the next due time in whole epoch
+seconds. Schedule again if more work is due.
+
+Make one sender and keep it for as long as the process lives, since it remembers who had a turn and which wallet failed.
+One store may hold the records of many servers, as a gateway's does.
+What one server has for one wallet is a queue of its own.
+In a flush each wallet goes round its queues, one batch each, and the queue that had no turn for longest goes first, in this flush and in the next.
+At most eight requests run at once, four of them to one wallet.
+A wallet has one at a time until it answers, and those that failed when last asked share two of the eight.
+A flush starts no request after ten seconds, and what is still due then waits for the next one.
+So neither a busy server nor a wallet that is slow or gone holds up another.
+
+A store names the queues with records due, the one that has waited longest first (`queues(now)`), and gives the rows of one, its stops first and then the oldest (`due(queue, now, limit)`).
+Its `next()` counts a row of a deferred wallet as due when the deferral ends.
+The sender calls a store many times at once, and a call that takes longer than its `timeoutMs` counts as failed.
+A store that keeps everything in one document takes the calls one after another.
+
+Use the opaque row key from `callRecordRow`, scoped by server, wallet, event, record ID and grant.
 `defer(wallet, until)` preserves a wallet's retry deadline across new arrivals and restarts.
 The default limit is 10,000 records per server. Overflow drops older calls before stops.
 Servers without a public DID host send nothing. For a non-exportable signing key, supply
@@ -1054,9 +1069,12 @@ The answer is a 200 with `{ "results": [...] }`, one result for each record, in 
 
 The faults a wallet gives are those of `readCallRecord` and `callRecordFault`, and `not_signed`, `server_not_on_web` and `too_many`.
 A 429 or 503 pauses the wallet, including newly arriving rows, until its retry deadline.
-Honor `Retry-After` as seconds or an HTTP date, capped at one hour. Otherwise back off from 30 seconds to an hour.
-A 413 splits a batch with a limit of seven splits per wallet per pass. A single oversized record is dropped.
-A 400, 415, other unrecognized response or network failure pauses delivery to that wallet without splitting.
+Honor `Retry-After` as seconds or an HTTP date, capped at one hour. Otherwise pause for 30 seconds, doubling to five minutes.
+A wallet may ask for less than 30 seconds once. A record, or a wallet, that is put off again waits at least that long.
+After a 413 that server's requests to the wallet carry half as many records, for five minutes.
+A record that gets a 413 by itself is dropped.
+After a 400, a 415, another answer the sender does not know or none at all, the records of that request wait for 30 seconds, doubling to five minutes, and are not split.
+The wallet itself is paused in the same way only if it has answered no request yet, or none since it last failed, or if four in a row fail.
 A sender keeps a record for 23 hours and then drops it, an hour before the wallet's 24 are out, so its last try is never late.
 
 A record sent again, character for character, is answered `kept` without another signature check, so a sender that lost the answer sends the batch again.

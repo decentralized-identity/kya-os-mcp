@@ -5,12 +5,48 @@
 Version: 1.18.0
 Status: Stable
 
-This document is for anyone implementing KYA-OS or checking an implementation, and nothing needs to be read before it.
-Read it first to choose the level you are building to, then read [SPEC.md](./SPEC.md) and the specifications the [README](./README.md#start-here) lists after it.
-
----
-
 ## Overview
+
+| | Question | Purpose |
+|---|---|---|
+| **Core** | Do I conform to KYA-OS? | Baseline interoperability |
+| **Adversarial** | How robust is my implementation? | Additional assurance |
+| **Profiles** | Which capabilities do I support? | Capability-specific checks |
+
+Start with `pnpm run conformance --tier core` in the SDK checkout to try the reference verifier. [Connect your own verifier](#running-the-harness-against-your-implementation) to test your code.
+
+### Two-Tier Conformance Model (Suite 1.18.0+)
+
+The [suite manifest](./conformance/SUITE-MANIFEST.json) pins the Core and full vector sets. A claim requires every vector in the stated run to pass with no skips. Correctly rejecting invalid input counts as a pass.
+
+| Conformance claim | Run | Required result | Manifest hash |
+|---|---|---:|---|
+| **KYA-OS Core Conformant** | `--tier core` | 86/86 | `coreVectorSetHash` |
+| **KYA-OS Adversarially Hardened** | `--tier all` | 667/667 | `fullVectorSetHash` (`vectorSetHash`) |
+
+`--tier adversarial` runs only the 581 additional cases. For the hardened claim, run the full suite so the same implementation passes both tiers. The TypeScript harness and the Python verifier both default to `--tier all`. The independent Core hash stays stable when only Adversarial cases change.
+
+### Core verification requirements
+
+Both v1.18.0 claims include all [86 Core cases](./conformance/core-tier.json). Alongside identity, proofs, delegation, status, MCP and negotiation, **23 cases in three categories** check how a verifier handles evidence it receives. Match the expected decision and any required report fields for each case.
+
+| Category | Accept | Reject | What the verifier checks |
+|---|---:|---:|---|
+| [Entity Card](./conformance/vectors/entity-card.json) | 6 | 4 | Card structure, accountability and delegation validity |
+| [Card proof](./conformance/vectors/card-proof.json) | 2 | 5 | Signature, request binding, audience, key and validity window |
+| [Audit integrity](./conformance/vectors/audit-integrity.json) | 2 | 4 | Event digests, inclusion proofs and checkpoint consistency |
+
+A verifier can pass without issuing Cards or operating an audit journal. It cannot skip these cases or reject all supplied evidence. A partial run can document the categories tested, but cannot establish either claim.
+
+The [Entity Card and audit specifications](./SPEC.md#modular-specification-profiles) remain optional to adopt. [Card assurance](#entity-card-conformance) and [audit assurance](#audit-assurance-profile-conformance) require separate evidence. Protocol levels retain their own requirements, including Level 3 audit logging (L3.26).
+
+### Testing a capability
+
+Choose a [profile](./conformance/PROFILES.md) to check MCP Binding, Entity Card, Audit Integrity or Workload Identity across both tiers. For example, `--profile mcp` runs seven MCP verifier cases. A profile pass covers only the selected behavior. It cannot establish either suite claim.
+
+A feature can be optional to adopt and have mandatory tests once you claim support. For example, a [workload verifier](#workload-identity-profile-conformance) needs all 71 of its cases, even though they are in the Adversarial tier.
+
+### Protocol levels
 
 This document defines three compliance levels for KYA-OS implementations. Each level builds on the previous, with increasing capability requirements. Implementations MUST pass all tests for a given level to claim conformance at that level.
 
@@ -26,17 +62,6 @@ names L1–L3. A conformance claim MUST name its ladder:
 A bare "L2" is ambiguous; write "Core L2", "Card L2", or "AAP-2".
 
 > **v2.0 Naming Clarification:** Ahead of KYA-OS v2.0, the two overlapping `L1–L3` ladders are disambiguated explicitly in conformance statements as **Protocol Core L1–L3** (legacy session/delegation primitives) vs. **Entity Card Assurance L1–L3** (identity/attestation tier on `EntityCard`), while auditability remains **AAP-0 … AAP-4**.
-
-### Two-Tier Conformance Model (Suite 1.18.0+)
-
-To make independent implementations in Go, Rust, Python, or Java immediately approachable without weakening adversarial security verification, the 667-vector suite is partitioned into two cryptographically pinned tiers (`conformance/core-tier.json` and `conformance/SUITE-MANIFEST.json`):
-
-| Conformance Claim / Badge | Tier Flag | Vectors | Dual Hash Pin | What It Certifies |
-|---|---|---:|---|---|
-| **KYA-OS Core Conformant** | `--tier core` | **86** | `coreVectorSetHash` | Positive paths + essential security rejections across `did:key`, `did:web`, SEP-2133 negotiation, Entity Cards, `org.kya-os/proof.v1` + `cnf.jkt`, multi-hop attenuated delegation + parent commitments, Bitstring Status Lists, bidirectional request/response proofs, and RFC 9162 audit integrity (including checkpoint equivocation & inclusion tampering). |
-| **KYA-OS Adversarially Hardened** | `--tier all` (Tier A + Tier B) | **667** (86 + 581) | `fullVectorSetHash` (`vectorSetHash`) | Everything in Core **plus** all 581 Tier-B vectors: optional `did:webvh` log-history/witness/deactivation vectors, optional `SPEC-WORKLOAD.md` workload-identity and agent-deployment vectors, all 271 Entity Card KYC/KYB attestation precedence permutations, deep JSON/UTF-16/number-precision/base64url spare-bit parser differentials, small-order Ed25519 keys, and legacy 1.x compatibility cases. |
-
-Both the TypeScript harness (`tsx conformance/bin.ts --tier core|adversarial|all`) and the zero-dependency Python verifier (`python3 conformance/verify.py --tier core|adversarial|all`) accept `--tier` and default to `all`. Modifying a Tier-B adversarial vector never alters `coreVectorSetHash`, giving second-language implementers a stable, independently pinned Core target.
 
 ---
 
@@ -547,7 +572,7 @@ It carries fully-formed signed artifacts, so it is reproducible against any impl
 | `vectors/signed-proof-key-relationship.json` | Detached proof key retrieval from the signer's `assertionMethod` (SPEC.md §7.2) | referenced or embedded assertion key; no `kid` with a usable first assertion entry | authentication-only or unlisted key, duplicate definition, foreign controller or document, foreign `kid`, unusable first assertion entry |
 | `vectors/signed-proof-request-binding.json` | A holder's request proof and the delegation presented beside it (SPEC.md §7.8) | proof whose protected header states the digest of the credential presented, as an object or as a VC-JWT, or beside a copy that differs in nothing signed; proof that states `none` for a call that presents none | proof beside another delegation of its holder, one issued again under the same id, or the same one in another form; statement in upper case or in an array; statement changed, or removed, after signing; header that holds the parameter twice; signed `delegationRef` of another credential; for a verifier that requires naming, a proof that states `none` beside a credential, or states nothing |
 | `vectors/delegation-chain-parent-commitment.json` | Delegation chain verification: a re-delegation's commitment to its parent (SPEC.md §6.2) | re-delegation that states the digest of its parent, or states none | the same re-delegation under a parent issued again under the same id, one that states `null`, a delegation with no parent that states one |
-| `vectors/audit-integrity.json` | Audit JCS + domain-separated hashing + RFC 9162 | fixed Unicode event, leaf/root, inclusion and consistency paths | mutated event/proof relationships are exercised by the audit unit suites |
+| `vectors/audit-integrity.json` | Audit JCS + domain-separated hashing + RFC 9162 | fixed Unicode event, leaf/root, inclusion and consistency paths | mutated event digest, root or inclusion proof, conflicting checkpoints, incorrect JCS key ordering |
 | `vectors/negotiation.json` | MCP extension admission gate (`org.kya-os/decentralized-authority`) | declared and malformed-degrades-to-core (optional server); empty-object and initialize-era declarations, `server/discover` exemption (required server) | absent against a required server (`-32021`), present-but-malformed against a required server (`-32602`, malformed_declaration) |
 | `vectors/agent-deployment.json` | Agent deployment credentials (SPEC-WORKLOAD.md §4 to §6) | from the Responsible Party named, from a deployment issuer, from an issuer accepted or believed where no party is named; members the schema does not name; a window that starts or ends at the clock, or ends at its proof's `expires` | each case of §6.1 rule 1, one at a time; each issuer §5.2 does not believe, and a configuration that does not answer; each failure of the proof, by its code; a window passed by 601 seconds or by half a millisecond, and a clock that fails; another agent or workload; credentials that break several rules |
 | `vectors/workload-identity.json` | A workload's identity: JWT-SVIDs, WITs with their WPTs, and X.509-SVIDs (SPEC-WORKLOAD.md §3) | a JWT-SVID; a WIT with its WPT, under a transaction token, by an alias, issued ahead of the clock, at its origin with the host in capitals or the default port stated; an X.509-SVID chain given as data | no form and two; each spelling of a SPIFFE ID §3.2 rule 2 refuses; each cause of no authority vouching, and a bundle at fault; an algorithm no list names; each bound of validity; a WPT for another origin or port, or its path percent-encoded; each binding of a WPT to its request; a WPT presented twice, and a replay record that fails or does not answer; leaves that break X509-SVID §5.2; an unknown critical extension; an expired leaf and an expired anchor |
@@ -712,7 +737,10 @@ The vectors of the workload identity profile are held the same way: each code, a
 
 ```bash
 pnpm install
-pnpm run conformance               # run all vectors, exit non-zero on any mismatch
+pnpm run conformance --tier core         # Core, 86 cases
+pnpm run conformance --tier adversarial  # 581 additional cases only
+pnpm run conformance --tier all          # full suite, 667 cases
+pnpm run conformance --profile mcp       # seven MCP decisions across both tiers
 pnpm exec tsx conformance/bin.ts --category signed-proof   # one category
 pnpm exec tsx conformance/bin.ts --json > report.json
 pnpm run conformance --reference   # the normative suite and the reference suite, which is not normative
@@ -724,13 +752,14 @@ Its JSON records the selection and the normative suite's manifest hashes. These 
 | Report status | Meaning | `allMatched` | `allSelectedPassed` |
 | --- | --- | --- | --- |
 | `pass` | Every selected check ran and matched, at least one ran | true | true |
-| `pass_with_skips` | All executed checks matched and optional categories were skipped | true | false |
+| `pass_with_skips` | All executed checks matched and some checks were skipped | true | false |
 | `no_checks_run` | The selection was empty or every check was skipped | false | false |
 | `fail` | At least one mismatch or adapter error, regardless of skips | false | false |
 
-For an adapter that implements only some profiles, report `executed`, `skipped` and `skippedCategories`. A filtered pass covers that selection alone.
+For a partial adapter, report `executed`, `skipped` and `skippedCategories`. A filtered pass covers that selection alone.
+For example, if the verifier passes every other Core case but omits the three Card and audit methods, the report shows 63 passes, 23 skips and `pass_with_skips`. Here `allMatched` is true while `allSelectedPassed` is false.
 Before claiming a tier, compare the executed IDs and expected outcomes against that exact pinned tier. Every required ID must appear once and pass. Reference-only results do not count toward a normative claim.
-The Python verifier's `--tier` option filters cross-language checks, some of which aggregate several vectors. Its output is not a per-vector conformance report.
+Run `python3 conformance/verify.py --tier core` for the corresponding cross-language checks. Some of these checks aggregate several vectors. Its output is not a per-vector conformance report.
 
 CI runs this on every push/PR (the **Protocol Conformance Harness** job).
 
@@ -770,7 +799,7 @@ Each holds a server's response proof that names the request proof its call carri
 The Python cross-language check holds every response proof vector to its verdict and reason, and reproduces the digest of SPEC.md Appendix C.6.
 Suite 1.16.0 adds the did:webvh vectors, thirty-nine in four files, for 270 vectors total (SPEC-ENTITY-CARD.md §5.1, §5.5).
 `did-webvh-resolution.json` is a new category, `did-webvh-resolution`, with an adapter method of its own, `resolveDidWebvh`.
-Every adapter MUST implement it, an existing one written for suite 1.15.0 or earlier too: such an adapter does not type-check against `conformance/types.ts` until it does, and fails the suite's did:webvh vectors.
+The full `ConformanceAdapter` requires `resolveDidWebvh`. If a partial adapter omits it, the runner skips any selected did:webvh resolution vectors.
 Its input gives the DID, the log served at its `did.jsonl` (absent, the log answers 404), the witness file and the did:web document of the same location where a vector serves them, the key the resolved document must list under `assertionMethod`, and, where a vector asks for them, the time the evidence was signed, a policy that requires witnesses, and a log the verifier read before, whose checks of the method hold whether or not the DID then resolved, so that a log whose last entry deactivates the DID is a version seen.
 An adapter resolves each vector with a store of the versions seen of its own, so that no vector's previous log is a version another vector's resolution has seen, and holds the log to the version it has seen at a signing time too.
 Its thirty-one vectors hold each check of SPEC-ENTITY-CARD.md §5.5 one at a time, a log with a blank line between two entries, and the bound on a log's entries of SPEC.md §4.4.2: every negative breaks one check and keeps the others, the entries after the one changed given the hash and proof they would have had.
@@ -1008,9 +1037,10 @@ The SIGNED public suite manifest published by the Conformance Attestation Progra
 
 ### Running the harness against YOUR implementation
 
-The harness is decoupled from `@kya-os/mcp` through a single documented port,
-`ConformanceAdapter` (`conformance/types.ts`). Implement its methods over your own
-verifier and feed it the same vectors:
+Use `ConformanceAdapter` in [conformance/types.ts](./conformance/types.ts) for your full verifier.
+For a capability, use [`PartialConformanceAdapter`](./conformance/PROFILES.md#test-your-own-verifier)
+with a name and the methods needed for that selection. Both work with `runConformance`.
+The example runs the whole normative suite.
 
 ```ts
 import { loadVectors } from "./conformance/loader.js";
@@ -1035,7 +1065,7 @@ const myAdapter: ConformanceAdapter = {
 
 const report = await runConformance(myAdapter, loadVectors());
 console.log(formatReport(report));
-process.exitCode = report.allMatched ? 0 : 1; // use allSelectedPassed to require zero skips
+process.exitCode = report.allSelectedPassed ? 0 : 1;
 ```
 
 **Adapter contract.** Every method takes a vector's `input` and returns
@@ -1049,7 +1079,11 @@ leaves out a method its implementation has no role for, and the runner skips
 that method's vectors, each with the reason. An adapter that states `roles`,
 such as `["deployment-verifier"]`, has each category of a role it states run,
 and a vector of such a category whose method is missing fails rather than being
-skipped; so does one under a `roles` that is not a list of role names. Methods MUST be
+skipped. Invalid role declarations also fail missing workload checks.
+A skipped Core case prevents both suite claims. A skipped Adversarial case
+prevents the hardened claim.
+
+Methods MUST be
 **fail-closed**: any error, malformed input, or unmet security property maps to
 `{ outcome: "fail" }` — never throw. The runner records a thrown error as a
 harness failure, not a rejection. The reference adapter
@@ -1085,9 +1119,12 @@ It is orthogonal to the legacy session-bound proof — the two coexist, each und
 its OWN distinct `_meta` key (`_meta["org.kya-os/response-proof"]` for the legacy
 session-bound proof, historically `org.kya-os/proof`; `_meta["org.kya-os/request-proof"]`
 for the stateless card proof, whose object carries `prf: "org.kya-os/proof.v1"`),
-and each verifier reads its own key and ignores the other. Its
-conformance vectors live in the SAME harness under two categories, wired to the two
-adapter methods `verifyCardProof` and `verifyEntityCard`.
+and each verifier reads its own key and ignores the other.
+
+The `entity-card` and `card-proof` categories use `verifyEntityCard` and
+`verifyCardProof`. Together they account for 17 Core cases. The Entity Card
+[profile](./conformance/PROFILES.md) also selects the shared
+`signed-proof/response-proof-card` case, bringing its Core selection to 18.
 
 ### `card-proof` — the `org.kya-os/proof.v1` holder-of-key proof
 
@@ -1100,6 +1137,7 @@ pinned `nowMs`/`skewSeconds` window. A conformant `verifyCardProof` MUST recompu
 | Vector | Expected | Property under test |
 |--------|----------|---------------------|
 | `card-proof/valid` | pass | signature + `requestHash` + `audience` + nonce + window + `kid`⇄`did` all hold |
+| `card-proof/no-params` | pass | Only `_meta` appears in `params`, so the proof binds the `tools/list` method alone |
 | `card-proof/tampered-body` | fail | `requestHash` no longer recomputes to the signed value |
 | `card-proof/tampered-signature` | fail | mutated detached-JWS signature fails EdDSA verification |
 | `card-proof/wrong-audience` | fail | `audience` ≠ the verifier (anti-relay / confused-deputy) |

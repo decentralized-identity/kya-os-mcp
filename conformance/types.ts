@@ -18,7 +18,7 @@
  *
  * The first five exercise the LEGACY session-bound primitives (detached
  * `ProofMeta`, `DelegationCredential` + StatusList2021, the DID resolvers). The
- * last two exercise the NEWER Entity Card layer — the stateless
+ * Card categories exercise the Entity Card layer — the stateless
  * `org.kya-os/proof.v1` holder-of-key proof (`card-proof`) and the typed,
  * DID-anchored card (`entity-card`) — which is a distinct, orthogonal profile.
  * `negotiation` exercises the MCP extension admission gate
@@ -27,9 +27,7 @@
  * resolved from its log (SPEC-ENTITY-CARD.md §5.5). `agent-deployment` and
  * `workload-identity` (suite 1.18.0 or later) exercise the workload identity
  * profile (SPEC-WORKLOAD.md): an agent deployment credential (§4 to §6), and a
- * workload's proof of its SPIFFE ID (§3). Their adapter methods are optional,
- * as the profile is, and the runner skips the vectors of an adapter that has
- * none.
+ * workload's proof of its SPIFFE ID (§3).
  */
 export type VectorCategory =
   | 'signed-proof'
@@ -50,7 +48,7 @@ export type ExpectedOutcome = 'pass' | 'fail';
 
 /**
  * Conformance suite tier selector:
- * - `core`: Tier A (KYA-OS Core Conformant) — positive paths and essential security invariants.
+ * - `core`: Tier A (KYA-OS Core Conformant) — all 86 baseline checks.
  * - `adversarial`: Tier B (Adversarial Hardening) — parser differentials, boundary/limit vectors,
  *   optional extensions (e.g. `did:webvh`), and exhaustive KYC/KYB attestation permutations.
  * - `all`: Full suite (Tier A + Tier B).
@@ -818,6 +816,13 @@ export interface NegotiationInput {
 }
 
 /**
+ * A role of SPEC-WORKLOAD.md 1.0.0 that suite 1.18.0 holds in a category of its own: `deployment-verifier`
+ * (`agent-deployment`, {@link ConformanceAdapter.verifyAgentDeployment}) and `workload-verifier`
+ * (`workload-identity`, {@link ConformanceAdapter.verifyWorkloadIdentity}).
+ */
+export type WorkloadRole = 'deployment-verifier' | 'workload-verifier';
+
+/**
  * The contract a third party implements to run the KYA-OS conformance vectors
  * against their own implementation.
  *
@@ -827,13 +832,6 @@ export interface NegotiationInput {
  * `{ outcome: 'fail' }` — they MUST NOT throw. The runner treats a thrown error
  * as a harness failure, not a rejection.
  */
-/**
- * A role of SPEC-WORKLOAD.md 1.0.0 that suite 1.18.0 holds in a category of its own: `deployment-verifier`
- * (`agent-deployment`, {@link ConformanceAdapter.verifyAgentDeployment}) and `workload-verifier`
- * (`workload-identity`, {@link ConformanceAdapter.verifyWorkloadIdentity}).
- */
-export type WorkloadRole = 'deployment-verifier' | 'workload-verifier';
-
 export interface ConformanceAdapter {
   /** Implementation name, surfaced in the runner report. */
   readonly name: string;
@@ -918,3 +916,10 @@ export interface ConformanceAdapter {
    */
   verifyWorkloadIdentity?(input: WorkloadIdentityInput): Promise<AdapterResult>;
 }
+
+/**
+ * For a capability selection, supply a name and the methods it needs.
+ * An omitted method prevents a complete pass if its vectors are selected.
+ * A declared workload role still requires its method.
+ */
+export type PartialConformanceAdapter = Pick<ConformanceAdapter, 'name'> & Partial<Omit<ConformanceAdapter, 'name'>>;

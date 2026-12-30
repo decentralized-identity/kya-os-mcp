@@ -24,7 +24,7 @@
  *   node conformance/suite-hash.mjs --check   # exit non-zero if SUITE-MANIFEST.json does not match
  */
 import { createHash } from 'node:crypto';
-import { readdirSync, readFileSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync, realpathSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -94,50 +94,55 @@ export function computeSuite(vectorsDir = join(HERE, 'vectors'), coreTierPath = 
   };
 }
 
-const mode = process.argv[2] ?? '';
-const computed = computeSuite();
-if (mode === '--json') {
-  // pinnedAt names the release that ships the manifest; `changie merge` moves it to each release.
-  const pkg = JSON.parse(readFileSync(join(HERE, '..', 'package.json'), 'utf8'));
-  const pinnedAt = { package: pkg.name, packageVersion: pkg.version };
-  console.log(JSON.stringify({ ...computed, pinnedAt }, null, 2));
-} else if (mode === '--check') {
-  const manifest = JSON.parse(readFileSync(MANIFEST_PATH, 'utf8'));
-  const pinnedKeys = [
-    'suiteVersion',
-    'vectorSetHash',
-    'fullVectorSetHash',
-    'coreVectorSetHash',
-    'vectorCount',
-    'coreVectorCount',
-    'adversarialVectorCount',
-    'files',
-  ];
-  const mismatched = pinnedKeys.filter(
-    (key) => JSON.stringify(manifest[key]) !== JSON.stringify(computed[key]),
-  );
-  if (mismatched.length > 0) {
-    console.error(`suite-hash: MISMATCH with SUITE-MANIFEST.json on: ${mismatched.join(', ')}`);
-    console.error(`  committed full: ${manifest.vectorSetHash} (${manifest.vectorCount} vectors)`);
-    console.error(`  computed  full: ${computed.vectorSetHash} (${computed.vectorCount} vectors)`);
-    console.error(`  committed core: ${manifest.coreVectorSetHash} (${manifest.coreVectorCount} vectors)`);
-    console.error(`  computed  core: ${computed.coreVectorSetHash} (${computed.coreVectorCount} vectors)`);
-    console.error(
-      'Conformance vectors are immutable at a suiteVersion. If this change is intentional,',
+// Node 20 lacks import.meta.main. Resolve checkout links before comparing the entry point.
+const entry = process.argv[1];
+const isMain = import.meta.main ?? (entry && existsSync(entry) && realpathSync(entry) === fileURLToPath(import.meta.url));
+if (isMain) {
+  const mode = process.argv[2] ?? '';
+  const computed = computeSuite();
+  if (mode === '--json') {
+    // pinnedAt names the release that ships the manifest; `changie merge` moves it to each release.
+    const pkg = JSON.parse(readFileSync(join(HERE, '..', 'package.json'), 'utf8'));
+    const pinnedAt = { package: pkg.name, packageVersion: pkg.version };
+    console.log(JSON.stringify({ ...computed, pinnedAt }, null, 2));
+  } else if (mode === '--check') {
+    const manifest = JSON.parse(readFileSync(MANIFEST_PATH, 'utf8'));
+    const pinnedKeys = [
+      'suiteVersion',
+      'vectorSetHash',
+      'fullVectorSetHash',
+      'coreVectorSetHash',
+      'vectorCount',
+      'coreVectorCount',
+      'adversarialVectorCount',
+      'files',
+    ];
+    const mismatched = pinnedKeys.filter(
+      (key) => JSON.stringify(manifest[key]) !== JSON.stringify(computed[key]),
     );
-    console.error(
-      'bump suiteVersion and regenerate the manifest with `node conformance/suite-hash.mjs --json`.',
+    if (mismatched.length > 0) {
+      console.error(`suite-hash: MISMATCH with SUITE-MANIFEST.json on: ${mismatched.join(', ')}`);
+      console.error(`  committed full: ${manifest.vectorSetHash} (${manifest.vectorCount} vectors)`);
+      console.error(`  computed  full: ${computed.vectorSetHash} (${computed.vectorCount} vectors)`);
+      console.error(`  committed core: ${manifest.coreVectorSetHash} (${manifest.coreVectorCount} vectors)`);
+      console.error(`  computed  core: ${computed.coreVectorSetHash} (${computed.coreVectorCount} vectors)`);
+      console.error(
+        'Conformance vectors are immutable at a suiteVersion. If this change is intentional,',
+      );
+      console.error(
+        'bump suiteVersion and regenerate the manifest with `node conformance/suite-hash.mjs --json`.',
+      );
+      process.exit(1);
+    }
+    console.log(
+      `suite-hash: OK full=${computed.vectorSetHash} core=${computed.coreVectorSetHash} ` +
+        `(suiteVersion ${computed.suiteVersion}, ${computed.coreVectorCount} core + ` +
+        `${computed.adversarialVectorCount} adversarial = ${computed.vectorCount} vectors)`,
     );
-    process.exit(1);
+  } else if (mode === '') {
+    console.log(computed.vectorSetHash);
+  } else {
+    console.error(`suite-hash: unknown flag "${mode}" (expected --json or --check)`);
+    process.exit(2);
   }
-  console.log(
-    `suite-hash: OK full=${computed.vectorSetHash} core=${computed.coreVectorSetHash} ` +
-      `(suiteVersion ${computed.suiteVersion}, ${computed.coreVectorCount} core + ` +
-      `${computed.adversarialVectorCount} adversarial = ${computed.vectorCount} vectors)`,
-  );
-} else if (mode === '') {
-  console.log(computed.vectorSetHash);
-} else {
-  console.error(`suite-hash: unknown flag "${mode}" (expected --json or --check)`);
-  process.exit(2);
 }

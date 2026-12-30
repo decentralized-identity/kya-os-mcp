@@ -125,6 +125,7 @@ CHANGELOG.md says what changed and names the section here that says what to do a
 ## From 1.32.0 to 1.33.0
 
 Existing imports continue to work.
+Two sections above are of this release too: [the clock skew and the signature of a card proof](#the-clock-skew-and-the-signature-of-a-card-proof) and [conformance suite 1.19.0](#conformance-suite-1190).
 A server that does not set `delegation.callRecords` sends nothing, and signs the same requests as before.
 
 ### Telling a person's wallet of an agent's calls

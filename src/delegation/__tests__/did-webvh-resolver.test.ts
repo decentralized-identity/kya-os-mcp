@@ -28,6 +28,7 @@ import {
 
 const updateKey = webvhKey('update-1');
 const otherKey = webvhKey('update-2');
+const nextKey = webvhKey('update-3');
 const firstDocumentKey = webvhKey('document-1');
 const secondDocumentKey = webvhKey('document-2');
 const witnessKey = webvhKey('witness-1');
@@ -216,7 +217,7 @@ describe('DidWebvhResolver', () => {
         created: JANUARY,
         nextKeys: [otherKey],
       });
-      const honoured = await updateWebvhLog(committed, { signer: otherKey, updated: FEBRUARY, updateKeys: [otherKey] });
+      const honoured = await updateWebvhLog(committed, { signer: otherKey, updated: FEBRUARY, updateKeys: [otherKey], nextKeys: [nextKey] });
       expect((await resolveOnce(committed.did, logOf(honoured))).document?.id).toBe(committed.did);
       const broken = structuredClone(honoured.log);
       // Signed by the key it names, so only the commitment is broken.

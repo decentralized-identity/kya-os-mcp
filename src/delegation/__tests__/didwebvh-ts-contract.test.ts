@@ -45,6 +45,7 @@ import {
 
 const updateKey = webvhKey('contract-update-1');
 const otherKey = webvhKey('contract-update-2');
+const nextKey = webvhKey('contract-update-3');
 const documentKey = webvhKey('contract-document-1');
 const witnessKey = webvhKey('contract-witness-1');
 
@@ -192,7 +193,7 @@ describe('the words of each check the wrapper names', { timeout: 30_000 }, () =>
       reason: /an entry names update keys the entry before it did not commit to/,
       make: async () => {
         const committed = await createWebvhLog({ location: { host: 'committed-contract.example.com' }, updateKey, documentKey, created: JANUARY, nextKeys: [otherKey] });
-        const honoured = await updateWebvhLog(committed, { signer: otherKey, updated: FEBRUARY, updateKeys: [otherKey] });
+        const honoured = await updateWebvhLog(committed, { signer: otherKey, updated: FEBRUARY, updateKeys: [otherKey], nextKeys: [nextKey] });
         const broken = structuredClone(honoured.log);
         broken[1]!.parameters.updateKeys = [witnessKey.multikey];
         return { did: committed.did, files: logOf({ did: committed.did, log: await resealed(broken, 1, [witnessKey]) }) };

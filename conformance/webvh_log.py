@@ -11,6 +11,7 @@ with the standard library alone and none of the reference implementation's code:
     - each entry's eddsa-jcs-2022 proof verifies under a did:key that is an update key in force:
       the keys the entry before it left, or, under pre-rotation, the keys the entry names, each
       of which must hash to one the entry before it committed to;
+    - an entry under pre-rotation states its own `nextKeyHashes`, an empty one to end it;
     - each versionTime is a UTC date-time later than the one before;
     - no entry follows a deactivation;
     - a witness threshold an entry is under is met by the approvals of the witness file, a
@@ -203,6 +204,8 @@ def verify_log(did: str, text: str):
             if not _signed(proof, unsigned):
                 raise Refused("proof")
         if number > 1 and next_hashes:
+            if "nextKeyHashes" not in parameters:
+                raise Refused("prerotation")
             if any(_next_key_hash(key) not in next_hashes for key in parameters.get("updateKeys", [])):
                 raise Refused("prerotation")
         if number == 1 or "updateKeys" in parameters:

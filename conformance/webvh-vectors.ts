@@ -37,6 +37,7 @@ import { SUITE_VERSION, writeVectorFile } from './vector-files.js';
 const UPDATE_1 = webvhKey('conformance/update-1');
 const UPDATE_2 = webvhKey('conformance/update-2');
 const UPDATE_3 = webvhKey('conformance/update-3');
+const UPDATE_4 = webvhKey('conformance/update-4');
 const DOCUMENT_1 = webvhKey('conformance/document-1');
 const DOCUMENT_2 = webvhKey('conformance/document-2');
 const DOCUMENT_3 = webvhKey('conformance/document-3');
@@ -56,7 +57,7 @@ interface Logs {
   rotated: WebvhLog;
   /** A DID at a bare host, with one entry listing DOCUMENT_1. */
   bare: WebvhLog;
-  /** A DID whose first entry commits its next update keys to UPDATE_2, and whose second honours it. */
+  /** A DID whose first entry commits its next update keys to UPDATE_2, and whose second honours it and commits the next to UPDATE_4. */
   committed: WebvhLog;
   /** A DID whose first entry names WITNESS, threshold 1. */
   witnessed: WebvhLog;
@@ -79,7 +80,7 @@ async function makeLogs(): Promise<Logs> {
     created: MONTH[0],
     nextKeys: [UPDATE_2],
   });
-  const committed = await updateWebvhLog(firstCommitted, { signer: UPDATE_2, updated: MONTH[1], updateKeys: [UPDATE_2] });
+  const committed = await updateWebvhLog(firstCommitted, { signer: UPDATE_2, updated: MONTH[1], updateKeys: [UPDATE_2], nextKeys: [UPDATE_4] });
   const witnessed = await createWebvhLog({
     location: { host: 'witnessed.example.com' },
     updateKey: UPDATE_1,
@@ -158,7 +159,7 @@ export async function didWebvhResolutionVectorFile(logs: Logs): Promise<VectorFi
     resolution('bad-entry-proof', 'fail', "A second entry whose proof value is the first entry's", "The entry's proof does not verify over it", { did, log: webvhLogText(badProof), key: DOCUMENT_2.multikey }),
     resolution('update-key-not-in-force', 'fail', 'A second entry signed by a key that is not an update key of the log', 'An entry is signed by an update key in force when it is made, or the log is refused', { did, log: webvhLogText(unauthorized), key: DOCUMENT_2.multikey }),
     resolution('update-key-rotated-out', 'fail', 'A fourth entry signed by the update key the third entry replaced', 'An update key the log rotated out signs no later entry', { did, log: webvhLogText(rotatedOutSigner), key: DOCUMENT_2.multikey }),
-    resolution('prerotation-honoured', 'pass', 'A log whose first entry commits its next update key, and whose second entry is signed by it', 'The new update key hashes to one the entry before it committed to', { did: committed.did, log: webvhLogText(committed.log), key: DOCUMENT_1.multikey }),
+    resolution('prerotation-honoured', 'pass', 'A log whose first entry commits its next update key, and whose second entry is signed by it and commits the one after it', 'The new update key hashes to one the entry before it committed to, and the entry states its own nextKeyHashes, as did:webvh v1.0 requires of each entry while pre-rotation is active', { did: committed.did, log: webvhLogText(committed.log), key: DOCUMENT_1.multikey }),
     resolution('prerotation-broken', 'fail', 'A second entry that names, and is signed by, an update key the first entry did not commit to', 'Under pre-rotation, an entry names only update keys the entry before it committed to', { did: committed.did, log: webvhLogText(breaksCommitment), key: DOCUMENT_1.multikey }),
     resolution('version-time-not-increasing', 'fail', 'A second entry made before the first, its hash and proof recomputed', "Each entry's versionTime is later than the one before it", { did, log: webvhLogText(timeBackwards), key: DOCUMENT_1.multikey }),
     resolution('rotated-key-live', 'fail', 'The key the second entry rotated out, asked of a live resolution', 'A live request verifies against the last entry, which no longer lists the key', { did, log, key: DOCUMENT_1.multikey }),

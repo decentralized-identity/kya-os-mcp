@@ -75,7 +75,8 @@ export const ACME_STATUS_URL = 'https://acme.example/status/1';
 
 const ROOT_STATUS_INDEX = 3;
 const LEAF_STATUS_INDEX = 7;
-const VALID_UNTIL = '2027-01-01T00:00:00Z';
+/** Each hop ends a day after the walkthrough starts, so it runs on any date. */
+const VALID_UNTIL = new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString();
 /** A call to `orders.place`. Its arguments are the caller's, so the merchant reads them as unknown. */
 interface OrderCall {
   method: 'tools/call';

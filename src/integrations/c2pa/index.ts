@@ -83,14 +83,25 @@ const assertionSchema = z.object({
   operation: z.literal(TOOL),
   action: z.object({ label: z.literal('c2pa.actions.v2'), index }).strict(),
   evidence: evidenceSchema,
-}).strict().refine(({ delegate, target, action, evidence }) =>
-  delegate === evidence.requestProof.did && target === evidence.requestProof.audience
-  && action.index === evidence.result.structuredContent.edit.index,
-'Delegation selector disagrees with the native evidence');
+}).strict().superRefine(({ delegate, target, action, evidence }, ctx) => {
+  const { did, audience } = evidence.requestProof;
+  const signed = evidence.result.structuredContent.edit.index;
+  const disagree = (path: string[], message: string): void => ctx.addIssue({ code: 'custom', path, message });
+  if (delegate !== did) disagree(['delegate'], `delegate ${delegate} disagrees with the request proof signer ${did}`);
+  if (target !== audience) disagree(['target'], `target ${target} disagrees with the request proof audience ${audience}`);
+  if (action.index !== signed) {
+    disagree(['action', 'index'], `action.index ${action.index} (covered by the C2PA claim signature and any CAWG endorsement) `
+      + `disagrees with edit.index ${signed} (covered by the service response proof)`);
+  }
+});
 
 export type CropAssertion = z.infer<typeof assertionSchema>;
 
-/** Validate the shared carrier before checking native signatures and manifest bindings. */
+/**
+ * Validate the shared carrier before checking native signatures and manifest bindings.
+ * Only this function compares the outer selectors with the evidence, so call it before
+ * findCropBindingMismatch. Its messages say what should cover each index. It checks no signature.
+ */
 export function parseCropAssertion(value: unknown): CropAssertion {
   return assertionSchema.parse(value);
 }
@@ -163,6 +174,7 @@ export type CropMismatch = ProofBindingMismatch['binding'] | 'profile' | 'partie
  * The grant window is held to the time the service states in its proof, with the
  * default clock tolerance. That time is self-reported, so a match is consistency only.
  * A caveat other than ValidUntil is refused: this profile has no way to evaluate it.
+ * The evidence must come from parseCropAssertion: the outer selectors are not visible here.
  * Malformed signed forms may throw. Never treat an exception as a match.
  */
 export async function findCropBindingMismatch(

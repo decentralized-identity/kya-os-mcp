@@ -199,3 +199,27 @@ it('binds the shared CAWG selectors to the native crop and rejects profile subst
     { action: { ...assertion.action, label: 'c2pa.actions' } }, { unexpected: true },
   ]) expect(() => parseCropAssertion({ ...assertion, ...patch })).toThrow();
 });
+
+it('rejects disagreeing indices although every native proof verifies, naming what covers each', async () => {
+  const { evidence, policy, server } = await fixture();
+  const assertion = createCropAssertion(evidence);
+  const { request, requestProof, result, responseProof, chain } = evidence;
+  const check = await makeVerifier().verifyProofArtifact(responseProof, jwkFor(server), {
+    request, requestProof, response: { data: result }, delegationChain: chain,
+  });
+  expect(check.valid).toBe(true);
+  expect(await findCropBindingMismatch(evidence, manifest, policy)).toBeUndefined();
+  const disagreeing = { ...assertion, action: { ...assertion.action, index: 0 } };
+  expect(() => parseCropAssertion(disagreeing))
+    .toThrow(/action\.index 0 \(covered by the C2PA claim signature.*edit\.index 1 \(covered by the service response proof\)/);
+});
+
+it('treats a missing evidence member as invalid', async () => {
+  const { evidence } = await fixture();
+  const assertion = createCropAssertion(evidence);
+  for (const member of Object.keys(evidence)) {
+    const partial: Record<string, unknown> = { ...evidence };
+    delete partial[member];
+    expect(() => parseCropAssertion({ ...assertion, evidence: partial })).toThrow(new RegExp(member));
+  }
+});

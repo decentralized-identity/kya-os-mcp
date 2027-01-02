@@ -51,7 +51,11 @@ The fixture uses the proposed CAWG delegation envelope shared with the ZCAP exam
 | `action` | Object containing only `label` equal to `c2pa.actions.v2` and `index` equal to the signed result's zero-based edit index |
 | `evidence` | Native KYA-OS evidence defined below |
 
-The agent endorses the complete assertion. Preserve the original service and request proof inputs inside `evidence`. Reject bare evidence and other envelope profiles in this reader.
+The claim signature covers `action.index` through the evidence assertion's hashed reference, as does the agent's endorsement when present (§6). The service's response proof covers the result's `edit.index`. Compare the two before using either to select an action. If they differ, reject the assertion even when every signature and digest verifies, and report both values and what covers each.
+
+A missing required member makes the evidence invalid. Do not report it as undetermined, since removing a proof would then soften a failure. Inputs that the assertion does not carry, such as status history, are treated under §7.
+
+When present, the endorsement in §6 covers the complete assertion. Preserve the original service and request proof inputs inside `evidence`. Reject bare evidence and other envelope profiles in this reader.
 
 | Required member | Value |
 |---|---|
@@ -165,7 +169,9 @@ A local pin is the verifier's own configuration. It establishes neither public t
 
 At invocation apply all live KYA-OS checks. Later, a publisher can recompute signature and content checks even after the short request lifetime has elapsed. This archival inspection does not confer live authentication. A verifier unable to separate these checks must report the unavailable result.
 
-Report at least asset integrity, manifest signer trust, agent and service proof validity, delegation linkage, scope, output match, agent endorsement, current credential status and authority at execution. For each include the evidence or reason behind the result. Distinguish a contradiction from missing evidence. This profile carries no publication decision, so report publication authorization as not evaluated.
+Report at least asset integrity, manifest signer trust, agent and service proof validity, delegation linkage, scope, output match, agent endorsement, current credential status and authority at execution. For each include the evidence or reason behind the result. Report these results separately and do not combine them into a single accepted result. A valid manifest signature is not an agent endorsement, and a valid grant signature alone does not show that the grant covered this edit. Endorsement keeps the four states in §6.
+
+Distinguish a contradiction from missing evidence. A missing required member is invalid under §3. A missing external input leaves the result that depends on it undetermined. This profile carries no publication decision, so report publication authorization as not evaluated.
 
 | Observation | Conclusion |
 |---|---|
@@ -194,6 +200,8 @@ Generate the call evidence in TypeScript, assemble the manifest with Rust and ve
 | Change one included JPEG byte | C2PA hard binding fails |
 | Wrap the original evidence in a valid manifest on another JPEG | Output digest mismatch |
 | Reorder actions, or select the opening action in a newly signed result | Actions digest or tool-to-action mapping fails |
+| Set the envelope's `action.index` to differ from the signed `edit.index`, then sign the claim again | Evidence assertion rejected although the signatures and digests verify. The report names both indices and what covers each |
+| Omit a required evidence member, such as the response proof, then sign the claim again | Evidence invalid, not undetermined |
 | Substitute a different grant with the same ID | Chain digest mismatch |
 | Substitute a second signed request for the same arguments with a fresh nonce | Request proof digest mismatch |
 | Supply a body-only response proof | Unsupported coverage for the output statement |

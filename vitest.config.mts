@@ -18,6 +18,10 @@ export default defineConfig({
         replacement: fileURLToPath(new URL('./src/authz/index.ts', import.meta.url)),
       },
       {
+        find: /^@kya-os\/mcp\/c2pa$/,
+        replacement: fileURLToPath(new URL('./src/integrations/c2pa/index.ts', import.meta.url)),
+      },
+      {
         find: /^@kya-os\/mcp\/cheqd$/,
         replacement: fileURLToPath(new URL('./src/integrations/cheqd/index.ts', import.meta.url)),
       },

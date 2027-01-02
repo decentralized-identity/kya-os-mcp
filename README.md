@@ -44,6 +44,10 @@ KYA-OS primitives are intended to embed in three kinds of host surface:
 2. **Runtime bindings.** Agent harnesses where the loop runs and tool invocations can be wrapped uniformly.
 3. **Manifest / assertion embeddings.** Host formats that already carry signed assertions, where a KYA-OS proof can serve as one assertion type (e.g. C2PA-track content provenance manifests).
 
+The [experimental C2PA profile](./SPEC-C2PA.md) covers one delegated crop. Its
+[TypeScript example](./examples/c2pa-delegation/README.md) shows how to compare
+the service's signed result with values from a validated JPEG.
+
 The MCP binding ships first because MCP is the most concentrated agent-to-tool RPC surface today. Additional bindings will be specified in the working group as they reach consensus.
 
 The KYA-OS protocol itself is defined in [`SPEC.md`](./SPEC.md). Binding-specific behavior is called out so future bindings can diverge cleanly where they need to.

@@ -25,6 +25,8 @@ export {
   type KyaOsChallengeFormatter,
 } from './with-kya-os.js';
 
+export type { ApprovalPageSettings, ApprovalRequest } from './with-kya-os.approval-page.js';
+
 export {
   withKyaOs,
   generateIdentity,
@@ -43,6 +45,7 @@ export {
   KYA_OS_HOLDER_PROOF_META_KEY,
   KYA_OS_APPROVALS_META_KEY,
   KYA_OS_ENTRY_NOTE_META_KEY,
+  KYA_OS_SHOWING_META_KEY,
 } from './request-meta.js';
 
 export {

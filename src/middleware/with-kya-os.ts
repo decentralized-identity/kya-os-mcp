@@ -15,7 +15,8 @@
  * low-level `Server` API or custom request handler patterns.
  */
 
-import { type CryptoProvider } from "../providers/base.js";
+import { serverRecords } from "../delegation/call-record-sink.js";
+import { type CryptoProvider, type NonceCacheProvider } from "../providers/base.js";
 import { RuntimeFetchProvider, NoopFetchProvider } from "../providers/runtime-fetch.js";
 import { NoopAuditLogProvider } from "../providers/audit-log.js";
 import { McpAuditEventAdapter } from "../audit/adapters/mcp.js";
@@ -32,6 +33,7 @@ import { requestBindingMode } from "../delegation/stated-delegation.js";
 import { SystemClockProvider } from "../providers/system-clock.js";
 import { ServerNonces, defaultNonceStore } from "../providers/server-nonces.js";
 import { logger } from "../logging/index.js";
+import { dependencyTimeout } from "../utils/deadline.js";
 import { developmentMode } from "../utils/development-mode.js";
 import { describeValue } from "../utils/describe-value.js";
 import {
@@ -41,13 +43,16 @@ import {
 import type { MiddlewareDeps } from "./with-kya-os.deps.js";
 import { createDelegationVerification } from "./with-kya-os.delegation-verify.js";
 import { createChallengeBuilder } from "./with-kya-os.challenge.js";
+import { onConnect } from "./with-kya-os.on-connect.js";
 import { createGrantResolution } from "./with-kya-os.grants.js";
+import { createApprovalPage } from "./with-kya-os.approval-page.js";
 import { createPolicyGate } from "./with-kya-os.policy-gate.js";
 import { assertAtomicNonces } from "./with-kya-os.holder.js";
 import { createDelegationGate } from "./with-kya-os.delegation-gate.js";
 import { requiringRootIssuers, rootIssuerRequirement } from "./with-kya-os.root-issuers.js";
 import { createOutcomeProver } from "./with-kya-os.outcome.js";
 import { createSessionProof } from "./with-kya-os.session.js";
+import { registerProbeHost, setupRefusals, verificationOf } from "./person-grant-probe-kit.js";
 import { createProtocol } from "./with-kya-os.protocol.js";
 
 /** The longest timer a JavaScript runtime keeps (2^31 - 1 ms, about 24.8 days). */
@@ -141,12 +146,14 @@ export function createKyaOsMiddleware(
   const walletsListed = config.delegation?.trustedRootWallets !== undefined;
   if (walletsListed) assertAtomicNonces(nonceCache, "delegation.trustedRootWallets is set and");
 
+  const dependencyTimeoutMs = dependencyTimeout(config.delegation?.dependencyTimeoutMs, "delegation.");
   const sessionManager = new SessionManager(cryptoProvider, {
     ...config.session,
     serverDid: identity.did,
     // Given none, it reads the same default store under the same DID, and warns that it is in memory.
     nonceCache: config.nonceCache,
     requireAtomicNonce,
+    dependencyTimeoutMs,
   });
 
   const proofGenerator = new ProofGenerator(identity, cryptoProvider);
@@ -197,20 +204,21 @@ export function createKyaOsMiddleware(
   // enforcement active even where a runtime fetch is absent. It is built for
   // trustedRootWallets too: a root a wallet admits needs the proof in any mode.
   const holderBindingMode = delegationConfig?.holderBinding ?? "off";
-  const holderBindingVerifier =
-    holderBindingMode === "off" && !walletsListed
-      ? undefined
-      : new ProofVerifier({
-          cryptoProvider,
-          clockProvider: new SystemClockProvider(),
-          nonceCacheProvider: nonceCache,
-          requireAtomicNonce,
-          fetchProvider:
-            delegationConfig?.fetchProvider ??
-            (typeof globalThis.fetch === "function"
-              ? new RuntimeFetchProvider({ allowPrivateNetworkHosts: development })
-              : new NoopFetchProvider()),
-        });
+  /** What checks a holder proof over `nonces`, the store of used proofs: the server's own, or a throwaway of the refusal suite's. */
+  const holderVerifierOver = (nonces: NonceCacheProvider): ProofVerifier =>
+    new ProofVerifier({
+      cryptoProvider,
+      clockProvider: new SystemClockProvider(),
+      nonceCacheProvider: nonces,
+      requireAtomicNonce,
+      dependencyTimeoutMs,
+      fetchProvider:
+        delegationConfig?.fetchProvider ??
+        (typeof globalThis.fetch === "function"
+          ? new RuntimeFetchProvider({ allowPrivateNetworkHosts: development })
+          : new NoopFetchProvider()),
+    });
+  const holderBindingVerifier = holderBindingMode === "off" && !walletsListed ? undefined : holderVerifierOver(nonceCache);
 
   // Refused at startup: a mistyped mode is never read as the default.
   const requestBinding = requestBindingMode(delegationConfig?.requestBinding, "delegation.requestBinding");
@@ -221,11 +229,13 @@ export function createKyaOsMiddleware(
     config,
     cryptoProvider,
     sessionManager,
+    dependencyTimeoutMs,
     proofGenerator,
     auditLog,
     audit,
     grantStore,
     delegationConfig,
+    callRecords: serverRecords(delegationConfig?.callRecords, identity),
     holderBindingMode,
     holderBindingVerifier,
     requestBindingMode: requestBinding,
@@ -249,14 +259,19 @@ export function createKyaOsMiddleware(
   // out cleanly with no shared session state.
   const delegationVerification = createDelegationVerification(deps);
   const { resolveExistingGrant, bindGrantOnSuccess } =
-    createGrantResolution(deps, delegationVerification.verifyEncodableDelegation);
+    createGrantResolution(deps, delegationVerification);
+
+  const approvalPage = createApprovalPage(deps, delegationVerification);
+
+  const challenges = createChallengeBuilder(deps, delegationVerification, approvalPage);
 
   // The gate is the only way a delegation, or a grant minted from one, is accepted, so a tool is
   // wrapped only once the server has said whose authority it trusts.
   const { wrapWithDelegation } = requiringRootIssuers(
     createDelegationGate(deps, {
       delegationVerification,
-      challenges: createChallengeBuilder(deps, delegationVerification),
+      challenges,
+      approvalPage,
       attachOutcomeProof: session.attachOutcomeProof,
       requireProofLayer: session.requireProofLayer,
       resolveExistingGrant,
@@ -277,7 +292,16 @@ export function createKyaOsMiddleware(
     requireProofLayer: session.requireProofLayer,
   });
 
-  return {
+  const suite = delegationConfig?.refusalSuite;
+  if (suite !== undefined && suite !== "off" && typeof suite?.[setupRefusals] !== "function") {
+    throw new TypeError('[kya-os] delegation.refusalSuite must be "off" or personGrantRefusals(mode) from @kya-os/mcp/middleware/testing');
+  }
+  const startup = walletsListed && suite && suite !== "off"
+    ? suite[setupRefusals](identity.did, delegationConfig, {
+        cryptoProvider, development, requireAtomicNonce, holderBinding: holderBindingMode, requestBinding,
+      })
+    : undefined;
+  const kyaos: KyaOsMiddleware = {
     identity: config.identity,
     sessionManager,
     proofGenerator,
@@ -289,5 +313,27 @@ export function createKyaOsMiddleware(
     wrapWithDelegation,
     withPolicyGate,
     proveOutcome,
+    approvalRequest: async (id) => {
+      if (approvalPage === undefined) throw new Error("[kya-os] approvalRequest needs delegation.approvalPage, the page that asks it");
+      return approvalPage.read(id);
+    },
+    refusalReport: () => startup?.report,
   };
+
+  onConnect(kyaos, challenges.lookAhead);
+
+  // Manual runs can use the server's own check even when automatic startup checks are off.
+  registerProbeHost(kyaos, () => {
+    const verification = verificationOf(deps);
+    if (verification === undefined) return undefined;
+    const { trust, presentation } = verification;
+    return {
+      cryptoProvider,
+      serverDid: identity.did,
+      trust,
+      presentation,
+      holderRule: (serverDid, nonces) => ({ serverDid, holderBinding: holderBindingMode, requestBinding, proofVerifier: holderVerifierOver(nonces), hash: (bytes: Uint8Array) => cryptoProvider.hash(bytes) }),
+    };
+  }, startup);
+  return kyaos;
 }

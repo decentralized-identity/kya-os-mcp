@@ -35,7 +35,7 @@ import { PRODUCTION_PRIVATE_HOSTS } from './development-mode.js';
 import { hostForm } from './host-form.js';
 import { isBlockedAddress } from './ip-classifier.js';
 import { ReadFailureError } from './read-failure.js';
-import { includesCredentials } from './url.js';
+import { includesCredentials, urlOf } from './url.js';
 
 export type { PrivateNetworkTransport } from './fetch-port.js';
 
@@ -47,15 +47,6 @@ export type { PrivateNetworkTransport } from './fetch-port.js';
  * names `metadata.google.internal` and `instance-data.ec2.internal`) and `home.arpa` (RFC 8375).
  */
 const LOCAL_DOMAINS = ['localhost', 'localdomain', 'localdomain6', 'local', 'internal', 'home.arpa'];
-
-/** `url` parsed, or `undefined` when it is not an absolute URL. */
-function parsed(url: string): URL | undefined {
-  try {
-    return new URL(url);
-  } catch {
-    return undefined;
-  }
-}
 
 /**
  * Whether `name`, a host name as the URL parser writes it (lowercase, IDNA-mapped, percent-decoded)
@@ -99,7 +90,7 @@ type AdmitsPrivate = (href: string) => boolean;
  * fetches, so the host it checked is the host the transport reaches; or why it refuses `url`.
  */
 function ruleVerdict(url: string, admitsPrivate: AdmitsPrivate): { readonly admitted: string } | RuleRefusal {
-  const target = parsed(url);
+  const target = urlOf(url);
   if (target === undefined) return { named: 'a URL that does not parse', privateHost: false };
   if (target.protocol !== 'https:' && target.protocol !== 'http:') {
     return { named: `a ${describeValue(target.protocol)} URL`, privateHost: false };

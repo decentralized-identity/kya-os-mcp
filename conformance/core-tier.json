@@ -1,5 +1,5 @@
 {
-  "suiteVersion": "1.18.0",
+  "suiteVersion": "1.19.0",
   "tier": "core",
   "description": "Tier A (KYA-OS Core Conformant): positive paths and essential security invariants across all core protocol domains. All remaining vectors constitute Tier B (Adversarial Hardening).",
   "vectorIds": [

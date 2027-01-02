@@ -68,8 +68,10 @@ export interface AuthHandshakeConfig {
    * `authorizationUrl`. Set it only where the host has checked the agent's own proof before it asks
    * {@link verifyOrHints} about the agent, and holds a person's grant to the rules the request states
    * (`PERSON_GRANT_RULES`). A scope a person cannot be asked for (`isGrantScope`) is not signed for.
+   * It asks a person to show nothing, since {@link verifyOrHints} checks no showing: `wrapWithDelegation`
+   * and `createPresentedGrantCheck` do.
    */
-  grantRequest?: GrantRequestOffer;
+  grantRequest?: Omit<GrantRequestOffer, 'attestations'>;
   debug?: boolean;
 }
 

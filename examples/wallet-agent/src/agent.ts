@@ -7,8 +7,10 @@ import { setTimeout as sleep } from 'node:timers/promises';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
 import { ResultSchema } from '@modelcontextprotocol/sdk/types.js';
-import { NodeCryptoProvider, generateIdentity, type FetchProvider } from '@kya-os/mcp';
+import { NodeCryptoProvider, type FetchProvider } from '@kya-os/mcp';
 import { GrantAgentError, createGrantAgent, openLoopback, refusalReadingFetch, type CollectOutcome, type GrantApproval } from '@kya-os/mcp/agent';
+import { createIssuerQuestions } from './issuer-question.js';
+import { openKept, type Keystore } from './keystore.js';
 
 export interface WalletAgentOptions {
   /** The address of the MCP server. */
@@ -19,12 +21,14 @@ export interface WalletAgentOptions {
   readonly fetchProvider?: FetchProvider;
   /** How often the agent asks the wallet whether the person has answered, in milliseconds. */
   readonly pollMs?: number;
+  /** Where the agent keeps its key and its grants: `systemKeystore()` gives the operating system's. Without one they are gone when the agent stops. */
+  readonly keystore?: Keystore;
 }
 
-export async function startWalletAgent({ serverUrl, wallet, fetchProvider, pollMs = 1_000 }: WalletAgentOptions) {
+export async function startWalletAgent({ serverUrl, wallet, fetchProvider, pollMs = 1_000, keystore }: WalletAgentOptions) {
   // <key>
   const crypto = new NodeCryptoProvider();
-  const identity = await generateIdentity(crypto);
+  const kept = await openKept(crypto, keystore);
   // </key>
 
   // <client>
@@ -36,13 +40,18 @@ export async function startWalletAgent({ serverUrl, wallet, fetchProvider, pollM
   // Where no address can be opened on this machine, the person types the code.
   const loopback = await openLoopback().catch(() => undefined);
 
+  // A grant of another issuer than the first is put to the person at the terminal, and is not taken on any answer but yes.
+  const questions = createIssuerQuestions();
   const agent = createGrantAgent({
-    identity,
+    identity: kept.identity,
+    grants: kept.grants,
+    issuer: kept.issuer,
     crypto,
     serverUrl,
     wallets: [wallet],
     name: 'Wallet agent example',
     loopback: loopback?.address,
+    onIssuerChange: questions.ask,
     fetchProvider,
     send: (request) => client.request(request, ResultSchema),
   });
@@ -80,8 +89,15 @@ export async function startWalletAgent({ serverUrl, wallet, fetchProvider, pollM
   // </wait>
 
   return {
-    did: identity.did,
-    request: agent.request,
+    did: kept.identity.did,
+    key: kept.key,
+    questions,
+    /** Makes the request, and keeps what the agent holds after it: a grant it took, or one it dropped. */
+    async request(...input: Parameters<typeof agent.request>): ReturnType<typeof agent.request> {
+      const outcome = await agent.request(...input);
+      await kept.keep(agent);
+      return outcome;
+    },
     answerTo,
     async close(): Promise<void> {
       await Promise.all([loopback?.close(), client.close()]);

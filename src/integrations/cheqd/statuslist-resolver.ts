@@ -213,12 +213,9 @@ export class CheqdStatusListResolver implements StatusListResolver {
       throw new RefusalError('host_refused', 'credentialStatus.statusListCredential must be an https URL');
     }
 
-    const credential = await this.fetchAndVerifyList(url, status.statusPurpose);
+    const credential = await this.fetchAndVerifyList(url, status.statusPurpose, index);
 
-    const bits = await decodeStatusListPayload(
-      credential.credentialSubject.encodedList,
-      (bytes, limits) => this.opts.decompressor.decompress(bytes, limits),
-    );
+    const bits = await this.bitsOf(credential);
     // A signed list or its proof can expire while resolving the issuer or inflating the bits.
     const nowMs = Date.now();
     if (!proofIsCurrent(credential.proof, nowMs)) {
@@ -228,8 +225,12 @@ export class CheqdStatusListResolver implements StatusListResolver {
     return readStatusBit(bits, index);
   }
 
+  private bitsOf(list: StatusList2021Credential): Promise<Uint8Array> {
+    return decodeStatusListPayload(list.credentialSubject.encodedList, (bytes, limits) => this.opts.decompressor.decompress(bytes, limits));
+  }
+
   /**
-   * The list at `url`, held to the acceptance rule for an entry of
+   * The list at `url`, held to the acceptance rule for the entry at `index` of
    * `statusPurpose`, fail-closed: issued by the pinned DID, of the entry's
    * purpose (a clear bit on the WRONG KIND of list would report "not revoked"
    * from a list that never tracked revocation), and stating `url` as its `id`.
@@ -242,6 +243,7 @@ export class CheqdStatusListResolver implements StatusListResolver {
   private async fetchAndVerifyList(
     url: string,
     statusPurpose: string,
+    index: number,
   ): Promise<StatusList2021Credential> {
     const nowMs = Date.now();
     const kept = this.cache.get(url);
@@ -262,21 +264,28 @@ export class CheqdStatusListResolver implements StatusListResolver {
     if (!cached) {
       await this.assertSignature(credential);
       assertStatusListValidity(credential, Date.now(), this.skewMs);
-      const newest = await this.heldToNewest(url, credential, statusPurpose);
+      const newest = await this.heldToNewest(url, credential, statusPurpose, index);
       this.bustNextFetch = false;
-      this.cache.set(url, newest);
-      return newest;
+      // A list the store said nothing of stops the one credential asked about, and answers for no other.
+      if (newest.settled) this.cache.set(url, newest.list);
+      return newest.list;
     }
     return credential;
   }
 
   /**
    * `credential`, whose signature verified, held to the newest time seen of the list at `url` (utils/statuslist-newest.ts): taken and held, or
-   * the newer list held in its place while its window runs, or refused as `status_unavailable`.
+   * the newer list held in its place while its window runs, or refused as `status_unavailable`. Not `settled` is a list the store said
+   * nothing of, whose bit at `index` is set.
    */
-  private async heldToNewest(url: string, credential: StatusList2021Credential, statusPurpose: string): Promise<StatusList2021Credential> {
+  private async heldToNewest(
+    url: string,
+    credential: StatusList2021Credential,
+    statusPurpose: string,
+    index: number,
+  ): Promise<{ readonly list: StatusList2021Credential; readonly settled: boolean }> {
     const time = statusListTimeOf(credential);
-    if (time === undefined) return credential;
+    if (time === undefined) return { list: credential, settled: true };
     const key = statusListKey(this.opts.expectedIssuerDid, url);
     const nowMs = Date.now();
     const answer = await admitNewestStatusList({
@@ -292,9 +301,11 @@ export class CheqdStatusListResolver implements StatusListResolver {
       holdsUp: (held) =>
         acceptStatusList(held, { statusListCredential: url, statusPurpose, keeper: { did: this.opts.expectedIssuerDid, why: 'resolver-issuer' }, requireId: true }).valid &&
         proofIsCurrent((held as unknown as StatusList2021Credential).proof, nowMs),
+      saysStopped: async (list) => readStatusBit(await this.bitsOf(list as unknown as StatusList2021Credential), index),
     });
     if (answer.taken) this.newest.hold(key, credential as unknown as Record<string, unknown>, time, nowMs, this.skewMs);
-    return answer.list as unknown as StatusList2021Credential;
+    const list = answer.list as unknown as StatusList2021Credential;
+    return { list, settled: answer.taken || list !== credential };
   }
 
   private async fetchList(url: string): Promise<StatusList2021Credential> {

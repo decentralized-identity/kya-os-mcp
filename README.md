@@ -172,9 +172,11 @@ server.registerTool(
 ```
 
 No `consentUrl` is needed: the link is the wallet's own page.
+To have people start at a page of yours, which offers the wallet beside your other ways to approve, set `delegation.approvalPage` to its address: the agent then shows a short link to it, and [your page asks your server](./REFERENCE-IMPLEMENTATION.md#a-page-of-the-servers-own) what to show.
 For each call under a grant the server reads the wallet's status list, so a grant the person stops is refused from then on; to keep lists for a while, give a `delegation.statusListResolver` of your own.
 A person can be asked for a scope written `resource:action`, where each half may be any tool's name, such as `save_note:execute`.
 Beside `scopeId` you may set `maxGrantSeconds`, the longest grant you ask for (30 days by default), `assurance: ['passkey:webauthn']` to ask for a passkey touch, and `returnTo`, a page of yours the person goes back to.
+To have a person asked once for several tools, list their scopes in `delegation.askTogether`: they may leave any out. The strictest terms of those tools hold for the whole grant.
 
 An agent answers such a server with `createGrantAgent`, over whatever MCP client it has.
 Name the wallets it may go to with the `wallets` option where you know them, since a server chooses which wallet a person is sent to:
@@ -201,12 +203,39 @@ if (outcome.state === 'approval-needed') {
   await outcome.approval.collect(await typedCode()); // { state: 'held' }
   await agent.request(save); // runs, and so do later calls the grant covers
 }
+if (outcome.state === 'not-allowed') {
+  show(`You did not allow ${outcome.scopes.join(', ')}.`); // ask again only on the person's word: agent.request(save, { askAgain: true })
+}
+if (outcome.state === 'refused') {
+  show(outcome.unchecked ? 'The server could not check the call just now. Try again in a moment.' : 'The server refused your grant. It may have been stopped.');
+}
 ```
 
 `request` never waits for the person, so a harness can show the link and go on.
+The agent keeps a grant the server could not check, and has the person asked for another only after five minutes of that.
 An agent on the person's own machine can take the code with `openLoopback`, and then nothing is typed.
 Nothing comes there when the person declines, so call `collect()` with no code now and then while you wait: it says what the request has come to.
 The format, the wallet's side and every check are in [REFERENCE-IMPLEMENTATION.md](./REFERENCE-IMPLEMENTATION.md#a-grant-request-a-server-signs), which is non-normative.
+
+### Let people see their agent’s activity
+
+An agent can keep working while its wallet is closed. For optional activity history, add
+`callRecords: createCallRecordSender()` to the server's existing `delegation` settings.
+Import the factory from `@kya-os/mcp/delegation`. Leave the setting out to disable reporting.
+
+A person opts in when approving a new grant. Older grants stay private. The server sends signed
+decisions in background batches to the wallet that admitted the grant. The activity can reveal
+who used a grant, when, the scopes involved and whether access was allowed. It excludes tool names,
+raw arguments and results. An allowed call can still fail, and history can have gaps.
+
+The default queue lives in memory. For restarts and short-lived workers, use a durable
+[store and delivery schedule](./REFERENCE-IMPLEMENTATION.md#sending-records).
+
+For a local view on the agent’s device, a host can import `createUsageHistory` separately from
+`@kya-os/mcp/agent/history`. It verifies bound responses using the server key the host already trusts.
+The host wraps its existing transport with `history.wrap(send)`, reads `await history.entries()` and
+can discard the history with `history.clear()`. This optional memory buffer never sends records or
+asks for a signing key. Wallet activity works independently of it.
 
 ### Check which delegation a call was decided under
 
@@ -476,6 +505,9 @@ implementation for **every** runtime-state seam — the nonce cache
 `PendingFlowStore`, `SessionStore`) — so replay protection, grants, pending OAuth
 flows, and sessions are shared across instances and survive restarts.
 
+A `SessionStore` that is down costs a result its proof, and never the caller the result: see [a result without its proof](REFERENCE-IMPLEMENTATION.md#specmd-75-a-result-without-its-proof).
+While a `GrantStore` is down, a call that brings its grant runs as before. One that relies on a kept grant is refused with `unchecked: true`, and nobody is asked for a new one: see [a grant the server refuses](REFERENCE-IMPLEMENTATION.md#a-grant-the-server-refuses).
+
 Delegation grants must retain their original signed evidence: `credentialJwt` for VC-JWTs, or `delegationCredential` for object VCs.
 `wrapWithDelegation` revalidates that evidence with the same verifier as a directly presented credential on every reuse, including chain resolution, audience, scope, expiry, and the configured status, revocation and operator's list checks.
 Store providers must preserve these fields and return only active grants; cache availability alone does not authorize a request.
@@ -504,6 +536,7 @@ To accept grants people make in a wallet you trust, set `delegation.trustedRootW
 A root that `trustedRootIssuers` does not name is then admitted when the call carries an entry note for it from a listed wallet, in `params._meta` under `org.kya-os/entry-note` or as the `_kyaos_entry_note` argument.
 The note is a compact JWS, typed `kya-entry-note+jwt`, that the wallet signs with the `#entry-note` key its DID document lists under `assertionMethod`; it names the presented VC-JWT by its `jti`, its issuer, its status entry and the SHA-256 of the JWT as presented, and the person's DID document must name the wallet as its one `#list-signer` service.
 Either list meets the gate's rule that a server names whose roots it takes, and only `trustedRootIssuers` pins a root: the wallet list admits any person whose DID document names a listed wallet as its list signer.
+A person who moved to another wallet keeps the grants from before the move for up to 30 days, where their DID document names the wallet before too: keep that wallet listed for as long, as [the reference implementation's page](./REFERENCE-IMPLEMENTATION.md#a-root-admitted-by-a-wallets-entry-note) says.
 A note says that the grant is that person's own, made in that wallet, and nothing of what the person may do on your server: decide that yourself from the person's DID, which a tool handler is given as `context.principal.responsibleParty`, and the wallet that admitted it is `context.principal.wallet`.
 A root a note admits must state the server it is for, as `constraints.audience`, and an end, as the JWT's `exp`, `expirationDate` or `constraints.notAfter`; one that states either not at all is refused as `untrusted_root` before any DID is read, with a reason that says which.
 A grant the gate binds keeps its note, which each reuse checks again.
@@ -513,7 +546,21 @@ The agent must be a did:key, and your `nonceCache` must have an atomic `consume(
 A wallet's DID is read as a pinned root's is; the person's, whose root a note admits, is not pinned and is read under the private-network rule.
 The note's format and the order of its checks are in [REFERENCE-IMPLEMENTATION.md](./REFERENCE-IMPLEMENTATION.md#a-root-admitted-by-a-wallets-entry-note), which is non-normative: no specification requires a verifier to take a note.
 Only the credential the call presents can be admitted so: a root that `resolveDelegationChain` returns needs `trustedRootIssuers`.
-The status list the root's own entry names is kept by the wallet, so a list the wallet signed is read with no `statusListIssuers` entry, and with no `statusListResolver` the gate of a server that lists wallets reads it itself.
+By default, the built-in reader expects the wallet that admitted the grant to sign its status list.
+To specify which lists that wallet may sign, set `delegation.statusListIssuers` from your server configuration.
+
+```ts
+const delegation = {
+  trustedRootWallets: ['did:web:wallet.example'],
+  statusListIssuers: { 'did:web:wallet.example': ['https://lists.example/status/1'] },
+};
+```
+
+Use an exact URL, or an HTTPS origin such as `https://lists.example` only if the wallet signs every list there.
+Once you supply the map, even `{}`, a wallet-admitted grant needs a matching assignment.
+With `createPresentedGrantCheck`, pass the map alongside `serverDid` in `check(call, server)`.
+If you provide a custom `statusListResolver`, configure signer policy there and omit the map.
+
 Before it reads any status list or checks any credential's signature, the gate checks every link of the chain and then that the root is admitted, for object credentials and VC-JWTs alike; only an entry note's check reads a DID before then, the wallet's and the person's.
 It then verifies each credential root first, with a key from its issuer's DID document, and reads a credential's status list only after that signature verifies, so a listed issuer still needs a valid signature.
 For a re-delegation, the chain comes from `resolveDelegationChain`, which runs before these checks and must bound its own I/O.
@@ -545,6 +592,7 @@ const covered =
 Run the tool only where `covered` is `true`.
 `scopeSatisfies` answers with an object, so read its `satisfied`: the object itself is never falsy.
 `verdict.stage` says whether the `grant` or its `holder-proof` was refused, and `verdict.reason` is fit to show the caller.
+Tell the caller `verdict.unchecked` too where it is set, as `data.unchecked` beside `data.reason`: you could not check the grant, and an agent then keeps it and tries again.
 
 For a call that carries no grant, `grants.provenAgent({ toolName, args, holderProof }, { serverDid })` gives the DID of the agent that proved it made the call, or `undefined`.
 Give it to `offerGrantRequest`, so your answer holds a request signed for that agent ([what the answer holds](./REFERENCE-IMPLEMENTATION.md#a-grant-request-a-server-signs)).
@@ -555,6 +603,9 @@ The gate asks it about every credential of a verified chain, root first, after `
 `grantId` is the id the call is recorded by, and `agentDid` the DID the credential was granted to.
 Only `false` lets the call through: `true` refuses it as `delegation_revoked`, and a list that throws, answers anything else or does not answer within `dependencyTimeoutMs` refuses it too, so a list that cannot be read refuses.
 
+**Reporting an agent:** when an agent misbehaves under a grant a wallet admitted, `reportGrant(verdict.grant, 'too_many_calls', { identity })` of `@kya-os/mcp/delegation` tells that wallet, which can then end that one grant.
+The other reasons, the outcomes and what a report holds are in [REFERENCE-IMPLEMENTATION.md](./REFERENCE-IMPLEMENTATION.md#a-server-reports-a-grant).
+
 **Nonce providers:** give your `NonceCacheProvider` an atomic `consume(nonce, ttlSeconds, agentDid?)`.
 It must record an unseen `(agentDid, nonce)`, return literal `true` only to the call that recorded it, and reject on storage failure.
 Implement the claim in the shared backend with a conditional insert and expiry, not with a local mutex around remote reads and writes.
@@ -564,6 +615,7 @@ Given no `nonceCache`, every middleware and `SessionManager` of a process shares
 `consume` is optional: a provider without it keeps working by falling back to `has` then `add`, which cannot stop concurrent duplicates of one signed request, and a warning is logged once.
 Set `requireAtomicNonce: true` on the middleware, `ProofVerifier`, `SessionManager` or `consumeFromNonceCacheProvider` to refuse that fallback; each then throws at construction for a provider without `consume`.
 Any result other than literal `true`, or a storage failure, denies admission.
+A holder proof or a handshake whose nonce the provider does not take within `dependencyTimeoutMs`, 5 seconds by default, is refused as on a storage failure.
 `withKyaOs` takes the same `nonceCache` and `requireAtomicNonce` options (and `responseProofProfile`) and passes them to the middleware.
 
 Providers must honor the requested retention duration.

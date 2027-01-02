@@ -55,7 +55,13 @@ export {
   REQUEST_PROOF_DIGEST_DOMAIN,
   type RequestProof,
 } from '../proof/request-proof-digest.js';
-export * from './revocation.js';
+export {
+  createRevocationChecker, evaluateRevocationChain, acceptEntrySize, acceptStatusList, acceptStatusListValidity,
+  statusListExpectationFor, statusListKeeperFor, CHECKER_REASON_LENGTH, STATUS_PURPOSE_REVOCATION,
+  type RevocationChainEntry, type RevocationChainResult, type StatusCheckContext, type StatusListExpectation,
+  type StatusListIssuers, type StatusListKeeper, type StatusListVerdict, type Decompress, type RevocationStatus,
+  type RevocationStatusEntry, type BitstringRevocationChecker, type RevocationChecker, type RevocationCheckerDeps,
+} from './revocation.js';
 export * from './status-list-proof.js';
 export type { EddsaJcs2022Proof } from './data-integrity.js';
 export * from './delegation-proof.js';

@@ -32,9 +32,13 @@ import { DidResolutionFailures, loggedFailure, reportedFailure, unservedMethod }
 import type { DIDDocument, DIDResolver, DidResolutionFailure } from "../delegation/vc-verifier.js";
 import { logger } from "../logging/index.js";
 import { describeValue } from "../utils/describe-value.js";
+import { BoundedCache } from "../utils/ttl-cache.js";
 import { getDidMethod } from "../utils/did-helpers.js";
 import { RefusalError } from "../utils/refusal.js";
 import { loggedWords } from "../utils/thrown-words.js";
+
+/** The most DIDs the gate remembers the resolver of; the one resolved longest ago is forgotten first. */
+const MAX_REMEMBERED_GIVERS = 1_024;
 
 /** The resolvers the gate's resolver asks, in the order it asks them, and the verifier's deadline. */
 export interface GateDidResolvers {
@@ -75,6 +79,8 @@ export function createGateDidResolver(resolvers: GateDidResolvers): DIDResolver 
   const { custom, configured, didKey, didWeb, didWebvh, dependencyTimeoutMs } = resolvers;
   assertOneDidWebvhResolver(custom, configured);
   const failures = new DidResolutionFailures();
+  // The resolver that gave each DID's last document, which alone is asked for it anew: another's would come under another policy.
+  const givers = new BoundedCache<DIDResolver>({ maxEntries: MAX_REMEMBERED_GIVERS });
   // Whether the host has been told its own resolver is passed over for did:webvh, which it is once.
   let toldOfSkip = false;
 
@@ -102,7 +108,10 @@ export function createGateDidResolver(resolvers: GateDidResolvers): DIDResolver 
       /** The document `resolver` finds for `did`, or `null`, noting the failure it reports for none. */
       const ask = async (resolver: DIDResolver): Promise<DIDDocument | null> => {
         const document = await resolver.resolve(did);
-        if (document) return document;
+        if (document) {
+          givers.set(did, resolver, Number.POSITIVE_INFINITY);
+          return document;
+        }
         failure ??= reportedFailure(resolver, did);
         return null;
       };
@@ -163,6 +172,7 @@ export function createGateDidResolver(resolvers: GateDidResolvers): DIDResolver 
       }
       return settle(null);
     },
+    resolveAnew: async (did: string) => (await givers.get(did)?.resolveAnew?.(did)) ?? null,
     lastFailure: (did: string) => failures.get(did),
   };
 }

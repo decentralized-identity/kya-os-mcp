@@ -1,7 +1,7 @@
 # KYA-OS reference implementation notes
 
 Status: non-normative.
-Applies to: `@kya-os/mcp`, the TypeScript reference implementation of the KYA-OS MCP binding, from 1.30.0.
+Applies to: `@kya-os/mcp`, the TypeScript reference implementation of the KYA-OS MCP binding, from 1.33.0.
 
 This document describes how `@kya-os/mcp` behaves where the specifications leave a choice to the implementation: the order it runs its checks in, which code it reports when one input breaks more than one rule, the limits and defaults it applies, and the options it offers.
 It changes with the package, not with the specifications.
@@ -187,7 +187,7 @@ Its payload has exactly these members:
 | --- | --- |
 | `iss` | The wallet's DID, which `trustedRootWallets` lists, compared whole |
 | `sub` | The `jti` of the presented VC-JWT |
-| `iat` | When the wallet gave the note: a whole number of seconds since the epoch, 0 or more, which no check reads further |
+| `iat` | When the wallet gave the note: a whole number of seconds since the epoch, 0 or more, which a check reads further only for a person who moved to another wallet |
 | `grantIssuer` | The VC-JWT's `iss`, which is its credential's `issuer` |
 | `grantSha256` | The SHA-256 of the VC-JWT exactly as presented, in base64url |
 | `credentialStatus` | The credential's status entry, member for member: the two are equal in the canonical form of RFC 8785 |
@@ -212,7 +212,32 @@ Before them, as for every root, it refuses as `chain_invalid` a credential whose
    A key of small order verifies no note.
 3. The person's DID document, the root issuer's, resolves, and holds exactly one service whose `id` is `#list-signer`, relative or under the person's DID.
    That service is of type `KyaOsStatusListSigner`, and its `serviceEndpoint` is the wallet's DID.
+   Where it names another wallet, the document may name this one as the wallet before a move, under the rule below.
    The person is no party the server named, so the document is read under the private-network rule ([SPEC.md §4.4.2 Resource limits](#specmd-442-resource-limits)), and one on a private or local host is refused outside development.
+
+A person who moves to another wallet keeps the grants they gave before the move, whose status lists the wallet before goes on signing.
+Their DID document then names the new wallet as `#list-signer`, and the wallet before in a second service:
+
+```json
+{
+  "id": "#list-signer-before",
+  "type": "KyaOsStatusListSigner",
+  "serviceEndpoint": "<the DID of the wallet before>",
+  "until": "2027-01-05T10:00:00Z"
+}
+```
+
+`until` is the moment of the move, an RFC 3339 date-time with a zone.
+A note of that wallet, which must be listed as any other, passes the third check when all of these hold:
+
+- The document holds exactly one service with that `id`, relative or under the person's DID, of that type, and its `serviceEndpoint` is the wallet's DID.
+- The note's `iat` and the credential's `issuanceDate` are both before `until`.
+- `until` has passed, less the 120 seconds that a verifier's clock may be behind.
+- Fewer than 30 days have passed since `until`.
+
+So a grant from before a move is refused 30 days after it at the latest, and what the wallet before says from the move on admits nothing.
+The wallet that `#list-signer` names is held to none of these times.
+The `wallet` that a tool handler is given as `context.principal.wallet` is the one whose note admitted the root, so for such a grant it is the wallet before.
 
 A note that fails a check is refused as `untrusted_root`.
 One that cannot be checked because a DID document does not resolve is refused with the code of the resolution, `did_unavailable` or `deadline_exceeded` among them, each resolution within `dependencyTimeoutMs`.
@@ -225,12 +250,22 @@ A call without one is refused as `holder_binding_failed`, and a grant the gate k
 Each proof is taken once, so the middleware refuses to start with `trustedRootWallets` and a `nonceCache` that has no atomic `consume()`.
 
 A grant the gate binds from a VC-JWT keeps the note as `Grant.entryNote`, and each reuse checks it again, reading both DID documents anew.
-A person's document that no longer names the wallet as its list signer ends the grant's reuse.
+A person's document that no longer names the wallet, as its list signer or as the one before a move, ends the grant's reuse.
 
-The status list that the root's own status entry names, byte for byte, is kept by the note's wallet, which the person's DID document names as its list signer.
-SPEC.md §6.6 lists no such keeper: the library asks it after the pinned root and before the credential's own issuer.
-A list there that the wallet signed is read with no `statusListIssuers` entry, and must state that URL as its `id`; one that any other issuer signed, the person included, is refused.
-A `statusListIssuers` binding of that URL, or of its origin, to the same wallet changes nothing, and one to another issuer refuses the call as `configuration_error`.
+The entry note and the person's DID document identify the wallet. The server decides which lists that wallet may sign.
+The built-in reader accepts `delegation.statusListIssuers` at middleware creation, or `server.statusListIssuers` on each `check(call, server)` for a shared verifier.
+It copies the assignments before verification. Servers can share fetched documents while each applies its own policy.
+
+| Configuration | Rule for a root admitted by a wallet |
+| --- | --- |
+| Map omitted | The admitting wallet signs the list. This preserves the SDK extension that selects the wallet after a pinned root and before the credential issuer. SPEC.md §6.6 does not specify this fallback. |
+| Map supplied, including `{}` | Apply §6.6's exact URL binding first, then an HTTPS origin binding. A missing assignment or a different signer gives `configuration_error` before the list is fetched. |
+| Custom `statusListResolver` | The resolver implements its own signer policy. Combining it with the built-in reader's map is a configuration error. |
+
+In either built-in mode the list must identify the requested URL as its `id`, name the expected signer and pass proof, freshness and revocation checks.
+A refusal never retries another signer. Assignments confer no permission to access a private network.
+For a root admitted directly by `trustedRootIssuers`, the ordinary §6.6 rules still apply, including configured signers and the fallback for a pinned root.
+The deployment refusal suite uses its own wallet and lists. Test production assignments separately with known grants before enabling the map.
 
 `validateDelegationChain` takes the same list as `trustedRootWallets`, and the note as `entryNote`: the note as the call carried it, the VC-JWT as presented, and the resolver to read both documents with.
 
@@ -243,25 +278,37 @@ The grant request, the wallet's service and the agent's two calls below are the 
 
 #### The answer
 
-Such a server adds three members to its `needs_authorization` answer:
+Such a server adds these members to its `needs_authorization` answer:
 
 | Member | Value |
 | --- | --- |
 | `audience` | The server's DID, which the agent addresses its holder proofs to |
 | `wallets` | The DIDs of the first eight wallets `trustedRootWallets` lists |
 | `signedRequest` | The grant request, where the call carried the agent's holder proof (SPEC.md §14) and it verified |
+| `approvalUrl` | With `signedRequest`, the server's own page for that request, where [it has one](#a-page-of-the-servers-own) |
 
 With `signedRequest`, the answer's `authorizationUrl` has `#request=` and the request as its fragment, unless it has a fragment of its own.
 A browser sends a fragment to no server, so no server's log holds the request.
+
+Any server that keeps grants in a `grantStore` adds these members where it keeps one for the call and could not check it just now, as when a status list could not be read:
+
+| Member | Value |
+| --- | --- |
+| `unchecked` | `true` |
+| `reason` | Why, in the words a call that brings that grant is refused with |
+
+The person may have given what is asked already, so an agent tries again for a while before it has them asked.
+The list may never come back, so the answer asks all the same.
 
 The server answers without `signedRequest`, and its log says why, in these cases:
 
 - The server's DID is not a did:web or a did:webvh, so a person could be shown no host. The answer then has no `audience` and no `wallets` either.
 - The tool's `scopeId` is not a scope the format takes.
 - The request would have more characters than the format takes. It is never cut short.
+- The tool [asks for a checked person](#asking-for-a-checked-person), and the agent does not say it carries what a person shows, or no listed wallet shows it. The answer then has a `reason`.
 
 `wrapWithDelegation` takes `maxGrantSeconds`, `assurance` and `returnTo` beside `scopeId`, and throws a `TypeError` as the tool is wrapped for a value the format does not take.
-Its `consentUrl` may be left out where the first listed wallet is a did:web or a did:webvh: the link is then that wallet's sheet, or its host while its DID document names no sheet.
+Its `consentUrl` may be left out where the first listed wallet is a did:web or a did:webvh: the link is then the server's own page where it sets one, else that wallet's sheet, or its host while its DID document names no sheet.
 A server with a gate of its own adds the same members with `offerGrantRequest`, for the agent that `provenAgent` of `createPresentedGrantCheck` names, and `verifyOrHints` adds them where its `grantRequest` is set.
 
 **What the person approves.** The wallet issues a reusable capability for the named agent, server, scope and lifetime. The collection code is single-use. A passkey touch authenticates the approval of that grant.
@@ -269,6 +316,82 @@ For a payment, check economic authority separately. If policy requires approval 
 
 A request has no member for a budget or an amount limit, so a person asked for a scope that has one would not be told of it.
 The library does not see a limit that a server's own policy sets: a server that sets one on a scope answers for that scope from a gate of its own, and signs no request for it.
+
+#### A page of the server's own
+
+A wallet's link takes a person from their agent straight to a wallet.
+A server that sets `delegation.approvalPage` has them start at a page of its own, which says what is asked in the server's words and offers the wallet beside its other ways to approve.
+
+Its answer has `approvalUrl`: the page's address with the request's `jti` as its fragment, as in `https://shop.example/approve#AAECAwQFBgcICQoLDA0ODxAR`.
+The link is short, so an agent that writes it out letter by letter gets it right.
+Where a tool sets no `consentUrl`, `authorizationUrl` is the same link, or the bare page where the answer has no `signedRequest`.
+
+```typescript
+const kyaos = await withKyaOs(server, {
+  crypto,
+  identity,
+  delegation: {
+    trustedRootWallets: ['did:web:wallet.example'],
+    approvalPage: {
+      url: 'https://shop.example/approve',
+      store: { get: (key) => redis.get(key), set: (key, value, ttlSeconds) => redis.set(key, value, { EX: ttlSeconds }) },
+    },
+  },
+});
+
+// The page takes the id after the # of its own address, and asks this route for it.
+app.get('/approve/request/:id', async (req, res) => {
+  const request = await kyaos.approvalRequest!(req.params.id);
+  if (request === undefined) res.status(404).end();
+  else res.json(request);
+});
+```
+
+`approvalRequest` answers `undefined` for an id the server signed nothing under in the last 15 minutes, and otherwise:
+
+| Member | Value |
+| --- | --- |
+| `id`, `agent`, `scopes`, `maxGrantSeconds`, `assurance`, `expires` | What the request says: its `jti`, `sub`, `scopes`, `maxGrantSeconds`, `assurance` and `exp` |
+| `attestations` | What the person is asked to show, where the server [asks for a checked person](#asking-for-a-checked-person) |
+| `wallet`, `sheetUrl` | The first wallet the request names, and that wallet's page with the request in it, to open when the person chooses it |
+| `state` | `granted` once the server let in a call of the agent, under a grant made since the request, for one of its scopes. Else `ended` from `expires` on, and `open` before |
+
+All of it may go to the page, since whoever has the link may know it.
+The page asks again every few seconds while it waits, to say when the agent has been let in.
+`granted` comes with the agent's next call, and an agent often calls again only when its person says so.
+So while it waits, have the page send the person back to their agent once they have approved, and say that the agent was let in only when `state` is `granted`.
+Go by `approvalRequest`, never by the `closed` of the window the wallet opened in.
+A wallet's page may cut its tie to the page that opened it (`Cross-Origin-Opener-Policy: same-origin`), and `closed` then reads `true` while that window is still open.
+The page cannot tell when the person closes it, so keep a way to open the wallet again in view.
+That opens another window, even under the same name.
+Keep its other ways in view while the wallet's window is open: a wallet knows no request of an agent that only shows the link and never hands the request in.
+`granted` counts any grant the server takes, so it also comes where the person chose another of the page's ways and that way gave the agent a delegation.
+It does not say who approved, so match no account by it.
+A person who approved just before the end has the agent let in after it, so a page that says a request ended goes on asking for a while.
+
+- **The address** is https on the host the server's DID names, its port included, or http on a local host, with no user, password or fragment. An agent shows no other, so creating the middleware throws a `TypeError` for one. For a page on another host, redirect there from one on this host: a browser keeps the fragment.
+- **The store** has `get(key)` and `set(key, value, ttlSeconds)`, and every instance of the server reads it, since the page may ask another instance than the one that signed. Without one, requests are kept in memory, once for the process, and the log warns of it. A host that builds a server for each session answers the page from one more middleware with the same settings (`createKyaOsMiddleware`).
+- **What is kept**, for 15 minutes each: the wallet's page and the signed request, about one kilobyte for each proven call that needs a grant; and when the newest grant each agent was let in under was made, for each scope. The first call under a new grant waits for the store.
+- **Where the store fails**, or the wallet's DID document names no page, the answer has no `approvalUrl`, its `authorizationUrl` is the link it has on a server that sets no page, and the log says why. No call is refused for it.
+
+A server with a gate of its own gives `offerGrantRequest` a function as `approvalPage`: it takes the signed request, keeps it, and gives the page's address for it.
+
+#### Asking for several scopes at once
+
+A tool needs one scope, so a person who uses four tools of a server meets their wallet four times.
+`delegation.askTogether` lists 2 to 16 scopes a server asks for together: a call that needs one of them has the person asked for them all, once, and they may leave any out.
+
+- **Only an agent that takes less is asked so.** Its call says so in `params._meta["org.kya-os/agent-accepts"]`, with the word `narrower-grant` of the header below. Any other agent, one on an earlier release among them, refuses a grant with a scope left out, so it is asked for the one scope its call needs, as by a server that sets no list.
+- **Only at the first meeting.** The agent of this library says it while it holds no grant of the server's and is not asking again. After that a call has the person asked for one scope, so what they left out does not bring the whole list back.
+- **The strictest terms hold for all of it.** The request has the shortest `maxGrantSeconds` of any tool that needs one of the scopes, and every word of `assurance` any of them asks, so one strict tool shortens the whole grant and its passkey touch is asked for all of it. Leave such a tool's scope off the list, and it goes on asking for its own.
+- **The answer's `scopes` are still what the call needs.** The signed request alone says what is asked. The agent takes `scopes` only as a part of that.
+- A scope is left out of a call that asks for no credential where every tool that needs it [asks for a checked person](#asking-for-a-checked-person), so nobody shows one before a tool needs it.
+  One tool that asks for none is enough to have the scope asked along, and the tools that do ask still refuse a call without it.
+- A scope no wrapped tool needs is not asked, and the server's log says so once.
+- Leave off a scope your own policy sets a limit on, for the reason above.
+
+Neither the agent's proof nor a signature covers the word in `_meta`. A false one has a person see more boxes, each of which they may leave empty.
+A server with a gate of its own gives `offerGrantRequest` the scopes as `askTogether`, each with its tools' terms, and what the call says as `accepts`; it applies the same rules.
 
 #### The format
 
@@ -283,7 +406,7 @@ Its payload has exactly these members, each named once:
 | `sub` | The agent the grant is for, an Ed25519 did:key |
 | `jti` | 18 random bytes, as 24 characters of base64url |
 | `iat` | When the server signed, a whole number of seconds since the epoch |
-| `exp` | When the request ends, after `iat` and at most 600 seconds after it. The library gives 300 |
+| `exp` | When the request ends, after `iat` and at most 600 seconds after it. The library gives all 600, since a person may have to make their wallet first |
 | `scopes` | 1 to 16 scopes, in ascending order, each once |
 | `maxGrantSeconds` | The longest the grant may last, a whole number of seconds from 1. The library's default is 2,592,000, 30 days |
 | `assurance` | The words the approval must meet, each once, empty for none. `passkey:webauthn` is a passkey touch for this approval |
@@ -301,13 +424,70 @@ The name of the rules is one such name.
 The signature is Ed25519, over `header.payload`, by the key of the method `kid` names, which the server's DID document lists under `assertionMethod`.
 It is the server's identity key, the one its response proofs are signed with.
 A member the format does not name refuses the request, because the wallet shows the person everything the server signed.
-A later version that adds one has a `typ` of its own.
+A later version that adds one has a `typ` of its own, as [the version that asks for a credential](#version-two-of-the-request) has.
 
 A server states `kya-person-grant-1` while its own configuration makes all of these true:
 
 - it takes a person's grant only with an audience, an end and the entry note of a wallet it lists;
 - every call under the grant carries the agent's own proof, and an atomic store takes each proof once;
 - it reads the status list the grant names, and refuses the call where the list cannot be read.
+
+#### The refusal suite
+
+**Run this check before deployment.** If your server accepts wallet grants, test the release you plan to deploy with its server identity, resolved policy, providers and hooks. Run the check before routing traffic, once per distinct configuration. Repeat it when those settings change. Startup checks are off by default, even with `delegation.trustedRootWallets`. Verification of real requests stays in place.
+
+Import the suite in your deployment script. Pass the middleware your application builds with `createKyaOsMiddleware` or `withKyaOs`.
+
+```ts
+import { PersonGrantRefusalError, runPersonGrantRefusals } from '@kya-os/mcp/middleware/testing';
+
+const report = await runPersonGrantRefusals(middleware);
+if (report.status !== 'passed') throw new PersonGrantRefusalError(report);
+```
+
+For a standalone verifier, call `runPersonGrantRefusals(check, server)` with your `createPresentedGrantCheck` result and its server settings. Each explicit call runs a fresh check. Block deployment on any exception or any result other than `passed`.
+
+| Result | What happened |
+| --- | --- |
+| `passed` | The verifier accepted the valid control grant and refused all 22 invalid cases for the expected reasons. A custom status reader that answers for the suite's list runs 21. |
+| `failed` | The verifier accepted an invalid grant. This finding stands even if a later case times out. |
+| `unexercised` | The verifier refused the control or a case failed to exercise the intended rule. Check `controlCode` and `cases`. |
+| `unfinished` | The check could not finish. Inspect the logs and the deadlines on your hooks. |
+
+**Optional startup checks.** If policy can change between deployment and startup, check it again before the transport starts. With `trustedRootWallets` configured, `withKyaOs` and `serveInProcess` honor this setting. Call `withKyaOs` before `server.connect()`. The check also runs when `proofAllTools` is false.
+
+```ts
+import { personGrantRefusals } from '@kya-os/mcp/middleware/testing';
+
+const delegation = {
+  trustedRootWallets: [walletDid],
+  refusalSuite: personGrantRefusals('strict'),
+};
+```
+
+| `delegation.refusalSuite` | Startup policy |
+| --- | --- |
+| Omitted (default) or `'off'` | Skip the suite. |
+| `personGrantRefusals('strict')` | Require a complete pass, including successful setup. |
+| `personGrantRefusals('enforce')` | Block startup if the verifier accepts an invalid grant. Log inconclusive results. |
+| `personGrantRefusals('warn')` | Wait for the check, log problems and serve. |
+
+Read the startup report with `middleware.refusalReport?.()`. On refusal, `connect()` rejects with a `PersonGrantRefusalError` carrying the report. Low-level hosts that bypass the KYA-OS transport must invoke the suite themselves.
+
+**Coverage.** Each run tests the wallet note, audience, expiry, holder proof, replay and revocation with temporary keys, a private wallet list, local documents under `probe.invalid` and a disposable nonce store. The suite skips the production wallet list and replay store. It calls no application tools and writes no audit events. These checks are separate from the published conformance vectors.
+
+**Host callbacks.** Configured revocation, operator, chain and status hooks may use the network.
+
+**A custom status reader** is asked first about the suite's list, `https://lists.wallet.probe.invalid/status/1`. The report's `customStatusReader` says what it did:
+
+- `refused`: it threw, as a reader that takes only the lists it knows should. The suite then reads its own list, for its own grants alone, and every case runs.
+- `answered`: the cases rest on its answers, so entry 7 must be revoked, entry 3 clear and any other list there unreadable. A resolver that always returns clear admits invalid cases. The case of a list that another DID signed is left out, since the reader is never shown a signature.
+
+The suite never hands your reader a real list. Cover a revoked entry and a wrong signer in its own tests.
+
+**Deadlines.** Each run has a 15-second limit. Explicit calls accept `{ totalTimeoutMs }` as the last argument. Dependency and delegation deadlines still apply. On timeout the suite keeps completed findings and stops scheduling cases. A callback already in progress may continue.
+
+**Startup cost.** Matching starts in one process share a pending or completed check across up to 64 configurations. Reuse the same server DID, settings, provider and hooks. A replacement hook triggers a new check. A later start can retry an unfinished check after one minute. To measure locally, build the SDK and run `node scripts/benchmark-person-grant-startup.mjs --slow-hook`.
 
 #### The wallet's service
 
@@ -327,6 +507,9 @@ A wallet names where it takes grant requests in its DID document, with exactly o
 `requests` is where an agent hands in a request, and `sheet` is the page where the person answers it.
 Both are https URLs of one origin, in the one spelling the URL Standard gives them, with no user, password, query or fragment.
 Under `development: true` an address on a private or local host is taken too, over http or https; anywhere else it is not.
+A wallet that shows credentials about a person names their kinds in a third member, `"attestations": ["KYCCredential"]`. Without it, no server [asks it for one](#who-is-asked).
+A wallet that takes [reports of a grant](#a-server-reports-a-grant) names where as `"reports": "https://wallet.example/grant-reports"`, a URL of the same origin and by the same rule.
+One that breaks the rule is taken for none, and the other two still count.
 
 #### The agent's two calls
 
@@ -336,12 +519,20 @@ The proof's audience is the did:web of the origin the agent sends to, so a proof
 | Call | Body, beside `proof` | The proof's tool name and arguments | Answer |
 | --- | --- | --- | --- |
 | `POST <requests>` | `request`, and `name` and `loopback` where the agent has them | `agent-request`, with the same members | 201, `{ id, created, expires, url }` |
-| `POST <requests>/<id>/grant` | `agentDid`, and `code` once the person has it | `agent-request-collect`, with `requestId` and the same `code` | 200, `{ grant, entryNote }` |
+| `POST <requests>/<id>/grant` | `agentDid`, and `code` once the person has it | `agent-request-collect`, with `requestId` and the same `code` | 200, `{ grant, entryNote }`, and [`showing`](#the-showing) where the request asks for a credential |
 
 `request` is the JWS as the server gave it.
 `name` is the agent's own word for itself, which the wallet shows as that: 1 to 64 code points in NFC, with no space at either end and no control, format, private-use or surrogate character, and no space but U+0020. `asAgentName` makes one of any text.
 `loopback` is `http://127.0.0.1:<port>/<path>` or `http://[::1]:<port>/<path>`, at most 512 characters, with no user, query or fragment.
 `url` is the wallet's page for this request: its `sheet`, then a fragment.
+
+Beside the first call the agent of this library sends the header `KYA-OS-Agent-Accepts: narrower-grant`: it holds a grant that gives fewer scopes than its request asks.
+The header is this library's own, and no specification names it.
+Its value is a list of words separated by commas, and a wallet ignores a word it does not know (`agentAccepts`).
+An agent that does not send it, as one on an earlier release does not, refuses such a grant whole, so a wallet lets a person leave out a scope only where the agent sent the word.
+A wallet reads it when it takes the request, and keeps what it said with the request.
+It is a header because a wallet may refuse a body with a member it does not know.
+The agent's proof does not cover it, and need not: a false word gets nobody more, only a grant that agent refuses.
 
 The wallet gives the grant only for a one-time code, which the person gets on the sheet after they approved: 8 characters of Crockford's base32, sent in upper case.
 The person types it into the agent, or the sheet sends their browser to `loopback` with `?request=<id>&code=<code>`.
@@ -371,17 +562,74 @@ Text that a tool returns can be a stranger's, so an agent that skipped them coul
 2. The request is in the format, its `iss` is that DID, its `sub` is the agent, and it has not ended.
 3. The signature verifies by the server's DID document.
 4. The wallet is the first of `aud` that the agent may go to, and its address is the one its DID document names.
-5. The grant's subject is the agent, its audience is the request's `iss`, its scopes are exactly the request's, and its entry note names it and is by the wallet the agent asked.
+5. The grant's subject is the agent, its audience is the request's `iss`, its scopes are one or more of the request's and no other, it lasts no longer from its own `iat` than the request's `maxGrantSeconds`, and its entry note names it and is by the wallet the agent asked.
+   Where the request asks for a credential, the answer has a `showing` in its form. One nobody asked for is left out.
+
+`approvalUrl` is unsigned, so the agent shows it in place of the wallet's page only where it can be nothing but that server's page for that request:
+
+- its host and port are those the server's DID names;
+- it is https, or http where the agent calls that same host over http;
+- it has no user or password, at most 2,048 characters, and the spelling a URL parser gives it;
+- its fragment is the request's `jti` and nothing else;
+- the wallet the agent goes to is the first of `aud`, which is the one the page offers.
+
+For any other it shows the wallet's page, as for a server that has none of its own.
+`approval.walletUrl` is the wallet's page either way.
+
+The agent shares a pending approval only across calls with the same server, agent, selected wallet, ordered wallet audience, scopes, maximum duration, assurance requirements, rules, return destination and credentials asked for.
+A new request identifier, issue time, expiry or signing key does not by itself change those terms. The incoming request must still verify, and the agent checks whether the wallet request is live before reusing it.
+
+A person may allow a part of what is asked, so a grant may give fewer scopes than its request, or a shorter time.
+The agent keeps what was left out beside the grant (`notAllowed`), so it lasts as long as the grant does and an agent that starts again with its saved grants knows it still.
+A call that needs a scope that was left out is made with the grant the agent holds, where that grant gives any of what the server asks, since a server may ask for more than one tool needs.
+Where that does not do, the agent answers its host `not-allowed` with the scopes, and hands in no request.
+The person is asked again where the host says so (`askAgain`), or once the grant has ended.
+The newest grant that was asked for a scope decides whether it was left out.
 
 A server whose transport refuses the call itself, such as a gateway that answers HTTP 401, carries the same members as `data.needs_authorization` of the JSON-RPC error, whose place says what it is, so it needs no `error` member.
 Its answer to a request that names no tool, such as `tools/list`, has no `signedRequest`, since it knows no scope yet.
 The agent reads that as an answer and not as a failure: it calls the tool it wants, and is asked then.
 
+#### A grant the server refuses
+
+A server that refuses a grant answers `delegation_invalid` with a `reason`.
+Where it could not check the grant, as when a status list or a DID document could not be read or did not come in time, the answer also holds `unchecked: true`.
+A gateway that answers HTTP 401 says it as `data.unchecked`, beside `data.reason`.
+
+The member says no more than the reason does.
+A caller chooses the DIDs and URLs a server reads, so a reason does not say what a host answered: it ends with `; the verifier's log says why`, whether the host was down or answered nonsense.
+`unchecked` goes with that ending and with a deadline that passed.
+It also goes with a status list its signer signed that says nothing of now: one outside its window, or older than one the server has seen, whose reason says which.
+A list that says the grant is stopped is a refusal without it, also where the server's store of list times fails, and so is a list by another key.
+A refusal of the proof beside the grant, `holder_binding_failed`, has the member where the server's store of used proofs failed or did not answer in time.
+The call does not run, since that proof may have run one already.
+Its reason is the same for both, and names no store.
+A call that brings a proof and no grant is refused in the same way, and carries no request for a grant: the server cannot tell whose grant it may have kept, and could not take a new one either.
+A server that keeps grants in a store of its own, `grantStore`, refuses such a call as `delegation_invalid` with the member while that store fails or does not answer in time: it cannot tell whether the agent has a grant already.
+A kept grant that was read, and whose list or DID document could not be, is no such refusal: the call is answered `needs_authorization`, [with the member](#the-answer).
+One refusal has the ending and no `unchecked`: a chain that was read and does not hold, whose reason withholds only which credential breaks it.
+The response proof of a refusal signs its `reason` and not `unchecked`, so take the member as a hint of when to try again and as nothing more.
+
+`createGrantAgent` keeps a refused grant and answers its host `refused`, until one of these has the person asked for another.
+An approval that is open already is given to the host meanwhile.
+
+| The server says | The person is asked |
+| --- | --- |
+| `unchecked`, of the grant the call brought | Five minutes after the first such answer, where the server took no call under the grant since |
+| `needs_authorization` with `unchecked`, for a call without a grant | Five minutes after the first such answer to a call that needs the same scopes, where the server gave no other answer to one since; at once where the same call has just let go of a held grant that had its five minutes |
+| A refusal of a grant it took a call under before | At the next refusal |
+| A refusal of a grant it never took | At a refusal half a minute after the first, since the server may have read the DID document just before the key that signed the grant was added |
+
+`askAgain` has the person asked without that wait.
+For a refusal without `unchecked`, it does so from the second on.
+While the server's store of used proofs or its grant store is down, the server makes no request for a grant, so nobody is asked then, and the agent answers its host `refused` with `unchecked: true`, also for a call it made without a grant.
+The agent lets go of the grant once the wallet has taken the request for the next one, so a wallet that cannot be reached leaves it held.
+
 #### What the wallet checks
 
 A wallet makes its checks in this order, so that it reads a DID document a stranger chose only for a request that has passed every other check:
 
-1. The request is in the format and names the wallet in `aud`; its `iat` is at most 30 seconds ahead and its `exp` has not passed; and the wallet knows its `rules` and can meet every word of its `assurance` (`readGrantRequest`, then `grantRequestFault`).
+1. The request is in the format and names the wallet in `aud`; its `iat` is at most 30 seconds ahead and its `exp` has not passed; and the wallet knows its `rules`, can meet every word of its `assurance` and shows every kind of credential it asks for (`readGrantRequest`, then `grantRequestFault`).
 2. The agent's proof verifies by the key of `sub` (`assertHolderBinding`).
 3. The wallet has taken no request with this `iss` and `jti`.
 4. The signature verifies by the server's DID document, read under the private-network rule ([SPEC.md §4.4.2 Resource limits](#specmd-442-resource-limits)) (`verifyGrantRequestSignature`).
@@ -389,13 +637,15 @@ A wallet makes its checks in this order, so that it reads a DID document a stran
 A document that cannot be read in time is a transient refusal, and the same request may verify later.
 Where the wallet keeps documents, it reads one anew before it refuses a signature, since the server may have replaced its key.
 It may refuse without that read where its copy is recent, since anyone can send a request whose signature fails.
+`verifyGrantRequestSignature` does both with a resolver that has `resolveAnew`, as the library's did:web and did:webvh resolvers have.
 
 Neither the grant nor the entry note says that a passkey was touched, so a server that asks for `passkey:webauthn` takes the listed wallet's word that the approval met it.
 
 #### Replacing the server's key
 
 A reader may check a request with a copy of the server's DID document that it already has, and a copy made before the new key was listed does not have that key.
-The library's did:web and did:webvh resolvers keep a document for `cacheTtl`, 300 seconds by default, and do not read it anew when a signature fails.
+The library's did:web and did:webvh resolvers keep a document for `cacheTtl`, 300 seconds by default.
+When a signature fails they read it anew, unless the process has read that DID in the last 30 seconds; those of 1.30.0 and earlier do not.
 Another reader may keep its copy longer: the format sets no limit, and `cacheTtl` has none.
 
 For readers that keep a document for at most five minutes:
@@ -406,8 +656,448 @@ For readers that keep a document for at most five minutes:
 3. Keep the old key listed for ten more minutes, the longest a request it signed can be open.
    A did:web server keeps it listed for as long as anything else it signed may have to be verified, such as a response proof (SPEC.md §11.5).
 
-A request signed with the new key before the second step is refused by a reader whose copy does not list that key.
+A request signed with the new key before the second step is refused by a reader whose copy does not list that key, unless it reads the document anew.
 A key that is no longer listed is still accepted by a reader whose copy lists it, so taking a stolen key out of the document stops it only once those copies have ended.
+
+### A server reports a grant
+
+A server sees what an agent does with a person's grant, and the person often does not.
+When the agent misbehaves, the server can report that grant to the wallet the person gave it in, and the wallet can end that one approval.
+The report is a Security Event Token (RFC 8417), sent as RFC 8935 pushes one.
+Its event and the rules below are the library's own, as the grant request is: no specification defines them, and another implementation need not offer them.
+
+#### Sending a report
+
+```typescript
+import { reportGrant } from '@kya-os/mcp/delegation';
+
+const outcome = await reportGrant(verdict.grant, 'too_many_calls', { identity });
+```
+
+`verdict` is the answer of `createPresentedGrantCheck`, and `identity` is the server's, whose DID the grant names as its audience.
+A tool behind the gate has the same grant in its context, as `{ grantId: context.authorization.delegationRef, rootIssuer: context.principal.responsibleParty, wallet: context.principal.wallet }`.
+
+`reportGrant` signs a report, reads the wallet's DID document for [the address it names](#the-wallets-service), and posts the report itself there, with `content-type: application/secevent+jwt` and `accept: application/json`.
+The document and the address are held to the private-network rule ([SPEC.md §4.4.2 Resource limits](#specmd-442-resource-limits)), and each of the two calls has 5 seconds (`dependencyTimeoutMs`).
+It throws for a mistake of the caller's, such as a reason that is not one of the four, and answers one of these for anything else:
+
+| `state` | What happened | What the server does |
+| --- | --- | --- |
+| `taken` | The wallet answered 202. It answers so for a grant it does not know too | Nothing more |
+| `unavailable` | The wallet could not be reached in time, or answered 408, 429, a 5xx or another status that neither takes nor refuses a report | Report the grant again later, after `retryAfterSeconds` where the wallet's `Retry-After` names a number of seconds |
+| `no-address` | The wallet's document names no address for reports, or no wallet's entry note admitted the grant | Nothing more: there is nobody to tell |
+| `refused` | The wallet answered with any other 4xx. `code` is the `err` of its answer, where that is 1 to 64 letters, digits and underscores | Find out why: the same report would be refused again |
+
+Only the server's log says why a wallet could not be reached.
+Each call signs a report of its own, and a grant ends once, so a grant that is reported twice does no harm.
+A report does not refuse the agent at the server that sends it, whose own list for that is [`operatorList`](#specmd-653-the-verifiers-own-denials).
+
+#### The report
+
+A grant report is a compact JWS of at most 4,096 characters, with its segments and its signature as [a grant request](#the-format) has them.
+Its header is exactly `{ "alg": "EdDSA", "typ": "secevent+jwt", "kid": "<server>#<method>" }`, where `<server>` is the payload's `iss`.
+Its payload has these members:
+
+| Member | Value |
+| --- | --- |
+| `iss` | The server's DID, a did:web or a did:webvh |
+| `aud` | The wallet's DID. A reader also takes a list that holds it |
+| `jti` | The report's id: 18 random bytes, as 24 characters of base64url |
+| `iat` | When the server signed, a whole number of seconds since the epoch |
+| `sub_id` | The grant, as exactly `{ "format": "jwt_id", "iss": "<the person's DID>", "jti": "<the grant's id>" }`. The OpenID Shared Signals Framework 1.0 defines the form in its section 3.5.1 |
+| `events` | `{ "https://kya-os.org/ns/event/grant-reported/v1": { "reason": "<reason>" } }` |
+
+| `reason` | What the server saw |
+| --- | --- |
+| `too_many_calls` | The agent calls more often than it may |
+| `not_allowed` | The agent tries what it may not do |
+| `key_at_risk` | The agent's key may be in other hands |
+| `other` | Something else |
+
+A server signs one of these four and has no member for words of its own: the wallet tells the person of a report, and a stranger's text in a message of their wallet's could deceive them.
+A reader takes any other text of 1 to 64 characters as `other`, so that a later release can add a reason, and gives that text to nobody, so a wallet never has it to show.
+It passes over a member it does not know, as RFC 7519 asks, and another event beside this one, as RFC 8417 lets a format do.
+It refuses a report with an `exp`, with more in `sub_id` or in the header than is written here, without the event, or whose event has no such text as its `reason`.
+
+#### What the wallet does with it
+
+1. It reads the report, which must be in the format, name the wallet in `aud`, and have an `iat` at most 30 seconds ahead and at most a day old (`readGrantReport`, then `grantReportFault`).
+   A queue that hung for weeks then ends nothing.
+2. It checks the signature by the server's DID document, read under the private-network rule (`verifyGrantReportSignature`, which answers as `verifyGrantRequestSignature` does).
+3. It ends the grant only where the person in `sub_id` gave it in this wallet, and `iss` is the audience it names.
+
+Anyone with a DID can sign a report of any grant, so the third step is what keeps each server to the grants made for it.
+A wallet answers 202 where that step fails too, or a server could learn which grants there are.
+It answers a report that fails one of the first two as RFC 8935, section 2.3, says: with 400 and `{ "err", "description" }`, where `err` is a code of its section 2.4.
+Where the server's document could not be read just now it answers 503, and the server reports the grant again.
+
+### Asking for a checked person
+
+A tool can need more than a person's consent: a pharmacy may sell a medicine only to somebody whose identity was checked.
+Such a tool says so with `attestations`, and the person's wallet then shows the server a credential beside the grant.
+
+```typescript
+import { checkedPerson } from '@kya-os/mcp/checked-person';
+
+kyaos.wrapWithDelegation('order_medicine', {
+  scopeId: 'medicine:order',
+  consentUrl: 'https://shop.example/consent',
+  attestations: checkedPerson({
+    issuers: ['did:web:checks.example'],
+    minLevel: 'IAL2',
+    purpose: 'We sell this medicine to checked people only.',
+  }),
+}, async (args, sessionId, context) => {
+  const [check] = context?.principal?.attestations ?? [];
+  // { type: 'KYCCredential', issuer: 'did:web:checks.example', level: 'IAL2', issued: '2026-11-03T09:12:44.000Z' }
+});
+```
+
+| Option | Value |
+| --- | --- |
+| `issuers` | 1 to 8 DIDs, each once: whose check the server takes |
+| `minLevel` | `IAL1`, `IAL2` or `IAL3`: the lowest `verificationLevel` it takes. Left out, it takes a credential of any level or none |
+| `maxAgeSeconds` | The oldest check it takes, as a whole number of seconds. Left out, it takes a check of any age |
+| `purpose` | Why the server asks: one line of 1 to 140 characters, with no space at either end, no control character and none that turns the direction of text |
+
+The age is counted from the credential's own issue date, its `issuanceDate` or `validFrom`, or the `nbf` of its JWT where it states neither.
+It is the age of the check only where the issuer writes there when the check was made, and not when the credential was collected or renewed.
+Ask the issuer before you rely on it.
+The server allows two minutes for the difference of two clocks, and refuses a credential that states no date.
+
+The tool learns the kind of credential, its issuer, its level and its own issue date (`issued`), and nothing else of the person.
+The audit record of the call has the same four, as `authorization.attestations`.
+The showing itself is taken out of the `requestMeta` the tool gets.
+
+It needs `delegation.trustedRootWallets`, a server whose DID is a did:web or a did:webvh, and a `scopeId` a person can be asked for.
+Wrapping a tool where one is missing throws a `TypeError`, since nobody could ever call it.
+
+#### Who is asked
+
+The server asks only a wallet that says it shows the kind, in the `attestations` of [its service](#the-wallets-service).
+It reads the wallets' DID documents through its resolver at each challenge, so a wallet that learns a kind is asked once the resolver's copy has ended, with no restart.
+A wallet whose document cannot be read stays in the request, and refuses it by itself if it cannot read it.
+Where no listed wallet shows the kind, the answer has no `signedRequest` and its `reason` says why.
+As the server connects, its log names each listed wallet that does not show what a tool asks for.
+
+An agent says that it carries what a person shows with the word `attestations` in `params._meta["org.kya-os/agent-accepts"]`, on every call without a grant.
+One that does not say it, as one on an earlier release does not, gets no `signedRequest` and a `reason`: the person would approve a grant that agent could not use.
+
+#### Version two of the request
+
+A request that asks for a credential has the header `typ` `kya-grant-request-2+jwt`.
+Its payload has the members of [version one](#the-format), unchanged, and these two:
+
+| Member | Value |
+| --- | --- |
+| `attestations` | 1 to 4 entries, each of another `type`. An entry has exactly `type`, `issuers`, `purpose` and an optional `minLevel` and `maxAgeSeconds`, as in the table above. A reader takes the two for a `type` it doesn't know too, so that an agent can carry a request for a kind defined later |
+| `encryptTo` | The key the wallet encrypts its answer to, made for this request: exactly `{ "kty": "EC", "crv": "P-256", "x", "y" }` |
+
+Both are always there in version two and never in version one.
+A server signs version two only where the tool asks for a credential. Every other request is version one, as before.
+A later kind of credential, such as one that says a person is over 18, is a `type` of its own and needs no third version.
+
+A wallet passes the kinds it shows to `grantRequestFault` as `attestations`.
+Without them a request of version two is `attestation not shown`, so a wallet that has not learned to show one never has a person approve it unawares.
+`purpose` is the server's own word, which nobody checked. A wallet shows it as that, in quotation marks and beside the server's name.
+
+#### The showing
+
+The wallet's answer to the collect call then has `showing` beside `grant` and `entryNote`, which `makeShowing` makes:
+
+```typescript
+import { makeShowing } from '@kya-os/mcp/checked-person';
+
+const showing = await makeShowing({
+  request, // as readGrantRequest read it
+  grant: grantJwt,
+  person: { did, sign: (data) => signWithPresentationKey(data) },
+  credentials: { KYCCredential: credentialJwt },
+});
+```
+
+`sign` answers the 64 bytes of the Ed25519 signature over `data` by the person's `#presentation` key.
+So the wallet hands out no key, and its page works in a browser with no Ed25519 of its own.
+A wallet that has the key as base64 or as a `CryptoKey` gives `privateKey` in place of `sign`. With both, or with neither, it throws a `TypeError`.
+
+The showing is a compact JWE of at most 16,384 characters, with the header exactly `{ "alg": "ECDH-ES", "enc": "A256GCM", "kid", "cty": "JWT", "epk" }`, where `kid` is the request's `jti`.
+In it is a compact JWS with the header exactly `{ "alg": "EdDSA", "typ": "kya-presentation+jwt", "kid" }`, where `kid` is the method `#presentation` of the person's DID.
+The person's DID document lists that method under `assertionMethod`, and its payload has exactly these members:
+
+| Member | Value |
+| --- | --- |
+| `iss` | The person: the issuer of the root of the grant's chain, also where a device of theirs signed the grant |
+| `aud` | The server, the request's `iss` |
+| `nonce` | The request's `jti` |
+| `grantSha256` | The SHA-256 of the grant's VC-JWT as it travels, in base64url |
+| `iat`, `exp` | When it was made, and when it ends: when the grant does |
+| `vp` | A W3C Verifiable Presentation, whose `verifiableCredential` has one credential of each kind asked for, in any order |
+| `pad` | Zeros (`0`), or an empty string: as many as make the payload's JSON, in UTF-8, a multiple of 4,096 bytes long |
+
+`pad` is there because encryption hides what a showing says and not how long it is, and the length alone could tell whoever stores or carries it which issuer checked the person.
+The server takes a `pad` of any length and refuses one that holds anything but zeros.
+Each credential is of data model 1.1 or 2.0, as its issuer signed it: a VC-JWT, or an object with a Data Integrity proof (`eddsa-jcs-2022`).
+The agent carries the showing with every call under the grant, in `params._meta["org.kya-os/showing"]`, and cannot read it.
+It travels nowhere else: it is too large for a header, so none of the `KYA-OS-*` headers carries it.
+
+The server keeps no key for it.
+It derives the key of `encryptTo` from its identity's signature over the request's `jti`, so another instance, or the same one after a restart, opens the showing.
+A server that changes its identity key can no longer open what was shown before, and the person is asked again.
+An identity whose key does not give the same signature for the same text each time signs no such request, and the log says so.
+
+#### What the server checks
+
+The server checks the showing at each call, after the grant, the agent's proof and the scope:
+
+1. It opens with this server's key, and is in the format.
+2. It is by the person at the root of the grant's chain, signed with their `#presentation` key.
+3. It names this server and this grant, and is inside its window.
+4. It has one credential of the kind the called tool asks for. Any other in it is not read, and no status of it is asked for.
+5. That credential is about the person, from an issuer the tool names, signed by that issuer, inside its window, not withdrawn, of the level the tool asks, and no older than it asks.
+
+The gate reads the credential's status with the reader it reads a grant's with, which takes the purpose `revocation`.
+A credential that states a status of another purpose, such as `suspension`, is refused.
+
+A refusal is the error `attestation_required`.
+Its `reason` says what the tool asks for and never what was wrong with what was shown, since the agent cannot read that. The server's log says which check failed.
+`unchecked: true` is there where a list or a DID document could not be read, as for [a grant](#a-grant-the-server-refuses).
+A server that keeps grants keeps the showing with its grant and checks it again at each call. One that no longer holds is answered as a call without a grant, so the person is asked again.
+
+`createGrantAgent` does the rest for an agent:
+
+| The server says | The person is asked |
+| --- | --- |
+| `attestation_required`, where the grant came with no showing | At once |
+| `attestation_required`, where it came with one | As for [a grant the server refuses](#a-grant-the-server-refuses). The grant stays held for the tools that ask for nothing |
+
+It counts these refusals for each tool by itself, since what one tool takes another may not: two tools of one scope can ask for different levels, ages or issuers.
+Before the person is asked, it tries another grant it holds whose showing that tool has not refused.
+
+A server with a gate of its own gives `offerGrantRequest` the check as `attestations`, with the wallets its `walletsTaking` answers.
+It gives `createPresentedGrantCheck` its `identity`, and each call the tool's `attestations` and the `showing` the call carried.
+A refusal of the showing has the stage `showing`.
+
+### A call record a server signs
+
+A participating server can send signed activity directly to the wallet that admitted a grant.
+This is optional implementation behavior. It changes neither the signed grant request nor the conformance requirements.
+
+#### Consent for one grant
+
+The wallet offers a separate, unchecked choice when a person approves a direct agent grant.
+It names the recipient, the information shared and the limits of coverage before signing.
+If selected, the wallet places its own DID in the existing signed credential metadata.
+
+```json
+{ "metadata": { "callRecords": "did:web:wallet.example" } }
+```
+
+The path is `vc.credentialSubject.delegation.metadata.callRecords`. Leave the member out when the choice is off.
+Use the wallet DID from the verified entry note. A different recipient, a delegated child, an absent choice,
+an older grant or a service advertised in a DID document alone conveys no permission.
+The choice applies only to this grant. Replacing the grant requires a new choice.
+An operator enabling reporting cannot opt in existing grants.
+
+Before offering the choice, confirm that the server supports reporting and that all grant readers
+accept the optional metadata. Older strict readers may reject an opted-in grant. Wallet discovery
+only tells a participating server where to deliver records.
+
+For a custom integration, verify the credential, its entry note, status, audience and holder binding first.
+`isCallRecordGrant(credential, wallet)` only checks the choice on an already verified credential.
+The low-level signer and store have no grant context. Apply the same consent checks before calling them.
+On receipt, look up the signed choice stored with the grant before resolving a server or accepting any records.
+
+Records can link the agent, grant, server, scopes, timestamps and decisions across calls. The recipient
+also receives a keyed digest of arguments. Records exclude tool names, raw arguments, results and the
+person's name. A server can omit records. A quiet history cannot prove inactivity.
+
+#### Local activity history
+
+A host can keep a separate in-memory history using `createUsageHistory({ agentDid, serverDid, serverKey, verifier })`
+from `@kya-os/mcp/agent/history`. Supply a trusted public assertion JWK with its absolute `kid` and a
+`ProofVerifier`. Preserve response metadata. This path requires holder binding and bound response proofs
+(`bindResponseProofs: true`). It observes completed exchanges without changing the transport result.
+Only verified direct-grant decisions are eligible. The host retains at most 100 decisions for 30 days
+and limits pending checks to eight. Missing proofs, restarts or load may leave gaps.
+The buffer exposes no signing or file transfer operation and never supplies the hosted wallet.
+
+#### The format
+
+A call record is a compact JWS of at most 4,096 characters, each of its three segments base64url as RFC 7515 writes it, with a signature of 64 bytes.
+Its header is exactly `{ "alg": "EdDSA", "typ": "kya-call-record+jwt", "kid": "<server>#<method>" }`, where `<server>` is the payload's `iss`.
+Its payload has these members, each named once, and `event` says which:
+
+| Member | Value |
+| --- | --- |
+| `iss` | The audience's DID, a did:web or a did:webvh: the DID the grant names as its audience, and never another DID the server has |
+| `aud` | The DID of the wallet the record is for, with no path, query or fragment |
+| `jti` | For a call, 18 random bytes, as 24 characters of base64url. For `stopped`, the grant's: SHA-256 of `kya-os/call-record-stopped/v1`, a zero byte and the `grant`, as 43 characters of base64url |
+| `iat` | When the call was made, or when the server learned of the stop: a whole number of seconds since the epoch |
+| `grant` | The id of the grant's credential, exactly as it stands in the credential (SPEC.md §7.8 reads it). A UUID is `urn:uuid:` and the UUID. A UUID bare is refused |
+| `agent` | The agent the grant is for, an Ed25519 did:key |
+| `event` | `call`, or `stopped` |
+
+A `call` has these members beside them:
+
+| Member | Value |
+| --- | --- |
+| `scopes` | The scopes the call needed, as a grant request lists them: 1 to 16, in ascending order, each once, each `resource:action` (`isGrantScopeList`). A tool may need several, and a record that named one would name only part of what was used. A call that needed no scope has no record |
+| `outcome` | `allowed`, or `refused` |
+| `reason` | Only with `refused`: one of `delegation_expired`, `delegation_revoked`, `insufficient_scope`, `status_unavailable`, each a code of the refusal catalog |
+| `args` | The keyed hash of the call's arguments, 32 bytes as 43 characters of base64url |
+
+A server makes a `call` record, allowed or refused, only once the agent's proof of that call has verified.
+A call whose proof failed is not the agent's, nor the person's, and a record names the agent, so it never says that the agent tried; and anyone who held a copy of a grant could otherwise fill the person's page and use up the grant's limit.
+A server that answers a grant it finds ended or revoked before it looks at the proof checks the proof too, before it makes the record.
+A `stopped` record has no more, and needs no proof of a call, since it speaks only of the business's own list.
+Only when the operator denies a verified grant with reporting enabled, `createPresentedGrantCheck` then answers the refusal (`stage: "grant"`, code `delegation_revoked`) with `verified`: the grant as a valid answer has it, without `expiresAt`, since the walk reports that only for a chain that passed.
+The optional `verified` property is non-enumerable so JSON logs omit it.
+The list is asked only once every signature, the root, the audience and the status held, so `verified` is never on another refusal, and a list that cannot answer, which refuses as `status_unavailable`, carries none.
+It says that the operator's list, the server's own denials, now denies the grant (SPEC.md §6.5.3), and is sent once for a grant.
+`jti` follows from the grant, so a server that restarted and sends it again sends a record with the same `jti`, though not the same `iat`, and a wallet that keeps one row for each grant and `jti` keeps one.
+
+The signature is Ed25519, over `header.payload`, by the key of the method `kid` names, which the audience's DID document lists under `assertionMethod`.
+It is the key the audience's grant requests are signed with.
+Where a server has two DIDs, it signs as the one the grant names.
+
+A reader ignores a payload member the format does not name, and does not read it.
+A payload may have `crit`, a list of 1 or more names, each once and each a member of the payload, none of them one the format names.
+A reader refuses a record whose `crit` names a member it does not understand, and this version understands none.
+A record whose `event` is not one the format names is refused, that record only: a batch holds others, and one refused does not refuse them.
+A member the format names for another event or outcome is refused, as a `reason` on an allowed call is.
+
+#### The keyed hash
+
+`args` is HMAC-SHA-256, under the record's key, of the RFC 8785 (JCS) form of the call's arguments, `{}` where the call had none.
+The record's key is HKDF-SHA-256 of a 32-byte secret, with no salt, and as its info the SHA-256 of the label `kya-os/call-record-key/v1`, `iss`, `grant` and `jti`, each as 4 bytes of its length in UTF-8 bytes, big-endian, and then those bytes.
+The info is a hash because OpenSSL takes at most 1,024 bytes of it, and a name may be 2,048 characters.
+The key is 32 bytes.
+
+The secret is the Ed25519 seed of the identity's private key where that is given as base64 raw key bytes.
+An identity that gives only a signer, as a `CryptoKey` handle does, has no seed to derive from, and its author gives a secret of 32 bytes of their own.
+Without one no record can be made, and such a server does not start.
+`callRecordSecretOf` is this rule.
+A tag that nobody could check is never sent.
+
+Only the server can check a tag.
+It tells the wallet nothing of the arguments, and nothing of whether two calls had equal ones, since each record has a key of its own.
+To show in a dispute which arguments a record stands for, the server reveals that record's key.
+Anyone who holds the arguments then checks them with `callRecordArgsMatch`, and the key opens no other record.
+The secret itself, and the key of any record not revealed, stay with the server, and a thief of the identity's private key can test guesses against every record it ever sent.
+
+#### What the wallet holds a record to
+
+The wallet reads the record's form (`readCallRecord`), then holds it to the grant and the time (`callRecordFault`), and only then reads the audience's DID document for the signature, since a stranger chose that address.
+It refuses at the first of these, and stores nothing:
+
+1. The record's `grant` is one the wallet holds with signed consent for this wallet, its `iss` is that grant's audience, and its `aud` is the wallet: else `unknown_grant`.
+   A grant it does not hold, one held for another audience, and a record for another wallet get the same answer, so that a sender learns nothing of which grants exist.
+2. `agent` is the grant's agent: else `wrong_agent`.
+3. Every one of an allowed call's `scopes` is one the grant covers: else `scope_not_granted`.
+   A scope is covered exactly, never as a prefix or a pattern: a grant made for a request has flat scopes alone, since a request's scopes have no wildcard, and the hosted wallet writes no other.
+   A wallet that wrote a prefix or a pattern into a grant for a request would have to match as `scopeSatisfies` does, and this format does not allow it.
+   A refused call may name a scope the grant lacks, which is why it was refused.
+4. `iat` is at most 120 seconds ahead of the wallet's clock, at most 24 hours behind it, and at most 120 seconds before the grant was issued, so that a server whose clock is a little behind does not lose the first record of a grant: else `not_yet_valid`, `too_old` or `before_grant`.
+5. The signature verifies, by the key `kid` names, which the DID document of `iss` lists under `assertionMethod`.
+   A `kid` that the wallet's copy of the document does not list is looked up once more before the record is refused, so that a key change does not lose the records of the five minutes a copy may be kept.
+6. One row for each grant and `jti`: a second record with the same pair is answered as kept, and stores nothing.
+
+A call that was allowed after the grant ended or ran out is kept, and flagged, since it is the server's own word that it let the call through.
+A sender stops retrying a record an hour before the wallet's 24 hours are out, so that its last try is never late.
+The records of one request are held to these one by one, and the answer says which were refused.
+
+#### Sending records
+
+Reporting is off by default. To enable it, import `createCallRecordSender` from `@kya-os/mcp/delegation`
+and set `delegation.callRecords` to the returned sender. The signed grant request stays unchanged.
+The middleware keeps signing keys and canonical arguments inside the signer. A custom `CallRecordStore`
+receives signed records and scheduling information.
+
+For an opted-in grant, capture the canonical argument bytes before the handler can mutate them.
+Skip a record if canonicalization fails. After the handler finishes, submit the decision without awaiting
+signing, storage or delivery. Tool failures remain tool failures. An allowed decision means access was
+granted, even if the operation itself failed.
+
+The gate reports holder-bound allows and proven insufficient-scope refusals. Earlier refusals, such as
+an invalid holder proof, produce no call record. Neither does a call refused because the person has not
+shown what the tool asks (`attestation_required`). It reports an operator stop for a verified grant when
+the gate encounters the denial. Multiple presentations can encounter the same stop. The sender remembers
+an acknowledged stop, and the receiver deduplicates by grant and record ID.
+
+Signed records wait in memory by default. A restart can lose pending reports. For durable delivery,
+supply a `CallRecordStore` and schedule `flush()` from the runtime with `autoFlush: false`.
+Use a fresh queue for consented records. Disable dispatch and discard outstanding work when turning off
+a deployment. A report from a previously authorized call can arrive after the person stops the grant.
+The sender does not consult the wallet on the tool path.
+
+A flush includes signing and enqueue work already submitted. It returns the next due time in whole epoch
+seconds. Schedule again if more work is due.
+
+Make one sender and keep it for as long as the process lives, since it remembers who had a turn and which wallet failed.
+One store may hold the records of many servers, as a gateway's does.
+What one server has for one wallet is a queue of its own.
+In a flush each wallet goes round its queues, one batch each, and the queue that had no turn for longest goes first, in this flush and in the next.
+At most eight requests run at once, four of them to one wallet.
+A wallet has one at a time until it answers, and those that failed when last asked share two of the eight.
+A flush starts no request after ten seconds, and what is still due then waits for the next one.
+So neither a busy server nor a wallet that is slow or gone holds up another.
+
+A store names the queues with records due, the one that has waited longest first (`queues(now)`), and gives the rows of one, its stops first and then the oldest (`due(queue, now, limit)`).
+Its `next()` counts a row of a deferred wallet as due when the deferral ends.
+The sender calls a store many times at once, and a call that takes longer than its `timeoutMs` counts as failed.
+A store that keeps everything in one document takes the calls one after another.
+
+Use the opaque row key from `callRecordRow`, scoped by server, wallet, event, record ID and grant.
+`defer(wallet, until)` preserves a wallet's retry deadline across new arrivals and restarts.
+The default limit is 10,000 records per server. Overflow drops older calls before stops.
+Servers without a public DID host send nothing. For a non-exportable signing key, supply
+`createCallRecordSender({ secret })` with a separate 32-byte secret for argument digests.
+
+The wallet takes records at the address of its `#call-records` service, of type `KyaOsCallRecords`, beside `#grant-requests`: `{ "records": "<an https address>" }`.
+A sender reads it from the wallet's DID document, and drops the records of a wallet that names none.
+One request carries records of one server and one wallet, at most 100 records and 262,144 bytes of body, and the sender stops at whichever comes first.
+It is a POST of `{ "records": ["<record>", ...] }` and follows no redirect, waits at most ten seconds, and reads at most 64 KiB of the answer.
+
+The answer is a 200 with `{ "results": [...] }`, one result for each record, in the request's order:
+
+| Result | The sender |
+| --- | --- |
+| `{ "status": "kept" }` | ends the record |
+| `{ "status": "refused", "fault": "<fault>" }` | ends it, and tells `onDrop` |
+| `{ "status": "later", "retryAfter": <seconds> }` | keeps it for that long |
+| a status it does not know, or a result that is missing | keeps it, as `later` |
+
+The faults a wallet gives are those of `readCallRecord` and `callRecordFault`, and `not_signed`, `server_not_on_web` and `too_many`.
+A 429 or 503 pauses the wallet, including newly arriving rows, until its retry deadline.
+Honor `Retry-After` as seconds or an HTTP date, capped at one hour. Otherwise pause for 30 seconds, doubling to five minutes.
+A wallet may ask for less than 30 seconds once. A record, or a wallet, that is put off again waits at least that long.
+After a 413 that server's requests to the wallet carry half as many records, for five minutes.
+A record that gets a 413 by itself is dropped.
+After a 400, a 415, another answer the sender does not know or none at all, the records of that request wait for 30 seconds, doubling to five minutes, and are not split.
+The wallet itself is paused in the same way only if it has answered no request yet, or none since it last failed, or if four in a row fail.
+A sender keeps a record for 23 hours and then drops it, an hour before the wallet's 24 are out, so its last try is never late.
+
+A record sent again, character for character, is answered `kept` without another signature check, so a sender that lost the answer sends the batch again.
+A wallet answers a record that is ahead of its own clock by more than 120 seconds `later`, with `retryAfter` the seconds until it is within 120, since the call happened and only the clocks differ.
+It answers `refused` as `not_yet_valid` only for a record more than 24 hours ahead, which no clock explains.
+The sender logs a line for a `not_yet_valid` it is told, since the server's clock is the operator's to set right.
+
+A wallet makes the checks of a request in this order: the form of each record; `unknown_grant`; a record already kept; the other faults, `wrong_agent`, `scope_not_granted` and the time; `server_not_on_web`; the signature; the server's count, which is `later`; and `too_many`.
+A server whose DID names the host `localhost`, with or without a port, is on somebody's own computer.
+The wallet cannot read its DID document, so it refuses its records as `server_not_on_web`, even for a grant it holds.
+A sender's rule is wider, a local name or a loopback or private address, so such a record is never sent.
+
+A server that replaces the key it signs records with publishes the new key before it signs with it, so that a record is never signed by a key a wallet's copy of the document does not list.
+A wallet answers a record its copy of the document does not verify, whether the `kid` is not listed or its key is another, `later` while a read of the document that could show the key is still owed, and `not_signed` after it.
+A read counts as late enough once it was made at least 120 seconds after the record's `iat`.
+The old key stays listed until the records signed with it have been sent, or for 24 hours, since a record waits in a sender's queue for up to 23, and a record whose key was taken out of the document cannot be checked and is refused as `not_signed`.
+
+`signCallRecord` writes a record and reads it back as a wallet will, so it throws a `TypeError` naming the member the format does not take.
+It is given the 32-byte secret the keys derive from, and takes the arguments as their canonical bytes (`canonicalArgumentsOf`), which a server takes before the tool runs, since a tool may change the object it was given.
+Arguments that cannot be canonicalized give no record.
+`verifyCallRecordSignature` is steps 1 to 5 of the signature: it reads the record, then the DID document of `iss`, with the same refusals as for a grant request.
+A `key_not_authorized` or an `invalid_proof` may come of a key the server has since replaced, so it checks the signature once more under one read anew with a resolver that has `resolveAnew`, as the library's did:web and did:webvh resolvers have.
+The vectors are `conformance/call-record/vectors.json`, written by `npm run conformance:generate:call-record`.
 
 ## SPEC.md §6.5.3 The verifier's own denials
 
@@ -485,6 +1175,27 @@ Annotates [SPEC.md §7.3](./SPEC.md#73-hash-generation).
 
 The 1.x releases of `@kya-os/mcp` sign one of the legacy shapes for every proof over a tool call: response and outcome proofs (SPEC.md §7.4), the approval `requestHash` of a step-up challenge, and holder-of-key request proofs.
 The envelope response-proof profile is the middleware configuration's `responseProofProfile`.
+
+## SPEC.md §7.5 A result without its proof
+
+Annotates [SPEC.md §7.5](./SPEC.md#75-_meta-attachment).
+
+The server reads the call's session and signs the result after the tool has run.
+Where that fails, the caller still gets the result, as the tool gave it, with `_meta.proofError` in the place of the proof.
+A refusal goes out in the same way.
+
+A host may keep sessions in a store of its own, `session.sessionStore`.
+The server reads a session there up to three times for one call, and gives each read `dependencyTimeoutMs`, 5 seconds by default.
+Where the store fails or does not answer in time, the result has no proof, its `proofError` names no store, the audit trail records `proof.rejected` with `PROOF_SESSION_UNAVAILABLE`, or `OUTCOME_PROOF_GENERATION_FAILED` for a refusal, and the log says why.
+
+A client that requires a proof treats such a result as it treats any other without one:
+
+- **It does not take the result as evidence.** Nothing shows that this server gave it.
+- **It does not call the tool again for the proof.** The tool may have run, and would run twice. A tool that only reads can be called again, and so can one that takes an idempotency key. For any other, ask the server what came of the call, with a tool that only reads.
+- **It draws no conclusion from `proofError`.** The member is not signed, so a party on the path can take a proof out and put it there.
+
+For a result without a proof, `extractProofFromMeta` answers `success: false` with the code `MISSING_REQUIRED_FIELD`.
+`proofError` changes nothing in that.
 
 ## SPEC.md §7.8 Delegation binding
 

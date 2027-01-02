@@ -7,10 +7,16 @@
  * `sheet`, the page where the person answers it. Both are https addresses of one origin. An agent
  * finds them by the DID a server's request names, so neither the server nor this library names a
  * wallet's address.
+ *
+ * A wallet that takes reports of a grant (./grant-report.ts) names where beside the two, as `reports`.
+ *
+ * A wallet that shows credentials about a person names their kinds beside the two, as `attestations`,
+ * and so says that it reads version two of a request. A server asks no wallet for a kind it does not name.
  */
 
-import { isRecord } from '../utils/guards.js';
+import { isListOf, isName, isRecord } from '../utils/guards.js';
 import { isPrivateHost } from '../utils/private-network-rule.js';
+import { urlOf } from '../utils/url.js';
 import type { DIDDocument } from './vc-verifier.types.js';
 
 /** The id of the service, under the wallet's DID. */
@@ -24,6 +30,10 @@ export interface GrantRequestService {
   readonly requests: string;
   /** The page where the person answers a request. */
   readonly sheet: string;
+  /** The kinds of credential the wallet shows, such as `KYCCredential`. Absent for a wallet that shows none. */
+  readonly attestations?: readonly string[];
+  /** Where a server reports a grant. Absent for a wallet that takes no reports. */
+  readonly reports?: string;
 }
 
 /** How {@link readGrantRequestService} reads a wallet's addresses. */
@@ -32,42 +42,56 @@ export interface GrantRequestServiceOptions {
   readonly development?: boolean;
 }
 
-/** `value` as an address of the service: an https URL in its one spelling, with no user, password, query or fragment. */
-function addressOf(value: unknown, development: boolean): URL | undefined {
-  if (typeof value !== 'string' || /[?#]/.test(value)) return undefined;
-  let url: URL;
-  try {
-    url = new URL(value);
-  } catch {
-    return undefined;
-  }
-  const local = isPrivateHost(url.hostname);
-  const taken = local ? development && (url.protocol === 'https:' || url.protocol === 'http:') : url.protocol === 'https:';
-  return taken && url.href === value && url.username === '' && url.password === '' ? url : undefined;
+/**
+ * The origin of `value` as an address of a wallet's service, or `undefined` when it is none: an https URL
+ * in its one spelling, which is its origin and its path, with no user, password, query or fragment.
+ */
+export function originOf(value: unknown, development: boolean): string | undefined {
+  const url = urlOf(value as string);
+  // Refuses a value that is no text too, since it is equal to none.
+  if (url === undefined || url.origin + url.pathname !== value) return undefined;
+  const taken = isPrivateHost(url.hostname) ? development && /^https?:$/.test(url.protocol) : url.protocol === 'https:';
+  return taken ? url.origin : undefined;
+}
+
+/**
+ * The endpoint of the one service of `document`, the DID document of `wallet`, whose id is `id`,
+ * relative or under the wallet's DID, or `undefined` when there is not exactly one, when it is not of
+ * `type`, or when its endpoint is no object.
+ */
+export function onlyServiceEndpoint(document: DIDDocument, wallet: string, id: string, type: string): Record<string, unknown> | undefined {
+  // `service` is no member of the type: a document is plain data, and this reads it as it came.
+  const { service } = document as { readonly service?: unknown };
+  const ids = [id, `${wallet}${id}`];
+  const services: readonly unknown[] = Array.isArray(service) ? service : [];
+  const [only, second] = services.filter((one) => isRecord(one) && ids.includes(one.id as string)) as Record<string, unknown>[];
+  return second === undefined && only?.type === type && isRecord(only.serviceEndpoint) ? only.serviceEndpoint : undefined;
 }
 
 /**
  * The addresses at which `wallet` takes grant requests, from `document`, its DID document, or
  * `undefined` when the document names none: it has exactly one service with the id
  * {@link GRANT_REQUESTS_SERVICE}, relative or under the wallet's DID, that one is of type
- * {@link GRANT_REQUESTS_SERVICE_TYPE}, and its endpoint names both addresses, of one origin. A member
- * of the endpoint beside the two is not read.
+ * {@link GRANT_REQUESTS_SERVICE_TYPE}, and its endpoint names both addresses, of one origin. An
+ * `attestations` that is no list of names is taken for none, and so is a `reports` that is no address of
+ * that origin. Another member of the endpoint is not read.
  */
 export function readGrantRequestService(
   document: DIDDocument,
   wallet: string,
   { development = false }: GrantRequestServiceOptions = {},
 ): GrantRequestService | undefined {
-  // `service` is no member of the type: a document is plain data, and this reads it as it came.
-  const { service } = document as { readonly service?: unknown };
-  const ids = [GRANT_REQUESTS_SERVICE, `${wallet}${GRANT_REQUESTS_SERVICE}`];
-  const named = (Array.isArray(service) ? (service as unknown[]) : []).filter(isRecord).filter(({ id }) => ids.includes(id as string));
-  const [only] = named;
-  if (named.length !== 1 || only!.type !== GRANT_REQUESTS_SERVICE_TYPE || !isRecord(only!.serviceEndpoint)) return undefined;
-  const requests = addressOf(only!.serviceEndpoint.requests, development);
-  const sheet = addressOf(only!.serviceEndpoint.sheet, development);
-  if (requests === undefined || sheet === undefined || requests.origin !== sheet.origin) return undefined;
-  return { requests: requests.href, sheet: sheet.href };
+  const endpoint = onlyServiceEndpoint(document, wallet, GRANT_REQUESTS_SERVICE, GRANT_REQUESTS_SERVICE_TYPE);
+  if (endpoint === undefined) return undefined;
+  const { requests, sheet, attestations, reports } = endpoint;
+  const origin = originOf(requests, development);
+  if (origin === undefined || originOf(sheet, development) !== origin) return undefined;
+  return {
+    requests: requests as string,
+    sheet: sheet as string,
+    ...(isListOf(attestations, isName) ? { attestations } : {}),
+    ...(originOf(reports, development) === origin ? { reports: reports as string } : {}),
+  };
 }
 
 /**

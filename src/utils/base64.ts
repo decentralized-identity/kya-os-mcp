@@ -17,7 +17,7 @@
  *   over what is outside the alphabets and stops at the first `=`.
  *
  * These decoders remain, beside the protocol's readings, for the values SPEC.md states no reading
- * of its own for: among them a key a host configures, a card proof's signatures, audit evidence,
+ * of its own for: among them a key a host configures, the `httpSig` of a card proof, audit evidence,
  * a status list's bits, and the segments of a VC-JWT as `parseVCJWT` reads them for verification.
  * None of the protocol's readings accepts exactly the strings these accept, so a caller moved from
  * one to the other would reach another verdict on the strings that differ.

@@ -21,13 +21,17 @@ export interface WebParty {
 /** A fresh did:web party for `did`. */
 export async function webParty(did: string): Promise<WebParty> {
   const key = await keyOf(did, 'key-1');
+  return { did, key, document: buildDidWebDocument(key), signer: await listSignerOf(key) };
+}
+
+/** What signs the status lists of the party whose key is `key`. */
+export function listSignerOf(key: AgentIdentity): Promise<ProofSigner> {
   const base64url = (base64: string): string => Buffer.from(base64, 'base64').toString('base64url');
-  const signer = await ed25519SignerFromJwk({
-    did,
+  return ed25519SignerFromJwk({
+    did: key.did,
     kid: key.kid,
     privateJwk: { kty: 'OKP', crv: 'Ed25519', x: base64url(key.publicKey), d: base64url(key.privateKey) },
   });
-  return { did, key, document: buildDidWebDocument(key), signer };
 }
 
 /** A DID resolver that answers each party's document, and nothing for any other DID. */
@@ -41,7 +45,7 @@ export function documentsOf(...parties: readonly WebParty[]): DIDResolver {
  * It starts at `validFrom` (2026-01-01 unless given, and none at all when `false`) and ends at `validUntil` when that is given.
  */
 export function signedStatusList(
-  signer: WebParty,
+  signer: Pick<WebParty, 'did' | 'signer'>,
   url: string,
   revoked: readonly number[] = [],
   window: { readonly validFrom?: string | false; readonly validUntil?: string } = {},

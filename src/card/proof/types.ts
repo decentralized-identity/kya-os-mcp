@@ -15,6 +15,7 @@
 import * as z from 'zod';
 import type { ReceivedCredential } from '../../delegation/chain-digest.js';
 import type { StatedDelegation } from '../../delegation/stated-delegation.js';
+import { LONGEST_CLOCK_SKEW_MS } from '../../utils/validity-window.js';
 import { Did, LEGACY_PROOF_PROFILE_ID, PROOF_PROFILE_ID, type ProofPublicJwk } from '../schema.js';
 
 /** The stateless per-request proof profile tag (the `prf` discriminator). */
@@ -48,6 +49,12 @@ export const MAX_TTL_SEC = 60;
 
 /** Default accepted clock skew in seconds (±) for the created/expires window. */
 export const DEFAULT_SKEW_SEC = 5;
+
+/**
+ * The most clock skew a verifier may be told to accept, in seconds (SPEC-ENTITY-CARD §8.2): the largest
+ * skew of SPEC.md §10.1, which the session form of the proof is held to as well.
+ */
+export const MAX_SKEW_SEC = LONGEST_CLOCK_SKEW_MS / 1000;
 
 /**
  * Minimum time a consumed nonce MUST be retained by the replay cache: the FULL verifier
@@ -259,7 +266,10 @@ export interface VerifyProofDeps {
   consumeNonceIfFresh?: ConsumeNonceIfFresh;
   /** Injectable clock returning epoch MILLISECONDS (deterministic tests). */
   now?: () => number;
-  /** Accepted clock skew in seconds (default {@link DEFAULT_SKEW_SEC}). */
+  /**
+   * Accepted clock skew in seconds: a number from 0 to {@link MAX_SKEW_SEC} (default {@link DEFAULT_SKEW_SEC}).
+   * Any other value throws a `TypeError` naming the option.
+   */
   skewSec?: number;
   /**
    * How long, in milliseconds, `resolveKey`, `resolveDidKeys` and `consumeNonceIfFresh` may each take to answer: a number greater than 0 and at most

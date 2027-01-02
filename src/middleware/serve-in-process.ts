@@ -65,6 +65,8 @@ export function serveInProcess(kyaos: KyaOsMiddleware): InProcessServer {
   };
   const transport = createKyaOsTransport(inner, kyaos);
   const ready = transport.start();
+  // Startup can fail before the first call. Observe it now and let tool() and close() await the original rejection.
+  void ready.catch(() => undefined);
   let nextId = 0;
 
   return {

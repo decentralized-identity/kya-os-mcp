@@ -374,6 +374,7 @@ describe("validateDelegationChain", () => {
         reason: `Revocation check failed for delegation "root": the revocation checker failed${WITHHELD_SUFFIX}`,
         code: "status_unavailable",
         transient: true,
+        unchecked: true,
         evaluated: [root],
       });
 
@@ -387,6 +388,7 @@ describe("validateDelegationChain", () => {
         reason: `Revocation check failed for delegation "root": the revocation checker failed${WITHHELD_SUFFIX}`,
         code: "status_unavailable",
         transient: true,
+        unchecked: true,
         evaluated: [root],
       });
     });

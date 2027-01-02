@@ -8,8 +8,8 @@
 import { extractDelegationFromVC, type DelegationCredential } from '../types/protocol.js';
 import type { Ask } from '../utils/deadline.js';
 import { describeValue } from '../utils/describe-value.js';
-import { refusal, refusalCodeOf, type Refusal } from '../utils/refusal.js';
-import { thrownReason } from '../utils/thrown-words.js';
+import { refusal, type Refusal } from '../utils/refusal.js';
+import { thrownRefusal } from '../utils/thrown-words.js';
 import { delegationCredentialId } from './delegation-ref.js';
 
 /** What the operator's list is asked about one credential of a chain. */
@@ -40,7 +40,7 @@ const THE_LIST = "the operator's list";
  * Why `chain`, whose last credential is the one presented, is refused by `operatorList`, or
  * `undefined` when the list lets every credential of it pass. Each is asked about in turn, root
  * first, through `ask`, which gives each answer the walk's deadline, and only a literal `false`
- * lets the walk go on to the next: `true` refuses the chain as `delegation_revoked`, through the
+ * lets the walk go on to the next: `true` refuses the chain as `delegation_revoked`, with `operatorDenied: true`, through the
  * credential denied when it is not the presented one; an answer that is neither `true` nor `false`
  * as `status_unavailable`; a throw as `status_unavailable`, or with the code of a `RefusalError` it
  * throws; and no answer within the deadline as `deadline_exceeded`. So a list that cannot be read
@@ -50,7 +50,7 @@ export async function operatorListRefusal(
   chain: readonly DelegationCredential[],
   operatorList: OperatorList,
   ask: Ask,
-): Promise<Refusal | undefined> {
+): Promise<(Refusal & { readonly operatorDenied?: true }) | undefined> {
   const leafId = extractDelegationFromVC(chain[chain.length - 1]!).id;
   for (const credential of chain) {
     const delegation = extractDelegationFromVC(credential);
@@ -59,10 +59,11 @@ export async function operatorListRefusal(
     try {
       answer = await ask(THE_LIST, () => operatorList.isDenied(entry));
     } catch (error) {
-      return refusal(refusalCodeOf(error, 'status_unavailable'), checkFailure(delegation.id, error));
+      return checkFailure(delegation.id, error);
     }
     if (answer === false) continue;
-    if (answer === true) return refusal('delegation_revoked', deniedReason(leafId, delegation.id));
+    // Only an answer of `true` is a denial: a list that cannot answer refuses too, and says nothing of the grant.
+    if (answer === true) return { ...refusal('delegation_revoked', deniedReason(leafId, delegation.id)), operatorDenied: true };
     return refusal('status_unavailable', `${opening(delegation.id)}: its answer (${describeValue(answer)}) is neither true nor false`);
   }
   return undefined;
@@ -107,9 +108,9 @@ function opening(delegationId: string): string {
   return `Operator's list check failed for delegation ${describeValue(delegationId)}`;
 }
 
-/** Why the list's `error` on `delegationId` refuses the chain: its words where they may be shown, as a late answer's are. */
-function checkFailure(delegationId: string, error: unknown): string {
-  return thrownReason(error, {
+/** The refusal of the chain for the list's `error` on `delegationId`: its words where they may be shown, as a late answer's are. */
+function checkFailure(delegationId: string, error: unknown): Refusal {
+  return thrownRefusal(error, 'status_unavailable', {
     withheld: `${opening(delegationId)}: ${THE_LIST} failed`,
     shown: (words) => `${opening(delegationId)}: ${words}`,
     tag: '[kya-os]',

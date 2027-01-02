@@ -16,6 +16,8 @@ import { credentialIssuerDid, credentialIssuerRefusal } from "../delegation/cred
 import { readsVcJwtClaims } from "../delegation/delegation-ref.js";
 import { embeddedSignatureVerifier } from "../delegation/embedded-signature.js";
 import type { OperatorList } from "../delegation/operator-list.js";
+import type { StatusListResolver } from "../delegation/vc-verifier.types.js";
+import type { StatusListIssuers } from "../utils/statuslist-keeper.js";
 import type { TrustedRootWallets } from "../delegation/root-admission.js";
 import { parseVCJWT } from "../delegation/utils.js";
 import { logger } from "../logging/index.js";
@@ -38,6 +40,7 @@ import { createDelegationDescriber } from "./with-kya-os.delegation-records.js";
 import type { MiddlewareDeps } from "./with-kya-os.deps.js";
 import { sanitizeForMessage } from "./with-kya-os.helpers.js";
 import { delegationReaders } from "./with-kya-os.readers.js";
+import { probeKitOf } from "./person-grant-probe-kit.js";
 
 /** Whose authority a call is held to: the server it is to, and the roots and the denials that server has. */
 export interface CallTrust {
@@ -45,6 +48,8 @@ export interface CallTrust {
   readonly trustedRootIssuers?: readonly string[];
   readonly trustedRootWallets?: TrustedRootWallets;
   readonly operatorList?: OperatorList;
+  /** A server-specific view of the built-in reader, constructed before any asynchronous work. */
+  readonly statusListResolver?: StatusListResolver;
 }
 
 /** What the check is built from. */
@@ -60,6 +65,7 @@ export interface PresentationReading {
 
 /** The check of a presented delegation under the trust of the server its call is to. */
 export interface PresentationCheck {
+  readonly forIssuers: (issuers: StatusListIssuers) => StatusListResolver;
   /** See `DelegationVerification.verifyDelegation`. */
   verifyDelegation(delegationArg: unknown, entryNote: unknown, trust: CallTrust): Promise<DelegationCheck>;
   /** See `DelegationVerification.verifyEncodableDelegation`. */
@@ -68,6 +74,8 @@ export interface PresentationCheck {
   readonly didResolver: DIDResolver;
   /** How long one resolution may take. */
   readonly dependencyTimeoutMs: number;
+  /** What reads a credential's status, for the gate's other credentials: the host's own, or the check's. */
+  readonly statusListResolver: StatusListResolver | undefined;
 }
 
 /** The JWT a delegation `check` verified arrived as, or `undefined` for one with a Data Integrity proof. */
@@ -82,17 +90,22 @@ export function createPresentationCheck(deps: PresentationDeps, reading: Present
   // Refused at startup, before anything that waits is built.
   const dependencyTimeoutMs = dependencyTimeout(delegationConfig?.dependencyTimeoutMs, "delegation.");
   const totalTimeoutMs = totalTimeout(delegationConfig?.totalTimeoutMs, "delegation.");
-  const { didResolver, statusListResolver } = delegationReaders(delegationConfig, { development, dependencyTimeoutMs, ...reading });
+  const { didResolver, statusListResolver, builtInStatusList, explicitSigners, forIssuers } = delegationReaders(delegationConfig, { development, dependencyTimeoutMs, ...reading });
 
-  const verifier = new DelegationCredentialVerifier({
-    didResolver,
-    signatureVerifier: embeddedSignatureVerifier(cryptoProvider),
-    statusListResolver,
-    // Checked here, so a refusal names the option as the middleware takes it.
-    cacheTtl: cacheTtlOption(delegationConfig?.verificationCache?.ttlMs, "delegation.verificationCache.ttlMs"),
-    maxCacheSize: wholeNumberOption(delegationConfig?.verificationCache?.maxEntries, "delegation.verificationCache.maxEntries"),
-    dependencyTimeoutMs,
-  });
+  // Checked here, so a refusal names the option as the middleware takes it.
+  const cacheTtl = cacheTtlOption(delegationConfig?.verificationCache?.ttlMs, "delegation.verificationCache.ttlMs");
+  const maxCacheSize = wholeNumberOption(delegationConfig?.verificationCache?.maxEntries, "delegation.verificationCache.maxEntries");
+  const verifierOver = (resolver: DIDResolver, statuses: typeof statusListResolver, kept: boolean): DelegationCredentialVerifier =>
+    new DelegationCredentialVerifier({
+      didResolver: resolver,
+      signatureVerifier: embeddedSignatureVerifier(cryptoProvider),
+      statusListResolver: statuses,
+      cacheTtl: kept ? cacheTtl : 0,
+      maxCacheSize,
+      dependencyTimeoutMs,
+    });
+  const readers = { verifier: verifierOver(didResolver, statusListResolver, true), didResolver };
+  const statusListConfigured = statusListResolver !== undefined;
 
   // Refused at startup: a bad value would otherwise boot cleanly and then deny
   // every delegated call, echoing the config detail back to the caller.
@@ -135,6 +148,13 @@ export function createPresentationCheck(deps: PresentationDeps, reading: Present
   ): Promise<{ chain: ChainValidationResult; examined: readonly unknown[]; unreadAncestor?: true }> => {
     let unreadAncestor = false;
     const { serverDid, operatorList, trustedRootIssuers, trustedRootWallets } = trust;
+    // An instance serving several servers shares documents, never the decision about their signer.
+    const kit = probeKitOf(trust);
+    const scoped = kit ? undefined : trust.statusListResolver;
+    const { verifier, didResolver } = kit?.readers({
+      didResolver: readers.didResolver, statusListResolver, useFixtureList: builtInStatusList,
+      explicitSigners: explicitSigners || trust.statusListResolver !== undefined, dependencyTimeoutMs, development, verifierOver,
+    }) ?? readers;
     const snapshotAncestor = (ancestor: DelegationCredential): DelegationCredential => {
       const read = readOnce(ancestor);
       if ("copy" in read) return read.copy as DelegationCredential;
@@ -146,10 +166,10 @@ export function createPresentationCheck(deps: PresentationDeps, reading: Present
       leafCredential,
       {
         serverDid,
-        verifier: jwt === undefined ? verifier : {
+        verifier: jwt === undefined && !scoped ? verifier : {
           verifyDelegationCredential: async (credential, options) => {
-            if (credential !== leafCredential) {
-              return verifier.verifyDelegationCredential(credential, options);
+            if (jwt === undefined || credential !== leafCredential) {
+              return verifier.verifyDelegationCredential(credential, scoped ? { ...options, statusListResolver: scoped } : options);
             }
             // The chain has admitted the claimed root. Verify the actual JWT
             // envelope here, including live time and status checks. Never grant
@@ -159,7 +179,7 @@ export function createPresentationCheck(deps: PresentationDeps, reading: Present
             // envelope is read as the chain digest reads it (see verifyEnvelope).
             // A root an entry note admitted is this leaf, and its list is kept by the note's wallet.
             const statusContext = options?.statusContext;
-            const envelope = await verifyEnvelope(verifier, jwt, statusContext === undefined ? {} : { statusContext });
+            const envelope = await verifyEnvelope(verifier, jwt, { statusContext, statusListResolver: scoped });
             if (!envelope.valid && (envelope.stage === "basic" || envelope.stage === "signature")) {
               envelopeFailure = envelope.reason ?? "VC-JWT envelope signature is not valid";
             }
@@ -168,7 +188,7 @@ export function createPresentationCheck(deps: PresentationDeps, reading: Present
         },
         ...(resolveDelegationChain !== undefined ? { resolveDelegationChain } : {}),
         snapshotAncestor,
-        statusListConfigured: statusListResolver !== undefined,
+        statusListConfigured,
         revocationChecker: delegationConfig?.revocationChecker,
         ...(operatorList !== undefined ? { operatorList } : {}),
         ...(trustedRootIssuers !== undefined ? { trustedRootIssuers } : {}),
@@ -261,8 +281,11 @@ export function createPresentationCheck(deps: PresentationDeps, reading: Present
           valid: false,
           reason: chain.reason ?? "Unknown delegation validation error",
           vc,
+          // The operator's list is asked of a chain that verified, root admitted, so whose the grant was is read as for a valid one.
+          ...(chain.operatorDenied ? { denied: { vc, rootIssuer: credentialIssuerDid(chain.evaluated?.[0] ?? vc)!, rootWallet: chain.rootWallet } } : {}),
           // The chain walk codes every chain it refuses.
           ...coded(chain.code ?? "delegation_invalid"),
+          ...(chain.unchecked && { unchecked: chain.unchecked }),
         },
         ancestors,
         ...(unreadAncestor ? { unreadAncestor } : {}),
@@ -314,5 +337,5 @@ export function createPresentationCheck(deps: PresentationDeps, reading: Present
     };
   }
 
-  return { verifyDelegation, verifyEncodableDelegation, didResolver, dependencyTimeoutMs };
+  return { verifyDelegation, verifyEncodableDelegation, didResolver, dependencyTimeoutMs, forIssuers, statusListResolver };
 }

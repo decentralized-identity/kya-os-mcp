@@ -8,14 +8,14 @@ import { aTerminal, aWorld, requestIn } from './stand-in.js';
 const read = (path: string): string => readFileSync(new URL(path, import.meta.url), 'utf8').replace(/\r\n/g, '\n');
 const readme = read('../README.md');
 const blocksOf = (language: string): string[] => [...readme.matchAll(new RegExp(`\`\`\`${language}\\n([^]*?)\`\`\``, 'g'))].map(([, block]) => block!);
-const sources = ['agent.ts', 'server.ts', 'terminal.ts', 'wallet.ts'].map((name) => read(`../src/${name}`));
+const sources = ['agent.ts', 'keystore.ts', 'server.ts', 'terminal.ts', 'wallet.ts'].map((name) => read(`../src/${name}`));
 
 /** The regions the source marks with `// <name>` and `// </name>`, less the indentation they share. */
 const regions = sources.flatMap((source) => [...source.matchAll(/^( *)\/\/ <(\w+)>\n([^]*?)^ *\/\/ <\/\2>/gm)]
   .map(([, indent, , region]) => region!.split('\n').map((line) => line.replace(indent!, '')).join('\n')));
 
 it('shows each marked region of the source, whole, and no other code', () => {
-  expect(regions).toHaveLength(6);
+  expect(regions).toHaveLength(7);
   expect(blocksOf('ts').sort()).toEqual(regions.sort());
 });
 
@@ -38,6 +38,7 @@ it('shows what the terminal says, line by line', async () => {
     .replace(/did:key:\w+/, 'did:key:z6Mk...')
     .replace(here.server.url, 'http://localhost:3005/mcp')
     .replace(/(\/approve\/#).+$/, '$1...')
+    .replace(/issued as \S+, by \S+, for \S+\./, "issued as <your DID>, by <the wallet's DID>, for <the server's DID>.")
     .replace(/until .+?\. If/, 'until 14:05:09. If'));
   expect(blocksOf('text')).toEqual([`${asWritten.join('\n')}\n`]);
 });
@@ -46,7 +47,7 @@ it('names in its last table only words the agent says', () => {
   const library = readdirSync(new URL('../../../src/agent/', import.meta.url)).filter((name) => name.endsWith('.ts')).map((name) => read(`../../../src/agent/${name}`));
   const said = [...sources, ...library].join('\n');
   const rows = readme.slice(readme.indexOf('## If something goes wrong')).split('\n').filter((line) => line.startsWith('| `'));
-  expect(rows).toHaveLength(10);
+  expect(rows).toHaveLength(12);
   for (const row of rows) {
     for (const words of /^\| `([^`]+)`/.exec(row)![1]!.split(/\.\.\.|: /)) expect(said, row).toContain(words.trim());
   }

@@ -749,7 +749,7 @@ every request carries its own proof.
 A note on the word "stateless", which earlier drafts used for this profile: the proof *object* is
 stateless (it references no session and no prior request, and the minter keeps nothing between
 requests), but the verification *protocol* is not. Replay prevention requires the Verifier to keep
-a nonce store (§11.2 step 8, §12.2), and a Verifier without one MUST fail closed
+a nonce store (§11.2 step 11, §12.2), and a Verifier without one MUST fail closed
 (`nonce_seam_missing`) rather than skip the check. Where this document says "stateless" it means
 stateless proof construction, never stateless verification.
 
@@ -804,8 +804,9 @@ It rides inside that request, in `params._meta`, and `requestHash` is the digest
 Lifetime: `expires > created`, and `expires - created` MUST NOT exceed **60 seconds**
 (`MAX_TTL_SEC`; default 60). Freshness is checked with a default clock skew of **±5 seconds**
 (`DEFAULT_SKEW_SEC`).
-The window is short because a Verifier keeps each nonce it accepts for as long as a proof carrying it could still be fresh (§11.2 step 8, §12.2).
-A longer window makes that store larger, and leaves a captured proof usable for longer wherever a nonce store is not shared, such as at another instance of the same Verifier.
+A Verifier MAY use another skew, which MUST NOT exceed **600 seconds** (`MAX_SKEW_SEC`), the largest skew of SPEC.md §10.1.
+The window is short because a Verifier keeps each nonce it accepts for as long as a proof carrying it could still be fresh (§11.2 step 11, §12.2).
+A longer window, or a larger skew, makes that store larger, and leaves a captured proof usable for longer wherever a nonce store is not shared, such as at another instance of the same Verifier.
 A proof is minted for one request and sent at once, so a minute leaves room for clock skew and network delay.
 
 ### 8.3 Request binding (`requestHash`, RFC 8785 + RFC 9421)
@@ -865,6 +866,9 @@ MUST carry a P-256 key, an `EdDSA` proof an Ed25519 key, else `alg_key_mismatch`
 header's `alg` MUST equal the proof `alg` and its `kid` the proof `kid`; and verification is PINNED to
 that single `alg`. The payload is RECOMPUTED from the covered claims (JCS), so any tampered covered
 field (including `alg`) yields a different signing input and fails.
+
+A Verifier MUST read the header and signature segments of the `jws` as SPEC.md §7.4 step 1 reads a segment of a proof's JWS, of the base64url alphabet alone, with no white space and no `=`, else `invalid_signature`.
+Some JWS libraries pass over white space or accept padding, and a Verifier that left the reading to one would accept a proof that another Verifier refuses.
 
 A post-quantum companion signature, as the draft profile [SPEC-PQ.md](./SPEC-PQ.md) §3.1 defines it, rides its own `_meta` key, `org.kya-os/request-proof-pq`, and is no member of the proof object.
 It leaves this allow-list unchanged.
@@ -1298,18 +1302,23 @@ than erroring open.
    form, else `request_hash_mismatch`.
 7. **Window** - `expires > created` (`invalid_window`); `expires - created ≤ 60` (`ttl_too_long`);
    `created ≤ now + skew` (`created_in_future`); `expires ≥ now - skew` (`expired`).
-8. **Replay** - `nonce` unseen for `did`, else `nonce_replayed`. If the `consumeNonceIfFresh` seam
-   is ABSENT there is no replay defense to run, so a verifier MUST fail closed with
-   `nonce_seam_missing` rather than skip the check (mirrors step 4's seam-absent posture).
+8. **Key type** - the key step 3 resolved is an Ed25519 key for an `EdDSA` proof and a P-256 key for an
+   `ES256` proof (§8.4), else `alg_key_mismatch`.
 9. Detached JWS verifies over the recomputed covered claims (§8.4), else `invalid_signature`.
    The delegation statement of the protected header that verified (§8.4) is then read: one that is neither a credential digest nor `none` ⇒ `delegation_statement_malformed`.
 10. **`cnf` fusion** (§8.6) → level: a present `cnf.jkt ≠` key thumbprint ⇒ `cnf_key_mismatch`; no
     token `cnf` ⇒ `L3-minus`; token `cnf` but no proof `cnf` ⇒ `cnf_required_by_token`; `cnf.jkt ≠
     token cnf` ⇒ `cnf_token_mismatch`; all fuse ⇒ `L3`.
+11. **Replay** - `nonce` unseen for `did`, else `nonce_replayed`. If the `consumeNonceIfFresh` seam
+    is ABSENT there is no replay defense to run, so a verifier MUST fail closed with
+    `nonce_seam_missing` rather than skip the check (mirrors step 4's seam-absent posture).
 
 Steps 2, 5, 6 and 7 need no key, and a Verifier decides them before the others.
-A proof with a reason from any of them is answered with those reasons alone: a Verifier MUST NOT resolve a key for it (steps 3 and 4) or consume its nonce (step 8).
+A proof with a reason from any of them is answered with those reasons alone: a Verifier MUST NOT resolve a key for it (steps 3 and 4).
 A proof names its key before anything has verified it, and resolving that key may be a network read of a document the caller chose.
+
+Step 11 comes last: a Verifier MUST NOT consume the nonce of a proof that any other step refuses.
+The nonce travels in the clear, so a Verifier that consumed it before the signature verified would let anyone who saw a request spend its nonce with a forged copy, and would then refuse the request itself as a replay.
 
 `ok` is true iff there are no reasons; on success the result carries the derived assurance
 (`L3` / `L3-minus`), the accountable `did`, and what the proof states of its delegation (§8.4): a
@@ -1391,7 +1400,7 @@ L1 edge Verifier.
 ### 12.2 Replay
 
 Capturing a valid signed request and re-sending it. Mitigation: `nonce` freshness scoped to `did`,
-`created`/`expires` bounded to ≤60 s with ±5 s skew (§8.2, §11.2 steps 7–8). A server-issued
+`created`/`expires` bounded to ≤60 s with ±5 s skew (§8.2, §11.2 steps 7 and 11). A server-issued
 single-use nonce is the strong policy; a client-random nonce with a short window is the default.
 Under either policy the Verifier keeps a nonce store and consumes from it atomically - replay
 prevention is stateful even though the proof is self-contained (§8). Residual: a race inside
@@ -1811,7 +1820,7 @@ reuse them.
 
 | Vector file | Contents |
 |-------------|----------|
-| `conformance/vectors/card-proof.json` | Signed `org.kya-os/proof.v1` proofs + their RFC 9421 siblings, each carrying its request, the DID-keyed JWKS (`input.jwks`), audience, and window. Three positive vectors (the golden proof; a call with no params held as it travels, with its proof over `{ method }`, and for the 1.x line over `{ method, params: {} }`) and seven negatives (tampered body, tampered signature, wrong audience, expired, kid⇄did forgery, no nonce seam, the legacy-form proof held against a call with params). |
+| `conformance/vectors/card-proof.json` | Signed `org.kya-os/proof.v1` proofs + their RFC 9421 siblings, each carrying its request, the DID-keyed JWKS (`input.jwks`), audience, and window. Three positive vectors (the golden proof; a call with no params held as it travels, with its proof over `{ method }`, and for the 1.x line over `{ method, params: {} }`) and eleven negatives (tampered body, tampered signature, wrong audience, expired, kid⇄did forgery, no nonce seam, the legacy-form proof held against a call with params, an `alg` that is not the key's, white space or padding in the signature segment, a skew past 600 seconds). |
 | `conformance/vectors/entity-card.json` | Golden `parseCard`-valid Cards, one per `entityType`, plus the multi-hop VC 2.0 + ZCAP-LD delegation chain (attenuation invariants; leaf invoker === proof `did`) carried by the agent accountability vector. |
 | `conformance/vectors/card-proof-webvh.json`, `conformance/vectors/entity-card-webvh.json` | A proof whose `kid` is a `did:webvh` key, and a `did:webvh` agent Card, each with a negative: the `kid` of the `did:web` of the same location, and a `did:webvh` DID URL as `id`. |
 | `conformance/vectors/did-webvh-resolution.json`, `conformance/vectors/delegation-chain-webvh.json` | `did:webvh` logs held to each check of §5.5, one at a time, and a delegation chain whose issuer is a `did:webvh` (CONFORMANCE.md). |

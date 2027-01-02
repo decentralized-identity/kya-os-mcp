@@ -195,6 +195,13 @@ export interface HolderBindingResult {
   errorCode?: typeof HOLDER_BINDING_ERROR;
   /** Underlying verifier error code, for server-side diagnosis only. */
   cause?: string;
+  /**
+   * Set on an `unbound` proof that held in every way but that the store of used nonces could not say
+   * whether it was used before. Refuse the call all the same; a new proof may pass later.
+   */
+  unchecked?: true;
+  /** What that store failed with, for the operator's log and never for the caller. Set with `unchecked`. */
+  error?: Error;
 }
 
 /** What the signature of a proof that bound its subject covers. */
@@ -290,6 +297,10 @@ export async function bindHolder(
     request,
     ...(response !== undefined ? { response } : {}),
   });
+  if (verification.unchecked) {
+    const { result } = unbound('Request proof could not be checked', verification.errorCode);
+    return { result: { ...result, unchecked: true, ...(verification.error && { error: verification.error }) } };
+  }
   if (!verification.valid || verification.meta === undefined) {
     return unbound('Request proof is not bound to the delegation subject', verification.errorCode);
   }

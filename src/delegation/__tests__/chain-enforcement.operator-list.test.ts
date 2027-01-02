@@ -151,7 +151,7 @@ describe("the operator's list", () => {
       const { list, asked } = listAnswering((entry) => entry.grantId === ENTRIES[at]!.grantId);
       const { result, evaluated } = await walk({ operatorList: list });
       expect({ result, asked }).toEqual({
-        result: refused("delegation_revoked", reason, false, evaluated),
+        result: { ...refused("delegation_revoked", reason, false, evaluated), operatorDenied: true },
         asked: ENTRIES.slice(0, at + 1),
       });
     }
@@ -161,7 +161,7 @@ describe("the operator's list", () => {
     const { list } = listAnswering((entry) => entry.agentDid === "did:sub");
     const { result, evaluated } = await walk({ operatorList: list });
     expect(result).toEqual(
-      refused("delegation_revoked", 'Delegation "leaf" is denied by the operator\'s list via ancestor "middle"', false, evaluated),
+      { ...refused("delegation_revoked", 'Delegation "leaf" is denied by the operator\'s list via ancestor "middle"', false, evaluated), operatorDenied: true },
     );
   });
 
@@ -174,14 +174,8 @@ describe("the operator's list", () => {
         },
       };
       const { result, evaluated } = await walk({ operatorList });
-      expect(result).toEqual(
-        refused(
-          "status_unavailable",
-          `Operator's list check failed for delegation "${id}": the operator's list failed${WITHHELD_SUFFIX}`,
-          true,
-          evaluated,
-        ),
-      );
+      const why = `Operator's list check failed for delegation "${id}": the operator's list failed${WITHHELD_SUFFIX}`;
+      expect(result).toEqual({ ...refused("status_unavailable", why, true, evaluated), unchecked: true });
     }
   });
 
@@ -227,12 +221,15 @@ describe.each(DEADLINES)("the operator's list, %s", (_label, option, ms, stated)
       const walked = typeof settled === "string" ? { result: settled, evaluated: [] } : settled;
       expect({ before, at: walked.result, timers }).toEqual({
         before: "pending",
-        at: refused(
-          "deadline_exceeded",
-          `Operator's list check failed for delegation "${id}": the operator's list did not answer within ${stated}`,
-          true,
-          walked.evaluated,
-        ),
+        at: {
+          ...refused(
+            "deadline_exceeded",
+            `Operator's list check failed for delegation "${id}": the operator's list did not answer within ${stated}`,
+            true,
+            walked.evaluated,
+          ),
+          unchecked: true,
+        },
         timers: 0,
       });
     }

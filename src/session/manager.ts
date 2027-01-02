@@ -28,6 +28,8 @@ import { admitNonce, checkNonceStore } from '../providers/nonce-admission.js';
 import { SessionStore, MemorySessionStore } from './session-store.js';
 import { protocolVersionRefusal } from './protocol-version.js';
 import { logger } from '../logging/index.js';
+import { answerWithinDeadline, dependencyTimeout, describeTimeout, startDeadline, type Deadline } from '../utils/deadline.js';
+import { loggedWords, WITHHELD_SUFFIX } from '../utils/thrown-words.js';
 
 export interface SessionConfig {
   timestampSkewSeconds?: number;
@@ -43,6 +45,13 @@ export interface SessionConfig {
    * to `has()` then `add()`. The constructor throws for such a cache.
    */
   requireAtomicNonce?: boolean;
+  /**
+   * How long, in milliseconds, a handshake waits for `nonceCache`, and for `sessionStore`, and
+   * `getSession` for `sessionStore`: a number greater than 0 and at most 2,147,483,647. Default 5,000.
+   * A handshake that either has not answered by then is refused, and `getSession` rejects. Any other
+   * value throws a `TypeError` naming the option.
+   */
+  dependencyTimeoutMs?: number;
   serverDid?: string;
   /** Maximum number of concurrent sessions. Oldest sessions are evicted when exceeded. Default: 10000 */
   maxSessions?: number;
@@ -95,6 +104,7 @@ export class SessionManager {
       sessionTtlMinutes: config.sessionTtlMinutes ?? 30,
       nonceCache: config.nonceCache ?? defaultNonceStore(),
       requireAtomicNonce: config.requireAtomicNonce ?? false,
+      dependencyTimeoutMs: dependencyTimeout(config.dependencyTimeoutMs),
       metaPolicy: config.metaPolicy ?? 'strict',
       ...(config.absoluteSessionLifetime !== undefined && {
         absoluteSessionLifetime: config.absoluteSessionLifetime,
@@ -135,6 +145,9 @@ export class SessionManager {
    * - Timestamp within acceptable skew window
    * - Audience matches server DID (if configured)
    * - Nonce not previously used (replay protection)
+   *
+   * It never throws. A store that fails or does not answer in time refuses the handshake, in words
+   * that name no store: the log has why.
    *
    * @param request - The handshake request containing nonce, audience, timestamp, and optional agentDid
    * @returns Result object with success flag, session on success, or error details on failure
@@ -182,12 +195,11 @@ export class SessionManager {
         request.timestamp + this.config.timestampSkewSeconds,
         Date.now(),
       );
-      const consumed = await admitNonce(
-        this.usedNonces(),
-        request.nonce,
-        nonceTtlSeconds,
-        request.agentDid,
-        { requireAtomicNonce: this.config.requireAtomicNonce },
+      const { requireAtomicNonce, dependencyTimeoutMs } = this.config;
+      const consumed = await answerWithinDeadline(
+        'the nonce cache',
+        () => admitNonce(this.usedNonces(), request.nonce, nonceTtlSeconds, request.agentDid, { requireAtomicNonce }),
+        dependencyTimeoutMs,
       );
       if (!consumed) {
         return {
@@ -218,15 +230,18 @@ export class SessionManager {
         ...(clientInfo && { clientInfo }),
       };
 
-      await this.sessionStore.set(sessionId, session);
+      await answerWithinDeadline('the session store', () => this.sessionStore.set(sessionId, session), dependencyTimeoutMs);
 
       return { success: true, session };
     } catch (error) {
+      const refused = 'The handshake could not be checked';
+      logger.warn(`[SessionManager] ${refused}: ${loggedWords(error)}`);
       return {
         success: false,
         error: {
           code: KYA_OS_ERROR_CODES.handshake_failed,
-          message: `Handshake validation failed: ${error instanceof Error ? error.message : 'Unknown error'}`,
+          message: `${refused}${WITHHELD_SUFFIX}`,
+          remediation: 'Try again in a moment, with a new nonce',
         },
       };
     }
@@ -239,11 +254,24 @@ export class SessionManager {
    * Returns null if session doesn't exist, has exceeded idle TTL, or has exceeded
    * absolute lifetime (if configured).
    *
+   * Rejects as the session store does, and once `dependencyTimeoutMs` has passed for all it asks the
+   * store: a store that answers later than that has nothing more asked of it.
+   *
    * @param sessionId - The session ID (e.g., "kyaos_...")
    * @returns Session context if valid, null if expired or not found
    */
   async getSession(sessionId: string): Promise<SessionContext | null> {
-    const session = await this.sessionStore.get(sessionId);
+    const { dependencyTimeoutMs } = this.config;
+    const deadline = startDeadline(`the session store did not answer within ${describeTimeout(dependencyTimeoutMs)}`, dependencyTimeoutMs);
+    try {
+      return await this.liveSession(sessionId, deadline);
+    } finally {
+      deadline.clear();
+    }
+  }
+
+  private async liveSession(sessionId: string, deadline: Deadline): Promise<SessionContext | null> {
+    const session = await deadline.within(this.sessionStore.get(sessionId));
     if (!session) return null;
 
     const now = Math.floor(Date.now() / 1000);
@@ -251,7 +279,7 @@ export class SessionManager {
     const maxIdleSeconds = session.ttlMinutes * 60;
 
     if (idleTimeSeconds > maxIdleSeconds) {
-      await this.sessionStore.delete(sessionId);
+      await deadline.within(this.sessionStore.delete(sessionId));
       return null;
     }
 
@@ -259,13 +287,13 @@ export class SessionManager {
       const sessionAgeSeconds = now - session.createdAt;
       const maxAgeSeconds = this.config.absoluteSessionLifetime * 60;
       if (sessionAgeSeconds > maxAgeSeconds) {
-        await this.sessionStore.delete(sessionId);
+        await deadline.within(this.sessionStore.delete(sessionId));
         return null;
       }
     }
 
     session.lastActivity = now;
-    await this.sessionStore.set(sessionId, session);
+    await deadline.within(this.sessionStore.set(sessionId, session));
     return session;
   }
 

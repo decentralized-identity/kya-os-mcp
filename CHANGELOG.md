@@ -5,6 +5,303 @@ All notable changes to @kya-os/mcp will be documented here.
 Format: https://keepachangelog.com/en/1.0.0/
 Versioning: https://semver.org/spec/v2.0.0.html
 
+## [1.33.0] - 2026-12-30
+
+### Upgrading
+
+- **`skewSec` of a card proof verifier is a number from 0 to 600.** It is
+  added to both ends of a proof's window of 60 seconds, and any number was
+  taken, so a large one kept a captured proof good for that much longer,
+  and `NaN` held no window at all. For anything else `requireProof` now
+  throws a `TypeError` where the guard is built, and `verifyCardProof`
+  rejects with one. The default is still 5 seconds. See UPGRADING.md,
+  "The clock skew and the signature of a card proof".
+
+### Added
+
+- **A call record format.** A server can sign a short record that a call was
+  made under a person's grant, or that its operator stopped the agent, for
+  the person's wallet to show. `readCallRecord` reads a record's form,
+  `callRecordFault` holds it to the grant and the time, and `callRecordKey`,
+  `callRecordArgs` and `callRecordArgsMatch` make and check the keyed hash
+  of the call's arguments, which only the server can check and which it
+  proves by revealing one record's key. REFERENCE-IMPLEMENTATION.md has the
+  format, and `conformance/call-record/vectors.json` the vectors.
+- **A call record can be signed, and its signature checked.**
+  `signCallRecord` writes a record of a call or of a stop by the operator,
+  signed by the server's identity, with a keyed hash of the call's
+  arguments that only the server can check. `verifyCallRecordSignature`
+  reads the DID document of the signer and checks the signature, with the
+  refusals a grant request has. Both are exported from
+  `@kya-os/mcp/delegation`, and no server bundle carries them until a
+  server asks for call records. REFERENCE-IMPLEMENTATION.md has the format.
+- **Operator stops for opted-in grants.** A verified grant denied by
+  the operator list can supply a stop record for its wallet. The optional
+  `verified` property on the denial is omitted from JSON serialization.
+- **Optional activity for agent grants.** Enable `delegation.callRecords`
+  with `createCallRecordSender()` from `@kya-os/mcp/delegation`. Only direct
+  grants with a signed choice naming the admitting wallet are eligible.
+  The server sends decisions in background batches. Existing grants stay
+  private, and the signed request format is unchanged. A separate
+  opt-in agent helper can keep verified decisions in memory.
+
+### Fixed
+
+- **A card proof with white space or `=` in its `jws` is refused.** `jose`
+  passes over both, so `verifyCardProof` accepted a proof that a stricter
+  verifier refuses. The header and the signature must now be base64url
+  with neither, as RFC 7515 writes it, or the proof is refused as
+  `invalid_signature`. Proofs `buildCardProof` makes are not affected.
+
+### Spec
+
+- **A card proof's nonce is consumed last (SPEC-ENTITY-CARD.md §11.2).**
+  The steps had it consumed before the signature was checked. A verifier
+  that followed them let a forged copy of a request use up its nonce, and
+  then refused the request itself as a replay. The steps now also hold the
+  type of the key to the proof's `alg`, as §8.4 already did. The clock skew
+  of a proof's window is at most 600 seconds (§8.2), and a segment of its
+  `jws` has no white space and no `=` (§8.4). This library already checked
+  the first two as the text now has them. Conformance suite 1.19.0 adds
+  four `card-proof` vectors for these rules, for 671, and the did:webvh log
+  of `prerotation-honoured` now states the `nextKeyHashes` it left out.
+
+## [1.32.0] - 2026-12-28
+
+### Added
+
+- **A tool can ask that a person's identity was checked.** Give
+  `wrapWithDelegation` the option `attestations`, with
+  `checkedPerson({ issuers, minLevel, maxAgeSeconds, purpose })` of the new
+  entry point `@kya-os/mcp/checked-person`. The person's wallet then shows the
+  server a credential from an issuer you name, of the level and no older than
+  the age you ask. The agent carries it and cannot read
+  it, and the server checks it again at each call, so one that was withdrawn
+  is refused with the new error `attestation_required`. The tool is told the
+  kind, the issuer, the level and the date, as
+  `context.principal.attestations`, and nothing else of the person. A wallet
+  makes its answer with `makeShowing`, by a key or by a signer of its own, and
+  names the kinds it shows in its DID document. `createGrantAgent` needs no
+  change of yours. A server that asks for nothing signs the same requests as
+  before. See REFERENCE-IMPLEMENTATION.md, "Asking for a checked person", and
+  UPGRADING.md.
+- **A server can report a grant to the person's wallet.** When an agent
+  misbehaves, `reportGrant(grant, reason, { identity })` of
+  `@kya-os/mcp/delegation` tells the wallet the grant came through, which can
+  then end that one approval. `grant` is what `createPresentedGrantCheck`
+  tells of a grant it verified, and the reason is `too_many_calls`,
+  `not_allowed`, `key_at_risk` or `other`. The answer says whether the wallet
+  has the report, cannot take it now, takes none or refused it. A wallet names
+  its address for reports as `reports` in its DID document, and reads one with
+  `readGrantReport`, `grantReportFault` and `verifyGrantReportSignature`. See
+  REFERENCE-IMPLEMENTATION.md, "A server reports a grant".
+- **A person who moves to another wallet keeps the grants they gave before.**
+  A root was admitted only by a note of the one wallet that the person's DID
+  document names now, so a move would have ended every grant at once, though
+  the wallet before still signs their status lists. The document may now
+  name that wallet too, as a second service `#list-signer-before` with
+  `until`, the moment of the move. A server that lists it in
+  `delegation.trustedRootWallets` takes its note for a grant when both were
+  made before that moment, for 30 days after it. Anything the wallet before
+  says from the move on admits nothing. No server has to change a setting.
+  The service is the library's own, as the entry note is: no specification
+  defines it. See REFERENCE-IMPLEMENTATION.md, "A root admitted by a wallet's
+  entry note".
+
+### Fixed
+
+- **The approval page waits for the answer to its own request.** With
+  `delegation.approvalPage`, a request made within 30 seconds of an approval
+  the agent had already used was shown as granted at once, before anybody had
+  answered it. An agent that asks for more soon after its first approval met
+  this, where the server asks for several scopes together. No call was let in
+  by it. A grant the server knew when it made the request no longer counts.
+  The 30 seconds stay for a grant it did not know, since a wallet's clock may
+  be behind.
+- **The refusal suite can judge a server with its own `statusListResolver`.**
+  A resolver that takes only the lists it knows refused the suite's list, and
+  the run learned nothing. The suite now reads that list itself, for its own
+  grants alone. A resolver that answered for the list as the guide says was
+  reported to admit a bad grant, `a list another DID signed`, which it was
+  never shown. That case is now left out for such a resolver. The report's new
+  `customStatusReader` says which of the two happened.
+- **Two refusal suites can run at the same time in one process.** The run that
+  signed its test list first could find that list older than the other run's,
+  and ended as `unexercised` although nothing was wrong. Under
+  `personGrantRefusals("strict")` that server did not start. Each run now keeps
+  the time of its own list to itself. No real call was affected.
+
+## [1.31.0] - 2026-12-23
+
+### Added
+
+- **Check wallet grants before deployment.** Import `runPersonGrantRefusals`
+  from `@kya-os/mcp/middleware/testing` to test a verifier against one valid
+  grant and 22 invalid cases. Require a `passed` report before routing traffic.
+  Startup checks are off by default. To require a complete pass at transport
+  startup too, set `delegation.refusalSuite` to `personGrantRefusals('strict')`
+  from the same export. See UPGRADING.md.
+- **Choose which status lists a wallet may sign.** The built-in reader
+  accepts `delegation.statusListIssuers` on middleware and
+  `server.statusListIssuers` on standalone grant checks. A wallet-admitted
+  grant then needs an exact URL or HTTPS origin assigned to that wallet.
+  Omit the option to keep the existing behavior. See UPGRADING.md.
+- **An agent takes a grant that gives less than was asked.** A person may
+  allow some of the scopes a server asks for and not the rest.
+  `createGrantAgent` refused such a grant whole. It now holds one with at
+  least one of the scopes asked and no other, and keeps the rest as
+  `HeldGrant.notAllowed`. A call that needs one of those gets the new
+  outcome `not-allowed`, with the scopes, and the person is not asked again
+  until the host passes `askAgain: true` to `request`, or that grant ends.
+  The agent also refuses a grant that lasts longer than the request's
+  `maxGrantSeconds`, or that has no end, which it did not check before. See
+  UPGRADING.md. The agent says that it takes such a grant in a header of
+  its post to the wallet, `KYA-OS-Agent-Accepts: narrower-grant`, which a
+  wallet reads with `agentAccepts` before it lets a person leave out a
+  scope. An agent on an earlier release sends no such header.
+- **A server can ask a person for several scopes at once.** With
+  `delegation.askTogether`, a call that needs one of the listed scopes has
+  the person asked for them all, so they meet their wallet once and not once
+  for each tool, and they may leave any out. Only an agent that says it takes
+  a grant of less is asked so, and only while it holds no grant of the
+  server's: `createGrantAgent` says it in `params._meta`, as
+  `org.kya-os/agent-accepts`. An agent on an earlier release is asked for one
+  scope, as before. One request has one set of terms, so the shortest
+  `maxGrantSeconds` and every `assurance` of those tools hold for the whole
+  grant. A server with a gate of its own passes `askTogether` and `accepts`
+  to `offerGrantRequest`. See REFERENCE-IMPLEMENTATION.md.
+- **A server can have people approve at a page of its own first.** Set
+  `delegation.approvalPage` to the page's address, on the host the server's
+  DID names. An agent then shows a short link there, `<page>#<id>`, and not
+  a wallet's link of about 900 characters. The page asks the server for that
+  id, and the server asks the new `approvalRequest(id)`, which says what is
+  asked, gives the wallet's link to open, and says when the agent has been
+  let in. What it needs is kept for 15 minutes in a store of yours, or in
+  memory with a warning. While the store fails, agents show the wallet's
+  page. `GrantApproval.url` is the server's page where it has one, and the
+  new `GrantApproval.walletUrl` is always the wallet's. A server with a gate
+  of its own passes `approvalPage` to `offerGrantRequest`. Agents and servers
+  on an earlier release go on as before. See REFERENCE-IMPLEMENTATION.md.
+
+### Changed
+
+- **A grant request is open for ten minutes, and no longer for five.** A
+  person who has no wallet yet makes one on the way, and five minutes were
+  short for that. A wallet takes a request of up to 600 seconds, so nothing
+  changes for it. `GrantApproval.expires` says when the request ends.
+
+### Security
+
+- **A status list older than one already seen is refused.** A list's proof
+  does not tell versions of it apart, so an earlier version, signed before a
+  credential was revoked, was read for the rest of its window. A reader that
+  verifies the proof now keeps the newest time of each list, by its signer
+  and URL, in the store that keeps the did:webvh versions (`versionsSeen`,
+  which `withKyaOs` passes on), and refuses an older list as
+  `status_unavailable`. While the newer list's window runs the verifier
+  answers an older copy from it, so a cache or replica that is behind refuses
+  no good credential. Two lists with the same time are not told apart, and a
+  verifier on the in-memory store takes the older list again after a restart;
+  UPGRADING.md and `examples/webvh-version-store` say how to keep the times.
+- **An agent takes the grants of the person who first granted it.**
+  `createGrantAgent` kept no issuer, so a grant of anyone who answered a
+  request first was held and sent. It now keeps the issuer of its first
+  grant (`agent.issuer`, and an `issuer` option), and puts a grant of
+  another issuer to the new `onIssuerChange` hook, awaited when the grant is
+  collected. Without the hook it refuses, with the new fault
+  `issuer_changed`. The hook is told when its time is up. The issuer is
+  what the grant says: the server still checks the signature on every call,
+  and a false issuer is not kept as the first. On restore, the agent
+  reads the issuer from each VC-JWT and throws a `TypeError` if the issuer
+  claims are missing or conflict with each other or the saved issuer.
+  Older grants without a cached issuer still work.
+  `examples/wallet-agent` asks at the terminal and takes only `yes`.
+  A host that serves several people with one agent should make one agent
+  for each. See UPGRADING.md.
+
+### Fixed
+
+- **An adapter can state the workload roles it claims, and a stated role
+  whose method is missing fails.** Without a statement, the runner read a
+  missing `verifyAgentDeployment` or `verifyWorkloadIdentity` as no role,
+  so an adapter whose method did not land, under another name say, passed
+  with skips. `ConformanceAdapter.roles` states them; the reference adapter
+  states both. Each skipped vector now says why, once per category in
+  `formatReport`, and the report lists `declaredRoles`. The runner checks
+  `roles` as it runs: one that is not a list of role names, a misspelled
+  entry say, is reported in `rolesError` and fails each vector whose
+  method is missing. It reads `roles` and each optional method once, and
+  one that throws when read is an adapter error for its vectors, not the
+  end of the run.
+- **An agent reuses a pending approval only for the same wallet and
+  signed terms.** Two calls asking for the same scopes could share a
+  prompt even when the server asked for a shorter grant, added a passkey
+  requirement or changed the return address. Equivalent requests still
+  share one prompt. Existing grants and saved credentials are unchanged.
+- **A key a DID has changed to is accepted within 30 seconds.** The
+  did:web and did:webvh resolvers keep a document for `cacheTtl`, five
+  minutes by default, and until it ended a signature by the DID's new key
+  was refused: a person's new grants, and a wallet's entry notes and
+  status lists. A signature that fails is now checked once more, under the
+  document read anew. A DID that any resolver of the process has read in
+  the last 30 seconds is not read again, so bad signatures cannot cause a
+  flood of reads. A resolver of your own can do the same with the new
+  optional `DIDResolver.resolveAnew(did)`, and one without it works as
+  before. A key taken out of a DID is still accepted under a kept document
+  for up to `cacheTtl`. See UPGRADING.md.
+- **A did:webvh log that ends before a version already seen is refused as
+  `did_unavailable`, which is transient.** It was `did_invalid`, a final
+  verdict, though the log is whole again once its host is put right, and
+  then the same grants are taken. A log that holds another entry at a
+  version seen, or ends before a deactivation seen, is still
+  `did_invalid`. The older log itself is never taken, as before. See
+  UPGRADING.md.
+- **An outage no longer costs a person their grant.** `createGrantAgent`
+  dropped a grant at the second refusal in a row, also where the server
+  could not read a status list or a DID document, or where the list had
+  ended or was older than one the server had seen. A refusal by the
+  delegation gate now says so with `unchecked: true`, as does a verdict of
+  `createPresentedGrantCheck`, and the agent then keeps the grant. It has
+  the person asked for another after five minutes of that, or at once with
+  `askAgain`. A new grant is tried for half a minute before the person is
+  asked again, and a refused grant is let go only once the wallet has taken
+  the request for the next one. See UPGRADING.md.
+- **A store of used proofs that is down no longer costs a person their
+  grant.** Where the `nonceCache` failed, a good holder proof was refused as
+  one that is not bound, and the agent let go of its grant. The refusal now
+  holds `unchecked: true`. A `nonceCache` that did not answer held the call
+  open for good. It now gets `dependencyTimeoutMs`, 5 seconds by default. The
+  call is refused in both cases, and is not told of the store. A call without
+  a grant is refused in the same way, where it was asked for a new grant, and
+  `createGrantAgent` answers `refused` with `unchecked: true` for it too. A
+  handshake gets the same deadline, for its session store too, and its answer
+  no longer repeats what a store said. See UPGRADING.md.
+- **A session store that is down no longer costs a caller the result of a
+  tool that ran.** The session is read to prove a result, after the tool has
+  run. Where a host's own `sessionStore` failed there, the caller of a
+  wrapped tool got an error with the store's own words, and where it did not
+  answer, the caller got nothing. A caller that tried again had the tool run
+  twice. The result now goes out without a proof and with
+  `_meta.proofError`. Each read gets `dependencyTimeoutMs`, 5 seconds by
+  default, and only the log has what the store said. See UPGRADING.md.
+- **A grant store that is down no longer answers a caller in its own words, or
+  not at all.** A call without a grant has the gate look for one it kept.
+  While a host's own `grantStore` fails or does not answer there, the call is
+  refused as `delegation_invalid` with `unchecked: true`, and nobody is asked
+  for a new grant. A call that brings its grant runs, though the grant cannot
+  be kept. Each read and write gets `dependencyTimeoutMs`, 5 seconds by
+  default, and only the log has what the store said. See UPGRADING.md.
+- **A brief outage no longer has a person asked again for a grant the server
+  kept.** The gate verifies a kept grant again for each call. Where its status
+  list or a DID document could not be read, the answer asked the person as if
+  they had never approved. `needs_authorization` still comes, with the signed
+  request, and now says so: `unchecked: true`, and the `reason` a call that
+  brings the grant is refused with. `createGrantAgent` answers its host
+  `refused` for five minutes before it has the person asked, and asks at once
+  with `askAgain`. A kept grant that has ended or was revoked has the person
+  asked at once, and one good grant among several runs the call. See
+  UPGRADING.md.
+
 ## [1.30.0] - 2026-12-15
 
 ### Added

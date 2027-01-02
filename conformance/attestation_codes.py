@@ -1472,12 +1472,17 @@ class Binding:
 # ---------------------------------------------------------------------------------------------
 
 
+# 8.2: a Verifier may hold a proof's window with a clock skew of its own, "which MUST NOT exceed
+# 600 seconds". CHOICE: one told to allow more stops there, where another refuses the setting.
+MAX_SKEW_SECONDS = 600
+
+
 def _thumbprint(jwk):
     return b64url(hashlib.sha256(jcs({"crv": jwk["crv"], "kty": jwk["kty"], "x": jwk["x"]})).digest())
 
 
 def caller_proof_did(caller):
-    """SPEC-ENTITY-CARD 11.2 steps 1 to 10 over a `card-proof` input. The proof's `did` when it
+    """SPEC-ENTITY-CARD 11.2 steps 1 to 11 over a `card-proof` input. The proof's `did` when it
     verifies, else None. 4.1.2: "a met requirement speaks for the caller only when the caller's
     per-request proof (8) verified and its DID is the Card's `id`, compared as 11.1 step 2"."""
     if not isinstance(caller, dict):
@@ -1494,7 +1499,7 @@ def caller_proof_did(caller):
     if not card_proof_request_hash_binds(proof["requestHash"], caller["request"]):
         return None                                                            # 6
     now = caller["nowMs"] / 1000.0
-    skew = caller.get("skewSeconds", 0)
+    skew = min(caller.get("skewSeconds", 0), MAX_SKEW_SECONDS)                 # 8.2
     created, expires = proof["created"], proof["expires"]
     if not expires > created or expires - created > 60 or created > now + skew or expires < now - skew:
         return None                                                            # 7
@@ -1505,8 +1510,8 @@ def caller_proof_did(caller):
     published = [k for k in keys if isinstance(k.get("kid"), str) and k["kid"].split("#")[0] == proof["did"]]
     if _thumbprint(key) not in [_thumbprint(k) for k in published if k.get("kty") == "OKP"]:
         return None                                                            # 4
-    if caller.get("omitNonceSeam"):
-        return None                                                            # 8 nonce_seam_missing
+    if proof["alg"] != "EdDSA":
+        return None                                                            # 8: step 3 took an Ed25519 key
     parts = proof["jws"].split(".")
     if len(parts) != 3 or parts[1] != "":
         return None
@@ -1524,6 +1529,8 @@ def caller_proof_did(caller):
     token = caller.get("tokenCnfJkt")
     if token is not None and (cnf is None or cnf.get("jkt") != token):
         return None                                                            # 10
+    if caller.get("omitNonceSeam"):
+        return None                                                            # 11 nonce_seam_missing
     return proof["did"]
 
 

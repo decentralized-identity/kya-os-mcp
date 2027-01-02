@@ -78,7 +78,7 @@ describe('isGrantScope', () => {
 });
 
 describe('signGrantRequest', () => {
-  it('writes exactly the header and the payload of the format, for five minutes and a grant of at most thirty days', async () => {
+  it('writes exactly the header and the payload of the format, for ten minutes and a grant of at most thirty days', async () => {
     const [header, payload] = decoded(await signGrantRequest(input()));
     expect(header).toEqual({ alg: 'EdDSA', typ: 'kya-grant-request+jwt', kid: `${SHOP}#key-1` });
     expect(payload).toEqual({
@@ -87,7 +87,7 @@ describe('signGrantRequest', () => {
       sub: agent,
       jti: expect.stringMatching(/^[A-Za-z0-9_-]{24}$/),
       iat: NOW,
-      exp: NOW + 300,
+      exp: NOW + 600,
       scopes: ['notes:read', 'notes:write'],
       maxGrantSeconds: 2_592_000,
       assurance: [],
@@ -303,7 +303,7 @@ describe('grantRequestFault', () => {
 
   it('takes a request until its end, and not at it', async () => {
     expect(await faultOf({}, NOW + 299)).toBeUndefined();
-    expect(await faultOf({}, NOW + 300)).toBe('expired');
+    expect(await faultOf({}, NOW + 600)).toBe('expired');
   });
 
   it('takes a clock 30 seconds ahead of its own, and not 31', async () => {

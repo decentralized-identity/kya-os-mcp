@@ -9,7 +9,9 @@
  * 2. the wallet's DID document, read as a pinned root's is, and the note's signature by the key of the
  *    `#entry-note` method the document lists under `assertionMethod`;
  * 3. the person's DID document, the root's issuer's, read under the private-network rule, which must
- *    name the wallet as its one `#list-signer` service, of type `KyaOsStatusListSigner`.
+ *    name the wallet as its one `#list-signer` service, of type `KyaOsStatusListSigner`, or, for a
+ *    note and a root from before the person moved to another wallet, as the one before
+ *    (./list-signer.ts).
  * A note that fails any of them is `untrusted_root`. One that cannot be checked because a DID
  * document does not resolve within `dependencyTimeoutMs` is refused as the resolution is, with its
  * code, `did_unavailable` and `deadline_exceeded` among them, which are transient.
@@ -20,11 +22,12 @@ import type { DelegationCredential } from '../types/protocol.js';
 import type { Ask } from '../utils/deadline.js';
 import { describeValue } from '../utils/describe-value.js';
 import { isSmallOrderEd25519CryptoKey } from '../utils/ed25519-public-key.js';
-import { isRecord } from '../utils/guards.js';
-import { refusal, refusalCodeOf, type Refusal } from '../utils/refusal.js';
-import { thrownReason } from '../utils/thrown-words.js';
-import { resolveExplained, type ExplainedResolution } from './did-resolution-failure.js';
+import { refusal, uncheckedWhere, type Refusal } from '../utils/refusal.js';
+import { parseDateTime } from '../utils/rfc3339.js';
+import { thrownRefusal } from '../utils/thrown-words.js';
+import { checkUnderDocument, type UnderDocument } from './check-under-document.js';
 import { entryNoteMismatch, readEntryNote, type EntryNote, type EntryNoteMismatch } from './entry-note.js';
+import { listSignerFault } from './list-signer.js';
 import { parseVCJWT } from './utils.js';
 import type { DIDDocument, DIDResolver } from './vc-verifier.types.js';
 import { verificationMethodJwk } from './verification-method-key.js';
@@ -54,10 +57,11 @@ const NAMES_ANOTHER: Readonly<Record<EntryNoteMismatch, string>> = {
   digest: 'JWT',
 };
 
-/** The service id by which a person's DID document names the wallet that signs their lists. */
-const LIST_SIGNER = '#list-signer';
-/** The type of that service. */
-const LIST_SIGNER_TYPE = 'KyaOsStatusListSigner';
+/** What a check of a note under a DID document found. One that is not `valid` is made once more, under the document read anew (./check-under-document.ts). */
+interface FaultFound {
+  readonly valid: boolean;
+  readonly fault: string | undefined;
+}
 
 /**
  * The wallet whose note admits `root`, the presented credential, issued by `issuer`, or the refusal of
@@ -89,29 +93,31 @@ export async function walletAdmission(
   if (unstated.length > 0) return untrusted(`it states no ${unstated.join(' and no ')}, which a root an entry note admits must`);
 
   const unread = (did: string): string => `The entry note of root delegation ${id} could not be checked: could not resolve ${describeValue(did)}`;
-  // A document is wrapped, never told from a refusal by its own members, which its DID's author wrote.
-  const documentOf = async (did: string, key?: string): Promise<{ readonly document: DIDDocument } | { readonly refused: Refusal }> => {
-    let resolved: ExplainedResolution;
+  /** The refusal of the note for the fault `faultUnder` finds in it under `did`'s document, or where there is no document; `undefined` where it finds none. */
+  const heldUnder = async (did: string, key: string | undefined, faultUnder: (document: DIDDocument) => Promise<string | undefined> | string | undefined): Promise<Refusal | undefined> => {
+    let outcome: UnderDocument<FaultFound>;
+    const checked = async (document: DIDDocument): Promise<FaultFound> => {
+      const fault = await faultUnder(document);
+      return { valid: fault === undefined, fault };
+    };
     try {
-      resolved = await ask('the DID resolver', () => resolveExplained(check.didResolver, did, key, timeoutMs));
+      outcome = await ask('the DID resolver', () => checkUnderDocument(check.didResolver, did, key, timeoutMs, checked));
+      if ('threw' in outcome) throw outcome.threw;
     } catch (error) {
       // A resolver the host gave may throw its transport's words, which only the operator's log is told.
-      const reason = thrownReason(error, { withheld: unread(did), shown: (words) => `${unread(did)}: ${words}`, tag: '[kya-os]' });
-      return { refused: refusal(refusalCodeOf(error, 'did_unavailable'), reason) };
+      return thrownRefusal(error, 'did_unavailable', { withheld: unread(did), shown: (words) => `${unread(did)}: ${words}`, tag: '[kya-os]' });
     }
-    return resolved.document === null ? { refused: refusal(resolved.code, `${unread(did)}${resolved.why}`) } : { document: resolved.document };
+    if ('why' in outcome) return { ...refusal(outcome.code, `${unread(did)}${outcome.why}`), ...uncheckedWhere(outcome.code, outcome.unchecked) };
+    const { fault } = outcome.checked;
+    return fault === undefined ? undefined : untrusted(fault);
   };
 
-  const walletDocument = await documentOf(note.wallet, note.kid);
-  if ('refused' in walletDocument) return walletDocument.refused;
-  if (!(await signedByEntryNoteKey(check.note as string, note, walletDocument.document))) {
-    return untrusted(`its entry note is not signed by the key of ${describeValue(note.kid)}, listed under assertionMethod`);
-  }
-  const personDocument = await documentOf(issuer);
-  if ('refused' in personDocument) return personDocument.refused;
-  if (!namesListSigner(personDocument.document, issuer, note.wallet)) {
-    return untrusted(`its DID document does not name ${describeValue(note.wallet)} as its one list signer`);
-  }
+  const unsigned = `its entry note is not signed by the key of ${describeValue(note.kid)}, listed under assertionMethod`;
+  const made = { note: note.iat * 1000, grant: parseDateTime(root.issuanceDate, 'up') };
+  const refused =
+    (await heldUnder(note.wallet, note.kid, async (document) => ((await signedByEntryNoteKey(check.note as string, note, document)) ? undefined : unsigned))) ??
+    (await heldUnder(issuer, undefined, (document) => listSignerFault(document, issuer, note.wallet, made)));
+  if (refused !== undefined) return refused;
   const statusList = root.credentialStatus?.statusListCredential;
   return { wallet: note.wallet, ...(typeof statusList === 'string' ? { list: statusList } : {}) };
 }
@@ -152,18 +158,4 @@ async function signedByEntryNoteKey(jws: string, note: EntryNote, document: DIDD
   } catch {
     return false;
   }
-}
-
-/**
- * Whether `document`, the DID document of `did`, names `wallet` as its one list signer: exactly one of
- * its services has the id `#list-signer`, relative or under `did`, and that one is of type
- * `KyaOsStatusListSigner` and names `wallet` as its endpoint.
- */
-function namesListSigner(document: DIDDocument, did: string, wallet: string): boolean {
-  // `service` is no member of the type: a document is plain data, and this reads it as it came.
-  const { service } = document as { readonly service?: unknown };
-  const services: unknown[] = Array.isArray(service) ? service : [];
-  const named = services.filter((service) => isRecord(service) && (service.id === LIST_SIGNER || service.id === `${did}${LIST_SIGNER}`));
-  const [only] = named as Record<string, unknown>[];
-  return named.length === 1 && only!.type === LIST_SIGNER_TYPE && only!.serviceEndpoint === wallet;
 }

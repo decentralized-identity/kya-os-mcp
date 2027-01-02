@@ -6,7 +6,7 @@
     "https://schema.kya-os.org/v1/protocol/audit/checkpoint/v1.0.0": "169363776b3c55accc52d637e10acaba453845ea3cc0917003f4f1d84b27f504",
     "https://schema.kya-os.org/v1/protocol/audit/consistency-proof/v1.0.0": "6ec02bf4f2327ba3c4cb836303723b43a376af9640f8178d4d3f0e6e022b7f4b",
     "https://schema.kya-os.org/v1/protocol/audit/entry/v1.0.0": "fbeaa4cc621d11bfad891cfe6b2ce5b02fd517262f11def777e260d4ebc6fc15",
-    "https://schema.kya-os.org/v1/protocol/audit/event/v1.0.0": "caffed753161c77e95e56dad6536a47f01534d0afbe4181cfe5548d947b605d3",
+    "https://schema.kya-os.org/v1/protocol/audit/event/v1.0.0": "8de1fab7d690f71ad794d56a5ff67abaaf517e60578a1afba296198371c5d412",
     "https://schema.kya-os.org/v1/protocol/audit/inclusion-proof/v1.0.0": "41c584b93003fd5edec26180d657a4f7276c8e374918473ef7812b0cac647e6c",
     "https://schema.kya-os.org/v1/protocol/audit/observation/v1.0.0": "1be37de9d2ce0acda6bc06973ea4e6ae7b5fbae4a04bda9fb2ed2ea0e4310631",
     "https://schema.kya-os.org/v1/protocol/audit/receipt/v1.0.0": "35d2f9c1011f6d1737976cb501fd039ab8c9d438adef115b5becebd4db7ea33c",

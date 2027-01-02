@@ -44,7 +44,7 @@ import {
   type WebvhRead,
   type WebvhSessionBounds,
 } from './did-webvh-session.js';
-import { admitWithin, keepVersion, storeUnansweredReason, warnStoreFailed } from './did-webvh-store-calls.js';
+import { admitWithin, keepVersion, lastSeenWithin, storeUnansweredReason, warnStoreFailed } from './did-webvh-store-calls.js';
 
 /**
  * What {@link resolveWebvhLog} holds a DID to: a verifier's policy, its store given, the signing
@@ -127,6 +127,7 @@ function namesWitnesses(witness: unknown): boolean {
 async function keepLastVersion(did: string, log: CheckedWebvhLog, policy: WebvhLogOptions, left: number): Promise<Pick<WebvhLogFailure, 'kind' | 'reason'> | undefined> {
   const known = policy.verifiedLog !== undefined;
   const pinned = policy.pinned === true;
+  const startedAt = performance.now();
   if (!(left > 0)) {
     if (!known) keepVersion(policy.versionsSeen, did, log, pinned);
     return { kind: 'deadline', reason: logDeadlineReason(policy.timeoutMs) };
@@ -145,7 +146,25 @@ async function keepLastVersion(did: string, log: CheckedWebvhLog, policy: WebvhL
   }
   if (older === undefined) return undefined;
   logger.debug(`[did:webvh] The log of ${did} ${older}`);
-  return { kind: 'refused', reason: `its log ${older}` };
+  const kind = (await endsBeforeSeen(policy.versionsSeen, did, log, left - (performance.now() - startedAt))) ? 'older' : 'refused';
+  return { kind, reason: `its log ${older}` };
+}
+
+/**
+ * Whether all that is wrong with `log`, which `store` refused, is that it ends before the last
+ * version kept of it: its host may have been put back from an older copy, and may serve the log
+ * whole again. It is asked of the version kept, since a store words its refusal as it likes. A log
+ * that ends before a deactivation is refused for good, since the DID does not come back, and so is
+ * one of which the store does not say, within `left`, what it keeps.
+ */
+async function endsBeforeSeen(store: WebvhVersionStore, did: string, log: CheckedWebvhLog, left: number): Promise<boolean> {
+  if (!(left > 0)) return false;
+  try {
+    const seen = await lastSeenWithin(store, did, left);
+    return seen !== undefined && !seen.deactivated && log.versionIds.length < seen.number;
+  } catch {
+    return false;
+  }
 }
 
 /**

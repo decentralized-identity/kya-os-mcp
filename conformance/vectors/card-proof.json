@@ -1,5 +1,5 @@
 {
-  "version": "1.18.0",
+  "version": "1.19.0",
   "category": "card-proof",
   "vectors": [
     {
@@ -528,6 +528,201 @@
         "expectedAudience": "did:web:example.com:mcp:server",
         "nowMs": 1782820800000,
         "skewSeconds": 5
+      }
+    },
+    {
+      "id": "card-proof/alg-key-mismatch",
+      "category": "card-proof",
+      "description": "A proof whose claims and JWS header state ES256, signed by the Ed25519 key its kid names",
+      "expected": "fail",
+      "reason": "The alg a proof states and the type of its key must match (SPEC-ENTITY-CARD §8.4, §11.2 step 8): ES256 takes a P-256 key, so this proof is refused though its signature verifies under the key",
+      "input": {
+        "proof": {
+          "prf": "org.kya-os/proof.v1",
+          "alg": "ES256",
+          "did": "did:web:example.com:agents:acme-pay",
+          "kid": "did:web:example.com:agents:acme-pay#key-1",
+          "audience": "did:web:example.com:mcp:server",
+          "nonce": "n-alg-key-mismatch-00000000000000",
+          "created": 1782820800,
+          "expires": 1782820860,
+          "requestHash": "sha-256=:T8jgo0TvEQ6oN092KUuE35oSWKt/19cUxydyYbD2qis=:",
+          "cnf": {
+            "jkt": "0Z9PGGnrUbAvSHRWxKkBxjgrUrvu6ETEhOl2StPyW7c"
+          },
+          "jws": "eyJhbGciOiJFUzI1NiIsImtpZCI6ImRpZDp3ZWI6ZXhhbXBsZS5jb206YWdlbnRzOmFjbWUtcGF5I2tleS0xIiwib3JnLmt5YS1vcy9kZWxlZ2F0aW9uIjoibm9uZSJ9..3l0NTw4glU4U95NFEZla6KV0E32sqjRQOoNx5jUunC9n9gek759JqFqfZIS6tw03suOZA5e9DZFNHn1IuqK4Cw"
+        },
+        "request": {
+          "method": "tools/call",
+          "params": {
+            "name": "payments.transfer",
+            "arguments": {
+              "to": "did:web:merchant.example",
+              "amount": "42.00",
+              "currency": "USD"
+            }
+          }
+        },
+        "jwks": {
+          "keys": [
+            {
+              "kty": "OKP",
+              "crv": "Ed25519",
+              "x": "RvWVWwqcVO9f_7aQ8dXf0F16aoQsE4i_Ebjqo8mn_Ts",
+              "kid": "did:web:example.com:agents:acme-pay#key-1"
+            }
+          ]
+        },
+        "expectedAudience": "did:web:example.com:mcp:server",
+        "nowMs": 1782820800000,
+        "skewSeconds": 5
+      }
+    },
+    {
+      "id": "card-proof/signature-white-space",
+      "category": "card-proof",
+      "description": "The valid proof with a line break in its JWS signature segment",
+      "expected": "fail",
+      "reason": "A JWS segment holds no white space (SPEC-ENTITY-CARD §8.4, RFC 7515 §2): a decoder that passes over it reads the signature bytes from this segment, and must not, so the JWS does not verify",
+      "input": {
+        "proof": {
+          "prf": "org.kya-os/proof.v1",
+          "alg": "EdDSA",
+          "did": "did:web:example.com:agents:acme-pay",
+          "kid": "did:web:example.com:agents:acme-pay#key-1",
+          "audience": "did:web:example.com:mcp:server",
+          "nonce": "n-0123456789abcdef0123456789abcdef",
+          "created": 1782820800,
+          "expires": 1782820860,
+          "requestHash": "sha-256=:T8jgo0TvEQ6oN092KUuE35oSWKt/19cUxydyYbD2qis=:",
+          "cnf": {
+            "jkt": "0Z9PGGnrUbAvSHRWxKkBxjgrUrvu6ETEhOl2StPyW7c"
+          },
+          "jws": "eyJhbGciOiJFZERTQSIsImtpZCI6ImRpZDp3ZWI6ZXhhbXBsZS5jb206YWdlbnRzOmFjbWUtcGF5I2tleS0xIiwib3JnLmt5YS1vcy9kZWxlZ2F0aW9uIjoibm9uZSJ9..gwsoy51zp_eKQ4JyGY1M5EXVYowa5tKfIqTrv6z-g7w\nqe5mTTbOojTOR3X97n4lG0_D131_daIB1uiE96Ke3DA",
+          "httpSig": "iDE_f0kDMwJUAVxNngtbVNslLGF26Ie1SeJYt-nF-UuRV4D8VPzd2fGF43TnbtBryq3X7J2AuGClgc5tidzCDA"
+        },
+        "request": {
+          "method": "tools/call",
+          "params": {
+            "name": "payments.transfer",
+            "arguments": {
+              "to": "did:web:merchant.example",
+              "amount": "42.00",
+              "currency": "USD"
+            }
+          }
+        },
+        "jwks": {
+          "keys": [
+            {
+              "kty": "OKP",
+              "crv": "Ed25519",
+              "x": "RvWVWwqcVO9f_7aQ8dXf0F16aoQsE4i_Ebjqo8mn_Ts",
+              "kid": "did:web:example.com:agents:acme-pay#key-1"
+            }
+          ]
+        },
+        "expectedAudience": "did:web:example.com:mcp:server",
+        "nowMs": 1782820800000,
+        "skewSeconds": 5
+      }
+    },
+    {
+      "id": "card-proof/signature-padded",
+      "category": "card-proof",
+      "description": "The valid proof with its JWS signature segment padded with = to complete its last group",
+      "expected": "fail",
+      "reason": "A JWS segment carries no padding (SPEC-ENTITY-CARD §8.4, RFC 7515 §2): a decoder that reads padding reads the signature bytes from this segment, and must not, so the JWS does not verify",
+      "input": {
+        "proof": {
+          "prf": "org.kya-os/proof.v1",
+          "alg": "EdDSA",
+          "did": "did:web:example.com:agents:acme-pay",
+          "kid": "did:web:example.com:agents:acme-pay#key-1",
+          "audience": "did:web:example.com:mcp:server",
+          "nonce": "n-0123456789abcdef0123456789abcdef",
+          "created": 1782820800,
+          "expires": 1782820860,
+          "requestHash": "sha-256=:T8jgo0TvEQ6oN092KUuE35oSWKt/19cUxydyYbD2qis=:",
+          "cnf": {
+            "jkt": "0Z9PGGnrUbAvSHRWxKkBxjgrUrvu6ETEhOl2StPyW7c"
+          },
+          "jws": "eyJhbGciOiJFZERTQSIsImtpZCI6ImRpZDp3ZWI6ZXhhbXBsZS5jb206YWdlbnRzOmFjbWUtcGF5I2tleS0xIiwib3JnLmt5YS1vcy9kZWxlZ2F0aW9uIjoibm9uZSJ9..gwsoy51zp_eKQ4JyGY1M5EXVYowa5tKfIqTrv6z-g7wqe5mTTbOojTOR3X97n4lG0_D131_daIB1uiE96Ke3DA==",
+          "httpSig": "iDE_f0kDMwJUAVxNngtbVNslLGF26Ie1SeJYt-nF-UuRV4D8VPzd2fGF43TnbtBryq3X7J2AuGClgc5tidzCDA"
+        },
+        "request": {
+          "method": "tools/call",
+          "params": {
+            "name": "payments.transfer",
+            "arguments": {
+              "to": "did:web:merchant.example",
+              "amount": "42.00",
+              "currency": "USD"
+            }
+          }
+        },
+        "jwks": {
+          "keys": [
+            {
+              "kty": "OKP",
+              "crv": "Ed25519",
+              "x": "RvWVWwqcVO9f_7aQ8dXf0F16aoQsE4i_Ebjqo8mn_Ts",
+              "kid": "did:web:example.com:agents:acme-pay#key-1"
+            }
+          ]
+        },
+        "expectedAudience": "did:web:example.com:mcp:server",
+        "nowMs": 1782820800000,
+        "skewSeconds": 5
+      }
+    },
+    {
+      "id": "card-proof/skew-past-limit",
+      "category": "card-proof",
+      "description": "The valid proof 601 seconds past its end, for a verifier told to allow a clock skew of 3600 seconds",
+      "expected": "fail",
+      "reason": "A verifier holds the window with a clock skew of no more than 600 seconds (SPEC-ENTITY-CARD §8.2), so one told to allow more refuses the setting or stops at the limit, and this proof is refused either way",
+      "input": {
+        "proof": {
+          "prf": "org.kya-os/proof.v1",
+          "alg": "EdDSA",
+          "did": "did:web:example.com:agents:acme-pay",
+          "kid": "did:web:example.com:agents:acme-pay#key-1",
+          "audience": "did:web:example.com:mcp:server",
+          "nonce": "n-0123456789abcdef0123456789abcdef",
+          "created": 1782820800,
+          "expires": 1782820860,
+          "requestHash": "sha-256=:T8jgo0TvEQ6oN092KUuE35oSWKt/19cUxydyYbD2qis=:",
+          "cnf": {
+            "jkt": "0Z9PGGnrUbAvSHRWxKkBxjgrUrvu6ETEhOl2StPyW7c"
+          },
+          "jws": "eyJhbGciOiJFZERTQSIsImtpZCI6ImRpZDp3ZWI6ZXhhbXBsZS5jb206YWdlbnRzOmFjbWUtcGF5I2tleS0xIiwib3JnLmt5YS1vcy9kZWxlZ2F0aW9uIjoibm9uZSJ9..gwsoy51zp_eKQ4JyGY1M5EXVYowa5tKfIqTrv6z-g7wqe5mTTbOojTOR3X97n4lG0_D131_daIB1uiE96Ke3DA",
+          "httpSig": "iDE_f0kDMwJUAVxNngtbVNslLGF26Ie1SeJYt-nF-UuRV4D8VPzd2fGF43TnbtBryq3X7J2AuGClgc5tidzCDA"
+        },
+        "request": {
+          "method": "tools/call",
+          "params": {
+            "name": "payments.transfer",
+            "arguments": {
+              "to": "did:web:merchant.example",
+              "amount": "42.00",
+              "currency": "USD"
+            }
+          }
+        },
+        "jwks": {
+          "keys": [
+            {
+              "kty": "OKP",
+              "crv": "Ed25519",
+              "x": "RvWVWwqcVO9f_7aQ8dXf0F16aoQsE4i_Ebjqo8mn_Ts",
+              "kid": "did:web:example.com:agents:acme-pay#key-1"
+            }
+          ]
+        },
+        "expectedAudience": "did:web:example.com:mcp:server",
+        "nowMs": 1782821461000,
+        "skewSeconds": 3600
       }
     }
   ]

@@ -13,8 +13,8 @@
 import { extractDelegationFromVC, type DelegationCredential } from '../types/protocol.js';
 import type { Ask } from '../utils/deadline.js';
 import { describeValue } from '../utils/describe-value.js';
-import { refusal, refusalCodeOf, type Refusal } from '../utils/refusal.js';
-import { thrownReason } from '../utils/thrown-words.js';
+import { refusal, type Refusal } from '../utils/refusal.js';
+import { thrownRefusal } from '../utils/thrown-words.js';
 import { jwtAudienceAdmits, verifyDelegationAudience } from './audience-validator.js';
 import { presentedReason } from './chain-reasons.js';
 import { credentialIssuerDid, credentialIssuerRefusal } from './credential-issuer.js';
@@ -195,10 +195,10 @@ async function listedWallets(given: TrustedRootWallets, ask: Ask): Promise<{ rea
   try {
     wallets = await ask('the list of trusted wallets', given);
   } catch (error) {
-    return refusal(refusalCodeOf(error, 'runtime_error'), thrownReason(error, { withheld, shown: (words) => `${withheld}: ${words}`, tag: '[kya-os]' }));
+    return thrownRefusal(error, 'runtime_error', { withheld, shown: (words) => `${withheld}: ${words}`, tag: '[kya-os]' });
   }
   const invalid = trustedRootWalletsRefusal(wallets);
-  return invalid === undefined ? { wallets } : refusal('configuration_error', thrownReason(new TypeError(invalid), { withheld, tag: '[kya-os]' }));
+  return invalid === undefined ? { wallets } : thrownRefusal(new TypeError(invalid), 'configuration_error', { withheld, tag: '[kya-os]' });
 }
 
 /** `refused`, the refusal of the root of `chain`, as the presenter is told it when the chain resolver returned that root. */

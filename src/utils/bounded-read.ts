@@ -264,7 +264,7 @@ function originAndPath(url: string): string {
 }
 
 /** `bytes` as UTF-8 text, refusing any byte sequence that is not UTF-8. */
-function decodeUtf8(bytes: Uint8Array, label: string): string {
+export function decodeUtf8(bytes: Uint8Array, label: string): string {
   try {
     return new TextDecoder('utf-8', { fatal: true }).decode(bytes);
   } catch {

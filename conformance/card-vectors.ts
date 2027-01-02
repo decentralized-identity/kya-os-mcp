@@ -16,12 +16,13 @@ import { createHash } from 'node:crypto';
 import { pathToFileURL } from 'node:url';
 import { buildCardProof, ed25519SignerFromJwk, httpSignatureBaseBytes, type CardProofMeta } from '../src/card/index.js';
 import { KYA_OS_CARD_PROOF_META_KEY } from '../src/card/index.js';
-import { canonicalPayloadBytes } from '../src/card/proof/canonical.js';
+import { canonicalPayloadBytes, ed25519SignRaw } from '../src/card/proof/canonical.js';
 import { statementParameters } from '../src/delegation/stated-delegation.js';
+import { base64urlEncodeFromBytes, base64urlEncodeFromString } from '../src/utils/base64.js';
 import { webCryptoSha256 } from '../src/utils/domain-digest.js';
 import { cardChainVectors } from './card-chain-vectors.js';
 import type { ConformanceVector, VectorFile } from './types.js';
-import { flipSignatureChar } from './tampering.js';
+import { flipSignatureChar, withSignature } from './tampering.js';
 import { SUITE_VERSION, writeVectorFile } from './vector-files.js';
 import {
   AUDIENCE,
@@ -79,11 +80,27 @@ async function mintOverEmptyParams(nonce: string): Promise<CardProofMeta> {
   return { ...signed, httpSig: await signer.signRaw(httpSignatureBaseBytes(signed)) };
 }
 
+/**
+ * A proof whose claims and JWS header state `ES256`, signed by {@link ENTITY_KEY}, the Ed25519 key its `kid`
+ * names: the claims of a proof minted now under that `alg`, signed again. Its signature verifies under the
+ * key, so only the type of the key refuses it (SPEC-ENTITY-CARD §8.4).
+ */
+async function mintStatingEs256(nonce: string): Promise<CardProofMeta> {
+  const { httpSig: _httpSig, ...claims } = await mintProof({ did: ENTITY_DID, kid: KID, nonce, audience: AUDIENCE });
+  const unsigned: CardProofMeta = { ...claims, alg: 'ES256', jws: '' };
+  const stated = await statementParameters(undefined, undefined, webCryptoSha256);
+  const header = base64urlEncodeFromString(JSON.stringify({ alg: unsigned.alg, kid: KID, ...stated }));
+  const signingInput = `${header}.${base64urlEncodeFromBytes(canonicalPayloadBytes(unsigned))}`;
+  const signature = await ed25519SignRaw(ENTITY_KEY, new TextEncoder().encode(signingInput));
+  return { ...unsigned, jws: `${header}..${base64urlEncodeFromBytes(signature)}` };
+}
+
 interface ProofInputOverrides {
   proof?: unknown;
   request?: unknown;
   expectedAudience?: string;
   nowMs?: number;
+  skewSeconds?: number;
   omitNonceSeam?: boolean;
 }
 
@@ -95,7 +112,7 @@ function proofInput(proof: CardProofMeta, over: ProofInputOverrides = {}): unkno
     jwks: JWKS,
     expectedAudience: over.expectedAudience ?? AUDIENCE,
     nowMs: over.nowMs ?? T0_MS,
-    skewSeconds: 5,
+    skewSeconds: over.skewSeconds ?? 5,
     ...(over.omitNonceSeam ? { omitNonceSeam: true } : {}),
   };
 }
@@ -108,6 +125,7 @@ export async function cardProofVectorFile(): Promise<VectorFile> {
   const tamperedSig: CardProofMeta = { ...valid, jws: flipSignatureChar(valid.jws) };
   const noParams = await mintProof({ did: ENTITY_DID, kid: KID, nonce: 'n-no-params-000000000000000000000', audience: AUDIENCE, request: LIST_CALL });
   const overEmptyParams = await mintOverEmptyParams('n-empty-params-000000000000000000');
+  const statingEs256 = await mintStatingEs256('n-alg-key-mismatch-00000000000000');
   const tamperedRequest = {
     method: 'tools/call',
     params: { name: 'payments.transfer', arguments: { to: 'did:web:merchant.example', amount: '9999.00', currency: 'USD' } },
@@ -193,6 +211,38 @@ export async function cardProofVectorFile(): Promise<VectorFile> {
       expected: 'fail',
       reason: 'The legacy form stands in only for a covered request with no params; a call with a params member is covered with it, and the hash no longer matches',
       input: proofInput(overEmptyParams, { request: carrying({ ...LIST_CALL, params: { cursor: 'c-2' } }, overEmptyParams) }),
+    },
+    {
+      id: 'card-proof/alg-key-mismatch',
+      category: 'card-proof',
+      description: 'A proof whose claims and JWS header state ES256, signed by the Ed25519 key its kid names',
+      expected: 'fail',
+      reason: 'The alg a proof states and the type of its key must match (SPEC-ENTITY-CARD §8.4, §11.2 step 8): ES256 takes a P-256 key, so this proof is refused though its signature verifies under the key',
+      input: proofInput(statingEs256),
+    },
+    {
+      id: 'card-proof/signature-white-space',
+      category: 'card-proof',
+      description: 'The valid proof with a line break in its JWS signature segment',
+      expected: 'fail',
+      reason: 'A JWS segment holds no white space (SPEC-ENTITY-CARD §8.4, RFC 7515 §2): a decoder that passes over it reads the signature bytes from this segment, and must not, so the JWS does not verify',
+      input: proofInput({ ...valid, jws: withSignature(valid.jws, (signature) => `${signature.slice(0, 43)}\n${signature.slice(43)}`) }),
+    },
+    {
+      id: 'card-proof/signature-padded',
+      category: 'card-proof',
+      description: 'The valid proof with its JWS signature segment padded with = to complete its last group',
+      expected: 'fail',
+      reason: 'A JWS segment carries no padding (SPEC-ENTITY-CARD §8.4, RFC 7515 §2): a decoder that reads padding reads the signature bytes from this segment, and must not, so the JWS does not verify',
+      input: proofInput({ ...valid, jws: withSignature(valid.jws, (signature) => `${signature}==`) }),
+    },
+    {
+      id: 'card-proof/skew-past-limit',
+      category: 'card-proof',
+      description: 'The valid proof 601 seconds past its end, for a verifier told to allow a clock skew of 3600 seconds',
+      expected: 'fail',
+      reason: 'A verifier holds the window with a clock skew of no more than 600 seconds (SPEC-ENTITY-CARD §8.2), so one told to allow more refuses the setting or stops at the limit, and this proof is refused either way',
+      input: proofInput(valid, { nowMs: (valid.expires + 601) * 1000, skewSeconds: 3600 }),
     },
   ];
 

@@ -8,7 +8,8 @@ selects the positive (`expected == "pass"`) vector, and against that self-contai
 the RFC 8785 (JCS) canonicalization, recomputes the SHA-256 `requestHash`, and verifies BOTH the detached
 EdDSA JWS and the RFC 9421 HTTP Message Signature sibling against the vector's embedded DID-keyed JWKS. A
 green run proves cross-language canonicalization + Ed25519 signature parity — the JCS cross-language
-guarantee the polyglot toolchain rests on.
+guarantee the polyglot toolchain rests on. Every vector of that file must then have the verdict it
+expects by the steps of SPEC-ENTITY-CARD.md 11.2, as attestation_codes.py reads them.
 
 The same run also verifies the positive audit-integrity vector using an
 independent RFC 9162 Merkle implementation (leaf/node domain separation,
@@ -108,7 +109,8 @@ name. What it checks with is in the modules beside it, one job to each:
     proof_cases.py       the cases a response proof is held to beyond the vectors
     status_list.py       a status list's authority, its proofs, its window and the bit an entry indexes
     attestation_proofs.py  the signatures of the credentials an entity-card-attestation vector carries
-    attestation_codes.py   what each entity-card-attestation vector reports, by a second reading of the spec
+    attestation_codes.py   what each entity-card-attestation vector reports, by a second reading of the spec,
+                         and whether a card proof verifies (SPEC-ENTITY-CARD.md 11.2)
     webvh_log.py         a did:webvh DID resolved from its log (SPEC-ENTITY-CARD.md 5.5)
     workload_codes.py    what each agent-deployment and workload-identity vector reports (SPEC-WORKLOAD.md)
 
@@ -130,6 +132,7 @@ HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 sys.dont_write_bytecode = True
 
+from attestation_codes import caller_proof_did
 from attestation_codes import mismatches as attestation_code_mismatches
 from attestation_codes import normative_mismatches as attestation_normative_mismatches
 from attestation_codes import reference_only_mismatches, with_reference
@@ -334,6 +337,11 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     # 4. Re-derive the RFC 7638 cnf.jkt thumbprint of the resolved key.
     results.append(("RFC 7638 cnf.jkt thumbprint fusion",
                     rfc7638_thumbprint(key) == proof.get("cnf", {}).get("jkt")))
+
+    # 5. Every card-proof vector, positive AND negative, by the steps of SPEC-ENTITY-CARD.md 11.2.
+    results.append(("every card-proof vector has the verdict it expects",
+                    all((caller_proof_did(item["input"]) is not None) == (item["expected"] == "pass")
+                        for item in vector_file["vectors"])))
 
     audit_file = read_vector_file(HERE / "vectors" / "audit-integrity.json")
     audit = vector_by_id(audit_file, "audit-integrity/rfc9162-three-leaf")

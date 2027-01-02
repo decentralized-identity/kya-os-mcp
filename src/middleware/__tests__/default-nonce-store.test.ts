@@ -237,7 +237,7 @@ describe('the memory of the default store', () => {
   it('lets go of nonces past their time as new ones come, and of no other, with no timer', async () => {
     await shake(shop, handshakeWith(shop.did, 'a nonce that makes the store'));
     expect(defaultStore()).toBeInstanceOf(MemoryNonceCacheProvider);
-    vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'setInterval', 'setImmediate'] });
+    vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout', 'setInterval', 'setImmediate'] });
     const manager = new SessionManager(crypto, { serverDid: shop.did });
     const send = (nonce: string) => manager.validateHandshake(handshakeWith(shop.did, nonce));
     // An hour on, every nonce before it has passed its time.

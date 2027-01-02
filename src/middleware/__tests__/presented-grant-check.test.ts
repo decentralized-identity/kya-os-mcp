@@ -372,6 +372,7 @@ describe('the answer of the exported check', () => {
     const named = [];
     for (const [name, value] of Object.entries({
       trustedRootIssuers: [PERSON], trustedRootWallets: [WALLET], operatorList: { isDenied: async () => false }, allowAnyRootIssuer: true, verificationCache: { ttlMs: 1 },
+      callRecords: { forServer: () => undefined },
     })) {
       const build = () => createPresentedGrantCheck({
         cryptoProvider: new NodeCryptoProvider(), nonceCache: new MemoryNonceCacheProvider(), delegation: { [name]: value } as PresentedGrantCheckOptions['delegation'],
@@ -380,7 +381,7 @@ describe('the answer of the exported check', () => {
       expect(build, name).toThrow(`delegation.${name}`);
       named.push(name);
     }
-    expect(named).toHaveLength(5);
+    expect(named).toHaveLength(6);
   });
 
   it('refuses a call for a server with no DID, with no word of whose roots it takes, or with a list that is none, and throws for none of them', async () => {

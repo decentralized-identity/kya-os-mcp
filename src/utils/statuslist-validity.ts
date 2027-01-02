@@ -24,9 +24,9 @@
 
 import { describeValue } from './describe-value.js';
 import { isRecord } from './guards.js';
-import { RefusalError } from './refusal.js';
 import { DATE_TIME_FORM, parseDateTime } from './rfc3339.js';
 import type { StatusListVerdict } from './statuslist-acceptance.js';
+import { UndecidedRefusalError } from './thrown-words.js';
 import { DEFAULT_MAX_CLOCK_SKEW_MS, clockSkewOption, windowBreach } from './validity-window.js';
 
 /** One bound of a list's window: the member that states it, and the time it states, when it is a date. */
@@ -52,12 +52,12 @@ export function acceptStatusListValidity(list: unknown, nowMs: number, maxClockS
 }
 
 /**
- * Throw a {@link RefusalError} of code `status_unavailable`, with the reason, unless `list` may be read
+ * Throw an {@link UndecidedRefusalError} of code `status_unavailable`, with the reason, unless `list` may be read
  * at `nowMs` ({@link acceptStatusListValidity}). The one place the library's readers decide the code.
  */
 export function assertStatusListValidity(list: unknown, nowMs: number, maxClockSkewMs = DEFAULT_MAX_CLOCK_SKEW_MS): void {
   const verdict = acceptStatusListValidity(list, nowMs, maxClockSkewMs);
-  if (!verdict.valid) throw new RefusalError('status_unavailable', verdict.reason);
+  if (!verdict.valid) throw new UndecidedRefusalError('status_unavailable', verdict.reason);
 }
 
 /** Why a list stating `fields` may not be read at `nowMs`, its bounds held with `skewMs`, or `undefined` when it may. */

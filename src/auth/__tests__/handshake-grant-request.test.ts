@@ -39,6 +39,12 @@ describe('verifyOrHints with grantRequest', () => {
     expect(answer.display?.qrUrl).toBe(answer.authorizationUrl);
   });
 
+  it("names the host's own page for that request, where the host has one", async () => {
+    const approvalPage = async (signed: string): Promise<string> => `https://shop.example/approve#${readGrantRequest(signed)!.jti}`;
+    const answer = await hints({ identity: key, wallets: [WALLET], approvalPage });
+    expect(answer.approvalUrl).toBe(`https://shop.example/approve#${readGrantRequest(answer.signedRequest)!.jti}`);
+  });
+
   it('answers without one, and tells the operator why, for a scope a person cannot be asked for', async () => {
     const warn = vi.spyOn(logger, 'warn').mockImplementation(() => undefined);
     const answer = await hints({ identity: key, wallets: [WALLET] }, ['Notes']);

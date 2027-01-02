@@ -16,6 +16,7 @@ import type { DIDResolver, DIDDocument, DidResolutionFailure } from './vc-verifi
 import { logger } from '../logging/index.js';
 import { hasWellFormedMethods } from './verification-method-shape.js';
 
+import { noteDidRead } from './did-recent-reads.js';
 import { admitParsedDidDocument, boundedDid, DidDocumentCache, type LoadedDidDocument } from './did-resource-limits.js';
 import { dependencyTimeout } from '../utils/deadline.js';
 import { cacheTtlOption } from '../utils/cache-options.js';
@@ -114,6 +115,16 @@ export class DidWebResolver implements DIDResolver {
   }
 
   /**
+   * `did`'s document fetched now, in place of the one cached, or, when the process has read it in
+   * the last 30 seconds, the one cached, as `DIDResolver.resolveAnew` says. A fetch that finds none
+   * leaves the one cached.
+   */
+  async resolveAnew(did: string): Promise<DIDDocument | null> {
+    const url = boundedDid(did) && isDidWeb(did) ? didWebToUrl(did) : null;
+    return url ? this.cache.resolveAnew(did, this.cacheTtl, () => this.fetchDocument(did, url)) : null;
+  }
+
+  /**
    * Why the last read of `did`'s document found none: its host refused, its deadline passed, its
    * host unavailable, its document over the byte cap, or its document invalid; or the DID names no
    * URL, which is `invalid_document` too. A DID of another method records nothing, so a resolver
@@ -126,6 +137,7 @@ export class DidWebResolver implements DIDResolver {
 
   /** Fetch, measure, freeze and check the document `did` names at `url`, or `null`. */
   private async fetchDocument(did: string, url: string): Promise<LoadedDidDocument | null> {
+    noteDidRead(did);
     try {
       // A pinned DID's own document URL is read on any host; a redirect from it is held to the rule as any other.
       const pinned = this.operatorDids.has(did) ? operatorNamedRequests(url, (hop) => hop === url) : undefined;

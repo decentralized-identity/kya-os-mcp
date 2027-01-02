@@ -27,6 +27,18 @@ export const KYA_OS_APPROVALS_META_KEY = "org.kya-os/approvals";
  */
 export const KYA_OS_ENTRY_NOTE_META_KEY = "org.kya-os/entry-note";
 
+/**
+ * What the agent says it accepts, in the words of the header it sends a wallet (../delegation/agent-accepts.ts): that it
+ * takes a grant of less than is asked. No proof covers it, and it opens nothing: it decides what a person is asked.
+ */
+export const KYA_OS_AGENT_ACCEPTS_META_KEY = "org.kya-os/agent-accepts";
+
+/**
+ * What the person showed the server beside the grant, encrypted to it (../delegation/attestations-asked.ts). It has no 1.x
+ * argument and no header, which would not hold it: a call whose grant travels in headers carries none.
+ */
+export const KYA_OS_SHOWING_META_KEY = "org.kya-os/showing";
+
 /** The 1.x argument each datum was carried in before it had a `params._meta` key. */
 const LEGACY_ARGUMENTS = {
   [KYA_OS_DELEGATION_META_KEY]: "_kyaos_delegation",

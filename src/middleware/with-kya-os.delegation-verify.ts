@@ -7,6 +7,7 @@
  * `wrapWithDelegation` so the gate module holds only the request flow.
  */
 
+import type { AttestationCheck, ShowingVerdict } from "../delegation/attestations-asked.js";
 import { assertOperatorList } from "../delegation/operator-list.js";
 import { assertTrustedRootIssuers, assertTrustedRootWallets } from "../delegation/root-admission.js";
 import type { DIDResolver } from "../delegation/vc-verifier.types.js";
@@ -15,6 +16,7 @@ import type { DelegationRecords } from "./with-kya-os.delegation-records.js";
 import type { MiddlewareDeps } from "./with-kya-os.deps.js";
 import { sanitizeForMessage } from "./with-kya-os.helpers.js";
 import { createPresentationCheck, type CallTrust } from "./with-kya-os.presentation.js";
+import { noteVerification } from "./person-grant-probe-kit.js";
 import type { KyaOsToolHandler } from "./with-kya-os.types.js";
 
 export type { DelegationCheck, DelegationRecords };
@@ -39,21 +41,24 @@ export interface DelegationVerification {
    * (./with-kya-os.delegation-encoding.ts), with the records of what was presented.
    */
   verifyEncodableDelegation(delegationArg: unknown, entryNote?: unknown): Promise<DelegationCheck>;
-  /** A structured `{ error, reason }` tool response with a sanitized reason. */
+  /** A structured `{ error, reason }` tool response with a sanitized reason, and `unchecked: true` for a refusal that says the check could not be made. */
   buildDelegationErrorResponse(
     error: string,
     reason: string,
+    unchecked?: true,
   ): Awaited<ReturnType<KyaOsToolHandler>>;
   /** The resolver delegations are verified with, for the gate's other reads of a DID the operator names. */
   didResolver: DIDResolver;
   /** How long one resolution may take. */
   dependencyTimeoutMs: number;
+  /** What `showing`, which came or was kept with `grant`, proves of `person`, the root of its chain, to a tool that asks `asks`. */
+  checkShowing(asks: AttestationCheck, showing: unknown, grant: unknown, person: string): Promise<ShowingVerdict>;
 }
 
 export function createDelegationVerification(
   deps: MiddlewareDeps,
 ): DelegationVerification {
-  const { identity, delegationConfig } = deps;
+  const { identity, delegationConfig, development } = deps;
 
   // Whether a tool may be wrapped without the list is decided as it is wrapped (./with-kya-os.root-issuers.ts).
   const trustedRootIssuers = delegationConfig?.trustedRootIssuers;
@@ -72,15 +77,18 @@ export function createDelegationVerification(
   // Every grant a wallet's note admits names a status list, so a server that lists wallets can always
   // read one: through the host's resolver, or here, anew for each call.
   const presentation = createPresentationCheck(deps, trustedRootWallets === undefined ? {} : { statusLists: { cacheTtlMs: 0 } });
+  // The refusal suite reaches this check, and this trust, by a private entry (./person-grant-probe-kit.ts).
+  noteVerification(deps, { trust, presentation });
 
   const buildDelegationErrorResponse = (
     error: string,
     reason: string,
+    unchecked?: true,
   ): Awaited<ReturnType<KyaOsToolHandler>> => ({
     content: [
       {
         type: "text" as const,
-        text: JSON.stringify({ error, reason: sanitizeForMessage(reason) }),
+        text: JSON.stringify({ error, reason: sanitizeForMessage(reason), ...(unchecked && { unchecked }) }),
       },
     ],
     isError: true,
@@ -92,5 +100,6 @@ export function createDelegationVerification(
     buildDelegationErrorResponse,
     didResolver: presentation.didResolver,
     dependencyTimeoutMs: presentation.dependencyTimeoutMs,
+    checkShowing: (asks, showing, grant, person) => asks.check(showing, { ...presentation, development, server: identity, grant, person }),
   };
 }
